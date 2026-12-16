@@ -3790,7 +3790,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
         }
     }
 
-    public static class GiftCell extends FrameLayout {
+    public static class GiftCell extends FrameLayout implements GiftTapAnimation.Target {
 
         public long id;
         public TL_stars.starGiftAttributeBackdrop backdrop;
@@ -3823,10 +3823,14 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
         }
 
         @Override
-        public void setPressed(boolean pressed) {
-            boolean start = pressed && !isPressed();
-            super.setPressed(pressed);
-            if (start && imageView != null) GiftTapAnimation.play(imageView);
+        public void onGiftTap() {
+            GiftTapAnimation.play(imageView);
+        }
+
+        @Override
+        public boolean performClick() {
+            if (hasOnClickListeners()) onGiftTap();
+            return super.performClick();
         }
 
         public void set(int index, TL_stars.TL_starGiftUnique gift) {

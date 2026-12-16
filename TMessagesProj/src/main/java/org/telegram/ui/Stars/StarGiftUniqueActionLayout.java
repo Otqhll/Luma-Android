@@ -672,7 +672,7 @@ public class StarGiftUniqueActionLayout {
                         .show();
                 }
             } else {
-                GiftTapAnimation.replay(imageReceiver);
+                GiftTapAnimation.reveal(imageReceiver);
                 new StarGiftSheet(view.getContext(), currentAccount, currentMessageObject.getDialogId(), resourcesProvider)
                     .set(currentMessageObject)
                     .show();

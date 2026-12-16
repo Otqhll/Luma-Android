@@ -1165,6 +1165,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                         onChildPressed(cv, x, y, true);
                         final View view = cv;
                         final int position = currentChildPosition;
+                        if (position != -1 && cv instanceof GiftTapAnimation.Target gift) gift.onGiftTap();
                         if (instantClick && position != -1) {
                             try {
                                 view.playSoundEffect(SoundEffectConstants.CLICK);

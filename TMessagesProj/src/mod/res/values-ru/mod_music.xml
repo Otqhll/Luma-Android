@@ -4,7 +4,7 @@
     <string name="ModMusicSubtitle">Медиатека</string>
     <string name="ModMusicFromFile">Из файла</string>
     <string name="ModMusicFromBot">Из бота</string>
-    <string name="ModMusicHint">До 64 МБ на трек, всего 512 МБ. При выходе из аккаунта локальные копии удалятся.</string>
+    <string name="ModMusicHint">64 МБ на трек · 512 МБ всего. При выходе из аккаунта копии удалятся.</string>
     <string name="ModMusicFocus">Фокус</string>
     <string name="ModMusicEnergy">Энергия</string>
     <string name="ModMusicAll">Все треки</string>
@@ -26,4 +26,16 @@
     <string name="ModMusicPrev">Предыдущий трек</string>
     <string name="ModMusicPlay">Воспроизвести</string>
     <string name="ModMusicPause">Приостановить</string>
+    <string name="ModMusicOnline">Apple Music</string>
+    <string name="ModMusicLocal">Моя музыка</string>
+    <string name="ModMusicBrowse">Поиск в Apple Music</string>
+    <string name="ModMusicSubmit">Найти</string>
+    <string name="ModMusicOnlineHint">Запрос отправится в Apple только по кнопке поиска. Нажмите трек для прослушивания отрывка. Стрелка откроет Apple Music.</string>
+    <string name="ModMusicOpen">Открыть в Apple Music</string>
+    <string name="ModMusicPreview">Отрывок</string>
+    <string name="ModMusicNoPreview">Без отрывка</string>
+    <string name="ModMusicCurated">Подборки без интернета</string>
+    <string name="ModMusicSound">Включить подборку</string>
+    <string name="ModMusicNone">Ничего не найдено. Попробуйте другое название или исполнителя.</string>
+    <string name="ModMusicFind">Исполнитель или песня</string>
 </resources>

@@ -1327,7 +1327,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
         adapter.update(true);
     }
 
-    public static class GiftCell extends FrameLayout implements Theme.Colorable {
+    public static class GiftCell extends FrameLayout implements Theme.Colorable, GiftTapAnimation.Target {
 
         /** Scale of the white Gram diamond in the price pill of a gift that is on sale for Grams. */
         private static final float GRAM_PRICE_ICON_SCALE = 1.2f;
@@ -1557,12 +1557,14 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
 
         private boolean walletOnCard;
         @Override
-        public void setPressed(boolean pressed) {
-            boolean start = pressed && !isPressed();
-            super.setPressed(pressed);
-            if (start && imageView != null && walletSilhouette <= 0) {
-                GiftTapAnimation.play(imageView);
-            }
+        public void onGiftTap() {
+            if (walletSilhouette <= 0) GiftTapAnimation.play(imageView);
+        }
+
+        @Override
+        public boolean performClick() {
+            if (hasOnClickListeners()) onGiftTap();
+            return super.performClick();
         }
 
         private float walletSilhouette = -1;

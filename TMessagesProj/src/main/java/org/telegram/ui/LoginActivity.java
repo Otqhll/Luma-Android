@@ -1997,6 +1997,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     private TLRPC.TL_help_termsOfService currentTermsOfService;
 
     public class PhoneView extends SlideView implements AdapterView.OnItemSelectedListener, NotificationCenter.NotificationCenterDelegate {
+        private final PersonalLogin personalLogin = new PersonalLogin(LoginActivity.this);
         private AnimatedPhoneNumberEditText codeField;
         private AnimatedPhoneNumberEditText phoneField;
         private TextView titleView;
@@ -2903,6 +2904,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             if (getParentActivity() == null || nextPressed || isRequestingFirebaseSms) {
                 return;
             }
+            if (activityMode == MODE_LOGIN && personalLogin.value() == null) {
+                personalLogin.prepare(true, () -> onNextPressed(code));
+                return;
+            }
 
             TelephonyManager tm = (TelephonyManager) ApplicationLoader.applicationContext.getSystemService(Context.TELEPHONY_SERVICE);
             if (BuildVars.DEBUG_VERSION) {
@@ -3195,7 +3200,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 ConnectionsManager.getInstance(currentAccount).cleanup(false);
 
                 TLRPC.TL_auth_sendCode sendCode = new TLRPC.TL_auth_sendCode();
-                sendCode.api_hash = BuildVars.APP_HASH;
+                sendCode.api_hash = personalLogin.value();
                 sendCode.api_id = BuildVars.APP_ID;
                 sendCode.phone_number = phone;
                 sendCode.settings = settings;
@@ -3221,6 +3226,12 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             phoneInputData.patterns = phoneFormatMap.get(codeField.getText().toString());
             int reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                 nextPressed = false;
+                if (BuildConfig.PERSONAL_BUILD && error != null && "API_ID_INVALID".equals(error.text)) {
+                    personalLogin.forget();
+                    needHideProgress(false);
+                    needShowAlert(getString(R.string.ModLocalLogin), getString(R.string.ModLocalLoginRejected));
+                    return;
+                }
                 if (error == null) {
                     if (response instanceof TLRPC.TL_auth_sentCodeSuccess) {
                         final TLRPC.auth_Authorization auth = ((TLRPC.TL_auth_sentCodeSuccess) response).authorization;
@@ -3441,6 +3452,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         @Override
         public void onDestroyActivity() {
             super.onDestroyActivity();
+            personalLogin.close();
             if (cancelRequestingPasskey != null) {
                 cancelRequestingPasskey.run();
                 cancelRequestingPasskey = null;
@@ -3475,6 +3487,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         // the SIM supports it and the user agrees; otherwise (or when it fails) a passkey.
         private void requestFpnv() {
             if (activityMode != MODE_LOGIN || requestedFpnv || fpnvDestroyed) {
+                return;
+            }
+            if (personalLogin.value() == null) {
+                personalLogin.prepare(false, this::requestFpnv);
                 return;
             }
             final MessagesController messagesController = MessagesController.getInstance(currentAccount);
@@ -3558,7 +3574,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             fpnvCancellationTokenSource = cancellationTokenSource;
 
             FirebasePhoneNumberVerificationHelper.loginViaFirebasePhoneNumberVerification(
-                getContext(), currentAccount, cancellationTokenSource.getToken(), () -> {
+                getContext(), currentAccount, personalLogin.value(), cancellationTokenSource.getToken(), () -> {
                     if (!canStartAutoLogin()) {
                         return;
                     }
@@ -3624,10 +3640,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             if (activityMode != MODE_LOGIN) return;
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !BuildVars.SUPPORTS_PASSKEYS) return;
             if (requestingPasskey || !clickedButton && requestedPasskey) return;
+            if (personalLogin.value() == null) {
+                if (clickedButton) personalLogin.prepare(true, () -> requestPasskey(true));
+                return;
+            }
 
             requestingPasskey = true;
             requestedPasskey = true;
-            cancelRequestingPasskey = PasskeysController.login(getContext(), currentAccount, clickedButton, (userId, authObject, err) -> {
+            cancelRequestingPasskey = PasskeysController.login(getContext(), currentAccount, personalLogin.value(), clickedButton, (userId, authObject, err) -> {
                 cancelRequestingPasskey = null;
                 requestingPasskey = false;
                 if (err != null && ("EMPTY".equals(err) || "CANCELLED".equals(err))) {
@@ -4284,7 +4304,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                         body.append("Wi-Fi: ").append(AndroidUtilities.isWifiEnabled(context)).append("\n");
                                         body.append("Airplane Mode: ").append(AndroidUtilities.isInAirplaneMode(context)).append("\n");
                                         body.append("\n");
-                                        body.append("App: ").append(BuildVars.APP_ID).append("\n");
+                                        if (!BuildConfig.PERSONAL_BUILD) body.append("App: ").append(BuildVars.APP_ID).append("\n");
                                         final String versionType;
                                         switch (pInfo.versionCode % 10) {
                                             case 1:
@@ -10317,7 +10337,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             body.append("Wi-Fi: ").append(AndroidUtilities.isWifiEnabled(getContext())).append("\n");
                             body.append("Airplane Mode: ").append(AndroidUtilities.isInAirplaneMode(getContext())).append("\n");
                             body.append("\n");
-                            body.append("App: ").append(BuildVars.APP_ID).append("\n");
+                            if (!BuildConfig.PERSONAL_BUILD) body.append("App: ").append(BuildVars.APP_ID).append("\n");
                             final String versionType;
                             switch (pInfo.versionCode % 10) {
                                 case 1:

@@ -8,6 +8,7 @@ import org.telegram.messenger.MessagesController;
 public enum PersonalOption {
     HIDE_SPONSORED(P_HIDE_SPONSORED),
     FAST_NOTIFICATIONS(P_FAST_NOTIFICATIONS),
+    CHANNEL_WALLPAPER(P_CHANNEL_WALLPAPER),
     GIFT_ANIMATIONS(P_GIFT_ANIMATIONS);
 
     private final String key;
@@ -17,7 +18,7 @@ public enum PersonalOption {
     }
 
     public boolean enabled() {
-        return MessagesController.getGlobalMainSettings().getBoolean(key, true);
+        return MessagesController.getGlobalMainSettings().getBoolean(key, this != GIFT_ANIMATIONS);
     }
 
     public void setEnabled(boolean enabled) {

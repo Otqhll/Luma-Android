@@ -4,7 +4,7 @@
     <string name="ModMusicSubtitle">Local library</string>
     <string name="ModMusicFromFile">From file</string>
     <string name="ModMusicFromBot">From bot</string>
-    <string name="ModMusicHint">Up to 64 MB per track, 512 MB in total. Local copies are removed when you log out.</string>
+    <string name="ModMusicHint">64 MB per song · 512 MB total. Local copies are deleted on logout.</string>
     <string name="ModMusicFocus">Focus</string>
     <string name="ModMusicEnergy">Energy</string>
     <string name="ModMusicAll">All tracks</string>
@@ -26,4 +26,16 @@
     <string name="ModMusicPrev">Previous track</string>
     <string name="ModMusicPlay">Play</string>
     <string name="ModMusicPause">Pause</string>
+    <string name="ModMusicOnline">Apple Music</string>
+    <string name="ModMusicLocal">My music</string>
+    <string name="ModMusicBrowse">Search Apple Music</string>
+    <string name="ModMusicSubmit">Search</string>
+    <string name="ModMusicOnlineHint">Only a submitted search goes to Apple. Tap a song to stream a preview. The arrow opens Apple Music.</string>
+    <string name="ModMusicOpen">Open in Apple Music</string>
+    <string name="ModMusicPreview">Preview</string>
+    <string name="ModMusicNoPreview">No preview</string>
+    <string name="ModMusicCurated">Offline mixes</string>
+    <string name="ModMusicSound">Play collection</string>
+    <string name="ModMusicNone">No results. Try another artist or title.</string>
+    <string name="ModMusicFind">Artist or song</string>
 </resources>

@@ -2329,7 +2329,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 selected = MainScreenBackground.SOURCE_PRESET_MOUNTAINS;
             }
             boolean chat = previewMode == 1;
-            source = chat && (!CustomUiConfig.isWallpaperSyncToChats() || !MainScreenBackground.isProceduralLive(selected))
+            source = chat && !CustomUiConfig.isWallpaperSyncToChats()
                     ? MainScreenBackground.SOURCE_NONE : selected;
             blur = chat ? ChatGlassStyle.getBlurStep() : pendingBlur >= 0 ? pendingBlur : MainScreenBackground.getBlurStep();
             style = chat ? ChatGlassStyle.getStyle() : MainScreenBackground.getStyle();

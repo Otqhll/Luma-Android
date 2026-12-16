@@ -145,7 +145,7 @@ public class PasskeysController {
     }
 
     @RequiresApi(api = 28)
-    public static Runnable login(Context context, int currentAccount, boolean clickedButton, Utilities.Callback3<Long, TLRPC.auth_Authorization, String> done) {
+    public static Runnable login(Context context, int currentAccount, String apiHash, boolean clickedButton, Utilities.Callback3<Long, TLRPC.auth_Authorization, String> done) {
         if (!BuildVars.SUPPORTS_PASSKEYS) return null;
 
         final CredentialManager credentialManager = CredentialManager.create(context);
@@ -155,7 +155,7 @@ public class PasskeysController {
 
         final TL_account.initPasskeyLogin req = new TL_account.initPasskeyLogin();
         req.api_id = BuildVars.APP_ID;
-        req.api_hash = BuildVars.APP_HASH;
+        req.api_hash = apiHash;
         final int requestId = ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
             if (cancelled[0]) return;
             if (err != null) {

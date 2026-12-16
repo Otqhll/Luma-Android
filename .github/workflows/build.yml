@@ -26,7 +26,7 @@ jobs:
           java-version: '21'
       - name: Check that the personal build is configured
         env:
-          CONFIGURED: ${{ secrets.APP_ID != '' && secrets.APP_HASH != '' && secrets.APK_PASSWORD != '' }}
+          CONFIGURED: ${{ secrets.APP_ID != '' && secrets.APK_PASSWORD != '' }}
         run: |
           if [[ "$CONFIGURED" != true ]]; then
             echo "::error::Personal build settings are incomplete in this repository."
@@ -49,7 +49,6 @@ jobs:
       - name: Compile the personal login library
         env:
           APP_ID: ${{ secrets.APP_ID }}
-          APP_HASH: ${{ secrets.APP_HASH }}
         run: python3 -B Tools/mod/native_api.py
       - name: Build ARM64 release
         run: bash Tools/mod/build_android.sh assemble

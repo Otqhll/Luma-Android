@@ -21,11 +21,12 @@ import org.telegram.ui.ActionBar.Theme;
 
 /** Shortcuts under the Settings identity header. No account data is duplicated here. */
 public final class PersonalSettingsShortcuts extends LinearLayout {
-    public PersonalSettingsShortcuts(Context context, Runnable profiles, Runnable wallpapers, Runnable controls) {
+    public PersonalSettingsShortcuts(Context context, Runnable profiles, Runnable preview, Runnable wallpapers, Runnable controls) {
         super(context);
         setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
         setPadding(dp(9), dp(4), dp(9), dp(12));
         addTile(R.drawable.msg_limit_accounts, R.string.AccountGalleryTitle, profiles);
+        addTile(R.drawable.msg_gift_premium, R.string.ModTryShortcut, preview);
         addTile(R.drawable.msg_gallery, R.string.ModShortcutWallpapers, wallpapers);
         addTile(R.drawable.msg_customize, R.string.ModShortcutControls, controls);
     }

@@ -334,6 +334,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         shortcuts = new PersonalSettingsShortcuts(context,
                 () -> presentSettingFragment(new AccountGalleryActivity()),
+                () -> GiftTryOnDialog.show(getParentActivity(), currentAccount, null, getResourceProvider()),
                 () -> presentSettingFragment(new MainScreenStyleActivity(true)),
                 () -> showDialog(new QuickControlCenterSheet(this)));
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, this::onLongClick);

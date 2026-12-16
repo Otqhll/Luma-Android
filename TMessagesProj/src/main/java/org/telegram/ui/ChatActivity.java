@@ -3041,6 +3041,7 @@ public class ChatActivity extends BaseFragment implements
             observersGroup.add(NotificationCenter.hashtagSearchUpdated);
         }
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.chatGlassStyleChangedFork);
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.mainScreenBgChangedFork);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.customUiStyleChangedFork);
 
         super.onFragmentCreate();
@@ -3418,6 +3419,7 @@ public class ChatActivity extends BaseFragment implements
         TranscribeButton.stopLocal(dialog_id); // [DICTATION] on-device transcriptions of this chat's voice messages
         getMessagesController().setSkipPeerDialogOnLoad(classGuid, false);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.chatGlassStyleChangedFork);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.mainScreenBgChangedFork);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.customUiStyleChangedFork);
         super.onFragmentDestroy();
         if (messageMetricsView != null) {
@@ -18363,6 +18365,11 @@ public class ChatActivity extends BaseFragment implements
     }
 
     public class ChatActivityFragmentView extends SizeNotifierFrameLayout {
+        @Override
+        protected boolean isWallpaperChannel() {
+            return ChatObject.isChannelAndNotMegaGroup(currentChat);
+        }
+
 
         @Override
         public int measureKeyboardHeight() {
@@ -21840,7 +21847,8 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void didReceivedNotification(int id, int account, final Object... args) {
-        if (id == NotificationCenter.chatGlassStyleChangedFork || id == NotificationCenter.customUiStyleChangedFork) {
+        if (id == NotificationCenter.mainScreenBgChangedFork || id == NotificationCenter.chatGlassStyleChangedFork || id == NotificationCenter.customUiStyleChangedFork) {
+            if (!isPaused()) syncWallpaperWindow();
             if (contentView != null) {
                 contentView.updateChatGlassStyle();
                 contentView.invalidate();
@@ -31394,10 +31402,17 @@ public class ChatActivity extends BaseFragment implements
 
     Bulletin.Delegate bulletinDelegate;
 
+    private void syncWallpaperWindow() {
+        boolean system = contentView != null && contentView.usesSystemWallpaper();
+        org.telegram.messenger.forkgram.MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), system,
+                system ? org.telegram.messenger.forkgram.MainScreenBackground.getBlurStep() : 0);
+        if (contentView != null) contentView.setBackgroundColor(system ? Color.TRANSPARENT : getThemedColor(Theme.key_windowBackgroundWhite));
+    }
+
     @Override
     public void onResume() {
         super.onResume();
-        org.telegram.messenger.forkgram.MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), false, 0);
+        syncWallpaperWindow();
         checkShowBlur(false);
         activityResumeTime = System.currentTimeMillis();
         if (wasPaused && currentUser != null && currentUser.bot && chatMode == MODE_DEFAULT) {
@@ -31627,6 +31642,9 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onPause() {
         if (channelMembershipMenu != null) channelMembershipMenu.dismissImmediately();
+        if (contentView != null && contentView.usesSystemWallpaper()) {
+            org.telegram.messenger.forkgram.MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), false, 0);
+        }
         org.telegram.messenger.FeedReports.pendingLink.left(); // a link cancelled here sends nothing later
         super.onPause();
         scrolling = false;

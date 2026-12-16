@@ -159,7 +159,7 @@ final class DialogsBackdrop {
             } else if (video) {
                 if (!glassCapture) {
                     videoView.setSwipeState(
-                            renderer.getParallaxX(), renderer.getParallaxY(),
+                            renderer.cameraX(), renderer.cameraY(),
                             renderer.getVelocityX(), renderer.getVelocityY()
                     );
                 }
@@ -167,15 +167,16 @@ final class DialogsBackdrop {
             } else {
                 MainScreenBackground.drawBackgroundWithParallax(
                         canvas, host.getWidth(), host.getHeight(),
-                        renderer.getParallaxX(), renderer.getParallaxY(), backdropReady
+                        renderer.cameraX(), renderer.cameraY(), backdropReady
                 );
             }
             renderer.drawInteractiveSwipeOverlay(canvas, host.getWidth(), host.getHeight());
             if (system || video) {
                 MainScreenBackground.drawGlassMaterialOverlay(canvas, host.getWidth(), host.getHeight(), MainScreenBackground.getStyle());
             }
-            if (moving && playing) {
-                host.postInvalidateOnAnimation();
+            if (playing && !glassCapture && host.isShown()) {
+                if (moving) host.postInvalidateOnAnimation();
+                else if (!system && renderer.isDrifting()) host.postInvalidateDelayed(42);
             }
         }
         Theme.ResourcesProvider resourceProvider = fragment.getResourceProvider();

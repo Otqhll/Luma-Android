@@ -14,6 +14,8 @@ import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 
@@ -76,6 +78,12 @@ public class LiveWallpaperRenderer {
     private boolean draftArtwork;
     private int artworkRequest;
     private int currentSource = MainScreenBackground.SOURCE_NONE;
+
+    private final Paint wake = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Path wakeCurve = new android.graphics.Path();
+    private final float[] trailX = new float[15], trailY = new float[15];
+    private boolean trackingTrail;
+    private float trailLife;
 
     private final Paint orbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int orbStyle, orbAccent;
@@ -173,6 +181,16 @@ public class LiveWallpaperRenderer {
         fingerDown = true;
         touchNormX = Math.max(0f, Math.min(1f, normX));
         touchNormY = Math.max(0f, Math.min(1f, normY));
+        if (CustomUiConfig.isWallpaperTouchRipplesEnabled()) {
+            if (!trackingTrail) {
+                java.util.Arrays.fill(trailX, touchNormX);
+                java.util.Arrays.fill(trailY, touchNormY);
+                trackingTrail = true;
+            }
+            trailX[0] = touchNormX;
+            trailY[0] = touchNormY;
+            trailLife = 1f;
+        }
         addSwipeParallax(dxNorm, dyNorm);
 
         float speed = (float) Math.hypot(dxNorm, dyNorm) * gain;
@@ -194,6 +212,7 @@ public class LiveWallpaperRenderer {
      */
     public void onTouchRelease(float velXNormPerSec, float velYNormPerSec) {
         fingerDown = false;
+        trackingTrail = false;
         float gain = getSwipeGain();
         if (gain > 0.001f) {
             float vx = Math.max(-4.5f, Math.min(4.5f, velXNormPerSec * gain));
@@ -281,6 +300,20 @@ public class LiveWallpaperRenderer {
         sparkSize[slot] = Math.max(0.6f, Math.min(2.2f, sizeScale));
     }
 
+    private boolean drifting;
+
+    public boolean isDrifting() {
+        return drifting;
+    }
+
+    public float cameraX() {
+        return drifting ? WallpaperMotion.x(timeSec, getParallaxX()) : getParallaxX();
+    }
+
+    public float cameraY() {
+        return drifting ? WallpaperMotion.y(timeSec, getParallaxY()) : getParallaxY();
+    }
+
     public float getParallaxX() {
         float v = Math.max(-1f, Math.min(1f, parallaxX + gyroX));
         return CustomUiConfig.isWallpaperParallaxInvert() ? -v : v;
@@ -300,7 +333,7 @@ public class LiveWallpaperRenderer {
     }
 
     public boolean hasActiveEffects() {
-        if (touchGlowAlpha > 0.01f || swipeEnergy > 0.01f || meteorProgress > 0f) {
+        if (trailLife > .01f || touchGlowAlpha > 0.01f || swipeEnergy > 0.01f || meteorProgress > 0f) {
             return true;
         }
         for (int i = 0; i < MAX_RIPPLES; i++) {
@@ -317,6 +350,9 @@ public class LiveWallpaperRenderer {
         float dt = lastFrameMs == 0L ? 0.016f : Math.max(0.004f, Math.min(0.05f, (now - lastFrameMs) / 1000f));
         lastFrameMs = now;
 
+        drifting = CustomUiConfig.isWallpaperSwipeEnabled() && SharedConfig.animationsEnabled()
+                && !LiteMode.isPowerSaverApplied() && (android.os.Build.VERSION.SDK_INT < 26
+                || android.animation.ValueAnimator.areAnimatorsEnabled());
         timeSec += dt * CustomUiConfig.getWallpaperAnimSpeedScale();
 
         if (CustomUiConfig.isWallpaperSpringInertiaEnabled()) {
@@ -359,8 +395,17 @@ public class LiveWallpaperRenderer {
             touchGlowAlpha = 0f;
         }
 
+        if (trailLife > 0) {
+            float follow = 1 - (float) Math.exp(-dt * 53);
+            for (int i = trailX.length - 1; i > 0; --i) {
+                trailX[i] += (trailX[i - 1] - trailX[i]) * follow;
+                trailY[i] += (trailY[i - 1] - trailY[i]) * follow;
+            }
+            if (!trackingTrail) trailLife = Math.max(0, trailLife - dt * 2.8f);
+        }
+
         // Update pooled touch ripples
-        boolean activeEffects = touchGlowAlpha > 0.004f || swipeEnergy > 0.004f;
+        boolean activeEffects = trailLife > 0 || touchGlowAlpha > 0.004f || swipeEnergy > 0.004f;
         for (int i = 0; i < MAX_RIPPLES; i++) {
             if (rippleProgress[i] > 0f) {
                 rippleProgress[i] += dt * 1.45f;
@@ -413,8 +458,8 @@ public class LiveWallpaperRenderer {
         target.source = source;
         target.zoom = zoom;
         target.timeSec = timeSec;
-        target.parallaxX = getParallaxX();
-        target.parallaxY = getParallaxY();
+        target.parallaxX = cameraX();
+        target.parallaxY = cameraY();
         target.swipeEnergy = swipeEnergy;
         target.streakX = (velX * .5f + impulseX * .35f) * .018f;
         target.streakY = (velY * .5f + impulseY * .35f) * .015f;
@@ -507,6 +552,29 @@ public class LiveWallpaperRenderer {
         float minDim = Math.min(w, h);
         float density = Math.max(1f, w / 360f);
         int accent = CustomUiConfig.getEffectiveAccent(0xFF7DD3FC);
+
+        if (drifting && trailLife > 0 && swipeEnergy > .01f) {
+            // A tapered, curved light trail follows the last samples of the gesture.
+            wake.setStyle(Paint.Style.STROKE);
+            wake.setStrokeCap(Paint.Cap.ROUND);
+            for (int i = trailX.length - 2; i > 0; --i) {
+                float v = 1f - i / (float) trailX.length;
+                float x = w * trailX[i], y = h * trailY[i];
+                float x0 = (x + w * trailX[i + 1]) * .5f, y0 = (y + h * trailY[i + 1]) * .5f;
+                float x1 = (x + w * trailX[i - 1]) * .5f, y1 = (y + h * trailY[i - 1]) * .5f;
+                if (Math.abs(x1 - x0) + Math.abs(y1 - y0) < .6f) continue;
+                wakeCurve.rewind();
+                wakeCurve.moveTo(x0, y0);
+                wakeCurve.quadTo(x, y, x1, y1);
+                float energy = v * swipeEnergy * trailLife;
+                wake.setStrokeWidth(density * (2 + 11 * v));
+                wake.setColor(ColorUtils.setAlphaComponent(accent, Math.round(62 * energy)));
+                canvas.drawPath(wakeCurve, wake);
+                wake.setStrokeWidth(density * (1 + 2 * v));
+                wake.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.round(176 * energy)));
+                canvas.drawPath(wakeCurve, wake);
+            }
+        }
 
         if (fxStyle == CustomUiConfig.WP_TOUCH_MAGNETIC_AURA) {
             // Magnetic plasma field tracking finger + kinetic orbiting magnetic arcs

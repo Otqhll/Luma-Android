@@ -12,11 +12,11 @@ import java.util.Set;
 
 /** No paths, account identifiers or Telegram objects in the presentation model. */
 public final class MusicCatalog {
-    public enum Shelf { ALL, LIKED, FILES, BOTS, FOCUS, ENERGY }
+    public enum Shelf { ALL, LIKED, FILES, BOTS, FOCUS, ENERGY, APPLE }
     public static final long MAX_TRACK = 64L * 1024 * 1024;
     public static final long MAX_LIBRARY = 512L * 1024 * 1024;
 
-    public static final class Track {
+    public static class Track {
         public final String key, title, artist;
         public final int duration, resource;
         public final Shelf source;

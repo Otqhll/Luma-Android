@@ -182,6 +182,7 @@ public class FirebasePhoneNumberVerificationHelper {
     public static Task<TLRPC.auth_Authorization> loginViaFirebasePhoneNumberVerification(
         Context context,
         int currentAccount,
+        String apiHash,
         CancellationToken cancellationToken,
         @Nullable Runnable onVerifying
     ) {
@@ -198,7 +199,7 @@ public class FirebasePhoneNumberVerificationHelper {
         final TLRPC.TL_auth_initFirebasePnvLogin req =
                 new TLRPC.TL_auth_initFirebasePnvLogin();
         req.api_id = BuildVars.APP_ID;
-        req.api_hash = BuildVars.APP_HASH;
+        req.api_hash = apiHash;
         req.except_ids = UserConfig.getLoggedInAccountIds();
 
         final int requestId = ConnectionsManager.getInstance(currentAccount).sendRequestTyped(

@@ -31,6 +31,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.forkgram.ChatGlassStyle;
+import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -57,12 +58,30 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     private LiveWallpaperRenderer chatLiveRenderer;
     private float chatTouchDownX, chatTouchDownY, chatTouchLastX, chatTouchLastY;
     private boolean chatTouchTracking, chatTouchMovedFar;
+    private float swipeVx, swipeVy;
+    private long swipeTime;
+    private int syncedSource;
+
+    protected boolean isWallpaperChannel() {
+        return false;
+    }
+
+    private int selectedWallpaper() {
+        if (!chatGlassStyleEnabled) return MainScreenBackground.SOURCE_NONE;
+        boolean sync = isWallpaperChannel() ? PersonalOption.CHANNEL_WALLPAPER.enabled()
+                : CustomUiConfig.isWallpaperSyncToChats();
+        return sync ? MainScreenBackground.getSource() : MainScreenBackground.SOURCE_NONE;
+    }
+
+    public boolean usesSystemWallpaper() {
+        return MainScreenBackground.isSystemLiveWallpaper(selectedWallpaper());
+    }
 
     public void addChatWallpaperParallax(float dxPx, float dyPx) {
         if (!chatGlassStyleEnabled) {
             return;
         }
-        if (chatLiveRenderer != null && CustomUiConfig.isWallpaperSyncToChats() && CustomUiConfig.isWallpaperSwipeEnabled()) {
+        if (chatLiveRenderer != null && syncedSource != MainScreenBackground.SOURCE_NONE && CustomUiConfig.isWallpaperChatParallaxEnabled()) {
             float h = Math.max(AndroidUtilities.dp(360), getHeight());
             chatLiveRenderer.addScrollParallaxY(dyPx / (h * 1.45f));
             if (backgroundView != null) {
@@ -86,8 +105,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         if (ev == null || !chatGlassStyleEnabled || !CustomUiConfig.isWallpaperSwipeEnabled()) {
             return;
         }
-        boolean syncLive = CustomUiConfig.isWallpaperSyncToChats()
-                && MainScreenBackground.isProceduralLive(MainScreenBackground.getSource());
+        boolean syncLive = syncedSource != MainScreenBackground.SOURCE_NONE;
         boolean ripples = CustomUiConfig.isWallpaperTouchRipplesEnabled();
         if (!syncLive && !ripples && !CustomUiConfig.isWallpaperChatParallaxEnabled()) {
             return;
@@ -101,6 +119,8 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         if (action == MotionEvent.ACTION_DOWN) {
             chatTouchDownX = chatTouchLastX = ev.getX();
             chatTouchDownY = chatTouchLastY = ev.getY();
+            swipeTime = ev.getEventTime();
+            swipeVx = swipeVy = 0;
             chatTouchTracking = true;
             chatTouchMovedFar = false;
         } else if (action == MotionEvent.ACTION_MOVE && chatTouchTracking) {
@@ -113,7 +133,12 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                 chatTouchLastX = ev.getX();
                 chatTouchLastY = ev.getY();
                 if ((syncLive || ripples) && chatLiveRenderer != null) {
-                    chatLiveRenderer.onTouchSwipe(ev.getX() / w, ev.getY() / h, -dx / (w * 0.60f), -dy / (h * 0.80f));
+                    float nx = -dx / (w * .60f), ny = -dy / (h * .80f);
+                    long delta = ev.getEventTime() - swipeTime;
+                    swipeVx = WallpaperMotion.release(swipeVx, nx, delta);
+                    swipeVy = WallpaperMotion.release(swipeVy, ny, delta);
+                    swipeTime = ev.getEventTime();
+                    chatLiveRenderer.onTouchSwipe(ev.getX() / w, ev.getY() / h, nx, ny);
                 }
                 if (CustomUiConfig.isWallpaperChatParallaxEnabled()) {
                     addChatWallpaperParallax(dx * 0.75f, dy * 0.55f);
@@ -130,7 +155,9 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     if (action == MotionEvent.ACTION_UP && !chatTouchMovedFar) {
                         chatLiveRenderer.onTap(ev.getX() / w, ev.getY() / h);
                     }
-                    chatLiveRenderer.onTouchRelease(0f, 0f);
+                    boolean fling = action == MotionEvent.ACTION_UP && ev.getEventTime() - swipeTime < 100;
+                    chatLiveRenderer.onTouchRelease(fling ? swipeVx : 0, fling ? swipeVy : 0);
+                    if (backgroundView != null) backgroundView.invalidate();
                     invalidate();
                 }
                 relaxChatWallpaperParallax();
@@ -164,8 +191,9 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     }
 
     public void updateChatGlassStyle() {
-        boolean live = chatGlassStyleEnabled && CustomUiConfig.isWallpaperSyncToChats()
-                && MainScreenBackground.isProceduralLive();
+        syncedSource = selectedWallpaper();
+        if (backgroundView instanceof BackgroundView view) view.syncVideo();
+        boolean live = MainScreenBackground.isProceduralLive(syncedSource);
         updateBackgroundBlur(chatGlassStyleEnabled && !live ? ChatGlassStyle.getBlurStep() : 0);
         if (backgroundView != null) {
             checkLayerType();
@@ -228,16 +256,34 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         adjustPanLayoutHelper = createAdjustPanLayoutHelper();
     }
 
-    private class BackgroundView extends View {
+    private class BackgroundView extends FrameLayout {
         private final Runnable sceneReady = this::invalidate;
+        private LiveVideoBackdropView video;
 
         public BackgroundView(Context context) {
             super(context);
+            setWillNotDraw(false);
+        }
+
+        private void syncVideo() {
+            if (!paused && !skipBackgroundDrawing && MainScreenBackground.isLiveVideo(syncedSource)) {
+                if (video == null) {
+                    video = new LiveVideoBackdropView(getContext());
+                    addView(video, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+                }
+                video.setVideoConfig(MainScreenBackground.getLiveVideoFile(), MainScreenBackground.isZoom(), MainScreenBackground.getBlurStep());
+                video.setPlaybackActive(getVisibility() == VISIBLE);
+            } else if (video != null) {
+                video.releasePlayer();
+                removeView(video);
+                video = null;
+            }
         }
 
         @Override
         public void setVisibility(int visibility) {
             super.setVisibility(visibility);
+            if (video != null) video.setPlaybackActive(!paused && visibility == VISIBLE);
             if (giftContainer != null) {
                 giftContainer.updateVisibility();
             }
@@ -245,8 +291,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
 
         @Override
         protected void onDraw(Canvas canvas) {
-            int source = chatGlassStyleEnabled && !skipBackgroundDrawing && CustomUiConfig.isWallpaperSyncToChats()
-                    ? MainScreenBackground.getSource() : MainScreenBackground.SOURCE_NONE;
+            int source = skipBackgroundDrawing ? MainScreenBackground.SOURCE_NONE : syncedSource;
             if (MainScreenBackground.isProceduralLive(source)) {
                 // The live renderer blurs a small layer. Never blur the whole view a second time.
                 updateBackgroundBlur(0);
@@ -275,6 +320,21 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                 }
             } else if (chatLiveRenderer != null && !skipBackgroundDrawing) {
                 chatLiveRenderer.releaseScene();
+            }
+            if (source != MainScreenBackground.SOURCE_NONE && !MainScreenBackground.isProceduralLive(source)) {
+                if (giftContainer != null) giftContainer.hide();
+                if (MainScreenBackground.isSystemLiveWallpaper(source)) return;
+                if (chatLiveRenderer == null) chatLiveRenderer = new LiveWallpaperRenderer();
+                boolean moving = chatLiveRenderer.stepPhysics();
+                MainScreenBackground.drawBackgroundWithParallax(canvas, getWidth(), getHeight(),
+                        chatLiveRenderer.cameraX(), chatLiveRenderer.cameraY(), sceneReady);
+                if (video != null) video.setSwipeState(chatLiveRenderer.cameraX(), chatLiveRenderer.cameraY(),
+                        chatLiveRenderer.getVelocityX(), chatLiveRenderer.getVelocityY());
+                if (!paused && isShown() && getWindowVisibility() == VISIBLE) {
+                    if (moving) postInvalidateOnAnimation();
+                    else if (chatLiveRenderer.isDrifting()) postInvalidateDelayed(42);
+                }
+                return;
             }
             if (backgroundDrawable == null || skipBackgroundDrawing) {
                 if (giftContainer != null) {
@@ -631,13 +691,14 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
 
 
     public void setBackgroundImage(Drawable bitmap, boolean motion) {
-        if (backgroundDrawable == bitmap) {
+        if (backgroundDrawable == bitmap && (backgroundView != null || !chatGlassStyleEnabled)) {
             return;
         }
         if (backgroundView == null) {
             addView(backgroundView = new BackgroundView(getContext()), 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             addView(giftContainer = new GiftContainer(getContext()), 1, new FrameLayout.LayoutParams(0, 0, Gravity.TOP | Gravity.LEFT));
             giftView = giftContainer.gift;
+            if (chatGlassStyleEnabled) updateChatGlassStyle();
             checkLayerType();
         }
         if (backgroundDrawable instanceof MotionBackgroundDrawable) {
@@ -671,7 +732,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
 
     private void checkMotion() {
         boolean motion = oldBackgroundMotion || backgroundMotion
-                || (chatGlassStyleEnabled && CustomUiConfig.isWallpaperSyncToChats() && CustomUiConfig.isWallpaperGyroEnabled());
+                || (chatGlassStyleEnabled && syncedSource != MainScreenBackground.SOURCE_NONE && CustomUiConfig.isWallpaperGyroEnabled());
         if (motion) {
             if (parallaxEffect == null) {
                 parallaxEffect = new WallpaperParallaxEffect(getContext());
@@ -717,7 +778,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         }
         final boolean liveOrParallaxChat = chatGlassStyleEnabled
                 && (CustomUiConfig.isWallpaperChatParallaxEnabled()
-                || (CustomUiConfig.isWallpaperSyncToChats() && MainScreenBackground.isProceduralLive(MainScreenBackground.getSource())));
+                || syncedSource != MainScreenBackground.SOURCE_NONE);
         final boolean cache = !liveOrParallaxChat
             && backgroundDrawable instanceof MotionBackgroundDrawable
             && ((MotionBackgroundDrawable) backgroundDrawable).isStatic()
@@ -754,6 +815,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             parallaxEffect.setEnabled(false);
         }
         paused = true;
+        if (backgroundView instanceof BackgroundView view) view.syncVideo();
     }
 
     public void onResume() {
@@ -761,6 +823,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             parallaxEffect.setEnabled(true);
         }
         paused = false;
+        if (chatGlassStyleEnabled) updateChatGlassStyle();
         if (chatLiveRenderer != null) {
             chatLiveRenderer.resetClock();
             if (backgroundView != null) {
@@ -782,8 +845,8 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     MainScreenBackground.drawGlassMaterialOverlay(canvas, getMeasuredWidth(), getMeasuredHeight(), glassStyle);
                 }
                 if (drawRipples) {
-                    boolean syncLive = CustomUiConfig.isWallpaperSyncToChats()
-                            && MainScreenBackground.isProceduralLive(MainScreenBackground.getSource());
+                    boolean syncLive = syncedSource != MainScreenBackground.SOURCE_NONE
+                            && !MainScreenBackground.isSystemLiveWallpaper(syncedSource);
                     if (!syncLive) {
                         chatLiveRenderer.stepPhysics();
                     }
@@ -923,6 +986,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     public void setSkipBackgroundDrawing(boolean skipBackgroundDrawing) {
         if (this.skipBackgroundDrawing != skipBackgroundDrawing) {
             this.skipBackgroundDrawing = skipBackgroundDrawing;
+            if (backgroundView instanceof BackgroundView view) view.syncVideo();
             if (backgroundView != null) {
                 backgroundView.invalidate();
             }

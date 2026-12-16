@@ -164,6 +164,11 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         });
         row(important, R.drawable.msg_limit_accounts, R.string.AccountGalleryMenuItem, null,
                 () -> presentFragment(new AccountGalleryActivity()));
+        row(important, R.drawable.msg_gift_premium, R.string.ModTryTitle, null,
+                () -> GiftTryOnDialog.show(getParentActivity(), currentAccount, null, getResourceProvider()))
+                .setDetail(getString(R.string.ModGiftMenuHint));
+        option(important, PersonalOption.GIFT_ANIMATIONS, R.drawable.msg_customize, R.string.ModGiftAnimations)
+                .setDetail(getString(R.string.ModGiftEffectHint));
         option(important, PersonalOption.HIDE_SPONSORED, R.drawable.msg_block2, R.string.ModHideSponsored)
                 .setDetail(getString(R.string.ModHideSponsoredHint));
 
@@ -190,6 +195,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         LinearLayout main = section(pages[1], R.string.ModSectionMainScreen);
         wallpaper = row(main, R.drawable.msg_gallery, R.string.ModItemWallpapers, null,
                 () -> presentFragment(new MainScreenStyleActivity(true)));
+        option(main, PersonalOption.CHANNEL_WALLPAPER, R.drawable.msg_background, R.string.ModChannelWallpaper)
+                .setDetail(getString(R.string.ModChannelWallpaperHint));
         background = row(main, R.drawable.msg_background, R.string.MainBgMenuItem, null,
                 () -> presentFragment(new MainScreenStyleActivity(false)));
         carousel = new Switch(context);
@@ -215,10 +222,6 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         sorter = row(tools, R.drawable.msg_viewchats, R.string.ChatSorterTitle, null, () -> {
             if (getParentActivity() != null) showDialog(new ChatSorterBottomSheet(this));
         });
-        option(tools, PersonalOption.GIFT_ANIMATIONS, R.drawable.msg_gift_premium, R.string.ModGiftAnimations);
-        row(tools, R.drawable.msg_mention, R.string.ModTryTag, null,
-                () -> GiftTryOnDialog.show(getParentActivity(), currentAccount, null, getResourceProvider()))
-                .setDetail(getString(R.string.ModGiftMenuHint));
         LinearLayout reset = section(pages[2], R.string.ModPriorityReset);
         row(reset, R.drawable.msg_reset, R.string.ModResetTitle, null, () -> ModResetDialog.show(this));
         note(pages[2], R.string.ModResetHint);
@@ -253,6 +256,9 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         return row(group, icon, label, toggle, () -> {
             boolean enabled = !option.enabled();
             option.setEnabled(enabled);
+            if (option == PersonalOption.CHANNEL_WALLPAPER) {
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
+            }
             toggle.setChecked(enabled, SharedConfig.animationsEnabled());
         });
     }

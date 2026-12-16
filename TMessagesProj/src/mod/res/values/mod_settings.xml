@@ -11,11 +11,11 @@
     <string name="ModResetHome">Title, folders and auto-hide</string>
     <string name="ModResetMotion">Wallpaper effects and sync</string>
     <string name="ModResetWallpaper">Wallpaper and blur</string>
-    <string name="ModGiftReplay">Replay gift animation</string>
-    <string name="ModTryGift">Try on gift and tag</string>
-    <string name="ModTryTag">Try on a tag</string>
+    <string name="ModGiftReplay">Show full-screen gift effect</string>
+    <string name="ModTryGift">Try on gift, name and tag</string>
+    <string name="ModTryTag">Try on a name and gift</string>
     <string name="ModTryTagHint">Tag or @name</string>
-    <string name="ModTryLocal">Only you can see this preview. Closing it discards the tag and leaves your profile unchanged.</string>
+    <string name="ModTryLocal">Tap the name to edit it. Your name and tag stay on this screen. Only the requested NFT ID is sent to Telegram for lookup.</string>
     <string name="ModProfilesCards">Cards</string>
     <string name="ModProfilesList">List</string>
     <string name="ModShortcutWallpapers">Wallpapers</string>
@@ -26,8 +26,8 @@
     <string name="ModPriorityReset">Maintenance</string>
     <string name="ModPrivacyActive">Hiding personal details</string>
     <string name="ModPrivacyControls">Hide personal details and manage quick settings</string>
-    <string name="ModGiftMenuHint">To try on an NFT, open the ⋮ menu on its gift card.</string>
-    <string name="ModGiftAnimations">Animate gifts on tap</string>
+    <string name="ModGiftMenuHint">Try a name, tag or gift. Paste a public NFT link to see how it looks.</string>
+    <string name="ModGiftAnimations">Full-screen gift effects</string>
     <string name="ModHideDock">Hide bottom bar for this account</string>
     <string name="ModFastNotifications">Faster notifications</string>
     <string name="ModFastNotificationsHint">Group new messages for 0.35 seconds instead of one second. The delay for other active devices stays at 3 seconds.</string>
@@ -35,4 +35,19 @@
     <string name="ModHideSponsoredHint">Applies to channels, bots, search, news and videos when you reopen them.</string>
     <string name="ModResetSelectSettings">Select all settings</string>
     <string name="ModResetSlot">Delete saved style %1$d</string>
+    <string name="ModGiftEffectHint">Tap a gift for a burst of light, orbiting rings and stars. Tap again to close.</string>
+    <string name="ModTryShortcut">Try on</string>
+    <string name="ModTryTitle">Gift and name preview</string>
+    <string name="ModTryName">Preview name</string>
+    <string name="ModChooseGift">Pick a gift or enter an NFT link</string>
+    <string name="ModGiftLink">t.me/nft/Name-123</string>
+    <string name="ModTry">Try on</string>
+    <string name="ModGiftUnavailable">NFT not found. Check the link.</string>
+    <string name="ModChannelWallpaper">Wallpaper in channels</string>
+    <string name="ModChannelWallpaperHint">Use your home wallpaper behind channel posts on this device.</string>
+    <string name="ModLocalLogin">Local login setup</string>
+    <string name="ModLocalLoginInfo">Enter your Telegram API hash for this app. It stays encrypted on this device and is used only for sign-in. Do not enter the archive password or a Telegram login code.</string>
+    <string name="ModLocalLoginInvalid">Enter the 32 hexadecimal characters of your API hash.</string>
+    <string name="ModLocalLoginError">Android Keystore could not protect the value. Sign-in was stopped.</string>
+    <string name="ModLocalLoginRejected">The app ID and API hash do not match. Check the API hash and try again.</string>
 </resources>

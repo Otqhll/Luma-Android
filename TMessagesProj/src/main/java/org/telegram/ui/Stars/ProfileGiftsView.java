@@ -904,7 +904,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         } else if (event.getAction() == MotionEvent.ACTION_UP) {
             if (pressedGift != null) {
                 if (pressedGift.emojiDrawable != null) {
-                    GiftTapAnimation.replay(pressedGift.emojiDrawable.getImageReceiver());
+                    GiftTapAnimation.reveal(pressedGift.emojiDrawable.getImageReceiver(), this);
                 }
                 onGiftClick(pressedGift);
                 pressedGift.bounce.setPressed(false);

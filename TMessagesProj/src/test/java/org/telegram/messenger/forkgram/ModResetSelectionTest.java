@@ -23,6 +23,8 @@ public class ModResetSelectionTest {
         assertTrue(removed.contains("personal_hide_sponsored"));
         assertTrue(removed.contains("personal_fast_notifications"));
         assertTrue(removed.contains("personal_gift_animations"));
+        assertTrue(removed.contains("personal_gift_reveal"));
+        assertTrue(removed.contains("personal_channel_wallpaper"));
         assertFalse(removed.contains("hideSensitiveData"));
         assertFalse(removed.contains("pushConnection"));
         for (int i = 0; i < 3; i++) assertFalse(ModResetSelection.hasSlot(i, removed::contains));

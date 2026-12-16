@@ -8,21 +8,16 @@ import subprocess
 import sys
 
 
-def client_source(identifier, digest):
+def client_source(identifier):
     if not re.fullmatch(r"[1-9][0-9]{0,9}", identifier) or int(identifier) > 2147483647:
         raise ValueError("APP_ID is missing or invalid")
-    if not re.fullmatch(r"[0-9a-fA-F]{32}", digest):
-        raise ValueError("APP_HASH is missing or invalid")
     mask = secrets.randbits(32)
-    left = secrets.token_bytes(32)
-    right = bytes(x ^ y for x, y in zip(left, digest.encode("ascii")))
     template = Path(__file__).with_name("client_api.cpp").read_text()
-    return (template.replace("ID_SHARES", f"{mask}u, {mask ^ int(identifier)}u")
-            .replace("HASH_SHARES", ", ".join(map(str, left + right)))).encode()
+    return template.replace("ID_SHARES", f"{mask}u, {mask ^ int(identifier)}u").encode()
 
 
-def compile_client(compiler, flags, output, identifier, digest):
-    source = client_source(identifier, digest)
+def compile_client(compiler, flags, output, identifier):
+    source = client_source(identifier)
     output.parent.mkdir(parents=True, exist_ok=True)
     # No compiler diagnostics containing substituted data may reach the job log.
     result = subprocess.run([compiler, *flags, "-std=c++17", "-shared", "-fPIC", "-O2",
@@ -33,10 +28,6 @@ def compile_client(compiler, flags, output, identifier, digest):
                             env={"PATH": os.environ["PATH"]})
     if result.returncode:
         raise ValueError("Native client compilation failed")
-    blob = output.read_bytes()
-    if digest.encode() in blob or digest.encode("utf-16le") in blob:
-        output.unlink()
-        raise ValueError("Refusing to package a plaintext client hash")
 
 
 if __name__ == "__main__":
@@ -44,7 +35,7 @@ if __name__ == "__main__":
         toolchain = Path(os.environ["ANDROID_HOME"]) / "ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
         library = Path("TMessagesProj/build/personal/jniLibs/arm64-v8a/libpersonal_client.so")
         compile_client(toolchain / "aarch64-linux-android23-clang++", ["-nostdlib++"], library,
-                       os.environ.pop("APP_ID", ""), os.environ.pop("APP_HASH", ""))
+                       os.environ.pop("APP_ID", ""))
     except ValueError as exc:
         sys.exit(str(exc))
     except (OSError, KeyError):

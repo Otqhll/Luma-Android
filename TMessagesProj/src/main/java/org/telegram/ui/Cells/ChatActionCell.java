@@ -1470,7 +1470,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                     && (messageObject.isStarGiftAction() || messageObject.type == MessageObject.TYPE_GIFT_STARS
                     || messageObject.type == MessageObject.TYPE_GIFT_PREMIUM || messageObject.type == MessageObject.TYPE_GIFT_PREMIUM_CHANNEL
                     || messageObject.type == MessageObject.TYPE_GIFT_OFFER || messageObject.type == MessageObject.TYPE_GIFT_THEME_UPDATE)) {
-                GiftTapAnimation.replay(imageReceiver);
+                GiftTapAnimation.reveal(imageReceiver);
             }
             if (actionPressed) {
                 if (event.getAction() == MotionEvent.ACTION_MOVE) {

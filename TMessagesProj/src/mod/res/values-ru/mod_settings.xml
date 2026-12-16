@@ -11,11 +11,11 @@
     <string name="ModResetHome">Заголовок, папки и панели</string>
     <string name="ModResetMotion">Эффекты и синхронизация обоев</string>
     <string name="ModResetWallpaper">Обои и размытие</string>
-    <string name="ModGiftReplay">Повторить анимацию подарка</string>
-    <string name="ModTryGift">Примерить подарок и тег</string>
-    <string name="ModTryTag">Примерить тег</string>
+    <string name="ModGiftReplay">Показать подарок на весь экран</string>
+    <string name="ModTryGift">Примерить подарок, имя и тег</string>
+    <string name="ModTryTag">Примерить имя и подарок</string>
     <string name="ModTryTagHint">Тег или @имя</string>
-    <string name="ModTryLocal">Примерку видите только вы. При закрытии тег исчезнет, а профиль останется без изменений.</string>
+    <string name="ModTryLocal">Нажмите на имя, чтобы изменить его. Имя и тег остаются в этом окне. Для поиска NFT в Telegram отправляется только номер и название подарка.</string>
     <string name="ModProfilesCards">Карточки</string>
     <string name="ModProfilesList">Список</string>
     <string name="ModShortcutWallpapers">Обои</string>
@@ -26,8 +26,8 @@
     <string name="ModPriorityReset">Обслуживание</string>
     <string name="ModPrivacyActive">Скрытие данных включено</string>
     <string name="ModPrivacyControls">Скрытие данных и быстрые настройки</string>
-    <string name="ModGiftMenuHint">Для примерки NFT откройте меню ⋮ в карточке подарка.</string>
-    <string name="ModGiftAnimations">Анимация подарков при нажатии</string>
+    <string name="ModGiftMenuHint">Измените имя, тег и подарок в макете профиля. Для NFT можно вставить публичную ссылку.</string>
+    <string name="ModGiftAnimations">Подарки на весь экран</string>
     <string name="ModHideDock">Скрыть панель в этом аккаунте</string>
     <string name="ModFastNotifications">Ускоренные уведомления</string>
     <string name="ModFastNotificationsHint">Сообщения объединяются за 0,35 секунды вместо одной. При активности на другом устройстве задержка остаётся 3 секунды.</string>
@@ -35,4 +35,19 @@
     <string name="ModHideSponsoredHint">В каналах, ботах, поиске, новостях и видео. Откройте экран заново, чтобы применить.</string>
     <string name="ModResetSelectSettings">Выбрать все настройки</string>
     <string name="ModResetSlot">Удалить стиль из слота %1$d</string>
+    <string name="ModGiftEffectHint">Нажмите на подарок, чтобы увидеть вспышку, кольца и звёзды. Коснитесь экрана, чтобы закрыть.</string>
+    <string name="ModTryShortcut">Примерка</string>
+    <string name="ModTryTitle">Примерка подарков и имени</string>
+    <string name="ModTryName">Имя для примерки</string>
+    <string name="ModChooseGift">Выберите подарок или укажите ссылку на NFT</string>
+    <string name="ModGiftLink">t.me/nft/Name-123</string>
+    <string name="ModTry">Примерить</string>
+    <string name="ModGiftUnavailable">Не удалось найти NFT. Проверьте ссылку.</string>
+    <string name="ModChannelWallpaper">Обои в каналах</string>
+    <string name="ModChannelWallpaperHint">Показывать фон главного экрана за публикациями каналов на этом устройстве.</string>
+    <string name="ModLocalLogin">Настройка входа на устройстве</string>
+    <string name="ModLocalLoginInfo">Введите API hash своего приложения Telegram. Он хранится на этом устройстве в зашифрованном виде и используется только для входа. Не вводите пароль архива или код из Telegram.</string>
+    <string name="ModLocalLoginInvalid">Нужны 32 шестнадцатеричных символа API hash.</string>
+    <string name="ModLocalLoginError">Android Keystore не смог защитить значение. Вход остановлен.</string>
+    <string name="ModLocalLoginRejected">API ID и API hash не подходят друг другу. Проверьте API hash и повторите вход.</string>
 </resources>

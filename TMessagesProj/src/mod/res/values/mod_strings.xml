@@ -289,8 +289,8 @@
     <string name="CustomStudioExampleApply">Apply</string>
     <string name="CustomStudioExampleThemeName">Ocean</string>
     <string name="CustomStudioHoldCompare">Compare with the default look. Tap to switch or press and hold for a quick look.</string>
-    <string name="CustomStudioWpSyncChats">Sync live wallpaper into chats</string>
-    <string name="CustomStudioWpSyncChatsSub">Run animated swipe-reactive scene behind chat bubbles too</string>
+    <string name="CustomStudioWpSyncChats">Wallpaper in chats and groups</string>
+    <string name="CustomStudioWpSyncChatsSub">Use your home wallpaper behind messages. Channels have their own switch.</string>
     <string name="CustomStudioRowDensity">Chat list density</string>
     <string name="CustomStudioDensityCompact">Compact</string>
     <string name="CustomStudioDensityStandard">Standard</string>

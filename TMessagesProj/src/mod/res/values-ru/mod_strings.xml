@@ -289,8 +289,8 @@
     <string name="CustomStudioExampleApply">Применить</string>
     <string name="CustomStudioExampleThemeName">Океан</string>
     <string name="CustomStudioHoldCompare">Сравнить с базовым видом. Нажмите для переключения или удерживайте для быстрого просмотра.</string>
-    <string name="CustomStudioWpSyncChats">Живые обои внутри чатов</string>
-    <string name="CustomStudioWpSyncChatsSub">Отображать анимированную сцену со свайп-реакцией и за сообщениями</string>
+    <string name="CustomStudioWpSyncChats">Обои в чатах и группах</string>
+    <string name="CustomStudioWpSyncChatsSub">Показывать фон главного экрана за сообщениями. Для каналов есть отдельный переключатель.</string>
     <string name="CustomStudioRowDensity">Плотность списка чатов</string>
     <string name="CustomStudioDensityCompact">Компактная</string>
     <string name="CustomStudioDensityStandard">Стандарт</string>
