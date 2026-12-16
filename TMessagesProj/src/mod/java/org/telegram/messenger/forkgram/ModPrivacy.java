@@ -64,6 +64,22 @@ public final class ModPrivacy {
         return prefs().contains(LOCK_HASH) || prefs().contains(LOCK_SALT);
     }
 
+    public static boolean hasMaskingPreferences() {
+        if (isLocked()) return false;
+        SharedPreferences p = prefs();
+        if (p.contains(ENABLED)) return true;
+        for (Field field : Field.values()) {
+            if (p.contains(field.key)) return true;
+        }
+        return false;
+    }
+
+    static void removeMaskingPreferences(SharedPreferences.Editor editor) {
+        if (isLocked()) return;
+        editor.remove(ENABLED);
+        for (Field field : Field.values()) editor.remove(field.key);
+    }
+
     public static boolean hideSensitiveData() {
         return isLocked() || prefs().getBoolean(ENABLED, false);
     }

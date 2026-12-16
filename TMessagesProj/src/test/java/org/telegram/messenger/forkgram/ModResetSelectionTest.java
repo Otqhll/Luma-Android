@@ -51,6 +51,20 @@ public class ModResetSelectionTest {
     }
 
     @Test
+    public void maskingResetRequiresIndependentSelection() {
+        ModResetSelection selection = new ModResetSelection();
+        EnumSet<ModResetGroup> available = EnumSet.allOf(ModResetGroup.class);
+        selection.selectSettings(available, true, true);
+        assertFalse(selection.masking);
+        selection.masking = true;
+        selection.selectSettings(available, true, false);
+        assertTrue(selection.masking);
+        assertFalse(selection.isEmpty());
+        selection.masking = false;
+        assertTrue(selection.isEmpty());
+    }
+
+    @Test
     public void partialSelectionAndOrphanedNames() {
         ModResetSelection selection = new ModResetSelection();
         EnumSet<ModResetGroup> available = EnumSet.of(ModResetGroup.NOTIFICATIONS, ModResetGroup.GIFTS);

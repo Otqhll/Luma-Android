@@ -45,6 +45,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.messenger.forkgram.MainScreenBackground;
+import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -109,7 +110,12 @@ public class AccountGalleryActivity extends BaseFragment {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
 
-        layoutSelector = new OptionSelector(context, index -> showProfiles(index == 1),
+        listMode = !PersonalOption.PROFILE_CARDS.enabled();
+        layoutSelector = new OptionSelector(context, index -> {
+            if (isDismissing) return;
+            PersonalOption.PROFILE_CARDS.setEnabled(index == 0);
+            showProfiles(index == 1);
+        },
                 R.string.ModProfilesCards, R.string.ModProfilesList);
         root.addView(layoutSelector, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
                 LayoutHelper.WRAP_CONTENT, 16, 8, 16, 4));

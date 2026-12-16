@@ -2,8 +2,6 @@ package org.telegram.ui;
 
 import static org.telegram.messenger.LocaleController.getString;
 
-import android.view.WindowManager;
-
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.FileLoader;
@@ -13,6 +11,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.forkgram.MusicCatalog;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.Components.DialogCapturePolicy;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -39,7 +38,7 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
                 .setItems(labels.toArray(new String[0]), (d, index) -> {
                     if (host.available()) action.accept(index);
                 }).setNegativeButton(getString(R.string.Cancel), null).create();
-        if (dialog.getWindow() != null) dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        DialogCapturePolicy.inherit(dialog, host.getParentActivity());
         host.showDialog(dialog);
     }
 

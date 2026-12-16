@@ -24,15 +24,20 @@ import android.view.WindowManager;
 import android.view.animation.LinearInterpolator;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.ImageReceiver;
+import org.telegram.messenger.LiteMode;
+import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.forkgram.PersonalOption;
+import org.telegram.tgnet.TLRPC;
+import org.telegram.ui.Stars.StarsIntroActivity;
 
 import java.lang.ref.WeakReference;
 import java.util.Random;
 
-/** A procedural reveal over a single still frame. Never seek or restart the Telegram animation. */
+/** Animate a separate copy of the gift without restarting the sticker in the chat or sheet. */
 public final class GiftTapAnimation {
     public interface Target {
         void onGiftTap();
@@ -65,8 +70,14 @@ public final class GiftTapAnimation {
         if (receiver == null || anchor == null || !anchor.isShown() || !enabled()) return;
         Activity activity = AndroidUtilities.findActivity(anchor.getContext());
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        boolean protectedSource = DialogCapturePolicy.protectedSource(anchor);
+        ImageLocation media = receiver.getMediaLocation();
+        ImageLocation image = receiver.getImageLocation();
+        TLRPC.Document document = media != null && media.document != null ? media.document
+                : image != null ? image.document : null;
+        int account = receiver.getCurrentAccount();
         String key = receiver.getImageKey();
-        int seed = key == null ? anchor.getId() : key.hashCode();
+        int seed = document != null ? Long.hashCode(document.id) : key == null ? anchor.getId() : key.hashCode();
         Bitmap frame = receiver.getBitmap();
         Bitmap still = null;
         if (frame != null && !frame.isRecycled() && frame.getWidth() > 0 && frame.getHeight() > 0) {
@@ -90,9 +101,9 @@ public final class GiftTapAnimation {
             Window window = dialog.getWindow();
             if (window == null) return;
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            DialogCapturePolicy.inherit(dialog, activity, protectedSource);
             window.setWindowAnimations(0);
-            Reveal layer = new Reveal(activity, sprite, seed);
+            Reveal layer = new Reveal(activity, sprite, seed, account, document);
             layer.setContentDescription(getString(R.string.Close));
             layer.setOnClickListener(v -> dialog.dismiss());
             dialog.setContentView(layer);
@@ -127,15 +138,29 @@ public final class GiftTapAnimation {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final RectF oval = new RectF();
         private final Path star = new Path();
-        private final float[] particles = new float[76 * 4];
+        private final float[] particles;
+        private final ImageReceiver animation;
         private final int primary, secondary;
         private final int pattern;
         private final RadialGradient halo;
         private float phase;
 
-        Reveal(Activity activity, Bitmap sprite, int seed) {
+        Reveal(Activity activity, Bitmap sprite, int seed, int account, TLRPC.Document document) {
             super(activity);
             this.sprite = sprite;
+            boolean lite = SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_LOW;
+            particles = new float[(lite ? 32 : 76) * 4];
+            if (document != null && LiteMode.isEnabled(LiteMode.FLAG_ANIMATED_STICKERS_CHAT)
+                    && (MessageObject.isAnimatedStickerDocument(document, true) || MessageObject.isVideoSticker(document))) {
+                animation = new ImageReceiver(this);
+                animation.setCurrentAccount(account);
+                animation.setUniqKeyPrefix("luma_reveal_");
+                animation.setAllowLoadingOnAttachedOnly(true);
+                animation.setAutoRepeat(1);
+                StarsIntroActivity.setGiftImage(animation, document, lite ? 112 : 192);
+            } else {
+                animation = null;
+            }
             Random rng = new Random(seed);
             pattern = rng.nextInt(3);
             float hue = rng.nextInt(360);
@@ -150,6 +175,16 @@ public final class GiftTapAnimation {
             star.quadTo(-.12f, .1f, -.78f, 0);
             star.quadTo(-.12f, -.1f, 0, -1);
             star.close();
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (animation != null) animation.onAttachedToWindow();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (animation != null) animation.onDetachedFromWindow();
+            super.onDetachedFromWindow();
         }
 
         private static float clamp(float v) { return Math.max(0f, Math.min(1f, v)); }
@@ -207,6 +242,12 @@ public final class GiftTapAnimation {
             paint.setColor(Color.WHITE);
             paint.setAlpha((int) (255 * fade));
             float radius = unit * .226f * pop * (.9f + .1f * fade);
+            if (animation != null && animation.hasImageLoaded()) {
+                animation.setImageCoords(-radius, -radius, radius * 2, radius * 2);
+                animation.setAlpha(fade);
+                animation.draw(c);
+                if (animation.getBitmap() != null) return;
+            }
             if (sprite != null) {
                 float scale = radius / Math.max(sprite.getWidth(), sprite.getHeight());
                 float x = sprite.getWidth() * scale, y = sprite.getHeight() * scale;

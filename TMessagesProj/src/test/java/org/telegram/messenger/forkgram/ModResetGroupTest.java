@@ -30,6 +30,15 @@ public class ModResetGroupTest {
     }
 
     @Test
+    public void profileResetOnlyRestoresLayout() {
+        Set<String> settings = new HashSet<>(Arrays.asList(P_PROFILE_CARDS, "hideSensitivePhone",
+                "fg_accountsOrder", "fg_hiddenAccountHash_0", P_GIFT_ANIMATIONS));
+        remove(EnumSet.of(PROFILES), settings::remove);
+        assertFalse(settings.contains(P_PROFILE_CARDS));
+        assertEquals(4, settings.size());
+    }
+
+    @Test
     public void multiSelectionLeavesOtherSectionsIntact() {
         Set<String> settings = new HashSet<>(Arrays.asList(PREF_SOURCE, PREF_BLUR, P_WP_GYRO_TILT,
                 P_AVATAR_SHAPE, P_FAB_SIZE, PREF_CHAT_BLUR));

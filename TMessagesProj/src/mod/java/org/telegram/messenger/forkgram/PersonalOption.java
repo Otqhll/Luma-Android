@@ -6,6 +6,7 @@ import org.telegram.messenger.MessagesController;
 
 /** Global switches shared by the mod screen and the Telegram entry points. */
 public enum PersonalOption {
+    PROFILE_CARDS(P_PROFILE_CARDS),
     FAST_NOTIFICATIONS(P_FAST_NOTIFICATIONS),
     CHANNEL_WALLPAPER(P_CHANNEL_WALLPAPER),
     GIFT_ANIMATIONS(P_GIFT_ANIMATIONS);

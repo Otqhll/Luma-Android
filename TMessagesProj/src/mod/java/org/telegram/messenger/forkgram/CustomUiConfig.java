@@ -1195,6 +1195,7 @@ public class CustomUiConfig {
         SharedPreferences.Editor editor = prefs().edit();
         ModResetGroup.remove(groups, editor::remove);
         selection.removeSlots(editor::remove);
+        if (selection.masking) ModPrivacy.removeMaskingPreferences(editor);
         if (selection.dock) ModTabs.setHidden(account, false);
         if (groups.contains(ModResetGroup.MODE) && prefs().getInt(P_MODE, MODE_CUSTOM) == MODE_BASIC) {
             editor.putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius);

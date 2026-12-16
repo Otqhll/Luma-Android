@@ -4,7 +4,7 @@
     <string name="ModSettingsSubtitle">Приватность, уведомления, оформление и инструменты</string>
     <string name="ModQuickAccess">Быстрый доступ</string>
     <string name="ModResetTitle">Сброс по разделам</string>
-    <string name="ModResetHint">Общий выбор сохраняет стили. Чтобы удалить стиль, отметьте его слот отдельно. Аккаунты, приватность и файлы сохранятся.</string>
+    <string name="ModResetHint">Сохранённые стили и скрытие данных выбираются отдельно. Аккаунты, блокировки и файлы сохранятся.</string>
     <string name="ModResetEmpty">Во всех разделах уже стоят исходные настройки.</string>
     <string name="ModResetConfirm">Сбросить эти настройки?</string>
     <string name="ModResetDone">Выбранные настройки сброшены</string>
@@ -32,7 +32,7 @@
     <string name="ModFastNotificationsHint">Сообщения объединяются за 0,35 секунды вместо одной. При активности на другом устройстве задержка остаётся 3 секунды.</string>
     <string name="ModResetSelectSettings">Выбрать все настройки</string>
     <string name="ModResetSlot">Удалить стиль из слота %1$d</string>
-    <string name="ModGiftEffectHint">Нажмите на подарок, чтобы увидеть вспышку, кольца и звёзды. Коснитесь экрана, чтобы закрыть.</string>
+    <string name="ModGiftEffectHint">Нажмите на подарок, чтобы развернуть его анимацию. Коснитесь экрана, чтобы закрыть.</string>
     <string name="ModTryShortcut">Примерка</string>
     <string name="ModTryTitle">Примерка подарков и имени</string>
     <string name="ModTryName">Имя для примерки</string>
@@ -45,9 +45,9 @@
     <string name="ModLocalLogin">Не удалось войти</string>
     <string name="ModLocalLoginRejected">Параметры приложения не подходят для входа. Установите сборку с корректной парой APP_ID и APP_HASH.</string>
     <string name="ModReviewBots">Удалить чаты с ботами</string>
-    <string name="ModReviewBotsHint">Удалённые боты показаны первыми. Выберите чат вручную. Telegram не сообщает, работает ли бот.</string>
+    <string name="ModReviewBotsHint">Выберите чаты для удаления. Сверху — удалённые боты. Telegram не сообщает, отвечает ли бот на сообщения.</string>
     <string name="ModDeletedBot">Удалённый бот</string>
-    <string name="ModBotDeleteConfirm">Чат и его история будут удалены из вашего аккаунта на всех устройствах. Бот не будет заблокирован.</string>
+    <string name="ModBotDeleteConfirm">Выбранные чаты и их история исчезнут из вашего аккаунта на всех устройствах. Боты не будут заблокированы.</string>
     <string name="ModApiNotice">Luma — неофициальный клиент, который использует Telegram API.</string>
     <string name="ModTryLocal">До публикации макет виден только вам. Для поиска NFT Telegram получает его название и номер.</string>
     <string name="ModLookTitle">Luma  ✦  Примерка</string>
@@ -65,4 +65,10 @@
     <string name="ModLookChanged">Текст «О себе» изменился. Откройте предпросмотр заново.</string>
     <string name="ModLookEmpty">Поле «О себе» станет пустым.</string>
     <string name="ModLookSaved">Поле «О себе» обновлено.</string>
+    <string name="ModSelectDeletedBots">Выбрать удалённых ботов</string>
+    <string name="ModNoBots">Чатов с ботами нет.</string>
+    <string name="ModBotReviewTitle">Удалить чаты (%1$d)?</string>
+    <string name="ModResetProfiles">Вид экрана «Профили»</string>
+    <string name="ModResetMasking">Сбросить скрытие данных</string>
+    <string name="ModResetMaskingWarning">В настройках и профилях Luma снова будут видны имя, фото, номер телефона и имя пользователя. Настройки приватности Telegram не изменятся.</string>
 </resources>

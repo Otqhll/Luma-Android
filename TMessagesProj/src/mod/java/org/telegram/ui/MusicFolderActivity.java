@@ -32,8 +32,9 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.media3.common.Player;
+
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.FlagSecureReason;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
@@ -45,6 +46,7 @@ import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.DialogCapturePolicy;
 import org.telegram.ui.Components.LayoutHelper;
 
 import java.io.File;
@@ -78,10 +80,9 @@ public final class MusicFolderActivity extends BaseFragment {
     private EditText search;
     private TextView fromFile, fromBot, heading, now, time;
     private View controls;
-    private ImageView play;
+    private ImageView play, shuffle, repeat;
     private SeekBar seek;
     private boolean seeking, loading, destroyed, picking;
-    private FlagSecureReason secure;
 
     public MusicFolderActivity(int account) {
         setCurrentAccount(account);
@@ -106,9 +107,6 @@ public final class MusicFolderActivity extends BaseFragment {
                 if (id == -1) finishFragment();
             }
         });
-        if (secure != null) secure.detach();
-        secure = new FlagSecureReason(getParentActivity().getWindow(), () -> true);
-        secure.attach();
 
         LinearLayout root = column(context);
         root.setFocusableInTouchMode(true);
@@ -355,10 +353,10 @@ public final class MusicFolderActivity extends BaseFragment {
 
     private void select(Shelf type) {
         shelf = type;
-        search.setText("");
+        if (query.isEmpty()) refresh();
+        else search.setText("");
         search.clearFocus();
         AndroidUtilities.hideKeyboard(search);
-        refresh();
     }
 
     private String label(Shelf shelf) {
@@ -459,7 +457,7 @@ public final class MusicFolderActivity extends BaseFragment {
 
     private void remove(Track track) {
         if (loading || track.resource != 0 || !available()) return;
-        showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+        AlertDialog confirm = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
                 .setTitle(getString(R.string.ModMusicRemove))
                 .setMessage(getString(R.string.ModMusicRemoveHint))
                 .setNegativeButton(getString(R.string.Cancel), null)
@@ -467,7 +465,9 @@ public final class MusicFolderActivity extends BaseFragment {
                     player.forget(track.key);
                     busy(true);
                     store.remove(track, result -> update(result, false));
-                }).create());
+                }).create();
+        DialogCapturePolicy.inherit(confirm, getParentActivity());
+        showDialog(confirm);
     }
 
     private class TrackAdapter extends BaseAdapter {
@@ -520,14 +520,21 @@ public final class MusicFolderActivity extends BaseFragment {
             });
         }
 
+        void updatePlayback() {
+            boolean active = player.current() != null && player.current().key.equals(item.key);
+            title.setTextColor(active ? GREEN : Color.WHITE);
+            if (item.source != Shelf.APPLE) {
+                disc.setImageResource(active && player.playing() ? R.drawable.ic_action_pause : R.drawable.ic_action_play);
+            }
+        }
+
         void bind(Track track) {
             item = track;
-            boolean active = player.current() != null && player.current().key.equals(item.key);
+            disc.setTag(track);
             boolean liked = library.likes.contains(item.key);
-            title.setTextColor(active ? GREEN : Color.WHITE);
+            updatePlayback();
             title.setText(item.title.isEmpty() ? getString(R.string.ModMusicTitle) : item.title);
             detail.setText((item.artist.isEmpty() ? label(item.source) : item.artist) + "  ·  " + clock(item.duration));
-            disc.setImageResource(active && player.playing() ? R.drawable.ic_action_pause : R.drawable.ic_action_play);
             disc.setColorFilter(Color.WHITE);
             disc.setBackground(Theme.createRoundRectDrawable(dp(10), switch (item.source) {
                 case FOCUS -> 0xff574595;
@@ -550,8 +557,9 @@ public final class MusicFolderActivity extends BaseFragment {
             if (item instanceof OnlineMusicSearch.Song song && song.source == Shelf.APPLE) {
                 detail.setText(song.artist + "  ·  " + getString(song.stream == null
                         ? R.string.ModMusicNoPreview : R.string.ModMusicPreview));
+                disc.setImageResource(R.drawable.ic_action_play);
                 disc.clearColorFilter();
-                catalog.showCover(song, disc, adapter::notifyDataSetChanged);
+                catalog.showCover(song, disc);
             }
         }
     }
@@ -559,29 +567,22 @@ public final class MusicFolderActivity extends BaseFragment {
     private View playerBar(Context context) {
         LinearLayout panel = column(context);
         panel.setBackground(Theme.createRoundRectDrawable(dp(16), 0xff234337));
-        panel.setPadding(dp(12), dp(5), dp(5), dp(2));
-        LinearLayout bar = new LinearLayout(context);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout labels = column(context);
+        panel.setPadding(dp(10), dp(8), dp(10), dp(6));
+        LinearLayout info = new LinearLayout(context);
+        info.setGravity(Gravity.CENTER_VERTICAL);
         now = single(context, 15, Color.WHITE);
-        time = text(context, 12, INK, false);
-        labels.addView(now);
-        labels.addView(time);
-        bar.addView(labels, LayoutHelper.createLinear(0, WRAP, 1f));
-        previous = icon(context, R.drawable.ic_action_previous, R.string.ModMusicPrev, v -> player.skip(-1));
-        bar.addView(previous, LayoutHelper.createLinear(46, 48));
-        play = icon(context, R.drawable.ic_action_play, R.string.ModMusicPlay, v -> player.toggle());
-        play.setBackground(Theme.createRoundRectDrawable(dp(24), GREEN));
-        play.setColorFilter(BG);
-        bar.addView(play, LayoutHelper.createLinear(46, 46));
-        forward = icon(context, R.drawable.ic_action_next, R.string.Next, v -> player.skip(1));
-        bar.addView(forward, LayoutHelper.createLinear(46, 48));
-        panel.addView(bar);
+        time = single(context, 12, INK);
+        info.addView(now, LayoutHelper.createLinear(0, WRAP, 1f, 6, 0, 6, 0));
+        info.addView(time, LayoutHelper.createLinear(WRAP, WRAP, 0, 0, 6, 0));
+        panel.addView(info, LayoutHelper.createLinear(MATCH, WRAP));
         seek = new SeekBar(context);
         seek.setProgressTintList(ColorStateList.valueOf(GREEN));
+        seek.setSecondaryProgressTintList(ColorStateList.valueOf(0x66ffffff));
         seek.setThumbTintList(ColorStateList.valueOf(GREEN));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {}
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {
+                if (user) time.setText(clock(value) + " / " + clock(bar.getMax()));
+            }
             @Override public void onStartTrackingTouch(SeekBar bar) { seeking = true; }
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 seeking = false;
@@ -590,6 +591,21 @@ public final class MusicFolderActivity extends BaseFragment {
             }
         });
         panel.addView(seek, LayoutHelper.createLinear(MATCH, 32));
+        LinearLayout bar = new LinearLayout(context);
+        bar.setGravity(Gravity.CENTER);
+        shuffle = icon(context, R.drawable.player_new_shuffle, R.string.ShuffleList, v -> player.toggleShuffle());
+        previous = icon(context, R.drawable.ic_action_previous, R.string.ModMusicPrev, v -> player.skip(-1));
+        play = icon(context, R.drawable.ic_action_play, R.string.ModMusicPlay, v -> player.toggle());
+        play.setBackground(Theme.createRoundRectDrawable(dp(24), GREEN));
+        play.setColorFilter(BG);
+        forward = icon(context, R.drawable.ic_action_next, R.string.Next, v -> player.skip(1));
+        repeat = icon(context, R.drawable.player_new_repeatall, R.string.AccDescrRepeatOff, v -> player.cycleRepeat());
+        bar.addView(shuffle, LayoutHelper.createLinear(0, 48, 1f));
+        bar.addView(previous, LayoutHelper.createLinear(0, 48, 1f));
+        bar.addView(play, LayoutHelper.createLinear(48, 48));
+        bar.addView(forward, LayoutHelper.createLinear(0, 48, 1f));
+        bar.addView(repeat, LayoutHelper.createLinear(0, 48, 1f));
+        panel.addView(bar, LayoutHelper.createLinear(MATCH, 48));
         return panel;
     }
 
@@ -600,9 +616,13 @@ public final class MusicFolderActivity extends BaseFragment {
         Track current = player.current();
         if (destroyed || current == null || controls == null) return;
         int position = player.position();
-        if (!seeking) seek.setProgress(position);
-        time.setText(clock(position) + " / " + clock(player.duration()));
-        if (player.playing()) AndroidUtilities.runOnUIThread(tick, 500);
+        if (!seeking) {
+            seek.setProgress(position);
+            seek.setSecondaryProgress(player.buffered());
+            time.setText(player.playing() && player.buffering() ? getString(R.string.Loading)
+                    : clock(position) + " / " + clock(seek.getMax()));
+        }
+        if (!isPaused() && player.playing()) AndroidUtilities.runOnUIThread(tick, 500);
     }
 
     private void refreshPlayer() {
@@ -613,21 +633,40 @@ public final class MusicFolderActivity extends BaseFragment {
             boolean preview = track.source == Shelf.APPLE;
             previous.setVisibility(preview ? View.GONE : View.VISIBLE);
             forward.setVisibility(preview ? View.GONE : View.VISIBLE);
-            now.setText(preview ? getString(R.string.ModMusicPreview) + " · " + track.title : track.title);
+            shuffle.setVisibility(preview ? View.GONE : View.VISIBLE);
+            repeat.setVisibility(preview ? View.GONE : View.VISIBLE);
+            shuffle.setSelected(player.shuffled());
+            shuffle.setColorFilter(player.shuffled() ? GREEN : INK);
+            int mode = player.repeatMode();
+            repeat.setImageResource(mode == Player.REPEAT_MODE_ONE
+                    ? R.drawable.player_new_repeatone : R.drawable.player_new_repeatall);
+            repeat.setSelected(mode != Player.REPEAT_MODE_OFF);
+            repeat.setColorFilter(repeat.isSelected() ? GREEN : INK);
+            repeat.setContentDescription(getString(mode == Player.REPEAT_MODE_ONE ? R.string.AccDescrRepeatOne
+                    : mode == Player.REPEAT_MODE_ALL ? R.string.AccDescrRepeatList : R.string.AccDescrRepeatOff));
+            String title = track.title.isEmpty() ? getString(R.string.ModMusicTitle) : track.title;
+            now.setText((preview ? getString(R.string.ModMusicPreview) + " · " : "") + title
+                    + (track.artist.isEmpty() ? "" : " · " + track.artist));
             play.setContentDescription(getString(player.playing() ? R.string.ModMusicPause : R.string.ModMusicPlay));
             play.setImageResource(player.playing() ? R.drawable.ic_action_pause : R.drawable.ic_action_play);
+            seek.setEnabled(player.seekable());
             seek.setMax(player.duration());
         }
         updateProgress();
-        if (adapter != null) adapter.notifyDataSetChanged();
+        // Only the playing indicator and title tint change. Leave the header and artwork alone.
+        for (int i = 0; i < list.getChildCount(); i++) {
+            if (list.getChildAt(i) instanceof TrackRow row) row.updatePlayback();
+        }
     }
 
     @Override public void onResume() {
         super.onResume();
         if (!store.active()) finishFragment();
+        else refreshPlayer();
     }
 
     @Override public void onPause() {
+        AndroidUtilities.cancelRunOnUIThread(tick);
         if (player != null) player.pause();
         super.onPause();
     }
@@ -636,7 +675,6 @@ public final class MusicFolderActivity extends BaseFragment {
         destroyed = true;
         catalog.close();
         AndroidUtilities.cancelRunOnUIThread(tick);
-        if (secure != null) secure.detach();
         if (bot != null) bot.close();
         if (player != null) player.close();
         super.onFragmentDestroy();

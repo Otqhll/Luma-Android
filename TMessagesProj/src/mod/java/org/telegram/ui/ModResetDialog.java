@@ -1,24 +1,24 @@
 package org.telegram.ui;
 
 import static org.telegram.messenger.LocaleController.getString;
+import static org.telegram.ui.ModDialogChoices.choice;
+import static org.telegram.ui.ModDialogChoices.updateButton;
 
 import android.content.Context;
-import android.content.DialogInterface;
-import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.messenger.forkgram.ModResetGroup;
 import org.telegram.messenger.forkgram.ModResetSelection;
 import org.telegram.messenger.forkgram.ModTabs;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
-import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.CheckBoxCell;
-import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.DialogCapturePolicy;
 
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -26,6 +26,7 @@ import java.util.EnumSet;
 final class ModResetDialog {
     private static String label(ModResetGroup group) {
         return getString(switch (group) {
+            case PROFILES -> R.string.ModResetProfiles;
             case NOTIFICATIONS -> R.string.ModFastNotifications;
             case GIFTS -> R.string.ModGiftAnimations;
             case MODE -> R.string.CustomStudioModeRow;
@@ -43,15 +44,6 @@ final class ModResetDialog {
 
     private static String slotLabel(int index) {
         return LocaleController.formatString(R.string.ModResetSlot, index + 1);
-    }
-
-    private static CheckBoxCell choice(BaseFragment host, LinearLayout options, String title) {
-        CheckBoxCell cell = new CheckBoxCell(options.getContext(), CheckBoxCell.TYPE_CHECK_BOX_DEFAULT, host.getResourceProvider());
-        cell.setText(title, "", false, false);
-        cell.setFocusable(true);
-        cell.setBackground(Theme.createSelectorDrawable(host.getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
-        options.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        return cell;
     }
 
     static void show(BaseFragment host) {
@@ -108,18 +100,19 @@ final class ModResetDialog {
                 updateButton(picker, !selected.isEmpty());
             });
         }
+        if (ModPrivacy.hasMaskingPreferences()) {
+            CheckBoxCell cell = choice(host, options, getString(R.string.ModResetMasking));
+            cell.setOnClickListener(v -> {
+                selected.masking = !selected.masking;
+                cell.setChecked(selected.masking, true);
+                updateButton(picker, !selected.isEmpty());
+            });
+        }
+        DialogCapturePolicy.inherit(picker, context);
         if (options.getChildCount() == 0) {
             Toast.makeText(context, getString(R.string.ModResetEmpty), Toast.LENGTH_SHORT).show();
         } else if (host.showDialog(picker) != null) {
             updateButton(picker, false);
-        }
-    }
-
-    private static void updateButton(AlertDialog dialog, boolean enabled) {
-        View next = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
-        if (next != null) {
-            next.setEnabled(enabled);
-            next.setAlpha(enabled ? 1f : .5f);
         }
     }
 
@@ -132,6 +125,7 @@ final class ModResetDialog {
         for (int i = 0; i < ModResetSelection.SLOT_COUNT; i++) {
             if (selected.slot(i)) text.append("• ").append(slotLabel(i)).append('\n');
         }
+        if (selected.masking) text.append("\n").append(getString(R.string.ModResetMaskingWarning));
         AlertDialog dialog = new AlertDialog.Builder(context, host.getResourceProvider())
                 .setTitle(getString(R.string.ModResetConfirm))
                 .setMessage(text)
@@ -140,6 +134,7 @@ final class ModResetDialog {
                     CustomUiConfig.resetGroups(selected, host.getCurrentAccount());
                     Toast.makeText(context, getString(R.string.ModResetDone), Toast.LENGTH_SHORT).show();
                 }).create();
+        DialogCapturePolicy.inherit(dialog, context);
         if (host.showDialog(dialog) != null) dialog.redPositive();
     }
 }

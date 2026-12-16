@@ -12,7 +12,6 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
@@ -33,6 +32,7 @@ import org.telegram.tgnet.tl.TL_account;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BackupImageView;
+import org.telegram.ui.Components.DialogCapturePolicy;
 import org.telegram.ui.Components.GiftTapAnimation;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Stars.StarGiftSheet;
@@ -124,13 +124,13 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
         publish.setOnClickListener(v -> review(false));
         content.addView(publish, LayoutHelper.createLinear(MATCH, 46));
         unpublish = label(R.string.ModLookRemove);
-        unpublish.setTextColor(Theme.getColor(Theme.key_dialogTextRed, resources));
+        unpublish.setTextColor(Theme.getColor(Theme.key_text_RedRegular, resources));
         unpublish.setOnClickListener(v -> review(true));
         content.addView(unpublish, LayoutHelper.createLinear(MATCH, 44));
         if (info != null && TryOnLook.parse(info.about) == null) unpublish.setVisibility(View.GONE);
         dialog = new AlertDialog.Builder(context, resources).setTitle(getString(R.string.ModTryTitle))
                 .setView(content).setPositiveButton(getString(R.string.Close), null).create();
-        if (dialog.getWindow() != null) dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        DialogCapturePolicy.inherit(dialog, context);
         SharedPreferences prefs = MessagesController.getGlobalMainSettings();
         SharedPreferences.OnSharedPreferenceChangeListener privacy = (p, key) -> {
             if (ModPrivacy.affectsPrivacy(key)) dialog.dismiss();
@@ -250,7 +250,7 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
                             else saveBio(after);
                         });
                     }).create();
-            if (confirmation.getWindow() != null) confirmation.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            DialogCapturePolicy.inherit(confirmation, context);
             confirmation.setOnDismissListener(d -> confirmation = null);
             confirmation.show();
         });

@@ -4,7 +4,7 @@
     <string name="ModSettingsSubtitle">Privacy, notifications, appearance and tools</string>
     <string name="ModQuickAccess">Quick access</string>
     <string name="ModResetTitle">Reset by category</string>
-    <string name="ModResetHint">Select all settings leaves saved styles intact. Select a slot separately to delete it. Accounts, privacy and files are preserved.</string>
+    <string name="ModResetHint">Select saved styles and data masking separately. Accounts, locks and files are preserved.</string>
     <string name="ModResetEmpty">All categories are already at their defaults.</string>
     <string name="ModResetConfirm">Reset these settings?</string>
     <string name="ModResetDone">Selected settings reset</string>
@@ -32,7 +32,7 @@
     <string name="ModFastNotificationsHint">Group new messages for 0.35 seconds instead of one second. The delay for other active devices stays at 3 seconds.</string>
     <string name="ModResetSelectSettings">Select all settings</string>
     <string name="ModResetSlot">Delete saved style %1$d</string>
-    <string name="ModGiftEffectHint">Tap a gift for a burst of light, orbiting rings and stars. Tap again to close.</string>
+    <string name="ModGiftEffectHint">Tap a gift to see its animation in full screen. Tap again to close.</string>
     <string name="ModTryShortcut">Try on</string>
     <string name="ModTryTitle">Gift and name preview</string>
     <string name="ModTryName">Preview name</string>
@@ -45,9 +45,9 @@
     <string name="ModLocalLogin">Sign-in failed</string>
     <string name="ModLocalLoginRejected">Sign-in is unavailable. Install a build with a matching APP_ID and APP_HASH.</string>
     <string name="ModReviewBots">Remove bot chats</string>
-    <string name="ModReviewBotsHint">Deleted bots appear first. Choose a chat manually. Telegram does not report whether a bot responds.</string>
+    <string name="ModReviewBotsHint">Select chats to delete. Deleted bots appear first. Telegram does not report whether a bot responds.</string>
     <string name="ModDeletedBot">Deleted bot</string>
-    <string name="ModBotDeleteConfirm">This removes the chat and its history from your account on all devices. The bot will stay unblocked.</string>
+    <string name="ModBotDeleteConfirm">The selected chats and their history will be removed from your account on all devices. The bots will not be blocked.</string>
     <string name="ModApiNotice">Luma is an unofficial client that uses the Telegram API.</string>
     <string name="ModTryLocal">Only you see the preview until you publish it. NFT lookup sends its name and number to Telegram.</string>
     <string name="ModLookTitle">Luma  ✦  Try-on</string>
@@ -65,4 +65,10 @@
     <string name="ModLookChanged">Your bio changed. Review it again before saving.</string>
     <string name="ModLookEmpty">Your bio will be empty.</string>
     <string name="ModLookSaved">Bio updated.</string>
+    <string name="ModSelectDeletedBots">Select deleted bots</string>
+    <string name="ModNoBots">You have no chats with bots.</string>
+    <string name="ModBotReviewTitle">Delete chats (%1$d)?</string>
+    <string name="ModResetProfiles">Profiles layout</string>
+    <string name="ModResetMasking">Reset data masking</string>
+    <string name="ModResetMaskingWarning">Your name, photo, phone number and username will be visible again in Luma settings and profiles. Telegram privacy settings will stay unchanged.</string>
 </resources>

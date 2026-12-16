@@ -59,7 +59,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private final LinearLayout[] pages = new LinearLayout[3];
     private OptionSelector sections;
     private ScrollView scroll;
-    private AppearanceRow quickControls;
+    private AppearanceRow quickControls, profileGallery;
     private int currentSection;
 
     @Override
@@ -162,7 +162,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         quickControls = row(important, R.drawable.msg_secret, R.string.ControlCenterTitle, null, () -> {
             if (getParentActivity() != null) showDialog(new QuickControlCenterSheet(this));
         });
-        row(important, R.drawable.msg_limit_accounts, R.string.AccountGalleryMenuItem, null,
+        profileGallery = row(important, R.drawable.msg_limit_accounts, R.string.AccountGalleryMenuItem, null,
                 () -> presentFragment(new AccountGalleryActivity()));
         row(important, R.drawable.msg_gift_premium, R.string.ModTryTitle, null,
                 () -> GiftTryOnDialog.show(getParentActivity(), currentAccount, null, getResourceProvider()))
@@ -267,6 +267,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         for (PersonalOption option : optionSwitches.keySet()) {
             optionSwitches.get(option).setChecked(option.enabled(), false);
         }
+        profileGallery.setDetail(getString(PersonalOption.PROFILE_CARDS.enabled()
+                ? R.string.ModProfilesCards : R.string.ModProfilesList));
         quickControls.setDetail(getString(ModPrivacy.isLocked() ? R.string.ModPrivacyLocked
                 : ModPrivacy.hideSensitiveData() ? R.string.ModPrivacyActive : R.string.ModPrivacyControls));
         hideDock.setChecked(ModTabs.isHidden(currentAccount), false);

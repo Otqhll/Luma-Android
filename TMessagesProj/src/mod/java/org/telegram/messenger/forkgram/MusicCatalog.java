@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.IntFunction;
 
 /** No paths, account identifiers or Telegram objects in the presentation model. */
 public final class MusicCatalog {
@@ -52,6 +53,15 @@ public final class MusicCatalog {
             if (match) result.add(track);
         }
         return result;
+    }
+
+    /** Reuse the prepared playlist only if the visible results still have the same order. */
+    public static boolean matchesQueue(List<Track> tracks, int count, IntFunction<String> keyAt) {
+        if (count != tracks.size()) return false;
+        for (int i = 0; i < count; i++) {
+            if (!tracks.get(i).key.equals(keyAt.apply(i))) return false;
+        }
+        return true;
     }
 
     public static String clean(String text) {

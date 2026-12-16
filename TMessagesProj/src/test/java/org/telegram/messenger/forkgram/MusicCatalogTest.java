@@ -41,6 +41,15 @@ public class MusicCatalogTest {
         assertTrue(MusicCatalog.filter(tracks, Set.of(), Shelf.LIKED, "").isEmpty());
     }
 
+    @Test public void playlistReuseRequiresMatchingIdsInOrder() {
+        List<String> ids = List.of("file", "bot", "rain");
+        assertTrue(MusicCatalog.matchesQueue(tracks, ids.size(), ids::get));
+        assertFalse(MusicCatalog.matchesQueue(List.of(file), ids.size(), ids::get));
+        assertFalse(MusicCatalog.matchesQueue(List.of(bot, file, mix), ids.size(), ids::get));
+        assertFalse(MusicCatalog.matchesQueue(tracks, 0, ids::get));
+        assertFalse(MusicCatalog.matchesQueue(tracks, ids.size(), i -> i == 2 ? "another" : ids.get(i)));
+    }
+
     @Test public void sanitizeLabels() {
         assertEquals("Track", MusicCatalog.clean(" \nTr\u202eac\u0000k  "));
         assertEquals("", MusicCatalog.clean(null));

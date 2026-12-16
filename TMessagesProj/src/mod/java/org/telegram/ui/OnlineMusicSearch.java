@@ -14,6 +14,7 @@ import org.telegram.messenger.forkgram.MusicCatalog.Track;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.ref.WeakReference;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -31,6 +32,7 @@ final class OnlineMusicSearch {
         final String page, stream, artwork;
         private Bitmap cover;
         private boolean requested;
+        private WeakReference<ImageView> target;
 
         Song(JSONObject entry) {
             super("apple-" + entry.optLong("trackId"), MusicCatalog.clean(entry.optString("trackName")),
@@ -101,9 +103,14 @@ final class OnlineMusicSearch {
         });
     }
 
-    void showCover(Song song, ImageView image, Runnable changed) {
-        if (song.cover != null) image.setImageBitmap(song.cover);
-        if (song.requested || song.artwork == null || worker.isShutdown()) return;
+    void showCover(Song song, ImageView image) {
+        if (song.cover != null) {
+            image.setImageBitmap(song.cover);
+            return;
+        }
+        if (song.artwork == null || worker.isShutdown()) return;
+        song.target = new WeakReference<>(image);
+        if (song.requested) return;
         song.requested = true;
         int token = generation;
         worker.execute(() -> {
@@ -118,12 +125,18 @@ final class OnlineMusicSearch {
                 AndroidUtilities.runOnUIThread(() -> {
                     if (token != generation || bitmap == null) return;
                     song.cover = bitmap;
-                    changed.run();
+                    ImageView target = song.target.get();
+                    if (target != null && target.getTag() == song) target.setImageBitmap(bitmap);
                 });
             } catch (IOException ignored) {
                 // Keep the local music icon if artwork is unavailable.
             }
         });
+    }
+
+    static byte[] readPreview(String url) throws IOException {
+        if (MusicLinks.validate(url, MusicLinks.Purpose.PREVIEW) == null) throw new IOException();
+        return read(url, 3 * 1024 * 1024);
     }
 
     private static byte[] read(String url, int limit) throws IOException {

@@ -5,18 +5,18 @@ import java.util.EnumSet;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/** "Select all settings" deliberately excludes saved styles. Each slot needs an explicit choice. */
+/** "Select all settings" deliberately excludes saved styles and local identity masking. */
 public final class ModResetSelection {
     static final String SLOT = "fork_ui_user_slot_";
     static final String NAME = "fork_ui_slot_name_";
     public static final int SLOT_COUNT = 3;
 
     public final EnumSet<ModResetGroup> groups = EnumSet.noneOf(ModResetGroup.class);
-    public boolean dock;
+    public boolean dock, masking;
     private final BitSet slots = new BitSet(SLOT_COUNT);
 
     public boolean isEmpty() {
-        return groups.isEmpty() && !dock && slots.isEmpty();
+        return groups.isEmpty() && !dock && !masking && slots.isEmpty();
     }
 
     public boolean allSettings(EnumSet<ModResetGroup> available, boolean hasDock) {

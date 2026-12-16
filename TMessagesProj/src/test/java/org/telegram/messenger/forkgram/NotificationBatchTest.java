@@ -37,6 +37,19 @@ public class NotificationBatchTest {
     }
 
     @Test
+    public void silentUpdatesDoNotConsumeAnotherChatsPendingDeadline() {
+        NotificationBatch batch = new NotificationBatch();
+        assertFalse(batch.pending());
+        assertEquals(350, batch.schedule(100, false, true));
+        assertTrue(batch.pending());
+        assertEquals(-1, batch.schedule(250, true, true));
+        assertTrue(batch.pending());
+        assertTrue(batch.clear());
+        assertFalse(batch.pending());
+        assertEquals(3000, batch.schedule(260, true, true));
+    }
+
+    @Test
     public void cancellationAndAccountsAreIndependent() {
         NotificationBatch a = new NotificationBatch(), b = new NotificationBatch();
         assertEquals(1000, a.schedule(0, false, false));

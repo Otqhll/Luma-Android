@@ -613,7 +613,7 @@ public class NotificationsController extends BaseController implements Notificat
                         }
 
                         sparseArray.remove(mid);
-                        delayedPushMessages.remove(messageObject);
+                        removeDelayedMessage(messageObject);
                         pushMessages.remove(messageObject);
                         if (isPersonalMessage(messageObject)) {
                             personalCount--;
@@ -634,12 +634,7 @@ public class NotificationsController extends BaseController implements Notificat
                 });
             }
             if (old_unread_count != total_unread_count) {
-                if (!notifyCheck) {
-                    clearDelayedNotifications();
-                    showOrUpdateNotification(notifyCheck);
-                } else {
-                    scheduleNotificationDelay(lastOnlineFromOtherDevice > getConnectionsManager().getCurrentTime());
-                }
+                updateNotificationForCountChange();
                 int pushDialogsCount = pushDialogs.size();
                 AndroidUtilities.runOnUIThread(() -> {
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.notificationsCountUpdated, currentAccount);
@@ -679,7 +674,7 @@ public class NotificationsController extends BaseController implements Notificat
                                 pushMessagesDict.remove(dialogId);
                             }
                         }
-                        delayedPushMessages.remove(messageObject);
+                        removeDelayedMessage(messageObject);
                         pushMessages.remove(messageObject);
                         c--;
                         if (isPersonalMessage(messageObject)) {
@@ -711,7 +706,7 @@ public class NotificationsController extends BaseController implements Notificat
                     pushDialogsOverrideMention.remove(dialogId);
                 }
             }
-            if (popupArrayRemove.isEmpty()) {
+            if (!popupArrayRemove.isEmpty()) {
                 AndroidUtilities.runOnUIThread(() -> {
                     for (int a = 0, size = popupArrayRemove.size(); a < size; a++) {
                         popupMessages.remove(popupArrayRemove.get(a));
@@ -720,12 +715,7 @@ public class NotificationsController extends BaseController implements Notificat
                 });
             }
             if (old_unread_count != total_unread_count) {
-                if (!notifyCheck) {
-                    clearDelayedNotifications();
-                    showOrUpdateNotification(notifyCheck);
-                } else {
-                    scheduleNotificationDelay(lastOnlineFromOtherDevice > getConnectionsManager().getCurrentTime());
-                }
+                updateNotificationForCountChange();
                 int pushDialogsCount = pushDialogs.size();
                 AndroidUtilities.runOnUIThread(() -> {
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.notificationsCountUpdated, currentAccount);
@@ -911,7 +901,7 @@ public class NotificationsController extends BaseController implements Notificat
                                     pushMessagesDict.remove(did);
                                 }
                             }
-                            delayedPushMessages.remove(messageObject);
+                            removeDelayedMessage(messageObject);
                             pushMessages.remove(a);
                             a--;
                         }
@@ -958,7 +948,7 @@ public class NotificationsController extends BaseController implements Notificat
                                 }
                             }
                             pushMessages.remove(a);
-                            delayedPushMessages.remove(messageObject);
+                            removeDelayedMessage(messageObject);
                             popupArrayRemove.add(messageObject);
                             a--;
                         }
@@ -1501,7 +1491,7 @@ public class NotificationsController extends BaseController implements Notificat
                             }
                             pushMessages.remove(a);
                             a--;
-                            delayedPushMessages.remove(messageObject);
+                            removeDelayedMessage(messageObject);
                             long did;
                             if (messageObject.messageOwner.peer_id.channel_id != 0) {
                                 did = -messageObject.messageOwner.peer_id.channel_id;
@@ -1538,12 +1528,7 @@ public class NotificationsController extends BaseController implements Notificat
                 });
             }
             if (old_unread_count != total_unread_count) {
-                if (!notifyCheck) {
-                    clearDelayedNotifications();
-                    showOrUpdateNotification(notifyCheck);
-                } else {
-                    scheduleNotificationDelay(lastOnlineFromOtherDevice > getConnectionsManager().getCurrentTime());
-                }
+                updateNotificationForCountChange();
                 int pushDialogsCount = pushDialogs.size();
                 AndroidUtilities.runOnUIThread(() -> {
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.notificationsCountUpdated, currentAccount);
@@ -3432,6 +3417,22 @@ public class NotificationsController extends BaseController implements Notificat
             });
         } catch (Exception e) {
             FileLog.e(e);
+        }
+    }
+
+    private void removeDelayedMessage(MessageObject message) {
+        if (delayedPushMessages.remove(message) && delayedPushMessages.isEmpty()) {
+            clearDelayedNotifications();
+        }
+    }
+
+    private void updateNotificationForCountChange() {
+        if (notifyCheck) {
+            scheduleNotificationDelay(lastOnlineFromOtherDevice > getConnectionsManager().getCurrentTime());
+        } else {
+            // A read or deletion can affect just one of several chats in this batch.
+            if (!notificationBatch.pending()) clearDelayedNotifications();
+            showOrUpdateNotification(false);
         }
     }
 

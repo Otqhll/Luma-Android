@@ -12,6 +12,11 @@ public final class NotificationBatch {
         return delay;
     }
 
+    /** A silent count update in another chat must not consume a pending alert. */
+    public boolean pending() {
+        return dueAt >= 0;
+    }
+
     /** Return whether there is a scheduled alert or wake lock to clean up. */
     public boolean clear() {
         if (dueAt < 0) return false;
