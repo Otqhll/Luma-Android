@@ -6,7 +6,6 @@ package org.telegram.ui;
 import android.graphics.Bitmap;
 import android.net.Uri;
 
-import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.Utilities;
@@ -116,7 +115,7 @@ public class NewsAds {
 
         /** Asks for more ads, unless some wait, a request runs or the server had none this session. */
         public void load(int classGuid, Runnable onLoaded) {
-            if (loading || exhausted || !pending.isEmpty() || getDesign() == DESIGN_OFF) return;
+            if (loading || exhausted || !pending.isEmpty()) return;
             loading = true;
             TL_feed.TL_feed_getSponsoredMessages req = new TL_feed.TL_feed_getSponsoredMessages();
             req.for_you = forYou;
@@ -124,7 +123,6 @@ public class NewsAds {
             requestId = connections.sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, error) -> {
                 requestId = -1;
                 loading = false;
-                if (getDesign() == DESIGN_OFF) return;
                 if (!(res instanceof TLRPC.TL_messages_sponsoredMessages) || res.messages.isEmpty()) {
                     // No ads (or an error): nothing more this session.
                     exhausted = true;
@@ -178,7 +176,7 @@ public class NewsAds {
 
     public static int getDesign() {
         // The feed's ads wear Post only; Card and Banner stay in the code, out of the menu.
-        return PersonalOption.HIDE_SPONSORED.enabled() ? DESIGN_OFF : DESIGN_POST;
+        return DESIGN_POST;
     }
 
     public static void setDesign(int design) {

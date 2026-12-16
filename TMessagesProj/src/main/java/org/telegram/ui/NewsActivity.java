@@ -1202,20 +1202,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         list.invalidate();
     }
 
-    private void removeHiddenAds() {
-        if (NewsAds.getDesign() != NewsAds.DESIGN_OFF) return;
-        for (int page = 0; page < adQueues.length; page++) {
-            NewsAds.Queue queue = adQueues[page];
-            if (queue == null) continue;
-            queue.pending.clear();
-            if (queue.placed.isEmpty()) continue;
-            queue.clearPlacements();
-            if (feeds[page].list != null) feeds[page].list.adapter.update(false);
-        }
-    }
-
     @Override public void onParentTabAppear() {
-        removeHiddenAds();
         checkFontSize();
         // [NEWS-FIRST] News and Chats are swiped between: the feed stays exactly where it was (no cascade of its rows, no
         // interests block coming back) unless it loads something new.
@@ -1227,7 +1214,6 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     @Override public void onResume() {
         super.onResume();
         if (parentLayout == null || !parentLayout.isInPreviewMode()) hidePreviewBlur();
-        removeHiddenAds();
         checkFontSize();
         if (wasSelected && pager != null) {
             maybeRefreshOnOpen(pager.getCurrentPosition());
@@ -2591,10 +2577,9 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
     /** An ad at least half on screen is viewed, once. */
     private void markAdsViewed(int page) {
-        NewsAds.Queue queue = adQueues[page];
-        if (queue == null || queue.placed.isEmpty() || NewsAds.getDesign() == NewsAds.DESIGN_OFF) return;
+        NewsAds.Queue queue = adQueue(page);
         UniversalRecyclerView list = feeds[page].list;
-        if (list == null) return;
+        if (queue == null || list == null) return;
         int top = list.getPaddingTop(), bottom = list.getHeight() - list.getPaddingBottom();
         for (int i = 0; i < list.getChildCount(); i++) {
             View child = list.getChildAt(i);

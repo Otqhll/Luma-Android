@@ -5323,20 +5323,18 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     int onlineStyle = CustomUiConfig.isCustomMode()
                             ? CustomUiConfig.getOnlineDotStyle()
                             : CustomUiConfig.ONLINE_DOT_NATIVE;
-                    if (onlineStyle != CustomUiConfig.ONLINE_DOT_HIDDEN) {
-                        int effOnlineCol = onlineStyle == CustomUiConfig.ONLINE_DOT_ACCENT
-                                ? CustomUiConfig.getEffectiveAccent(colorOnline)
-                                : colorOnline;
-                        if (onlineStyle == CustomUiConfig.ONLINE_DOT_GLOW
-                                || onlineStyle == CustomUiConfig.ONLINE_DOT_ACCENT) {
-                            Theme.dialogs_onlineCirclePaint.setColor(ColorUtils.setAlphaComponent(effOnlineCol, 78));
-                            canvas.drawCircle(left, top, dp(9.5f) * onlineProgress, Theme.dialogs_onlineCirclePaint);
-                        }
-                        Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
-                        canvas.drawCircle(left, top, dp(7) * onlineProgress, Theme.dialogs_onlineCirclePaint);
-                        Theme.dialogs_onlineCirclePaint.setColor(effOnlineCol);
-                        canvas.drawCircle(left, top, dp(5) * onlineProgress, Theme.dialogs_onlineCirclePaint);
+                    int effOnlineCol = onlineStyle == CustomUiConfig.ONLINE_DOT_ACCENT
+                            ? CustomUiConfig.getEffectiveAccent(colorOnline)
+                            : colorOnline;
+                    if (onlineStyle == CustomUiConfig.ONLINE_DOT_GLOW
+                            || onlineStyle == CustomUiConfig.ONLINE_DOT_ACCENT) {
+                        Theme.dialogs_onlineCirclePaint.setColor(ColorUtils.setAlphaComponent(effOnlineCol, 78));
+                        canvas.drawCircle(left, top, dp(9.5f) * onlineProgress, Theme.dialogs_onlineCirclePaint);
                     }
+                    Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
+                    canvas.drawCircle(left, top, dp(7) * onlineProgress, Theme.dialogs_onlineCirclePaint);
+                    Theme.dialogs_onlineCirclePaint.setColor(effOnlineCol);
+                    canvas.drawCircle(left, top, dp(5) * onlineProgress, Theme.dialogs_onlineCirclePaint);
                     if (isOnline) {
                         if (onlineProgress < 1.0f) {
                             onlineProgress += 16f / 150.0f;

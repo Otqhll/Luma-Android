@@ -676,6 +676,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int noteRow;
     private int locationRow;
     private int userInfoRow;
+    private int tryOnRow = -1;
+    private TryOnLook tryOnLook;
     private int channelInfoRow;
     private int usernameRow;
     private int notificationsDividerRow;
@@ -11563,6 +11565,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         phoneRow = -1;
         noteRow = -1;
         userInfoRow = -1;
+        tryOnRow = -1;
+        tryOnLook = null;
         locationRow = -1;
         channelInfoRow = -1;
         usernameRow = -1;
@@ -11751,6 +11755,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         channelRow = rowCount++;
                         channelDividerRow = rowCount++;
                     }
+                }
+                if (!isBot && user != null && !user.deleted && userInfo != null && userInfo.id == userId
+                        && !org.telegram.messenger.forkgram.ModPrivacy.hideSensitiveData()) {
+                    tryOnLook = TryOnLook.parse(userInfo.about);
+                    if (tryOnLook != null) tryOnRow = rowCount++;
                 }
                 infoStartRow = rowCount;
                 if (!isBot && (hasPhone || !hasInfo)) {
@@ -13982,8 +13991,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 VIEW_TYPE_TEXT_DETAIL_MULTILINE_2 = 30,
                 VIEW_TYPE_EMPTY2 = 31,
                 VIEW_TYPE_TEXT2 = 32,
-                VIEW_TYPE_LINKED_COMMUNITY = 33
-                        ;
+                VIEW_TYPE_LINKED_COMMUNITY = 33,
+                VIEW_TYPE_TRY_ON = 34;
 
         private Context mContext;
 
@@ -13995,6 +14004,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
             View view;
             switch (viewType) {
+                case VIEW_TYPE_TRY_ON:
+                    view = new TryOnCard(mContext);
+                    break;
                 case VIEW_TYPE_HEADER: {
                     view = new HeaderCell(mContext, 18, resourcesProvider);
                     break;
@@ -14292,6 +14304,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         @Override
         public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
             switch (holder.getItemViewType()) {
+                case VIEW_TYPE_TRY_ON:
+                    ((TryOnCard) holder.itemView).bind(currentAccount, getMessagesController().getUser(userId), userInfo, tryOnLook);
+                    break;
                 case VIEW_TYPE_HEADER:
                     HeaderCell headerCell = (HeaderCell) holder.itemView;
                     if (position == infoHeaderRow) {
@@ -15197,7 +15212,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
             }
             int type = holder.getItemViewType();
-            return type != VIEW_TYPE_HEADER && type != VIEW_TYPE_DIVIDER && type != VIEW_TYPE_SHADOW &&
+            return type != VIEW_TYPE_TRY_ON && type != VIEW_TYPE_HEADER && type != VIEW_TYPE_DIVIDER && type != VIEW_TYPE_SHADOW &&
                     type != VIEW_TYPE_EMPTY && type != VIEW_TYPE_EMPTY2 && type != VIEW_TYPE_HEADER_EMPTY && type != VIEW_TYPE_BOTTOM_PADDING && type != VIEW_TYPE_SHARED_MEDIA &&
                     type != 9 && type != 10 && type != VIEW_TYPE_BOT_APP && type != VIEW_TYPE_TEXT2; // These are legacy ones, left for compatibility
         }
@@ -15209,6 +15224,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         public int getItemViewType(int position) {
+            if (position == tryOnRow && tryOnRow >= 0) return VIEW_TYPE_TRY_ON;
             if (position == infoHeaderRow || position == membersHeaderRow || position == settingsSectionRow2 ||
                     position == numberSectionRow || position == helpHeaderRow || position == debugHeaderRow || position == botPermissionsHeader) {
                 return VIEW_TYPE_HEADER;
@@ -16528,7 +16544,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         public boolean areContentsTheSame(int oldItemPosition, int newItemPosition) {
-            return areItemsTheSame(oldItemPosition, newItemPosition);
+            return newItemPosition != tryOnRow && areItemsTheSame(oldItemPosition, newItemPosition);
         }
 
         public void fillPositions(SparseIntArray sparseIntArray) {
@@ -16583,6 +16599,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             put(++pointer, phoneRow, sparseIntArray);
             put(++pointer, noteRow, sparseIntArray);
             put(++pointer, locationRow, sparseIntArray);
+            put(++pointer, tryOnRow, sparseIntArray);
             put(++pointer, userInfoRow, sparseIntArray);
             put(++pointer, channelInfoRow, sparseIntArray);
             put(++pointer, usernameRow, sparseIntArray);

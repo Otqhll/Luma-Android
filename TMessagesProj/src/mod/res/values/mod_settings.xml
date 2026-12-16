@@ -15,7 +15,6 @@
     <string name="ModTryGift">Try on gift, name and tag</string>
     <string name="ModTryTag">Try on a name and gift</string>
     <string name="ModTryTagHint">Tag or @name</string>
-    <string name="ModTryLocal">Tap the name to edit it. Your name and tag stay on this screen. Only the requested NFT ID is sent to Telegram for lookup.</string>
     <string name="ModProfilesCards">Cards</string>
     <string name="ModProfilesList">List</string>
     <string name="ModShortcutWallpapers">Wallpapers</string>
@@ -31,8 +30,6 @@
     <string name="ModHideDock">Hide bottom bar for this account</string>
     <string name="ModFastNotifications">Faster notifications</string>
     <string name="ModFastNotificationsHint">Group new messages for 0.35 seconds instead of one second. The delay for other active devices stays at 3 seconds.</string>
-    <string name="ModHideSponsored">Hide sponsored content</string>
-    <string name="ModHideSponsoredHint">Applies to channels, bots, search, news and videos when you reopen them.</string>
     <string name="ModResetSelectSettings">Select all settings</string>
     <string name="ModResetSlot">Delete saved style %1$d</string>
     <string name="ModGiftEffectHint">Tap a gift for a burst of light, orbiting rings and stars. Tap again to close.</string>
@@ -47,10 +44,25 @@
     <string name="ModChannelWallpaperHint">Use your home wallpaper behind channel posts on this device.</string>
     <string name="ModLocalLogin">Sign-in failed</string>
     <string name="ModLocalLoginRejected">Sign-in is unavailable. Install a build with a matching APP_ID and APP_HASH.</string>
-    <string name="ModGhost">Ghost mode</string>
-    <string name="ModGhostHint">On this device for all accounts. Hides typing and stops online updates and automatic chat reads outside secret chats. Replies, media and other devices can still reveal activity.</string>
     <string name="ModReviewBots">Remove bot chats</string>
     <string name="ModReviewBotsHint">Deleted bots appear first. Choose a chat manually. Telegram does not report whether a bot responds.</string>
     <string name="ModDeletedBot">Deleted bot</string>
     <string name="ModBotDeleteConfirm">This removes the chat and its history from your account on all devices. The bot will stay unblocked.</string>
+    <string name="ModApiNotice">Luma is an unofficial client that uses the Telegram API.</string>
+    <string name="ModTryLocal">Only you see the preview until you publish it. NFT lookup sends its name and number to Telegram.</string>
+    <string name="ModLookTitle">Luma  ✦  Try-on</string>
+    <string name="ModLookNoGift">No gift</string>
+    <string name="ModLookInventory">Inventory preview</string>
+    <string name="ModLookPublish">Add try-on to bio</string>
+    <string name="ModLookRemove">Remove try-on from bio</string>
+    <string name="ModLookPrivate">Sharing is unavailable while personal details are hidden.</string>
+    <string name="ModLookInvalid">Choose a gift or enter a name or tag. Use letters, numbers and underscores in tags.</string>
+    <string name="ModLookFailed">Could not update your bio. Check your connection and try again.</string>
+    <string name="ModLookLong">The preview does not fit in your bio. Shorten the name or tag. Your current bio is unchanged.</string>
+    <string name="ModLookUnchanged">No changes to save.</string>
+    <string name="ModLookReview">Change your bio?</string>
+    <string name="ModLookNotice">Anyone who can see your bio will see the text below in any client. Luma also shows a preview from the marker. Gift and username ownership stays unchanged.</string>
+    <string name="ModLookChanged">Your bio changed. Review it again before saving.</string>
+    <string name="ModLookEmpty">Your bio will be empty.</string>
+    <string name="ModLookSaved">Bio updated.</string>
 </resources>

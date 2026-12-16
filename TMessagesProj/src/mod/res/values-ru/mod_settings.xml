@@ -15,7 +15,6 @@
     <string name="ModTryGift">Примерить подарок, имя и тег</string>
     <string name="ModTryTag">Примерить имя и подарок</string>
     <string name="ModTryTagHint">Тег или @имя</string>
-    <string name="ModTryLocal">Нажмите на имя, чтобы изменить его. Имя и тег остаются в этом окне. Для поиска NFT в Telegram отправляется только номер и название подарка.</string>
     <string name="ModProfilesCards">Карточки</string>
     <string name="ModProfilesList">Список</string>
     <string name="ModShortcutWallpapers">Обои</string>
@@ -31,8 +30,6 @@
     <string name="ModHideDock">Скрыть панель в этом аккаунте</string>
     <string name="ModFastNotifications">Ускоренные уведомления</string>
     <string name="ModFastNotificationsHint">Сообщения объединяются за 0,35 секунды вместо одной. При активности на другом устройстве задержка остаётся 3 секунды.</string>
-    <string name="ModHideSponsored">Скрывать рекламу Telegram</string>
-    <string name="ModHideSponsoredHint">В каналах, ботах, поиске, новостях и видео. Откройте экран заново, чтобы применить.</string>
     <string name="ModResetSelectSettings">Выбрать все настройки</string>
     <string name="ModResetSlot">Удалить стиль из слота %1$d</string>
     <string name="ModGiftEffectHint">Нажмите на подарок, чтобы увидеть вспышку, кольца и звёзды. Коснитесь экрана, чтобы закрыть.</string>
@@ -47,10 +44,25 @@
     <string name="ModChannelWallpaperHint">Показывать фон главного экрана за публикациями каналов на этом устройстве.</string>
     <string name="ModLocalLogin">Не удалось войти</string>
     <string name="ModLocalLoginRejected">Параметры приложения не подходят для входа. Установите сборку с корректной парой APP_ID и APP_HASH.</string>
-    <string name="ModGhost">Режим призрака</string>
-    <string name="ModGhostHint">Для всех аккаунтов на устройстве. Скрывает набор текста, отключает обновления «в сети» и автопрочтение обычных чатов. Ответы, медиа и другие устройства могут выдать активность.</string>
     <string name="ModReviewBots">Удалить чаты с ботами</string>
     <string name="ModReviewBotsHint">Удалённые боты показаны первыми. Выберите чат вручную. Telegram не сообщает, работает ли бот.</string>
     <string name="ModDeletedBot">Удалённый бот</string>
     <string name="ModBotDeleteConfirm">Чат и его история будут удалены из вашего аккаунта на всех устройствах. Бот не будет заблокирован.</string>
+    <string name="ModApiNotice">Luma — неофициальный клиент, который использует Telegram API.</string>
+    <string name="ModTryLocal">До публикации макет виден только вам. Для поиска NFT Telegram получает его название и номер.</string>
+    <string name="ModLookTitle">Luma  ✦  Примерка</string>
+    <string name="ModLookNoGift">Без подарка</string>
+    <string name="ModLookInventory">Макет инвентаря</string>
+    <string name="ModLookPublish">Добавить примерку в «О себе»</string>
+    <string name="ModLookRemove">Убрать примерку из «О себе»</string>
+    <string name="ModLookPrivate">Публикация недоступна, пока включено скрытие данных.</string>
+    <string name="ModLookInvalid">Выберите подарок или введите имя либо тег. В теге допустимы буквы, цифры и знак подчёркивания.</string>
+    <string name="ModLookFailed">Не удалось обновить «О себе». Проверьте подключение и повторите попытку.</string>
+    <string name="ModLookLong">В «О себе» не хватает места. Сократите имя или тег. Текущий текст сохранён.</string>
+    <string name="ModLookUnchanged">Изменений нет.</string>
+    <string name="ModLookReview">Изменить «О себе»?</string>
+    <string name="ModLookNotice">Все, кому видно «О себе», увидят текст ниже в любом клиенте. Luma покажет макет по метке. Права на подарки и имена не меняются.</string>
+    <string name="ModLookChanged">Текст «О себе» изменился. Откройте предпросмотр заново.</string>
+    <string name="ModLookEmpty">Поле «О себе» станет пустым.</string>
+    <string name="ModLookSaved">Поле «О себе» обновлено.</string>
 </resources>

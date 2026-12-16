@@ -15,7 +15,7 @@ from sign_apk import identity, sign
 
 class PersonalBuildTest(unittest.TestCase):
     def test_bad_input_rejected(self):
-        for identifier in ["", "0", "2147483648", "-123", "23\n"]:
+        for identifier in ["", "0", "4", "2147483648", "-123", "23\n"]:
             with self.assertRaises(ValueError):
                 client_source(identifier, "a" * 32)
 

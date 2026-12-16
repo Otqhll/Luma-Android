@@ -33,7 +33,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import org.aspectj.lang.annotation.AdviceName;
-import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BuildVars;
@@ -181,7 +180,6 @@ public static VideoAds make(
         this.bulletinFactory = bulletinFactory;
         this.lastTime = System.currentTimeMillis();
         this.first = true;
-        if (PersonalOption.HIDE_SPONSORED.enabled()) return;
         if (cache.loaded) {
             start_delay = cache.startDelay;
             between_delay = cache.betweenDelay;
@@ -210,8 +208,6 @@ public static VideoAds make(
         req.msg_id = msg_id;
         requestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
             if (!loading) return;
-            loading = false;
-            if (PersonalOption.HIDE_SPONSORED.enabled()) return;
 
             if (res instanceof TLRPC.TL_messages_sponsoredMessages) {
                 final TLRPC.TL_messages_sponsoredMessages r = (TLRPC.TL_messages_sponsoredMessages) res;
@@ -230,6 +226,7 @@ public static VideoAds make(
             cache.loadTime = System.currentTimeMillis();
             cache.loaded = true;
             loaded = true;
+            loading = false;
 
             schedule();
         }));
@@ -268,7 +265,7 @@ public static VideoAds make(
     private float currentMenuTranslationY;
 
     private void show() {
-        if (ads.isEmpty() || PersonalOption.HIDE_SPONSORED.enabled()) return;
+        if (ads.isEmpty()) return;
         final TLRPC.TL_sponsoredMessage ad = ads.get(0);
         final long showTime = System.currentTimeMillis() - currentBulletinPassedTime;
         bulletinShowTime = showTime;

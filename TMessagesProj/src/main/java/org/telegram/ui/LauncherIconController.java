@@ -5,12 +5,16 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.R;
 
 public class LauncherIconController {
     public static void tryFixLauncherIconIfNeeded() {
         for (LauncherIcon icon : LauncherIcon.values()) {
             if (isEnabled(icon)) {
+                if (BuildConfig.PERSONAL_BUILD && icon != LauncherIcon.DEFAULT) {
+                    setIcon(LauncherIcon.DEFAULT);
+                }
                 return;
             }
         }
@@ -25,6 +29,7 @@ public class LauncherIconController {
     }
 
     public static void setIcon(LauncherIcon icon) {
+        if (BuildConfig.PERSONAL_BUILD && icon != LauncherIcon.DEFAULT) return;
         Context ctx = ApplicationLoader.applicationContext;
         PackageManager pm = ctx.getPackageManager();
         for (LauncherIcon i : LauncherIcon.values()) {

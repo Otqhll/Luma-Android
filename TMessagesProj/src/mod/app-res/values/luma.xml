@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Override the library splash only for the personal application variant. -->
+    <item type="drawable" name="tg_splash_320">@mipmap/mod_launcher</item>
+</resources>

@@ -13,6 +13,7 @@ android {
     if (project.plugins.hasPlugin('com.android.application')) {
         defaultConfig.applicationId = 'org.telegram.messenger.personalmod'
         sourceSets.maybeCreate('afatRelease').manifest.srcFile rootProject.file('TMessagesProj/src/mod/AndroidManifest.xml')
+        sourceSets.getByName('afatRelease').res.srcDir rootProject.file('TMessagesProj/src/mod/app-res')
         productFlavors.getByName('afat').ndk.abiFilters.clear()
         buildTypes.getByName('release').signingConfig = null
     }

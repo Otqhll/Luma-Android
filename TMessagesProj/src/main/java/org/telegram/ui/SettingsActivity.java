@@ -64,6 +64,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.AuthTokensHelper;
 import org.telegram.messenger.BirthdayController;
 import org.telegram.messenger.BuildVars;
@@ -1063,6 +1064,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                         abi = "universal " + Build.CPU_ABI + " " + Build.CPU_ABI2;
                     }
                     break;
+            }
+            if (BuildConfig.PERSONAL_BUILD) {
+                return "Luma v" + pInfo.versionName + " (" + code + ")\n" + getString(R.string.ModApiNotice);
             }
             return formatString(R.string.TelegramVersion, String.format(Locale.US, "v%s (%d)\n%s", pInfo.versionName, code, abi));
         } catch (Exception e) {

@@ -167,12 +167,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         row(important, R.drawable.msg_gift_premium, R.string.ModTryTitle, null,
                 () -> GiftTryOnDialog.show(getParentActivity(), currentAccount, null, getResourceProvider()))
                 .setDetail(getString(R.string.ModGiftMenuHint));
-        option(important, PersonalOption.GHOST, R.drawable.msg_secret, R.string.ModGhost)
-                .setDetail(getString(R.string.ModGhostHint));
         option(important, PersonalOption.GIFT_ANIMATIONS, R.drawable.msg_customize, R.string.ModGiftAnimations)
                 .setDetail(getString(R.string.ModGiftEffectHint));
-        option(important, PersonalOption.HIDE_SPONSORED, R.drawable.msg_block2, R.string.ModHideSponsored)
-                .setDetail(getString(R.string.ModHideSponsoredHint));
 
         LinearLayout alerts = section(pages[0], R.string.Notifications);
         option(alerts, PersonalOption.FAST_NOTIFICATIONS, R.drawable.msg_notifications, R.string.ModFastNotifications)

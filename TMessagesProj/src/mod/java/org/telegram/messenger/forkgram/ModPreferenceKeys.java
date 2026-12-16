@@ -4,9 +4,7 @@ package org.telegram.messenger.forkgram;
 final class ModPreferenceKeys {
     private ModPreferenceKeys() {}
 
-    static final String P_GHOST = "luma_ghost";
     static final String P_MODE = "fork_ui_mode";
-    static final String P_HIDE_SPONSORED = "personal_hide_sponsored";
     static final String P_FAST_NOTIFICATIONS = "personal_fast_notifications";
     static final String P_CHANNEL_WALLPAPER = "personal_channel_wallpaper";
     static final String P_GIFT_ANIMATIONS = "personal_gift_reveal";

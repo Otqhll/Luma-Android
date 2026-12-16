@@ -105,6 +105,7 @@ import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.BirthdayController;
 import org.telegram.messenger.BotWebViewVibrationEffect;
 import org.telegram.messenger.BuildVars;
@@ -2941,6 +2942,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         String custom = MainScreenBackground.getCustomClientTitleRaw();
         if (!TextUtils.isEmpty(custom)) {
             actionBar.setTitle(custom, statusDrawable);
+        } else if (BuildConfig.PERSONAL_BUILD) {
+            actionBar.setTitle(MainScreenBackground.getClientTitle(), statusDrawable);
         } else if (logoDrawable != null) {
             SpannableStringBuilder title = new SpannableStringBuilder(getString(R.string.AppName));
             title.setSpan(new ImageSpan(logoDrawable), 0, title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);

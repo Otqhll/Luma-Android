@@ -222,7 +222,6 @@ public class CustomUiConfig {
     public static final int ONLINE_DOT_NATIVE = 0;
     public static final int ONLINE_DOT_GLOW = 1;
     public static final int ONLINE_DOT_ACCENT = 2;
-    public static final int ONLINE_DOT_HIDDEN = 3;
 
     public static final int USER_SLOT_COUNT = ModResetSelection.SLOT_COUNT;
 
@@ -463,7 +462,7 @@ public class CustomUiConfig {
             bubbleShadowGlow = p.getBoolean(P_BUBBLE_SHADOW_GLOW, false);
             wpParallaxInvert = p.getBoolean(P_WP_PARALLAX_INVERT, false);
             settingsIconStyle = clamp(p.getInt(P_SETTINGS_ICON_STYLE, SETTINGS_ICON_SQUIRCLE), SETTINGS_ICON_NATIVE, SETTINGS_ICON_SOFT_TINT);
-            onlineDotStyle = clamp(p.getInt(P_ONLINE_DOT_STYLE, ONLINE_DOT_GLOW), ONLINE_DOT_NATIVE, ONLINE_DOT_HIDDEN);
+            onlineDotStyle = clamp(p.getInt(P_ONLINE_DOT_STYLE, ONLINE_DOT_GLOW), ONLINE_DOT_NATIVE, ONLINE_DOT_ACCENT);
             glassPrismRim = p.getBoolean(P_GLASS_PRISM_RIM, true);
 
             initialized = true;
@@ -2008,7 +2007,7 @@ public class CustomUiConfig {
 
     public static void setOnlineDotStyle(int style) {
         ensureInit();
-        onlineDotStyle = clamp(style, ONLINE_DOT_NATIVE, ONLINE_DOT_HIDDEN);
+        onlineDotStyle = clamp(style, ONLINE_DOT_NATIVE, ONLINE_DOT_ACCENT);
         SharedPreferences.Editor ed = prefs().edit().putInt(P_ONLINE_DOT_STYLE, onlineDotStyle);
         markManualPreset(ed);
         ed.apply();
@@ -2691,7 +2690,7 @@ public class CustomUiConfig {
             bubbleShadowGlow = j.optBoolean("bubGlow", bubbleShadowGlow);
             wpParallaxInvert = j.optBoolean("wpInvert", wpParallaxInvert);
             settingsIconStyle = clamp(j.optInt("setIconStyle", settingsIconStyle), SETTINGS_ICON_NATIVE, SETTINGS_ICON_SOFT_TINT);
-            onlineDotStyle = clamp(j.optInt("onlineDot", onlineDotStyle), ONLINE_DOT_NATIVE, ONLINE_DOT_HIDDEN);
+            onlineDotStyle = clamp(j.optInt("onlineDot", onlineDotStyle), ONLINE_DOT_NATIVE, ONLINE_DOT_ACCENT);
             glassPrismRim = j.optBoolean("prismRim", glassPrismRim);
 
             persistAll();

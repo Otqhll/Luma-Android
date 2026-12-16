@@ -9,7 +9,7 @@ import sys
 
 
 def client_source(identifier, api_hash):
-    if not re.fullmatch(r"[1-9][0-9]{0,9}", identifier) or int(identifier) > 2147483647:
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", identifier) or int(identifier) > 2147483647 or identifier == "4":
         raise ValueError("APP_ID is missing or invalid")
     if not re.fullmatch(r"[a-fA-F0-9]{32}", api_hash):
         raise ValueError("APP_HASH is missing or invalid")

@@ -1,7 +1,18 @@
-## Telegram messenger for Android
+# Luma for Android
 
-[Telegram](https://telegram.org) is a messaging app with a focus on speed and security. It’s superfast, simple and free.
-This repo contains the official source code for [Telegram App for Android](https://play.google.com/store/apps/details?id=org.telegram.messenger).
+Luma is an unofficial Android client that uses the [Telegram API](https://core.telegram.org/api).
+It is an independent fork of [Telegram for Android](https://github.com/DrKLO/Telegram), distributed under the [GNU GPL](LICENSE).
+Luma supports official sponsored messages. It adds no advertising network or paid subscription of its own.
+
+The optional gift preview uses a human-readable marker in your Telegram bio only after you confirm the exact text. Anyone who can view the bio can read that marker in any client. A preview grants no ownership. Online music searches go to the selected catalog (Audius or Apple) when you submit them.
+
+## Building Luma
+
+Use the `dev` branch, JDK 21, the Android SDK and your own [Telegram application credentials](https://core.telegram.org/api/obtaining_api_id).
+The [ARM64 workflow](.github/workflows/build.yml) uses `APP_ID` and `APP_HASH` for the application and `APK_PASSWORD` for signing and archive protection. Application credentials are recoverable from the APK. Keep signing and archive passwords private.
+Read the [Telegram API Terms](https://core.telegram.org/api/terms) and [security guidelines](https://core.telegram.org/mtproto/security_guidelines) before distribution. Include the Telegram API disclosure and any monetization methods in each store description. Supply the corresponding source for the version you distribute.
+
+## Upstream project notes
 
 ## Creating your Telegram Application
 

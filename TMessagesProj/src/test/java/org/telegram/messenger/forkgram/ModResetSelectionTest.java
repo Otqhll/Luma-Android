@@ -20,7 +20,8 @@ public class ModResetSelectionTest {
         ModResetGroup.remove(selection.groups, removed::add);
         selection.removeSlots(removed::add);
         assertTrue(removed.contains("fork_ui_mode"));
-        assertTrue(removed.contains("personal_hide_sponsored"));
+        assertFalse(removed.contains("personal_hide_sponsored"));
+        assertFalse(removed.contains("luma_ghost"));
         assertTrue(removed.contains("personal_fast_notifications"));
         assertTrue(removed.contains("personal_gift_animations"));
         assertTrue(removed.contains("personal_gift_reveal"));

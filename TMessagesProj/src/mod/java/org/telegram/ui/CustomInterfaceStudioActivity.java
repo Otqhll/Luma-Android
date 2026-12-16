@@ -1424,8 +1424,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         String[] onlineDotStyles = {
                 LocaleController.getString(R.string.CustomStudioHeaderNative),
                 LocaleController.getString(R.string.CustomStudioOnlineGlow),
-                LocaleController.getString(R.string.CustomStudioOnlineAccent),
-                LocaleController.getString(R.string.CustomStudioSecFabHidden)
+                LocaleController.getString(R.string.CustomStudioOnlineAccent)
         };
         avCard.addView(createSubLabel(context, StudioEntry.ONLINE_DOT_STYLE));
         avCard.addView(createChipSelector(context, onlineDotStyles, CustomUiConfig.getOnlineDotStyle(), CustomUiConfig::setOnlineDotStyle));
@@ -2786,19 +2785,17 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
 
                 if (i == 0) {
                     int oStyle = custom ? CustomUiConfig.getOnlineDotStyle() : CustomUiConfig.ONLINE_DOT_NATIVE;
-                    if (oStyle != CustomUiConfig.ONLINE_DOT_HIDDEN) {
-                        int dotCol = oStyle == CustomUiConfig.ONLINE_DOT_ACCENT ? accent : 0xFF22C55E;
-                        float ox = avL + avSz - dp(2);
-                        float oy = avT + avSz - dp(2);
-                        if (oStyle == CustomUiConfig.ONLINE_DOT_GLOW || oStyle == CustomUiConfig.ONLINE_DOT_ACCENT) {
-                            paint.setColor(ColorUtils.setAlphaComponent(dotCol, 85));
-                            canvas.drawCircle(ox, oy, dp(5.2f), paint);
-                        }
-                        paint.setColor(surface);
-                        canvas.drawCircle(ox, oy, dp(3.6f), paint);
-                        paint.setColor(dotCol);
-                        canvas.drawCircle(ox, oy, dp(2.5f), paint);
+                    int dotCol = oStyle == CustomUiConfig.ONLINE_DOT_ACCENT ? accent : 0xFF22C55E;
+                    float ox = avL + avSz - dp(2);
+                    float oy = avT + avSz - dp(2);
+                    if (oStyle == CustomUiConfig.ONLINE_DOT_GLOW || oStyle == CustomUiConfig.ONLINE_DOT_ACCENT) {
+                        paint.setColor(ColorUtils.setAlphaComponent(dotCol, 85));
+                        canvas.drawCircle(ox, oy, dp(5.2f), paint);
                     }
+                    paint.setColor(surface);
+                    canvas.drawCircle(ox, oy, dp(3.6f), paint);
+                    paint.setColor(dotCol);
+                    canvas.drawCircle(ox, oy, dp(2.5f), paint);
                 }
 
                 float textX = avL + avSz + dp(9);

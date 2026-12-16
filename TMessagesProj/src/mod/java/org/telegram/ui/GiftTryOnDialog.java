@@ -5,12 +5,11 @@ import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.text.InputFilter;
 import android.text.InputType;
-import android.text.TextUtils;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -20,22 +19,20 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import androidx.core.graphics.ColorUtils;
-
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tgnet.tl.TL_account;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
-import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.GiftTapAnimation;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Stars.StarGiftSheet;
@@ -43,16 +40,21 @@ import org.telegram.ui.Stars.StarsController;
 import org.telegram.ui.Stars.StarsIntroActivity;
 
 import java.util.HashSet;
+import java.util.function.Consumer;
 
-/** A disposable local profile. The only lookup input is a validated public NFT slug. */
+/** Edits stay local until the user reviews and explicitly confirms a bio change. */
 public final class GiftTryOnDialog implements NotificationCenter.NotificationCenterDelegate {
     private static final int MATCH = LayoutHelper.MATCH_PARENT, WRAP = LayoutHelper.WRAP_CONTENT;
     private final Context context;
     private final int account;
     private final long owner;
     private final Theme.ResourcesProvider resources;
-    private final LinearLayout card, strip;
-    private final BackupImageView status;
+    private final LinearLayout strip;
+    private final TryOnCard card;
+    private final TextView publish, unpublish;
+    private AlertDialog confirmation;
+    private int bioRequest;
+    private boolean saving;
     private final EditText name, tag, link;
     private final TextView caption, lookup;
     private final AlertDialog dialog;
@@ -80,36 +82,25 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
         content.setOrientation(LinearLayout.VERTICAL);
         content.setFocusableInTouchMode(true);
         content.setPadding(dp(18), 0, dp(18), dp(4));
-        card = new LinearLayout(context);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setPadding(dp(10), dp(14), dp(10), dp(12));
+        card = new TryOnCard(context);
+        TLRPC.UserFull info = MessagesController.getInstance(account).getUserFull(owner);
+        card.bind(account, user, info, null);
         content.addView(card, LayoutHelper.createLinear(MATCH, WRAP));
-
-        BackupImageView avatar = new BackupImageView(context);
-        avatar.setRoundRadius(dp(30));
-        ModPrivacy.bindAvatar(avatar, new AvatarDrawable(), account, user);
-        card.addView(avatar, LayoutHelper.createLinear(60, 60));
         LinearLayout identity = new LinearLayout(context);
-        identity.setGravity(Gravity.CENTER);
-        card.addView(identity, LayoutHelper.createLinear(MATCH, 52));
+        content.addView(identity, LayoutHelper.createLinear(MATCH, WRAP));
         name = input(R.string.ModTryName, 64);
-        name.setTextSize(18);
-        name.setTextColor(Color.WHITE);
-        name.setHintTextColor(0xddffffff);
-        name.setShadowLayer(dp(3), 0, dp(1), 0xdd000000);
-        name.setTypeface(AndroidUtilities.bold());
-        name.setBackground(Theme.createRoundRectDrawable(dp(13), 0x39000000));
-        name.setText(ModPrivacy.getProfileName(account, user));
-        name.setSelectAllOnFocus(true);
-        identity.addView(name, LayoutHelper.createLinear(0, 42, 1f));
-        status = new BackupImageView(context);
-        status.getImageReceiver().setCurrentAccount(account);
-        GiftTapAnimation.bind(status);
-        identity.addView(status, LayoutHelper.createLinear(50, 50));
         tag = input(R.string.ModTryTagHint, 32);
-        tag.setMinWidth(dp(140));
-        card.addView(tag, LayoutHelper.createLinear(WRAP, 42));
+        identity.addView(name, LayoutHelper.createLinear(0, 44, 1f, 0, 0, 4, 0));
+        identity.addView(tag, LayoutHelper.createLinear(0, 44, 1f, 4, 0, 0, 0));
+        TextWatcher watcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                card.identity(name.getText().toString().trim(), tag.getText().toString().trim());
+            }
+        };
+        name.addTextChangedListener(watcher);
+        tag.addTextChangedListener(watcher);
         caption = label(R.string.ModChooseGift);
         content.addView(caption, LayoutHelper.createLinear(MATCH, WRAP, 0, 10, 0, 4));
         HorizontalScrollView scroll = new HorizontalScrollView(context);
@@ -119,9 +110,6 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
         content.addView(scroll, LayoutHelper.createLinear(MATCH, 64));
         LinearLayout lookupBar = new LinearLayout(context);
         link = input(R.string.ModGiftLink, 128);
-        link.setBackground(Theme.createRoundRectDrawable(dp(12), Theme.getColor(Theme.key_windowBackgroundGray, resources)));
-        link.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resources));
-        link.setHintTextColor(Theme.getColor(Theme.key_dialogTextGray2, resources));
         lookupBar.addView(link, LayoutHelper.createLinear(0, 46, 1f));
         lookup = label(R.string.ModTry);
         lookup.setTypeface(AndroidUtilities.bold());
@@ -130,6 +118,16 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
         lookupBar.addView(lookup, LayoutHelper.createLinear(WRAP, 46, 10, 0, 0, 0));
         content.addView(lookupBar, LayoutHelper.createLinear(MATCH, WRAP, 0, 8, 0, 0));
         content.addView(label(R.string.ModTryLocal), LayoutHelper.createLinear(MATCH, WRAP, 0, 10, 0, 0));
+        publish = label(R.string.ModLookPublish);
+        publish.setTypeface(AndroidUtilities.bold());
+        publish.setTextColor(Theme.getColor(Theme.key_dialogTextBlue, resources));
+        publish.setOnClickListener(v -> review(false));
+        content.addView(publish, LayoutHelper.createLinear(MATCH, 46));
+        unpublish = label(R.string.ModLookRemove);
+        unpublish.setTextColor(Theme.getColor(Theme.key_dialogTextRed, resources));
+        unpublish.setOnClickListener(v -> review(true));
+        content.addView(unpublish, LayoutHelper.createLinear(MATCH, 44));
+        if (info != null && TryOnLook.parse(info.about) == null) unpublish.setVisibility(View.GONE);
         dialog = new AlertDialog.Builder(context, resources).setTitle(getString(R.string.ModTryTitle))
                 .setView(content).setPositiveButton(getString(R.string.Close), null).create();
         if (dialog.getWindow() != null) dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -140,6 +138,8 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
         NotificationCenter center = NotificationCenter.getInstance(account);
         dialog.setOnDismissListener(d -> {
             closed = true;
+            if (bioRequest != 0) ConnectionsManager.getInstance(account).cancelRequest(bioRequest, true);
+            if (confirmation != null) confirmation.dismiss();
             cancelLookup();
             center.removeObserver(this, NotificationCenter.starGiftsLoaded);
             center.removeObserver(this, NotificationCenter.starUserGiftsLoaded);
@@ -161,6 +161,9 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
 
     private EditText input(int hint, int limit) {
         EditText field = new EditText(context);
+        field.setBackground(Theme.createRoundRectDrawable(dp(12), Theme.getColor(Theme.key_windowBackgroundGray, resources)));
+        field.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resources));
+        field.setHintTextColor(Theme.getColor(Theme.key_dialogTextGray2, resources));
         field.setSingleLine(true);
         field.setGravity(Gravity.CENTER);
         field.setTextSize(14);
@@ -188,20 +191,98 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
 
     private void select(TL_stars.StarGift gift) {
         current = gift;
-        TL_stars.starGiftAttributeBackdrop backdrop = gift == null ? null :
-                StarsController.findAttribute(gift.attributes, TL_stars.starGiftAttributeBackdrop.class);
-        int start = backdrop == null ? Theme.getColor(Theme.key_featuredStickers_addButton, resources) : backdrop.center_color | 0xff000000;
-        int end = backdrop == null ? ColorUtils.blendARGB(start, Color.BLACK, .35f) : backdrop.edge_color | 0xff000000;
-        GradientDrawable cover = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{start, end});
-        cover.setCornerRadius(dp(20));
-        card.setBackground(cover);
-        int badge = ColorUtils.blendARGB(end, Color.WHITE, .82f);
-        tag.setBackground(Theme.createRoundRectDrawable(dp(22), badge));
-        tag.setTextColor(CustomUiDrawHelper.contrastText(badge));
-        tag.setHintTextColor(CustomUiDrawHelper.readableText(end, badge));
-        status.setVisibility(gift == null ? View.GONE : View.VISIBLE);
-        StarsIntroActivity.setGiftImage(status.getImageReceiver(), gift, 64);
+        card.gift(gift);
         caption.setText(gift == null ? getString(R.string.ModChooseGift) : StarGiftSheet.getGiftName(gift));
+    }
+
+    private boolean active() {
+        return !closed && ModPrivacy.isVisibleActivatedAccount(account)
+                && UserConfig.getInstance(account).getClientUserId() == owner;
+    }
+
+    private void readBio(Consumer<String> done) {
+        TLRPC.TL_users_getFullUser request = new TLRPC.TL_users_getFullUser();
+        request.id = new TLRPC.TL_inputUserSelf();
+        caption.setText(getString(R.string.Loading));
+        bioRequest = ConnectionsManager.getInstance(account).sendRequest(request, (res, error) ->
+                AndroidUtilities.runOnUIThread(() -> {
+                    bioRequest = 0;
+                    if (!active()) return;
+                    if (res instanceof TLRPC.TL_users_userFull info && info.full_user != null && info.full_user.id == owner) {
+                        String about = info.full_user.about;
+                        done.accept(about == null ? "" : about);
+                    } else caption.setText(getString(R.string.ModLookFailed));
+                }));
+    }
+
+    private void review(boolean remove) {
+        if (!active() || saving || bioRequest != 0 || requestId != 0 || confirmation != null) return;
+        if (ModPrivacy.hideSensitiveData()) {
+            caption.setText(getString(R.string.ModLookPrivate));
+            return;
+        }
+        String id = current == null ? "" : current instanceof TL_stars.TL_starGiftUnique
+                ? current.slug : "#" + current.id;
+        TryOnLook look = TryOnLook.create(id, tag.getText().toString().trim(), name.getText().toString().trim());
+        if (!remove && look == null) {
+            caption.setText(getString(R.string.ModLookInvalid));
+            return;
+        }
+        AndroidUtilities.hideKeyboard(link);
+        readBio(before -> {
+            String after = remove ? TryOnLook.without(before)
+                    : look.applyTo(before, MessagesController.getInstance(account).getAboutLimit());
+            if (after == null || before.equals(after)) {
+                caption.setText(getString(after == null ? R.string.ModLookLong : R.string.ModLookUnchanged));
+                return;
+            }
+            caption.setText(getString(R.string.ModLookReview));
+            confirmation = new AlertDialog.Builder(context, resources)
+                    .setTitle(getString(R.string.ModLookReview))
+                    .setMessage(getString(R.string.ModLookNotice) + "\n\n" +
+                            (after.isEmpty() ? getString(R.string.ModLookEmpty) : after))
+                    .setNegativeButton(getString(R.string.Cancel), null)
+                    .setPositiveButton(getString(R.string.Save), (d, which) -> {
+                        if (!active() || ModPrivacy.hideSensitiveData()) return;
+                        // Do not overwrite an edit from another device while the preview was open.
+                        readBio(latest -> {
+                            if (!before.equals(latest)) caption.setText(getString(R.string.ModLookChanged));
+                            else saveBio(after);
+                        });
+                    }).create();
+            if (confirmation.getWindow() != null) confirmation.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            confirmation.setOnDismissListener(d -> confirmation = null);
+            confirmation.show();
+        });
+    }
+
+    private void saveBio(String about) {
+        if (!active() || saving || ModPrivacy.hideSensitiveData()) return;
+        saving = true;
+        TL_account.updateProfile update = new TL_account.updateProfile();
+        update.flags = 4; // Only the bio. Never modify real names, usernames, gifts or wallet data.
+        update.about = about;
+        ConnectionsManager.getInstance(account).sendRequest(update, (res, error) -> AndroidUtilities.runOnUIThread(() -> {
+            saving = false;
+            if (UserConfig.getInstance(account).getClientUserId() != owner) return;
+            if (error != null || !(res instanceof TLRPC.User user) || user.id != owner) {
+                if (active()) caption.setText(getString(R.string.ModLookFailed));
+                return;
+            }
+            MessagesController controller = MessagesController.getInstance(account);
+            TLRPC.UserFull info = controller.getUserFull(owner);
+            if (info != null) {
+                info.about = about;
+                if (about.isEmpty()) info.flags &= ~TLRPC.UserFull.FLAG_1;
+                else info.flags |= TLRPC.UserFull.FLAG_1;
+                MessagesStorage.getInstance(account).updateUserInfo(info, false);
+                NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.userInfoDidLoad, owner, info);
+            } else controller.loadFullUser(user, 0, true);
+            if (active()) {
+                unpublish.setVisibility(TryOnLook.parse(about) == null ? View.GONE : View.VISIBLE);
+                caption.setText(getString(R.string.ModLookSaved));
+            }
+        }));
     }
 
     private void rebuild() {

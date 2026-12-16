@@ -281,6 +281,12 @@ public class ApplicationLoader extends Application {
             }
         }
 
+        // Old preferences have no readers. Remove them without resetting other mod settings.
+        android.content.SharedPreferences prefs = MessagesController.getGlobalMainSettings();
+        if (prefs.contains("luma_ghost") || prefs.contains("personal_hide_sponsored")) {
+            prefs.edit().remove("luma_ghost").remove("personal_hide_sponsored").apply();
+        }
+
         ApplicationLoader app = (ApplicationLoader) ApplicationLoader.applicationContext;
         app.initPushServices();
         if (BuildVars.LOGS_ENABLED) {
