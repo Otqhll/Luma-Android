@@ -170,6 +170,19 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         option(important, PersonalOption.GIFT_ANIMATIONS, R.drawable.msg_customize, R.string.ModGiftAnimations)
                 .setDetail(getString(R.string.ModGiftEffectHint));
 
+        LinearLayout chats = section(pages[0], R.string.ModChatTools);
+        option(chats, PersonalOption.FIRST_MESSAGE, R.drawable.msg_go_up, R.string.ModFirstMessage)
+                .setDetail(getString(R.string.ModFirstMessageHint));
+        option(chats, PersonalOption.COPY_PEER_ID, R.drawable.msg_copy, R.string.ModCopyPeerId)
+                .setDetail(getString(R.string.ModCopyPeerIdHint));
+        option(chats, PersonalOption.MESSAGE_SECONDS, R.drawable.msg_recent, R.string.ModMessageSeconds);
+        option(chats, PersonalOption.CONFIRM_CALLS, R.drawable.msg_calls, R.string.ModConfirmCalls)
+                .setDetail(getString(R.string.ModConfirmCallsHint));
+        option(chats, PersonalOption.BLOCK_DOUBLE_TAP, R.drawable.msg_reactions, R.string.ModBlockDoubleTap)
+                .setDetail(getString(R.string.ModBlockDoubleTapHint));
+        option(chats, PersonalOption.BLOCK_NEXT_SWIPE, R.drawable.msg_channel, R.string.ModBlockNextSwipe)
+                .setDetail(getString(R.string.ModBlockNextSwipeHint));
+
         LinearLayout alerts = section(pages[0], R.string.Notifications);
         option(alerts, PersonalOption.FAST_NOTIFICATIONS, R.drawable.msg_notifications, R.string.ModFastNotifications)
                 .setDetail(getString(R.string.ModFastNotificationsHint));

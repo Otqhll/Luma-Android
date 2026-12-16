@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModChatTools">Chats and calls</string>
+    <string name="ModFirstMessage">Go to first message</string>
+    <string name="ModFirstMessageHint">Add a shortcut to the beginning of available history in the chat menu.</string>
+    <string name="ModCopyPeerId">Copy ID</string>
+    <string name="ModCopyPeerIdHint">Add a profile menu action to copy a user, group or channel ID in Bot API format.</string>
+    <string name="ModPeerIdCopied">ID copied</string>
+    <string name="ModMessageSeconds">Show seconds in message times</string>
+    <string name="ModConfirmCalls">Confirm calls</string>
+    <string name="ModConfirmCallsHint">Ask before starting a one-to-one voice or video call.</string>
+    <string name="ModVoiceCallQuestion">Start a voice call?</string>
+    <string name="ModVideoCallQuestion">Start a video call?</string>
+    <string name="ModBlockDoubleTap">Disable double-tap reactions</string>
+    <string name="ModBlockDoubleTapHint">Long-press a message to choose a reaction.</string>
+    <string name="ModBlockNextSwipe">Stop scrolling at the end</string>
+    <string name="ModBlockNextSwipeHint">Prevent swiping into the next channel or topic.</string>
+</resources>

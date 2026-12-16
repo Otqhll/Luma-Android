@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModChatTools">Чаты и звонки</string>
+    <string name="ModFirstMessage">К первому сообщению</string>
+    <string name="ModFirstMessageHint">Добавить в меню чата переход к началу доступной истории.</string>
+    <string name="ModCopyPeerId">Копировать ID</string>
+    <string name="ModCopyPeerIdHint">Добавить в меню профиля копирование ID пользователя, группы или канала в формате Bot API.</string>
+    <string name="ModPeerIdCopied">ID скопирован</string>
+    <string name="ModMessageSeconds">Секунды во времени сообщений</string>
+    <string name="ModConfirmCalls">Подтверждать звонки</string>
+    <string name="ModConfirmCallsHint">Спрашивать перед исходящим голосовым или видеозвонком в личном чате.</string>
+    <string name="ModVoiceCallQuestion">Начать голосовой звонок?</string>
+    <string name="ModVideoCallQuestion">Начать видеозвонок?</string>
+    <string name="ModBlockDoubleTap">Без реакций по двойному нажатию</string>
+    <string name="ModBlockDoubleTapHint">Выбрать реакцию можно долгим нажатием на сообщение.</string>
+    <string name="ModBlockNextSwipe">Остановить прокрутку в конце</string>
+    <string name="ModBlockNextSwipeHint">Не переходить свайпом к следующему каналу или теме.</string>
+</resources>

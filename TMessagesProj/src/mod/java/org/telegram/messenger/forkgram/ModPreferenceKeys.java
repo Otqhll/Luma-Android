@@ -4,6 +4,13 @@ package org.telegram.messenger.forkgram;
 final class ModPreferenceKeys {
     private ModPreferenceKeys() {}
 
+    static final String P_FIRST_MESSAGE = "personal_first_message";
+    static final String P_COPY_PEER_ID = "personal_copy_peer_id";
+    static final String P_MESSAGE_SECONDS = "personal_message_seconds";
+    static final String P_CONFIRM_CALLS = "personal_confirm_calls";
+    static final String P_BLOCK_DOUBLE_TAP = "personal_block_double_tap";
+    static final String P_BLOCK_NEXT_SWIPE = "personal_block_next_swipe";
+
     static final String P_MODE = "fork_ui_mode";
     static final String P_FAST_NOTIFICATIONS = "personal_fast_notifications";
     static final String P_CHANNEL_WALLPAPER = "personal_channel_wallpaper";

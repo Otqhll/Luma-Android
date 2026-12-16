@@ -6,19 +6,31 @@ import org.telegram.messenger.MessagesController;
 
 /** Global switches shared by the mod screen and the Telegram entry points. */
 public enum PersonalOption {
+    FIRST_MESSAGE(P_FIRST_MESSAGE),
+    COPY_PEER_ID(P_COPY_PEER_ID),
+    MESSAGE_SECONDS(P_MESSAGE_SECONDS, false),
+    CONFIRM_CALLS(P_CONFIRM_CALLS, false),
+    BLOCK_DOUBLE_TAP(P_BLOCK_DOUBLE_TAP, false),
+    BLOCK_NEXT_SWIPE(P_BLOCK_NEXT_SWIPE, false),
     PROFILE_CARDS(P_PROFILE_CARDS),
     FAST_NOTIFICATIONS(P_FAST_NOTIFICATIONS),
     CHANNEL_WALLPAPER(P_CHANNEL_WALLPAPER),
     GIFT_ANIMATIONS(P_GIFT_ANIMATIONS);
 
     private final String key;
+    private final boolean defaultValue;
 
     PersonalOption(String key) {
+        this(key, true);
+    }
+
+    PersonalOption(String key, boolean defaultValue) {
         this.key = key;
+        this.defaultValue = defaultValue;
     }
 
     public boolean enabled() {
-        return MessagesController.getGlobalMainSettings().getBoolean(key, true);
+        return MessagesController.getGlobalMainSettings().getBoolean(key, defaultValue);
     }
 
     public void setEnabled(boolean enabled) {

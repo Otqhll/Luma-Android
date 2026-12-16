@@ -208,6 +208,7 @@ import org.telegram.messenger.utils.RectFMergeBounding;
 import org.telegram.messenger.utils.ViewOutlineProviderImpl;
 import org.telegram.messenger.utils.tlutils.TLKeyboardHelper;
 import org.telegram.messenger.utils.tlutils.TlUtils;
+import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.voip.VoIPService;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
@@ -1704,6 +1705,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int call = 32;
     private final static int video_call = 33;
     private final static int fork_chat_glass_style = 199;
+    private final static int mod_first_message = 200;
 
     private final static int attach_photo = 0;
     private final static int attach_gallery = 1;
@@ -1968,7 +1970,7 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public boolean hasDoubleTap(View view, int position) {
-            if (isQuickRepliesOrWelcomeMessagesMode()) return false;
+            if (isQuickRepliesOrWelcomeMessagesMode() || PersonalOption.BLOCK_DOUBLE_TAP.enabled()) return false;
             // A double tap over a widget is the widget's (dblclick, docs/sdk-v1.md §5.5): the reaction is outside it.
             if (view instanceof ChatMessageCell && ((ChatMessageCell) view).isWidgetPress()) return false;
             String reactionStringSetting = getMediaDataController().getDoubleTapReaction();
@@ -1996,6 +1998,7 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public void onDoubleTap(View view, int position, float x, float y) {
+            if (PersonalOption.BLOCK_DOUBLE_TAP.enabled()) return;
             if (getParentActivity() == null || isSecretChat() || isInScheduleMode() || isInPreviewMode() || isQuickRepliesOrWelcomeMessagesMode()) {
                 return;
             }
@@ -4103,6 +4106,12 @@ public class ChatActivity extends BaseFragment implements
                     }
                 } else if (id == change_colors) {
                     showChatThemeBottomSheet();
+                } else if (id == mod_first_message) {
+                    if (canJumpToStart() && chatListView != null && !messages.isEmpty()) {
+                        // The calendar loader resolves the first accessible message after a nonzero date.
+                        // Message 1 may have been deleted or predate membership.
+                        jumpToDate(1);
+                    }
                 } else if (id == fork_chat_glass_style) {
                     if (getParentActivity() != null) {
                         showDialog(new org.telegram.ui.Components.ChatStyleBottomSheet(getParentActivity(), () -> {
@@ -4513,6 +4522,9 @@ public class ChatActivity extends BaseFragment implements
 
             if (searchItem != null) {
                 headerItem.lazilyAddSubItem(search, R.drawable.msg_search, LocaleController.getString(R.string.Search));
+                if (canJumpToStart()) {
+                    headerItem.lazilyAddSubItem(mod_first_message, R.drawable.msg_go_up, getString(R.string.ModFirstMessage));
+                }
             }
             if (ChatObject.isBoostSupported(currentChat) && (getUserConfig().isPremium() || ChatObject.isBoosted(chatInfo) || ChatObject.hasAdminRights(currentChat))) {
                 RLottieDrawable drawable = new RLottieDrawable(R.raw.boosts, dp(24), dp(24));
@@ -6879,7 +6891,8 @@ public class ChatActivity extends BaseFragment implements
                     scrolled = super.scrollVerticallyBy(dy, recycler, state);
                 }
                 final boolean allowPullingDownScroll = !isInPollAddOptionMode() && !hasSelectedMessages();
-                if (allowPullingDownScroll && dy > 0 && scrolled == 0 && (ChatObject.isChannel(currentChat) && !currentChat.megagroup || isTopic && !UserObject.isBotForum(currentUser)) && chatMode != MODE_SAVED && chatMode != MODE_WELCOME_MESSAGES && chatMode != MODE_SCHEDULED && chatListView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING && !chatListView.isFastScrollAnimationRunning() && !chatListView.isMultiselect() && !isReport()) {
+                if (allowPullingDownScroll && dy > 0 && scrolled == 0 && (ChatObject.isChannel(currentChat) && !currentChat.megagroup || isTopic && !UserObject.isBotForum(currentUser)) && chatMode != MODE_SAVED && chatMode != MODE_WELCOME_MESSAGES && chatMode != MODE_SCHEDULED && chatListView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING && !chatListView.isFastScrollAnimationRunning() && !chatListView.isMultiselect() && !isReport()
+                        && !PersonalOption.BLOCK_NEXT_SWIPE.enabled()) {
                     if (pullingDownOffset == 0 && pullingDownDrawable != null) {
                         if (nextChannels != null && !nextChannels.isEmpty()) {
                             pullingDownDrawable.updateDialog(nextChannels.get(0));
@@ -13161,6 +13174,11 @@ public class ChatActivity extends BaseFragment implements
             }
         }
         return groupedMessages;
+    }
+
+    private boolean canJumpToStart() {
+        return chatMode == MODE_DEFAULT && !isSecretChat() && !isThreadChat() && !isReport()
+                && !isInPreviewMode() && !ChatObject.isMonoForum(currentChat) && PersonalOption.FIRST_MESSAGE.enabled();
     }
 
     public void jumpToDate(int date) {

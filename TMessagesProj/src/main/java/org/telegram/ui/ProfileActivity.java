@@ -167,6 +167,8 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.SvgHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
+import org.telegram.messenger.forkgram.ModPrivacy;
+import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
@@ -621,6 +623,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private final static int enable_no_forwards = 46;
     private final static int disable_no_forwards = 47;
     private final static int send_money = 48;
+    private final static int mod_copy_peer_id = 49;
 
     private Rect rect = new Rect();
 
@@ -3264,6 +3267,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 //                        return;
 //                    }
                     presentFragment(new PeerColorActivity(0).startOnProfile().setOnApplied(ProfileActivity.this));
+                } else if (id == mod_copy_peer_id) {
+                    long peerId = copyableProfileId();
+                    if (peerId != 0 && AndroidUtilities.addToClipboard(Long.toString(peerId))) {
+                        BulletinFactory.of(ProfileActivity.this).createCopyBulletin(getString(R.string.ModPeerIdCopied)).show();
+                    }
                 } else if (id == copy_link_profile) {
                     TLRPC.User user = getMessagesController().getUser(userId);
                     if (AndroidUtilities.addToClipboard(getMessagesController().linkPrefix + "/" + UserObject.getPublicUsername(user))) {
@@ -13000,6 +13008,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         return color;
     }
 
+    private long copyableProfileId() {
+        if (!PersonalOption.COPY_PEER_ID.enabled() || currentEncryptedChat != null || isTopic
+                || isPeerNoForwards() || ModPrivacy.hideSensitiveData()) return 0;
+        if (userId != 0) {
+            TLRPC.User user = getMessagesController().getUser(userId);
+            return UserObject.isDeleted(user) ? 0 : ProfilePeerId.user(user.id);
+        }
+        TLRPC.Chat chat = getMessagesController().getChat(chatId);
+        if (chat == null || chat instanceof TLRPC.TL_channelForbidden || chat instanceof TLRPC.TL_chatForbidden
+                || getMessagesController().isChatNoForwards(chat)) return 0;
+        return ProfilePeerId.chat(chat.id, ChatObject.isChannel(chat), ChatObject.isMonoForum(chat));
+    }
+
     private void createActionBarMenu(boolean animated) {
         if (actionBar == null || otherItem == null) {
             return;
@@ -13023,6 +13044,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         boolean leaveAction = false;
         boolean addStoryAction = false;
 
+        if (copyableProfileId() != 0) {
+            otherItem.addSubItem(mod_copy_peer_id, R.drawable.msg_copy, getString(R.string.ModCopyPeerId));
+        }
         if (userId != 0) {
             TLRPC.User user = getMessagesController().getUser(userId);
             if (user == null) {

@@ -38,6 +38,8 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.voip.Instance;
+import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.voip.VoIPService;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
@@ -55,6 +57,7 @@ import org.telegram.ui.Components.BetterRatingView;
 import org.telegram.ui.Components.EditTextBoldCursor;
 import org.telegram.ui.Components.JoinCallAlert;
 import org.telegram.ui.Components.JoinCallByUrlAlert;
+import org.telegram.ui.Components.DialogCapturePolicy;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.GroupCallActivity;
 import org.telegram.ui.LaunchActivity;
@@ -75,15 +78,22 @@ public class VoIPHelper {
 	private static final int VOIP_SUPPORT_ID = 4244000;
 
 	public static void startCall(TLRPC.User user, boolean videoCall, boolean canVideoCall, final Activity activity, TLRPC.UserFull userFull, AccountInstance accountInstance) {
-		if (accountInstance == null ? MessagesController.getInstance(UserConfig.selectedAccount).isFrozen() : accountInstance.getMessagesController().isFrozen()) {
-			AccountFrozenAlert.show(accountInstance == null ? UserConfig.selectedAccount : accountInstance.getCurrentAccount());
+		startPersonalCall(user, videoCall, canVideoCall, activity, userFull,
+				accountInstance == null ? AccountInstance.getInstance(UserConfig.selectedAccount) : accountInstance, false);
+	}
+
+	private static void startPersonalCall(TLRPC.User user, boolean videoCall, boolean canVideoCall, Activity activity,
+			TLRPC.UserFull userFull, AccountInstance accountInstance, boolean confirmed) {
+		if (user == null || activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+		if (accountInstance.getMessagesController().isFrozen()) {
+			AccountFrozenAlert.show(accountInstance.getCurrentAccount());
 			return;
 		}
 		if (userFull != null && userFull.phone_calls_private) {
 			AlertsCreator.showCallsForbidden(activity, accountInstance.getCurrentAccount(), user.id, null);
 			return;
 		}
-		if (ConnectionsManager.getInstance(UserConfig.selectedAccount).getConnectionState() != ConnectionsManager.ConnectionStateConnected) {
+		if (accountInstance.getConnectionsManager().getConnectionState() != ConnectionsManager.ConnectionStateConnected) {
 			boolean isAirplaneMode = Settings.System.getInt(activity.getContentResolver(), Settings.System.AIRPLANE_MODE_ON, 0) != 0;
 			AlertDialog.Builder bldr = new AlertDialog.Builder(activity)
 					.setTitle(isAirplaneMode ? LocaleController.getString(R.string.VoipOfflineAirplaneTitle) : LocaleController.getString(R.string.VoipOfflineTitle))
@@ -112,14 +122,31 @@ public class VoIPHelper {
 			if (videoCall && activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
 				permissions.add(Manifest.permission.CAMERA);
 			}
-			if (permissions.isEmpty()) {
-				initiateCall(user, null, null, videoCall, canVideoCall, false, null, activity, null, accountInstance);
-			} else {
+			if (!permissions.isEmpty()) {
 				activity.requestPermissions(permissions.toArray(new String[0]), videoCall ? 102 : 101);
+				return;
 			}
-		} else {
-			initiateCall(user, null, null, videoCall, canVideoCall, false, null, activity, null, accountInstance);
 		}
+
+		// Permission callbacks re-enter startCall. Ask only once, after all permissions are granted.
+		// Telegram already confirms switching away from an active call.
+		if (!confirmed && VoIPService.getSharedInstance() == null && PersonalOption.CONFIRM_CALLS.enabled()) {
+			long owner = accountInstance.getUserConfig().getClientUserId();
+			if (owner == 0) return;
+			AlertDialog prompt = new AlertDialog.Builder(activity)
+					.setTitle(LocaleController.getString(videoCall ? R.string.ModVideoCallQuestion : R.string.ModVoiceCallQuestion))
+					.setMessage(ContactsController.formatName(user.first_name, user.last_name))
+					.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+					.setPositiveButton(LocaleController.getString(R.string.Call), (dialog, button) -> {
+						if (SharedConfig.isWaitingForPasscodeEnter || accountInstance.getUserConfig().getClientUserId() != owner) return;
+						TLRPC.UserFull latest = accountInstance.getMessagesController().getUserFull(user.id);
+						startPersonalCall(user, videoCall, canVideoCall, activity, latest != null ? latest : userFull, accountInstance, true);
+					}).create();
+			DialogCapturePolicy.inherit(prompt, activity);
+			prompt.show();
+			return;
+		}
+		initiateCall(user, null, null, videoCall, canVideoCall, false, null, activity, null, accountInstance);
 	}
 
 	public static void startCall(TLRPC.Chat chat, TLRPC.InputPeer peer, String hash, boolean createCall, Activity activity, BaseFragment fragment, AccountInstance accountInstance) {
