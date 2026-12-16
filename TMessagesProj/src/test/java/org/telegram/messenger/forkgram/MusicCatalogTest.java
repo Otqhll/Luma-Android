@@ -20,6 +20,26 @@ public class MusicCatalogTest {
     private final Track mix = new Track("rain", "After Rain", "Focus", 83000, Shelf.FOCUS, 1);
     private final List<Track> tracks = List.of(file, bot, mix);
 
+    @Test public void sortKeepsLibraryIntactAndUnknownLengthsLast() {
+        Track unknown = new Track("unknown", "Ballad", "", 0, Shelf.FILES, 0);
+        List<Track> library = List.of(file, unknown, mix, bot);
+        List<Track> result = MusicCatalog.filter(library, Set.of(), Shelf.ALL, "");
+        MusicCatalog.sort(result, MusicCatalog.Sort.LONGEST);
+        assertEquals(List.of(mix, bot, file, unknown), result);
+        MusicCatalog.sort(result, MusicCatalog.Sort.SHORTEST);
+        assertEquals(List.of(file, bot, mix, unknown), result);
+        MusicCatalog.sort(result, MusicCatalog.Sort.ARTIST);
+        assertSame(unknown, result.get(3));
+        assertTrue(result.indexOf(file) < result.indexOf(bot));
+        assertEquals(List.of(file, unknown, mix, bot), library);
+    }
+
+    @Test public void titleSortWorksInsideFilteredShelf() {
+        List<Track> result = MusicCatalog.filter(tracks, Set.of("rain", "bot"), Shelf.LIKED, "");
+        MusicCatalog.sort(result, MusicCatalog.Sort.TITLE);
+        assertEquals(List.of(mix, bot), result);
+    }
+
     @Test public void filterPreservesSourceAndOrder() {
         assertEquals(tracks, MusicCatalog.filter(tracks, Set.of(), Shelf.ALL, ""));
         assertEquals(List.of(bot), MusicCatalog.filter(tracks, Set.of(), Shelf.BOTS, " гОрОд "));

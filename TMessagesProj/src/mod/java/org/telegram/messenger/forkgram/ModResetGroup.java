@@ -9,6 +9,8 @@ import java.util.function.Predicate;
 /** Explicit groups keep accounts, privacy, saved profiles and imported files outside a reset. */
 public enum ModResetGroup {
     CHAT_TOOLS(P_FIRST_MESSAGE, P_COPY_PEER_ID, P_MESSAGE_SECONDS, P_CONFIRM_CALLS, P_BLOCK_DOUBLE_TAP, P_BLOCK_NEXT_SWIPE),
+    MESSAGES(P_MESSAGE_DETAILS, P_QUICK_ACCESS, P_HIDE_KEYBOARD_SCROLL, P_KEEP_CHAT_AWAKE,
+            P_NO_LINK_PREVIEWS, P_CONFIRM_STICKER, P_CONFIRM_GIF),
     PROFILES(P_PROFILE_CARDS),
     NOTIFICATIONS(P_FAST_NOTIFICATIONS),
     GIFTS(P_GIFT_ANIMATIONS, "personal_gift_animations"),

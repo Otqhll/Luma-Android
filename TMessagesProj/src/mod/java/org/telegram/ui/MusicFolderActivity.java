@@ -40,6 +40,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.forkgram.MusicCatalog;
 import org.telegram.messenger.forkgram.MusicCatalog.Shelf;
+import org.telegram.messenger.forkgram.MusicCatalog.Sort;
 import org.telegram.messenger.forkgram.MusicCatalog.Track;
 import org.telegram.messenger.forkgram.MusicStore;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -80,7 +81,8 @@ public final class MusicFolderActivity extends BaseFragment {
     private EditText search;
     private TextView fromFile, fromBot, heading, now, time;
     private View controls;
-    private ImageView play, shuffle, repeat;
+    private ImageView play, shuffle, repeat, options, sort;
+    private Sort order = Sort.ORIGINAL;
     private SeekBar seek;
     private boolean seeking, loading, destroyed, picking;
 
@@ -241,7 +243,12 @@ public final class MusicFolderActivity extends BaseFragment {
         scroll.addView(tabs);
         head.addView(scroll, LayoutHelper.createLinear(MATCH, WRAP, 0, 12, 0, 0));
         heading = text(context, 17, Color.WHITE, true);
-        head.addView(heading, LayoutHelper.createLinear(MATCH, WRAP, 0, 16, 0, 4));
+        LinearLayout row = new LinearLayout(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(heading, LayoutHelper.createLinear(0, WRAP, 1f));
+        sort = icon(context, R.drawable.msg_list, R.string.SortBy, v -> chooseSort());
+        row.addView(sort, LayoutHelper.createLinear(48, 48));
+        head.addView(row, LayoutHelper.createLinear(MATCH, WRAP, 0, 6, 0, 0));
         showMode();
         return head;
     }
@@ -282,6 +289,7 @@ public final class MusicFolderActivity extends BaseFragment {
         localFilters.setVisibility(online ? View.GONE : View.VISIBLE);
         networkHint.setVisibility(online ? View.VISIBLE : View.GONE);
         submit.setVisibility(online ? View.VISIBLE : View.GONE);
+        sort.setVisibility(online ? View.GONE : View.VISIBLE);
         enableSearch();
         search.setHint(getString(online ? R.string.ModMusicFind : R.string.ModMusicSearch));
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
@@ -385,6 +393,8 @@ public final class MusicFolderActivity extends BaseFragment {
         }
         local.setVisibility(query.trim().isEmpty() ? View.VISIBLE : View.GONE);
         tracks = MusicCatalog.filter(library.tracks, library.likes, shelf, query);
+        MusicCatalog.sort(tracks, order);
+        sort.setColorFilter(order == Sort.ORIGINAL ? INK : GREEN);
         for (Shelf key : chips.keySet()) {
             TextView chip = chips.get(key);
             chip.setSelected(key == shelf);
@@ -511,6 +521,13 @@ public final class MusicFolderActivity extends BaseFragment {
                 else remove(item);
             });
             addView(delete, LayoutHelper.createLinear(46, 46));
+            setOnLongClickListener(v -> {
+                if (!available() || isPaused() || item.source == Shelf.APPLE) return false;
+                if (!player.fullTrack()) return false;
+                if (item.key.equals(player.current().key)) showPlayerMenu();
+                else queueActions(item);
+                return true;
+            });
             setOnClickListener(v -> {
                 if (!available() || isPaused()) return;
                 if (item instanceof OnlineMusicSearch.Song song && song.source == Shelf.APPLE) {
@@ -574,6 +591,9 @@ public final class MusicFolderActivity extends BaseFragment {
         time = single(context, 12, INK);
         info.addView(now, LayoutHelper.createLinear(0, WRAP, 1f, 6, 0, 6, 0));
         info.addView(time, LayoutHelper.createLinear(WRAP, WRAP, 0, 0, 6, 0));
+        options = icon(context, R.drawable.ic_ab_other, R.string.ModMusicPlayer, v -> showPlayerMenu());
+        info.addView(options, LayoutHelper.createLinear(44, 44));
+        now.setOnClickListener(v -> showPlayerMenu());
         panel.addView(info, LayoutHelper.createLinear(MATCH, WRAP));
         seek = new SeekBar(context);
         seek.setProgressTintList(ColorStateList.valueOf(GREEN));
@@ -600,6 +620,8 @@ public final class MusicFolderActivity extends BaseFragment {
         play.setColorFilter(BG);
         forward = icon(context, R.drawable.ic_action_next, R.string.Next, v -> player.skip(1));
         repeat = icon(context, R.drawable.player_new_repeatall, R.string.AccDescrRepeatOff, v -> player.cycleRepeat());
+        previous.setOnLongClickListener(v -> { player.skipSeconds(-15); return true; });
+        forward.setOnLongClickListener(v -> { player.skipSeconds(15); return true; });
         bar.addView(shuffle, LayoutHelper.createLinear(0, 48, 1f));
         bar.addView(previous, LayoutHelper.createLinear(0, 48, 1f));
         bar.addView(play, LayoutHelper.createLinear(48, 48));
@@ -607,6 +629,133 @@ public final class MusicFolderActivity extends BaseFragment {
         bar.addView(repeat, LayoutHelper.createLinear(0, 48, 1f));
         panel.addView(bar, LayoutHelper.createLinear(MATCH, 48));
         return panel;
+    }
+
+    private void choose(String title, String hint, String[] choices, int[] icons, java.util.function.IntConsumer onPick) {
+        if (!available() || isPaused()) return;
+        AlertDialog menu = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(title).setMessage(hint).setItems(choices, icons, (d, index) -> {
+                    if (available() && !isPaused()) onPick.accept(index);
+                }).setNegativeButton(getString(R.string.Cancel), null).create();
+        DialogCapturePolicy.inherit(menu, getParentActivity());
+        showDialog(menu);
+    }
+
+    private void chooseSort() {
+        String[] labels = {getString(R.string.ModMusicOriginal), getString(R.string.ModMusicTitleSort),
+                getString(R.string.ModMusicArtistSort), getString(R.string.ModMusicLongest), getString(R.string.ModMusicShortest)};
+        labels[order.ordinal()] = "✓  " + labels[order.ordinal()];
+        choose(getString(R.string.SortBy), null, labels, null, index -> {
+            order = Sort.values()[index];
+            refresh();
+            list.setSelection(0);
+        });
+    }
+
+    private static String speedLabel(float speed) {
+        return java.text.NumberFormat.getNumberInstance().format(speed) + "×";
+    }
+
+    private void showPlayerMenu() {
+        if (!player.fullTrack()) return;
+        int left = player.sleepRemaining();
+        String timer = getString(R.string.ModMusicTimer);
+        if (left != 0) timer += "  ·  " + (left < 0 ? getString(R.string.ModMusicTrackEnd) : clock(left));
+        String[] labels = {getString(R.string.ModMusicQueue),
+                getString(R.string.ModMusicSpeed) + "  ·  " + speedLabel(player.speed()), timer,
+                player.seekable() ? getString(R.string.ModMusicBack15) : null,
+                player.seekable() ? getString(R.string.ModMusicForward15) : null};
+        int[] icons = {R.drawable.msg_list, R.drawable.msg_speed, R.drawable.msg_recent,
+                R.drawable.ic_action_previous, R.drawable.ic_action_next};
+        choose(getString(R.string.ModMusicPlayer), getString(R.string.ModMusicQueueHint), labels, icons, index -> {
+            if (!player.fullTrack()) return;
+            switch (index) {
+                case 0 -> showQueue();
+                case 1 -> chooseSpeed();
+                case 2 -> chooseTimer();
+                case 3 -> player.skipSeconds(-15);
+                case 4 -> player.skipSeconds(15);
+            }
+        });
+    }
+
+    private void chooseSpeed() {
+        float[] speeds = {.5f, .75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
+        String[] labels = new String[speeds.length];
+        for (int i = 0; i < speeds.length; i++) {
+            labels[i] = (player.speed() == speeds[i] ? "✓  " : "") + speedLabel(speeds[i]);
+        }
+        choose(getString(R.string.ModMusicSpeed), null, labels, null, i -> player.setSpeed(speeds[i]));
+    }
+
+    private void chooseTimer() {
+        int[] minutes = {0, -1, 15, 30, 45, 60};
+        String[] labels = new String[minutes.length];
+        labels[0] = getString(R.string.ModMusicTimerOff);
+        labels[1] = getString(R.string.ModMusicTrackEnd);
+        for (int i = 2; i < minutes.length; i++) {
+            labels[i] = LocaleController.formatPluralString("Minutes", minutes[i]);
+        }
+        choose(getString(R.string.ModMusicTimer), null, labels, null, i -> player.setSleep(minutes[i]));
+    }
+
+    private void queueActions(Track track) {
+        if (!player.fullTrack() || track.source == Shelf.APPLE || !available()) return;
+        if (player.current().key.equals(track.key)) {
+            showPlayerMenu();
+            return;
+        }
+        boolean queued = player.contains(track.key);
+        String[] labels = {getString(R.string.ModMusicPlayNext), getString(R.string.ModMusicPlayLast),
+                queued ? getString(R.string.ModMusicUnqueue) : null};
+        boolean manual = player.shuffled() || player.repeatMode() == Player.REPEAT_MODE_ONE;
+        choose(track.title, manual ? getString(R.string.ModMusicQueueManual) : null, labels,
+                new int[]{R.drawable.ic_action_next, R.drawable.msg_add, R.drawable.msg_clear}, index -> {
+                    if (!player.fullTrack() || player.current().key.equals(track.key)) return;
+                    if (index == 2) player.forget(track.key);
+                    else if (!player.enqueue(track, index == 0)) return;
+                    toast(R.string.ModMusicQueued);
+                });
+    }
+
+    private void showQueue() {
+        List<Track> queue = player.queue();
+        if (queue.isEmpty() || !available()) return;
+        ListView rows = new ListView(getParentActivity());
+        rows.setDivider(null);
+        rows.setAdapter(new BaseAdapter() {
+            @Override public int getCount() { return queue.size(); }
+            @Override public Track getItem(int i) { return queue.get(i); }
+            @Override public long getItemId(int i) { return i; }
+            @Override public View getView(int i, View convert, ViewGroup parent) {
+                TextView row = convert instanceof TextView text ? text : single(parent.getContext(), 16, INK);
+                Track track = getItem(i);
+                boolean current = player.current() != null && player.current().key.equals(track.key);
+                row.setTextColor(getThemedColor(current ? Theme.key_dialogTextBlue : Theme.key_dialogTextBlack));
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(24), 0, dp(24), 0);
+                row.setHeight(dp(50));
+                row.setText((current ? "▶  " : (i + 1) + "   ") + track.title
+                        + (track.artist.isEmpty() ? "" : " · " + track.artist));
+                return row;
+            }
+        });
+        AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(getString(R.string.ModMusicQueue))
+                .setView(rows, Math.min(300, 50 * queue.size()))
+                .setNegativeButton(getString(R.string.Close), null).create();
+        rows.setOnItemClickListener((parent, v, i, id) -> {
+            dialog.dismiss();
+            if (available() && !isPaused()) player.playQueued(queue.get(i).key);
+        });
+        rows.setOnItemLongClickListener((parent, v, i, id) -> {
+            dialog.dismiss();
+            if (available() && !isPaused()) queueActions(queue.get(i));
+            return true;
+        });
+        rows.setSelection(Math.max(0, queue.indexOf(player.current()) - 1));
+        DialogCapturePolicy.inherit(dialog, getParentActivity());
+        showDialog(dialog);
     }
 
     private final Runnable tick = this::updateProgress;
@@ -631,6 +780,9 @@ public final class MusicFolderActivity extends BaseFragment {
         controls.setVisibility(track == null ? View.GONE : View.VISIBLE);
         if (track != null) {
             boolean preview = track.source == Shelf.APPLE;
+            options.setVisibility(preview ? View.GONE : View.VISIBLE);
+            options.setColorFilter(player.sleepRemaining() != 0 || player.speed() != 1f ? GREEN : Color.WHITE);
+            now.setClickable(!preview);
             previous.setVisibility(preview ? View.GONE : View.VISIBLE);
             forward.setVisibility(preview ? View.GONE : View.VISIBLE);
             shuffle.setVisibility(preview ? View.GONE : View.VISIBLE);

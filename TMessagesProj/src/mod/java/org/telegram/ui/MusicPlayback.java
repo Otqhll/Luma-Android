@@ -3,6 +3,9 @@ package org.telegram.ui;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
@@ -31,6 +34,17 @@ final class MusicPlayback implements Player.Listener {
     private ExoPlayer player;
     private int repeat = Player.REPEAT_MODE_OFF;
     private boolean shuffle;
+    private float speed = 1f;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private long sleepAt;
+    private boolean stopAfterTrack;
+    private final Runnable sleep = this::stopOnTimer;
+
+    private void stopOnTimer() {
+        sleepAt = 0;
+        pause();
+        changed.run();
+    }
 
     MusicPlayback(MusicStore store, Runnable changed, Runnable error) {
         this.store = store;
@@ -47,6 +61,12 @@ final class MusicPlayback implements Player.Listener {
                 .setHandleAudioBecomingNoisy(true)
                 .build();
         player.addListener(this);
+    }
+
+    @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+        if (!playWhenReady && stopAfterTrack && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+            setSleep(0);
+        }
     }
 
     @Override public void onEvents(Player source, Player.Events events) {
@@ -132,6 +152,8 @@ final class MusicPlayback implements Player.Listener {
                 return;
             }
             boolean preview = track.source == Shelf.APPLE;
+            if (preview) setSleep(0);
+            player.setPlaybackSpeed(preview ? 1f : speed);
             player.setRepeatMode(preview ? Player.REPEAT_MODE_OFF : repeat);
             player.setShuffleModeEnabled(!preview && shuffle);
             if (preview) {
@@ -176,6 +198,96 @@ final class MusicPlayback implements Player.Listener {
         player.play();
     }
 
+    boolean fullTrack() {
+        Track track = current();
+        return track != null && track.source != Shelf.APPLE && store.active();
+    }
+
+    float speed() {
+        return speed;
+    }
+
+    void setSpeed(float value) {
+        if (!fullTrack() || !(value >= 0.5f && value <= 2f)) return;
+        player.setPlaybackSpeed(value);
+        speed = value;
+        changed.run();
+    }
+
+    // -1 pauses at the next item boundary, zero clears the timer.
+    void setSleep(int minutes) {
+        if (minutes != 0 && (!fullTrack() || minutes < -1 || minutes > 120)) return;
+        handler.removeCallbacks(sleep);
+        stopAfterTrack = minutes == -1;
+        if (player != null) player.setPauseAtEndOfMediaItems(stopAfterTrack);
+        long delay = minutes * 60_000L;
+        sleepAt = minutes > 0 ? SystemClock.elapsedRealtime() + delay : 0;
+        if (minutes > 0) handler.postDelayed(sleep, delay);
+        changed.run();
+    }
+
+    int sleepRemaining() {
+        if (stopAfterTrack) return -1;
+        return (int) Math.max(0, sleepAt - SystemClock.elapsedRealtime());
+    }
+
+    void skipSeconds(int seconds) {
+        if (!fullTrack() || !seekable()) return;
+        long to = position() + seconds * 1000L;
+        seek((int) Math.max(0, Math.min(to, duration() > 0 ? duration() : Integer.MAX_VALUE)));
+    }
+
+    List<Track> queue() {
+        ArrayList<Track> result = new ArrayList<>();
+        if (!fullTrack()) return result;
+        Timeline timeline = player.getCurrentTimeline();
+        int i = timeline.getFirstWindowIndex(shuffle);
+        while (i != C.INDEX_UNSET) {
+            result.add((Track) player.getMediaItemAt(i).localConfiguration.tag);
+            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, shuffle);
+        }
+        return result;
+    }
+
+    boolean contains(String key) {
+        return indexOf(key) != C.INDEX_UNSET;
+    }
+
+    private int indexOf(String key) {
+        if (player != null) {
+            for (int i = 0; i < player.getMediaItemCount(); i++) {
+                if (key.equals(player.getMediaItemAt(i).mediaId)) return i;
+            }
+        }
+        return C.INDEX_UNSET;
+    }
+
+    void playQueued(String key) {
+        if (!fullTrack()) return;
+        int index = indexOf(key);
+        if (index != C.INDEX_UNSET) playAt(index);
+    }
+
+    boolean enqueue(Track track, boolean next) {
+        if (!fullTrack() || track.source == Shelf.APPLE || track.key.equals(current().key)) return false;
+        int from = indexOf(track.key);
+        int target = next ? player.getCurrentMediaItemIndex() + 1 : player.getMediaItemCount();
+        try {
+            if (from == C.INDEX_UNSET) {
+                player.addMediaItem(target, item(track));
+            } else {
+                // Media3 uses the target index after removing the old occurrence.
+                player.moveMediaItem(from, from < target ? target - 1 : target);
+            }
+            if (shuffle) toggleShuffle();
+            if (repeat == Player.REPEAT_MODE_ONE) cycleRepeat();
+            return true;
+        } catch (RuntimeException e) {
+            error.run();
+            return false;
+        }
+    }
+
     boolean shuffled() {
         return shuffle;
     }
@@ -201,13 +313,10 @@ final class MusicPlayback implements Player.Listener {
     }
 
     void forget(String key) {
-        if (player == null) return;
-        for (int i = 0; i < player.getMediaItemCount(); i++) {
-            if (!key.equals(player.getMediaItemAt(i).mediaId)) continue;
-            if (i == player.getCurrentMediaItemIndex()) close();
-            else player.removeMediaItem(i);
-            return;
-        }
+        int index = indexOf(key);
+        if (index == C.INDEX_UNSET) return;
+        if (index == player.getCurrentMediaItemIndex()) close();
+        else player.removeMediaItem(index);
     }
 
     void toggle() {
@@ -227,6 +336,9 @@ final class MusicPlayback implements Player.Listener {
 
     void close() {
         if (player == null) return;
+        handler.removeCallbacks(sleep);
+        sleepAt = 0;
+        stopAfterTrack = false;
         player.removeListener(this);
         player.release();
         player = null;

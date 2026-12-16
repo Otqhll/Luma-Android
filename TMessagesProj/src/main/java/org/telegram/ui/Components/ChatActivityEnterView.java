@@ -148,6 +148,7 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.SharedPrefsHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
+import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.VideoEditedInfo;
 import org.telegram.messenger.browser.Browser;
@@ -12444,8 +12445,10 @@ public class ChatActivityEnterView extends FrameLayout implements
                 sendButton.setEffect(effectId = 0);
                 applyStoryToSendMessageParams(params);
                 params.invert_media = parentFragment != null && parentFragment.messagePreviewParams != null && parentFragment.messagePreviewParams.webpageTop;
-                if (parentFragment != null && parentFragment.getCurrentChat() != null && !ChatObject.canSendEmbed(parentFragment.getCurrentChat())) {
+                if ((parentFragment != null && !isStories && PersonalOption.NO_LINK_PREVIEWS.enabled())
+                        || (parentFragment != null && parentFragment.getCurrentChat() != null && !ChatObject.canSendEmbed(parentFragment.getCurrentChat()))) {
                     params.searchLinks = false;
+                    params.webPage = null;
                     params.mediaWebPage = null;
                 } else if (messageWebPage instanceof TLRPC.TL_webPagePending) {
                     params.searchLinks = true;
@@ -16801,6 +16804,16 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             public void onStickerSelected(View view, TLRPC.Document sticker, String query, Object parent, MessageObject.SendAnimationData sendAnimationData, boolean notify, int scheduleDate, int scheduleRepeatPeriod) {
+                if (parentFragment != null && !isStories && !isLiveComment && scheduleDate == 0
+                        && !isInScheduleMode() && slowModeTimer <= 0 && PersonalOption.CONFIRM_STICKER.enabled()) {
+                    confirmPanelSend(R.string.ModSendStickerQuestion, sticker, () ->
+                            sendPanelSticker(view, sticker, query, parent, sendAnimationData, notify, 0, scheduleRepeatPeriod));
+                    return;
+                }
+                sendPanelSticker(view, sticker, query, parent, sendAnimationData, notify, scheduleDate, scheduleRepeatPeriod);
+            }
+
+            private void sendPanelSticker(View view, TLRPC.Document sticker, String query, Object parent, MessageObject.SendAnimationData sendAnimationData, boolean notify, int scheduleDate, int scheduleRepeatPeriod) {
                 if (isLiveComment) return;
                 if (trendingStickersAlert != null) {
                     trendingStickersAlert.dismiss();
@@ -16820,7 +16833,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                     }
                     setStickersExpanded(false, true, false);
                 }
-                ChatActivityEnterView.this.onStickerSelected(sticker, query, parent, sendAnimationData, false, notify, scheduleDate, 0);
+                ChatActivityEnterView.this.onStickerSelected(sticker, query, parent, sendAnimationData, false, notify, scheduleDate, scheduleRepeatPeriod);
                 if (DialogObject.isEncryptedDialog(dialog_id) && MessageObject.isGifDocument(sticker)) {
                     accountInstance.getMessagesController().saveGif(parent, sticker);
                 }
@@ -17091,6 +17104,12 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             public void onGifSelected(View view, Object gif, String query, Object parent, boolean notify, int scheduleDate, int scheduleRepeatPeriod) {
+                if (parentFragment != null && !isStories && !isLiveComment && scheduleDate == 0
+                        && !isInScheduleMode() && slowModeTimer <= 0 && PersonalOption.CONFIRM_GIF.enabled()) {
+                    confirmPanelSend(R.string.ModSendGifQuestion, null, () ->
+                            onGifSelected(view, gif, query, parent, notify, 0, scheduleRepeatPeriod, null, false));
+                    return;
+                }
                 onGifSelected(view, gif, query, parent, notify, scheduleDate, scheduleRepeatPeriod, null, false);
             }
 
@@ -17438,6 +17457,36 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
         attachEmojiView();
         checkChannelRights();
+    }
+
+    private void confirmPanelSend(int title, TLRPC.Document sticker, Runnable send) {
+        final ChatActivity host = parentFragment;
+        if (host == null || host.getParentActivity() == null || host.isFinished || host.isPaused()) return;
+        final long dialogId = dialog_id, peer = getSendMonoForumPeerId();
+        final int account = currentAccount, thread = getThreadMessageId();
+        final MessageObject reply = replyingMessageObject;
+        final ChatActivity.ReplyQuote quote = replyingQuote;
+        AlertDialog.Builder builder = new AlertDialog.Builder(host.getParentActivity(), resourcesProvider)
+                .setTitle(getString(title))
+                .setNegativeButton(getString(R.string.Cancel), null)
+                .setPositiveButton(getString(R.string.Send), (dialog, which) -> {
+                    if (host == parentFragment && !host.isFinished && !host.isPaused() && isAttachedToWindow()
+                            && currentAccount == account && dialog_id == dialogId && thread == getThreadMessageId()
+                            && getSendMonoForumPeerId() == peer && reply == replyingMessageObject && quote == replyingQuote
+                            && !isInScheduleMode() && !isLiveComment) {
+                        send.run();
+                    }
+                });
+        if (sticker != null) {
+            FrameLayout box = new FrameLayout(host.getParentActivity());
+            BackupImageView preview = new BackupImageView(host.getParentActivity());
+            box.addView(preview, LayoutHelper.createFrame(112, 112, Gravity.CENTER));
+            org.telegram.ui.Stars.StarsIntroActivity.setGiftImage(preview.getImageReceiver(), sticker, 112);
+            builder.setView(box);
+        }
+        AlertDialog dialog = builder.create();
+        DialogCapturePolicy.inherit(dialog, host.getParentActivity());
+        host.showDialog(dialog);
     }
 
     @Override

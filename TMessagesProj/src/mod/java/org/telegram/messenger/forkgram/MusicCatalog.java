@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.text.Collator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -53,6 +54,28 @@ public final class MusicCatalog {
             if (match) result.add(track);
         }
         return result;
+    }
+
+    public enum Sort { ORIGINAL, TITLE, ARTIST, LONGEST, SHORTEST }
+
+    /** Sort a filtered copy only. The library and the playing queue have their own order. */
+    public static void sort(List<Track> tracks, Sort order) {
+        if (order == Sort.ORIGINAL || tracks.size() < 2) return;
+        if (order == Sort.LONGEST || order == Sort.SHORTEST) {
+            tracks.sort((a, b) -> {
+                if (a.duration <= 0 || b.duration <= 0) return Boolean.compare(a.duration <= 0, b.duration <= 0);
+                return order == Sort.LONGEST ? Integer.compare(b.duration, a.duration) : Integer.compare(a.duration, b.duration);
+            });
+        } else {
+            Collator collator = Collator.getInstance();
+            collator.setStrength(Collator.SECONDARY);
+            tracks.sort((a, b) -> {
+                String left = order == Sort.ARTIST ? a.artist : a.title;
+                String right = order == Sort.ARTIST ? b.artist : b.title;
+                if (left.isEmpty() || right.isEmpty()) return Boolean.compare(left.isEmpty(), right.isEmpty());
+                return collator.compare(left, right);
+            });
+        }
     }
 
     /** Reuse the prepared playlist only if the visible results still have the same order. */

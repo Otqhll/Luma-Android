@@ -11,6 +11,14 @@ final class ModPreferenceKeys {
     static final String P_BLOCK_DOUBLE_TAP = "personal_block_double_tap";
     static final String P_BLOCK_NEXT_SWIPE = "personal_block_next_swipe";
 
+    static final String P_MESSAGE_DETAILS = "personal_message_details";
+    static final String P_QUICK_ACCESS = "personal_quick_access";
+    static final String P_HIDE_KEYBOARD_SCROLL = "personal_hide_keyboard_scroll";
+    static final String P_KEEP_CHAT_AWAKE = "personal_keep_chat_awake";
+    static final String P_NO_LINK_PREVIEWS = "personal_no_link_previews";
+    static final String P_CONFIRM_STICKER = "personal_confirm_sticker";
+    static final String P_CONFIRM_GIF = "personal_confirm_gif";
+
     static final String P_MODE = "fork_ui_mode";
     static final String P_FAST_NOTIFICATIONS = "personal_fast_notifications";
     static final String P_CHANNEL_WALLPAPER = "personal_channel_wallpaper";

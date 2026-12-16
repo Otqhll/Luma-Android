@@ -38,6 +38,15 @@ public class ModResetGroupTest {
     }
 
     @Test
+    public void messageSettingsResetSeparatelyFromChatAndCallSettings() {
+        Set<String> settings = new HashSet<>(Arrays.asList(P_MESSAGE_DETAILS, P_QUICK_ACCESS, P_HIDE_KEYBOARD_SCROLL,
+                P_KEEP_CHAT_AWAKE, P_NO_LINK_PREVIEWS, P_CONFIRM_STICKER, P_CONFIRM_GIF, P_CONFIRM_CALLS,
+                P_FIRST_MESSAGE, P_GIFT_ANIMATIONS, P_PROFILE_CARDS));
+        remove(EnumSet.of(MESSAGES), settings::remove);
+        assertEquals(Set.of(P_CONFIRM_CALLS, P_FIRST_MESSAGE, P_GIFT_ANIMATIONS, P_PROFILE_CARDS), settings);
+    }
+
+    @Test
     public void profileResetOnlyRestoresLayout() {
         Set<String> settings = new HashSet<>(Arrays.asList(P_PROFILE_CARDS, "hideSensitivePhone",
                 "fg_accountsOrder", "fg_hiddenAccountHash_0", P_GIFT_ANIMATIONS));

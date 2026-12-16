@@ -42,4 +42,23 @@
     <string name="ModAudiusBrowse">Search full tracks</string>
     <string name="ModAudiusHint">Tap Search to send your query to Audius. Listen to full tracks made available for streaming by their creators.</string>
     <string name="ModAudiusOpen">Open in Audius</string>
+    <string name="ModMusicPlayer">Playback controls</string>
+    <string name="ModMusicSpeed">Playback speed</string>
+    <string name="ModMusicQueue">Play queue</string>
+    <string name="ModMusicTimer">Sleep timer</string>
+    <string name="ModMusicTimerOff">Off</string>
+    <string name="ModMusicTrackEnd">End of track</string>
+    <string name="ModMusicBack15">Back 15 seconds</string>
+    <string name="ModMusicForward15">Forward 15 seconds</string>
+    <string name="ModMusicPlayNext">Play next</string>
+    <string name="ModMusicPlayLast">Move to end of queue</string>
+    <string name="ModMusicUnqueue">Remove from queue</string>
+    <string name="ModMusicQueued">Queue updated</string>
+    <string name="ModMusicQueueHint">Hold a track to reorder it or remove it from the queue.</string>
+    <string name="ModMusicQueueManual">Reordering turns off shuffle and single-track repeat.</string>
+    <string name="ModMusicOriginal">Original order</string>
+    <string name="ModMusicTitleSort">Title</string>
+    <string name="ModMusicArtistSort">Artist</string>
+    <string name="ModMusicLongest">Longest first</string>
+    <string name="ModMusicShortest">Shortest first</string>
 </resources>

@@ -42,4 +42,23 @@
     <string name="ModAudiusBrowse">Поиск полных треков</string>
     <string name="ModAudiusHint">Нажмите «Найти», чтобы отправить запрос в Audius. Здесь доступны полные треки, которые авторы открыли для прослушивания.</string>
     <string name="ModAudiusOpen">Открыть в Audius</string>
+    <string name="ModMusicPlayer">Управление плеером</string>
+    <string name="ModMusicSpeed">Скорость воспроизведения</string>
+    <string name="ModMusicQueue">Очередь</string>
+    <string name="ModMusicTimer">Таймер сна</string>
+    <string name="ModMusicTimerOff">Без таймера</string>
+    <string name="ModMusicTrackEnd">В конце трека</string>
+    <string name="ModMusicBack15">Назад на 15 секунд</string>
+    <string name="ModMusicForward15">Вперёд на 15 секунд</string>
+    <string name="ModMusicPlayNext">Играть следующим</string>
+    <string name="ModMusicPlayLast">В конец очереди</string>
+    <string name="ModMusicUnqueue">Убрать из очереди</string>
+    <string name="ModMusicQueued">Очередь обновлена</string>
+    <string name="ModMusicQueueHint">Удерживайте трек, чтобы изменить порядок или убрать его из очереди.</string>
+    <string name="ModMusicQueueManual">При изменении порядка отключатся перемешивание и повтор одного трека.</string>
+    <string name="ModMusicOriginal">Исходный порядок</string>
+    <string name="ModMusicTitleSort">По названию</string>
+    <string name="ModMusicArtistSort">По исполнителю</string>
+    <string name="ModMusicLongest">Сначала длинные</string>
+    <string name="ModMusicShortest">Сначала короткие</string>
 </resources>

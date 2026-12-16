@@ -27,6 +27,7 @@ final class ModResetDialog {
     private static String label(ModResetGroup group) {
         return getString(switch (group) {
             case CHAT_TOOLS -> R.string.ModChatTools;
+            case MESSAGES -> R.string.ModMessageTools;
             case PROFILES -> R.string.ModResetProfiles;
             case NOTIFICATIONS -> R.string.ModFastNotifications;
             case GIFTS -> R.string.ModGiftAnimations;

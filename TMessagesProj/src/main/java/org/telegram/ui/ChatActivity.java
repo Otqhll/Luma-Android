@@ -1303,6 +1303,8 @@ public class ChatActivity extends BaseFragment implements
     public final static int OPTION_SEND_MONEY = 117;
     public final static int OPTION_STOP_LIVE_LOCATION = 118;
     public final static int OPTION_GIFT_ONCHAIN_OFFER_DECLINE = 119;
+    private static final int OPTION_MOD_DETAILS = 120;
+    private static final int OPTION_MOD_TEXT_DETAILS = 121;
 
     private final static int[] allowedNotificationsDuringChatListAnimations = new int[]{
             NotificationCenter.messagesRead,
@@ -1706,6 +1708,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int video_call = 33;
     private final static int fork_chat_glass_style = 199;
     private final static int mod_first_message = 200;
+    private static final int mod_shortcuts = 201;
 
     private final static int attach_photo = 0;
     private final static int attach_gallery = 1;
@@ -4106,6 +4109,10 @@ public class ChatActivity extends BaseFragment implements
                     }
                 } else if (id == change_colors) {
                     showChatThemeBottomSheet();
+                } else if (id == mod_shortcuts) {
+                    if (canNavigateHistory() && PersonalOption.QUICK_ACCESS.enabled()) {
+                        ChatShortcuts.show(ChatActivity.this);
+                    }
                 } else if (id == mod_first_message) {
                     if (canJumpToStart() && chatListView != null && !messages.isEmpty()) {
                         // The calendar loader resolves the first accessible message after a nonzero date.
@@ -4524,6 +4531,9 @@ public class ChatActivity extends BaseFragment implements
                 headerItem.lazilyAddSubItem(search, R.drawable.msg_search, LocaleController.getString(R.string.Search));
                 if (canJumpToStart()) {
                     headerItem.lazilyAddSubItem(mod_first_message, R.drawable.msg_go_up, getString(R.string.ModFirstMessage));
+                }
+                if (canNavigateHistory() && PersonalOption.QUICK_ACCESS.enabled()) {
+                    headerItem.lazilyAddSubItem(mod_shortcuts, R.drawable.msg_list, getString(R.string.ModChatShortcuts));
                 }
             }
             if (ChatObject.isBoostSupported(currentChat) && (getUserConfig().isPremium() || ChatObject.isBoosted(chatInfo) || ChatObject.hasAdminRights(currentChat))) {
@@ -7025,6 +7035,12 @@ public class ChatActivity extends BaseFragment implements
                         wasManualScroll = true;
                         scrollingChatListView = true;
                     } else if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                        if (chatActivityEnterView != null && isKeyboardVisible() && !searching
+                                && !chatActivityEnterView.isRecordingAudioVideo()
+                                && chatActivityEnterView.getEditField() != null && chatActivityEnterView.getEditField().hasFocus()
+                                && PersonalOption.HIDE_KEYBOARD_SCROLL.enabled()) {
+                            AndroidUtilities.hideKeyboard(chatActivityEnterView.getEditField());
+                        }
                         pollHintCell = null;
                         wasManualScroll = true;
                         scrollingFloatingDate = true;
@@ -13177,8 +13193,12 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private boolean canJumpToStart() {
+        return canNavigateHistory() && PersonalOption.FIRST_MESSAGE.enabled();
+    }
+
+    boolean canNavigateHistory() {
         return chatMode == MODE_DEFAULT && !isSecretChat() && !isThreadChat() && !isReport()
-                && !isInPreviewMode() && !ChatObject.isMonoForum(currentChat) && PersonalOption.FIRST_MESSAGE.enabled();
+                && !isInsideContainer && !isInPreviewMode() && !ChatObject.isMonoForum(currentChat);
     }
 
     public void jumpToDate(int date) {
@@ -14936,7 +14956,8 @@ public class ChatActivity extends BaseFragment implements
         if (currentEncryptedChat != null && getMessagesController().secretWebpagePreview == 0 || editingMessageObject != null && (!editingMessageObject.isWebpage() || editingMessageObject.messageOwner.media.webpage instanceof TLRPC.TL_webPagePending)) {
             return;
         }
-        if (currentChat != null && !ChatObject.canSendEmbed(currentChat)) {
+        if ((editingMessageObject == null && PersonalOption.NO_LINK_PREVIEWS.enabled())
+                || (currentChat != null && !ChatObject.canSendEmbed(currentChat))) {
             if (foundWebPage != null) {
                 foundWebPage = null;
                 if (chatActivityEnterView != null) {
@@ -31430,6 +31451,10 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onResume() {
         super.onResume();
+        if (chatListView != null) {
+            chatListView.setKeepScreenOn(chatMode == MODE_DEFAULT && !isInPreviewMode()
+                    && !isInsideContainer && PersonalOption.KEEP_CHAT_AWAKE.enabled());
+        }
         syncWallpaperWindow();
         checkShowBlur(false);
         activityResumeTime = System.currentTimeMillis();
@@ -31659,6 +31684,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onPause() {
+        if (chatListView != null) chatListView.setKeepScreenOn(false);
         if (channelMembershipMenu != null) channelMembershipMenu.dismissImmediately();
         if (contentView != null && contentView.usesSystemWallpaper()) {
             org.telegram.messenger.forkgram.MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), false, 0);
@@ -35146,6 +35172,10 @@ public class ChatActivity extends BaseFragment implements
                 presentFragment(fragment);
                 break;
             }
+            case OPTION_MOD_DETAILS:
+            case OPTION_MOD_TEXT_DETAILS:
+                MessageTools.show(this, selectedObject, option == OPTION_MOD_TEXT_DETAILS);
+                break;
             case OPTION_COPY: {
                 final TL_iv.RichMessage copyRichMessage = selectedObject.messageOwner != null ? selectedObject.messageOwner.rich_message : null;
                 if (selectedObject.isDice()) {
@@ -47955,6 +47985,17 @@ public class ChatActivity extends BaseFragment implements
                 options.add(OPTION_DELETE);
                 icons.add(deleteIconRes);
             }
+        }
+
+        if (chatMode == MODE_DEFAULT && !isReport() && !isInPreviewMode() && !isInsideContainer
+                && !noforwardsOrPaidMedia && !isEphemeral && MessageTools.allowed(this, message)) {
+            // Only offer text actions if Telegram itself included Copy for this selection.
+            boolean copyText = options.contains(OPTION_COPY) && groupedMessages == null;
+            int index = options.indexOf(OPTION_DELETE);
+            if (index < 0) index = options.size();
+            items.add(index, getString(R.string.ModMessageDetails));
+            options.add(index, copyText ? OPTION_MOD_TEXT_DETAILS : OPTION_MOD_DETAILS);
+            icons.add(index, R.drawable.msg_info);
         }
 
         if (getMessagesController().config.walletAvailable.get() &&

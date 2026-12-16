@@ -227,6 +227,21 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             if (getParentActivity() != null) showDialog(new ChatStyleBottomSheet(getParentActivity(), null));
         });
 
+        LinearLayout messages = section(pages[2], R.string.ModMessageTools);
+        option(messages, PersonalOption.MESSAGE_DETAILS, R.drawable.msg_info, R.string.ModMessageDetails)
+                .setDetail(getString(R.string.ModMessageDetailsHint));
+        option(messages, PersonalOption.QUICK_ACCESS, R.drawable.msg_list, R.string.ModChatShortcuts)
+                .setDetail(getString(R.string.ModChatShortcutsHint));
+        option(messages, PersonalOption.HIDE_KEYBOARD_SCROLL, R.drawable.msg_text_outlined, R.string.ModScrollKeyboard);
+        option(messages, PersonalOption.KEEP_CHAT_AWAKE, R.drawable.msg_views, R.string.ModKeepChatAwake)
+                .setDetail(getString(R.string.ModKeepChatAwakeHint));
+        option(messages, PersonalOption.NO_LINK_PREVIEWS, R.drawable.msg_link, R.string.ModNoPreviews)
+                .setDetail(getString(R.string.ModNoPreviewsHint));
+        option(messages, PersonalOption.CONFIRM_STICKER, R.drawable.msg_sticker, R.string.ModConfirmSticker)
+                .setDetail(getString(R.string.ModConfirmPanelHint));
+        option(messages, PersonalOption.CONFIRM_GIF, R.drawable.msg_gif, R.string.ModConfirmGif)
+                .setDetail(getString(R.string.ModConfirmPanelHint));
+
         LinearLayout tools = section(pages[2], R.string.ModSectionTools);
         row(tools, R.drawable.msg_filled_data_music, R.string.ModMusicTitle, null,
                 () -> presentFragment(new MusicFolderActivity(currentAccount))).setDetail(getString(R.string.ModMusicSubtitle));
