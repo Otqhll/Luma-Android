@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModMusicTitle">Музыка</string>
+    <string name="ModMusicSubtitle">Медиатека</string>
+    <string name="ModMusicFromFile">Из файла</string>
+    <string name="ModMusicFromBot">Из бота</string>
+    <string name="ModMusicHint">До 64 МБ на трек, всего 512 МБ. При выходе из аккаунта локальные копии удалятся.</string>
+    <string name="ModMusicFocus">Фокус</string>
+    <string name="ModMusicEnergy">Энергия</string>
+    <string name="ModMusicAll">Все треки</string>
+    <string name="ModMusicLiked">Избранное</string>
+    <string name="ModMusicFiles">Файлы</string>
+    <string name="ModMusicBots">Боты</string>
+    <string name="ModMusicSearch">Трек или исполнитель</string>
+    <string name="ModMusicEmpty">Здесь пока нет треков</string>
+    <string name="ModMusicAdded">Трек добавлен в медиатеку</string>
+    <string name="ModMusicDuplicate">Этот трек уже есть в медиатеке</string>
+    <string name="ModMusicError">Не удалось обновить медиатеку. Проверьте формат аудио, размер и свободное место.</string>
+    <string name="ModMusicNetworkError">Не удалось загрузить треки. Проверьте подключение.</string>
+    <string name="ModMusicPlayError">Сейчас не получается воспроизвести трек.</string>
+    <string name="ModMusicNoBots">Нет доступных чатов с ботами. Сначала откройте чат с музыкальным ботом.</string>
+    <string name="ModMusicNoTracks">Среди последних 50 музыкальных сообщений нет доступных треков.</string>
+    <string name="ModMusicChoose">Выберите трек для загрузки</string>
+    <string name="ModMusicRemove">Удалить из медиатеки?</string>
+    <string name="ModMusicRemoveHint">Удалится только копия в медиатеке. Исходный файл и сообщения в чате сохранятся.</string>
+    <string name="ModMusicPrev">Предыдущий трек</string>
+    <string name="ModMusicPlay">Воспроизвести</string>
+    <string name="ModMusicPause">Приостановить</string>
+</resources>

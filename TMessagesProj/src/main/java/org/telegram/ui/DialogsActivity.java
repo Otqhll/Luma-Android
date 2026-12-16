@@ -5121,6 +5121,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             Bundle args = new Bundle();
                             args.putInt("folderId", 1);
                             presentFragment(new DialogsActivity(args));
+                        } else if (actionType == FolderCarouselView.ACTION_OPEN_MUSIC) {
+                            presentFragment(new MusicFolderActivity(currentAccount));
                         } else if (actionType == FolderCarouselView.ACTION_OPEN_SETUP) {
                             presentFragment(new FiltersSetupActivity());
                         }

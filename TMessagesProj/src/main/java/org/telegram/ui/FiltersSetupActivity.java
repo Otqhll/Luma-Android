@@ -655,6 +655,8 @@ public class FiltersSetupActivity extends BaseFragment implements NotificationCe
         ArrayList<TLRPC.TL_dialogFilterSuggested> suggestedFilters = getMessagesController().suggestedFilters;
         ArrayList<MessagesController.DialogFilter> dialogFilters = getMessagesController().getDialogFilters();
         items.add(ItemInner.asHint());
+        items.add(new ItemInner(VIEW_TYPE_MUSIC));
+        items.add(ItemInner.asShadow(null));
         if (!suggestedFilters.isEmpty() && dialogFilters.size() < 10) {
             int start = items.size();
             items.add(ItemInner.asHeader(LocaleController.getString(R.string.FilterRecommended)));
@@ -823,6 +825,8 @@ public class FiltersSetupActivity extends BaseFragment implements NotificationCe
                 } else {
                     presentFragment(new FilterCreateActivity(filter));
                 }
+            } else if (item.viewType == VIEW_TYPE_MUSIC) {
+                presentFragment(new MusicFolderActivity(currentAccount));
             } else if (item.viewType == VIEW_TYPE_BUTTON) {
                 createFolder(getParentLayout());
             }
@@ -898,6 +902,7 @@ public class FiltersSetupActivity extends BaseFragment implements NotificationCe
     private static final int VIEW_TYPE_BUTTON = 4;
     private static final int VIEW_TYPE_FILTER_SUGGESTION = 5;
     private static final int VIEW_TYPE_CHECK = 6;
+    private static final int VIEW_TYPE_MUSIC = 7;
 
     private int shiftDp = -4;
 
@@ -1083,6 +1088,7 @@ public class FiltersSetupActivity extends BaseFragment implements NotificationCe
                 case VIEW_TYPE_SHADOW:
                     view = new TextInfoPrivacyCell(mContext);
                     break;
+                case VIEW_TYPE_MUSIC:
                 case VIEW_TYPE_BUTTON:
                     view = new TextCell(mContext);
                     break;
@@ -1183,6 +1189,12 @@ public class FiltersSetupActivity extends BaseFragment implements NotificationCe
                         cell.setText(item.text);
                     }
                     cell.setBottomPadding(last ? 32 : 17);
+                    break;
+                }
+                case VIEW_TYPE_MUSIC: {
+                    Drawable icon = mContext.getDrawable(R.drawable.msg_filled_data_music).mutate();
+                    icon.setTint(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2));
+                    ((TextCell) holder.itemView).setTextAndIcon(LocaleController.getString(R.string.ModMusicTitle), icon, false);
                     break;
                 }
                 case VIEW_TYPE_BUTTON: {

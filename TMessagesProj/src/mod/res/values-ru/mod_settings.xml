@@ -1,14 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ModSettingsTitle">Настройки мода</string>
-    <string name="ModSettingsSubtitle">Обои, стили и быстрое управление</string>
+    <string name="ModSettingsSubtitle">Приватность, уведомления, оформление и инструменты</string>
     <string name="ModQuickAccess">Быстрый доступ</string>
     <string name="ModResetTitle">Сброс по разделам</string>
-    <string name="ModResetHint">Выберите настройки для сброса. Аккаунты, приватность, сохранённые профили и файлы останутся без изменений.</string>
+    <string name="ModResetHint">Общий выбор сохраняет стили. Чтобы удалить стиль, отметьте его слот отдельно. Аккаунты, приватность и файлы сохранятся.</string>
     <string name="ModResetEmpty">Во всех разделах уже стоят исходные настройки.</string>
     <string name="ModResetConfirm">Сбросить эти настройки?</string>
     <string name="ModResetDone">Выбранные настройки сброшены</string>
     <string name="ModResetHome">Заголовок, папки и панели</string>
     <string name="ModResetMotion">Эффекты и синхронизация обоев</string>
     <string name="ModResetWallpaper">Обои и размытие</string>
+    <string name="ModGiftReplay">Повторить анимацию подарка</string>
+    <string name="ModTryGift">Примерить подарок и тег</string>
+    <string name="ModTryTag">Примерить тег</string>
+    <string name="ModTryTagHint">Тег или @имя</string>
+    <string name="ModTryLocal">Примерку видите только вы. При закрытии тег исчезнет, а профиль останется без изменений.</string>
+    <string name="ModProfilesCards">Карточки</string>
+    <string name="ModProfilesList">Список</string>
+    <string name="ModShortcutWallpapers">Обои</string>
+    <string name="ModShortcutControls">Управление</string>
+    <string name="ModPriorityImportant">Важное</string>
+    <string name="ModPriorityMore">Ещё</string>
+    <string name="ModPriorityPrivacy">Профили и приватность</string>
+    <string name="ModPriorityReset">Обслуживание</string>
+    <string name="ModPrivacyActive">Скрытие данных включено</string>
+    <string name="ModPrivacyControls">Скрытие данных и быстрые настройки</string>
+    <string name="ModGiftMenuHint">Для примерки NFT откройте меню ⋮ в карточке подарка.</string>
+    <string name="ModGiftAnimations">Анимация подарков при нажатии</string>
+    <string name="ModHideDock">Скрыть панель в этом аккаунте</string>
+    <string name="ModFastNotifications">Ускоренные уведомления</string>
+    <string name="ModFastNotificationsHint">Сообщения объединяются за 0,35 секунды вместо одной. При активности на другом устройстве задержка остаётся 3 секунды.</string>
+    <string name="ModHideSponsored">Скрывать рекламу Telegram</string>
+    <string name="ModHideSponsoredHint">В каналах, ботах, поиске, новостях и видео. Откройте экран заново, чтобы применить.</string>
+    <string name="ModResetSelectSettings">Выбрать все настройки</string>
+    <string name="ModResetSlot">Удалить стиль из слота %1$d</string>
 </resources>

@@ -108,6 +108,7 @@ import org.telegram.ui.Cells.HeaderCell;
 import org.telegram.ui.Cells.SessionCell;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.ChatUsersActivity;
+import org.telegram.ui.Components.GiftTapAnimation;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedEmojiSpan;
 import org.telegram.ui.Components.AnimatedFloat;
@@ -5858,6 +5859,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
 
         BackupImageView imageView = new BackupImageView(context);
         setGiftImage(imageView.getImageReceiver(), gift, 160);
+        GiftTapAnimation.bind(imageView);
         linearLayout.addView(imageView, LayoutHelper.createLinear(160, 160, Gravity.CENTER, 0, -8, 0, 10));
 
         TextView textView = new TextView(context);

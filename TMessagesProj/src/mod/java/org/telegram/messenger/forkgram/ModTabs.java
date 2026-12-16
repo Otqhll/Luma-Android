@@ -14,7 +14,11 @@ public final class ModTabs {
     }
 
     public static void setHidden(int account, boolean hidden) {
-        UserConfig.getInstance(account).getPreferences().edit().putBoolean(HIDDEN, hidden).apply();
+        if (hidden) {
+            UserConfig.getInstance(account).getPreferences().edit().putBoolean(HIDDEN, true).apply();
+        } else {
+            UserConfig.getInstance(account).getPreferences().edit().remove(HIDDEN).apply();
+        }
     }
 
     public static int heightDp() {

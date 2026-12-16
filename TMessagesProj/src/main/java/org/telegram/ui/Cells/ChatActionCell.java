@@ -111,6 +111,7 @@ import org.telegram.ui.ChannelAdminLogActivity;
 import org.telegram.ui.ChatBackgroundDrawable;
 import org.telegram.ui.Wallet.WalletEngine2;
 import org.telegram.ui.community.CommunitySheet;
+import org.telegram.ui.Components.GiftTapAnimation;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedEmojiSpan;
@@ -1463,6 +1464,13 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
         } else {
             if (event.getAction() != MotionEvent.ACTION_MOVE) {
                 cancelCheckLongPress();
+            }
+            if (event.getAction() == MotionEvent.ACTION_UP && (imagePressed || giftButtonPressed)
+                    && !actionPressed && !textPressed && messageObject != null
+                    && (messageObject.isStarGiftAction() || messageObject.type == MessageObject.TYPE_GIFT_STARS
+                    || messageObject.type == MessageObject.TYPE_GIFT_PREMIUM || messageObject.type == MessageObject.TYPE_GIFT_PREMIUM_CHANNEL
+                    || messageObject.type == MessageObject.TYPE_GIFT_OFFER || messageObject.type == MessageObject.TYPE_GIFT_THEME_UPDATE)) {
+                GiftTapAnimation.replay(imageReceiver);
             }
             if (actionPressed) {
                 if (event.getAction() == MotionEvent.ACTION_MOVE) {

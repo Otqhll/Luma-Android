@@ -63,6 +63,7 @@ public class FolderCarouselView extends View {
     public static final int ACTION_SELECT_FILTER = 0;
     public static final int ACTION_OPEN_ARCHIVE = 1;
     public static final int ACTION_OPEN_SETUP = 2;
+    public static final int ACTION_OPEN_MUSIC = 3;
 
     private static final int EXPANDED_HEIGHT_DP = 104;
     private static final int COMPACT_HEIGHT_DP = 46;
@@ -433,6 +434,16 @@ public class FolderCarouselView extends View {
             setupCard.subtitle = "";
             cards.add(setupCard);
         }
+
+        CardItem music = new CardItem();
+        music.actionType = ACTION_OPEN_MUSIC;
+        music.filterId = -103;
+        music.title = LocaleController.getString(R.string.ModMusicTitle);
+        music.subtitle = LocaleController.getString(R.string.ModMusicSubtitle);
+        music.iconRes = R.drawable.msg_filled_data_music;
+        music.cachedIcon = loadCardIcon(music.iconRes);
+        music.accentColor = 0xff21b96b;
+        cards.add(music);
 
         int targetIdx = -1;
         for (int i = 0; i < cards.size(); i++) {

@@ -1,8 +1,13 @@
 package org.telegram.messenger.forkgram;
 
-/** Resettable visual preferences. Keep stored names stable across upgrades. */
+/** Resettable mod preferences. Keep stored names stable across upgrades. */
 final class ModPreferenceKeys {
     private ModPreferenceKeys() {}
+
+    static final String P_MODE = "fork_ui_mode";
+    static final String P_HIDE_SPONSORED = "personal_hide_sponsored";
+    static final String P_FAST_NOTIFICATIONS = "personal_fast_notifications";
+    static final String P_GIFT_ANIMATIONS = "personal_gift_animations";
 
     static final String PREF_SOURCE = "fork_main_bg_source";
     static final String PREF_BLUR = "fork_main_bg_blur";

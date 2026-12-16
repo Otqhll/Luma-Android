@@ -106,6 +106,7 @@ import org.telegram.ui.Components.AnimatedEmojiSpan;
 import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
+import org.telegram.ui.Components.GiftTapAnimation;
 import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.ButtonBounce;
@@ -3819,6 +3820,13 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             } else {
                 ribbon = null;
             }
+        }
+
+        @Override
+        public void setPressed(boolean pressed) {
+            boolean start = pressed && !isPressed();
+            super.setPressed(pressed);
+            if (start && imageView != null) GiftTapAnimation.play(imageView);
         }
 
         public void set(int index, TL_stars.TL_starGiftUnique gift) {

@@ -292,12 +292,11 @@ public class ConnectionsManager extends BaseController {
     }
 
     public boolean isPushConnectionEnabled() {
-        SharedPreferences preferences = MessagesController.getGlobalNotificationsSettings();
-        if (preferences.contains("pushConnection")) {
-            return preferences.getBoolean("pushConnection", true);
-        } else {
-            return MessagesController.getMainSettings(UserConfig.selectedAccount).getBoolean("backgroundConnection", org.telegram.messenger.BuildConfig.PERSONAL_BUILD);
-        }
+        // NotificationsSettingsActivity writes this per account, including an explicit opt-out.
+        SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
+        if (preferences.contains("pushConnection")) return preferences.getBoolean("pushConnection", false);
+        return MessagesController.getMainSettings(currentAccount).getBoolean("backgroundConnection",
+                org.telegram.messenger.BuildConfig.PERSONAL_BUILD);
     }
 
     public long getCurrentTimeMillis() {

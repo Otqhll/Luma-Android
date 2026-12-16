@@ -1,14 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ModSettingsTitle">Mod settings</string>
-    <string name="ModSettingsSubtitle">Wallpapers, styles and quick controls</string>
+    <string name="ModSettingsSubtitle">Privacy, notifications, appearance and tools</string>
     <string name="ModQuickAccess">Quick access</string>
     <string name="ModResetTitle">Reset by category</string>
-    <string name="ModResetHint">Choose which settings to reset. Your accounts, privacy, saved profiles and files will stay intact.</string>
+    <string name="ModResetHint">Select all settings leaves saved styles intact. Select a slot separately to delete it. Accounts, privacy and files are preserved.</string>
     <string name="ModResetEmpty">All categories are already at their defaults.</string>
     <string name="ModResetConfirm">Reset these settings?</string>
     <string name="ModResetDone">Selected settings reset</string>
     <string name="ModResetHome">Title, folders and auto-hide</string>
     <string name="ModResetMotion">Wallpaper effects and sync</string>
     <string name="ModResetWallpaper">Wallpaper and blur</string>
+    <string name="ModGiftReplay">Replay gift animation</string>
+    <string name="ModTryGift">Try on gift and tag</string>
+    <string name="ModTryTag">Try on a tag</string>
+    <string name="ModTryTagHint">Tag or @name</string>
+    <string name="ModTryLocal">Only you can see this preview. Closing it discards the tag and leaves your profile unchanged.</string>
+    <string name="ModProfilesCards">Cards</string>
+    <string name="ModProfilesList">List</string>
+    <string name="ModShortcutWallpapers">Wallpapers</string>
+    <string name="ModShortcutControls">Controls</string>
+    <string name="ModPriorityImportant">Essential</string>
+    <string name="ModPriorityMore">More</string>
+    <string name="ModPriorityPrivacy">Profiles and privacy</string>
+    <string name="ModPriorityReset">Maintenance</string>
+    <string name="ModPrivacyActive">Hiding personal details</string>
+    <string name="ModPrivacyControls">Hide personal details and manage quick settings</string>
+    <string name="ModGiftMenuHint">To try on an NFT, open the ⋮ menu on its gift card.</string>
+    <string name="ModGiftAnimations">Animate gifts on tap</string>
+    <string name="ModHideDock">Hide bottom bar for this account</string>
+    <string name="ModFastNotifications">Faster notifications</string>
+    <string name="ModFastNotificationsHint">Group new messages for 0.35 seconds instead of one second. The delay for other active devices stays at 3 seconds.</string>
+    <string name="ModHideSponsored">Hide sponsored content</string>
+    <string name="ModHideSponsoredHint">Applies to channels, bots, search, news and videos when you reopen them.</string>
+    <string name="ModResetSelectSettings">Select all settings</string>
+    <string name="ModResetSlot">Delete saved style %1$d</string>
 </resources>

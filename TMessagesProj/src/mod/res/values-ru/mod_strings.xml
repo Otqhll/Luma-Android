@@ -36,8 +36,8 @@
     <string name="FolderCardEmpty">Пусто</string>
     <string name="ChatStyleMenuItem">Стиль стекла</string>
     <string name="ChatStyleBubbleTransparency">Прозрачность облачков сообщений</string>
-    <string name="AccountGalleryTitle">Аккаунты</string>
-    <string name="AccountGalleryMenuItem">Галерея аккаунтов</string>
+    <string name="AccountGalleryTitle">Профили</string>
+    <string name="AccountGalleryMenuItem">Профили</string>
     <string name="AccountGalleryOnline">В сети</string>
     <string name="AccountGalleryActive">Текущий аккаунт</string>
     <string name="AccountGallerySwitch">Переключиться</string>
@@ -111,7 +111,7 @@
     <string name="ModSectionTools">Чаты и управление</string>
     <string name="ModItemWallpapers">Выбор обоев</string>
     <string name="ModSectionMainInfo">Выберите обои и настройте размытие и прозрачность в окне предпросмотра.</string>
-    <string name="ModSectionToolsInfo">Центр управления также открывается долгим нажатием на вкладку «Настройки» или из меню ⋮. Галерея аккаунтов доступна по долгому нажатию на «Профиль».</string>
+    <string name="ModSectionToolsInfo">Центр управления также открывается долгим нажатием на вкладку «Настройки» или из меню ⋮. Экран «Профили» открывается долгим нажатием на «Профиль».</string>
     <string name="ModFeatureSorterCount">В папке: %1$d</string>
     <string name="CustomStudioSearch">Поиск по оформлению</string>
     <string name="CustomStudioNoResults">Настройка не найдена. Попробуйте другое название.</string>

@@ -101,6 +101,7 @@ import org.telegram.ui.ActionBar.SimpleActionBar;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ChatActivity;
+import org.telegram.ui.Components.GiftTapAnimation;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedEmojiSpan;
 import org.telegram.ui.Components.AnimatedFloat;
@@ -1555,6 +1556,15 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
         }
 
         private boolean walletOnCard;
+        @Override
+        public void setPressed(boolean pressed) {
+            boolean start = pressed && !isPressed();
+            super.setPressed(pressed);
+            if (start && imageView != null && walletSilhouette <= 0) {
+                GiftTapAnimation.play(imageView);
+            }
+        }
+
         private float walletSilhouette = -1;
 
         public void setWalletStickerState(float silhouette, boolean onCard) {
@@ -1911,6 +1921,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
         private TLRPC.Document lastDocument;
         private long lastDocumentId;
         private void setSticker(TLRPC.Document document, Object parentObject) {
+            if (document != lastDocument) imageView.clearAnimation();
             if (document == null) {
                 imageView.clearImage();
                 lastDocument = null;

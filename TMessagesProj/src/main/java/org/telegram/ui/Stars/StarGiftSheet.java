@@ -129,6 +129,7 @@ import org.telegram.ui.ActionBar.theme.ThemeKey;
 import org.telegram.ui.Cells.SessionCell;
 import org.telegram.ui.Cells.ShareDialogCell;
 import org.telegram.ui.ChatActivity;
+import org.telegram.ui.Components.GiftTapAnimation;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedEmojiSpan;
@@ -168,6 +169,7 @@ import org.telegram.ui.Components.TextHelper;
 import org.telegram.ui.Components.ViewPagerFixed;
 import org.telegram.ui.Components.spoilers.SpoilersTextView;
 import org.telegram.ui.DialogsActivity;
+import org.telegram.ui.GiftTryOnDialog;
 import org.telegram.ui.Gifts.OnchainGiftOffers;
 import org.telegram.ui.Gifts.OnchainOfferSheet;
 import org.telegram.ui.Gifts.GiftMessageBottomSheet;
@@ -1130,6 +1132,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         final int[] containerLocation = new int[2];
         container.getLocationInWindow(containerLocation);
         final ItemOptions options = ItemOptions.makeOptions(container, resourcesProvider, btn)
+            .addIf(giftUnique != null && giftUnique.getDocument() != null, R.drawable.menu_wear, getString(R.string.ModTryGift),
+                    () -> GiftTryOnDialog.show(getContext(), currentAccount, giftUnique, resourcesProvider))
             .addIf(getUniqueGift() != null && isMineWithActions(currentAccount, DialogObject.getPeerDialogId(getUniqueGift().owner_id)) && giftsList instanceof StarsController.GiftsList && savedStarGift != null && getInputStarGift() != null, (savedStarGift != null && savedStarGift.pinned_to_top) ? R.drawable.msg_unpin : R.drawable.msg_pin, getString((savedStarGift != null && savedStarGift.pinned_to_top) ? R.string.Gift2Unpin : R.string.Gift2Pin), () -> {
                 if (savedStarGift.unsaved) {
                     savedStarGift.unsaved = false;
@@ -2282,6 +2286,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                     }
                 };
                 imageView[i].setLayerNum(4 | 6656);
+                if (i <= 2) GiftTapAnimation.bind(imageView[i]);
                 if (i > 0) {
                     imageView[i].getImageReceiver().setCrossfadeDuration(1);
                 }

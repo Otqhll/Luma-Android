@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModMusicTitle">Music</string>
+    <string name="ModMusicSubtitle">Local library</string>
+    <string name="ModMusicFromFile">From file</string>
+    <string name="ModMusicFromBot">From bot</string>
+    <string name="ModMusicHint">Up to 64 MB per track, 512 MB in total. Local copies are removed when you log out.</string>
+    <string name="ModMusicFocus">Focus</string>
+    <string name="ModMusicEnergy">Energy</string>
+    <string name="ModMusicAll">All tracks</string>
+    <string name="ModMusicLiked">Favorites</string>
+    <string name="ModMusicFiles">Files</string>
+    <string name="ModMusicBots">Bots</string>
+    <string name="ModMusicSearch">Find a track or artist</string>
+    <string name="ModMusicEmpty">No matching tracks</string>
+    <string name="ModMusicAdded">Added to the library</string>
+    <string name="ModMusicDuplicate">Already in the library</string>
+    <string name="ModMusicError">Could not update the library. Check the audio format, size and available storage.</string>
+    <string name="ModMusicNetworkError">Could not load tracks. Check your connection.</string>
+    <string name="ModMusicPlayError">This track cannot be played right now.</string>
+    <string name="ModMusicNoBots">No available bot chats. Open a chat with a music bot first.</string>
+    <string name="ModMusicNoTracks">No available audio in the last 50 music messages.</string>
+    <string name="ModMusicChoose">Choose a track to download</string>
+    <string name="ModMusicRemove">Remove from library?</string>
+    <string name="ModMusicRemoveHint">Only the local copy will be removed. The original file and chat messages will stay.</string>
+    <string name="ModMusicPrev">Previous track</string>
+    <string name="ModMusicPlay">Play</string>
+    <string name="ModMusicPause">Pause</string>
+</resources>

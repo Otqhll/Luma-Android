@@ -101,6 +101,8 @@ import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.SettingsSearchCell;
+import org.telegram.ui.Components.PersonalSettingsShortcuts;
+import org.telegram.ui.Components.QuickControlCenterSheet;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AvatarDrawable;
@@ -171,6 +173,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private TLRPC.FileLocation avatarBig;
     private ImageLocation uploadingImageLocation;
 
+    private PersonalSettingsShortcuts shortcuts;
     private FrameLayout topView;
     private FrameLayout avatarContainer;
     private FrameLayout avatarTouchView;
@@ -329,6 +332,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         };
         search.loadFaqWebPage();
 
+        shortcuts = new PersonalSettingsShortcuts(context,
+                () -> presentSettingFragment(new AccountGalleryActivity()),
+                () -> presentSettingFragment(new MainScreenStyleActivity(true)),
+                () -> showDialog(new QuickControlCenterSheet(this)));
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, this::onLongClick);
         listView.setCaptureSectionsDecoratorAllowed(true);
         listView.adapter.setApplyBackground(false);
@@ -566,6 +573,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     public void updateColors() {
+        shortcuts.updateColors(getResourceProvider());
         titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
         subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
         searchItem.updateColor();
@@ -632,6 +640,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void onResume() {
         super.onResume();
+        if (shortcuts != null) shortcuts.updateColors(getResourceProvider());
         org.telegram.messenger.forkgram.MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), false, 0);
         setInfo();
         if (listView != null && listView.adapter != null) {
@@ -791,6 +800,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(UItem.asShadow(null));
         }
 
+        items.add(UItem.asCustomShadow(shortcuts, LayoutHelper.WRAP_CONTENT));
+        items.add(SettingCell.Factory.of(MOD_SETTINGS, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom,
+                R.drawable.msg_palette, getString(R.string.ModSettingsTitle), getString(R.string.ModSettingsSubtitle)));
+        items.add(UItem.asShadow(null));
+
         if (accountNumbers.size() > 0) {
             items.add(UItem.asHeader(getString(R.string.SettingsAccounts)));
             for (int i = 0; i < accountNumbers.size(); ++i) {
@@ -808,8 +822,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         items.add(SettingCell.Factory.of(1, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.settings_account, getString(R.string.SettingsAccount), getString(R.string.SettingsAccountInfo)));
         items.add(SettingCell.Factory.of(2, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.settings_chat, getString(R.string.SettingsChat), getString(R.string.SettingsChatInfo)));
-        items.add(SettingCell.Factory.of(MOD_SETTINGS, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom,
-                R.drawable.msg_palette, getString(R.string.ModSettingsTitle), getString(R.string.ModSettingsSubtitle)));
         items.add(SettingCell.Factory.of(3, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_privacy, getString(R.string.SettingsPrivacySecurity), getString(R.string.SettingsPrivacySecurityInfo)));
         items.add(SettingCell.Factory.of(5, IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom, R.drawable.settings_sounds, getString(R.string.SettingsNotifications), getString(R.string.SettingsNotificationsInfo)));
         items.add(SettingCell.Factory.of(6, IconBackgroundColors.BLUE_DEEP.top, IconBackgroundColors.BLUE_DEEP.bottom, R.drawable.settings_data, getString(R.string.SettingsData), getString(R.string.SettingsDataInfo)));

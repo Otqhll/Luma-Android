@@ -1,0 +1,70 @@
+package org.telegram.messenger.forkgram;
+
+import org.junit.Test;
+import org.telegram.messenger.forkgram.MusicCatalog.Shelf;
+import org.telegram.messenger.forkgram.MusicCatalog.Track;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.Assert.*;
+
+public class MusicCatalogTest {
+    private final Track file = new Track("file", "Зима", "Город", 12000, Shelf.FILES, 0);
+    private final Track bot = new Track("bot", "City", "Город", 54000, Shelf.BOTS, 0);
+    private final Track mix = new Track("rain", "After Rain", "Focus", 83000, Shelf.FOCUS, 1);
+    private final List<Track> tracks = List.of(file, bot, mix);
+
+    @Test public void filterPreservesSourceAndOrder() {
+        assertEquals(tracks, MusicCatalog.filter(tracks, Set.of(), Shelf.ALL, ""));
+        assertEquals(List.of(bot), MusicCatalog.filter(tracks, Set.of(), Shelf.BOTS, " гОрОд "));
+        assertEquals(List.of(file), MusicCatalog.filter(tracks, Set.of(), Shelf.FILES, "ЗИМ"));
+        assertEquals(List.of(mix), MusicCatalog.filter(tracks, Set.of(), Shelf.FOCUS, "RAIN"));
+        assertTrue(MusicCatalog.filter(tracks, Set.of(), Shelf.ENERGY, "").isEmpty());
+    }
+
+    @Test public void favoritesAreScopedToTheSuppliedLibrary() {
+        assertEquals(List.of(file, mix), MusicCatalog.filter(tracks, Set.of("rain", "file"), Shelf.LIKED, ""));
+        assertTrue(MusicCatalog.filter(tracks, Set.of("bot"), Shelf.LIKED, "rain").isEmpty());
+        assertTrue(MusicCatalog.filter(tracks, Set.of(), Shelf.LIKED, "").isEmpty());
+    }
+
+    @Test public void sanitizeLabels() {
+        assertEquals("Track", MusicCatalog.clean(" \nTr\u202eac\u0000k  "));
+        assertEquals("", MusicCatalog.clean(null));
+        assertEquals("🎵".repeat(60), MusicCatalog.clean("🎵".repeat(1000)));
+    }
+
+    @Test public void deduplicateByContentAndRejectPaths() throws IOException {
+        byte[] bytes = "abc".getBytes(StandardCharsets.US_ASCII);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        String id = MusicCatalog.copy(new ByteArrayInputStream(bytes), out, 3);
+        assertArrayEquals(bytes, out.toByteArray());
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", id);
+        assertTrue(MusicCatalog.isDigest(id));
+        assertFalse(MusicCatalog.isDigest("../" + id));
+        assertFalse(MusicCatalog.isDigest(id.substring(1)));
+        assertFalse(MusicCatalog.isDigest("rain"));
+    }
+
+    @Test public void emptyOrOversizeInputIsNotCommitted() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        assertThrows(IOException.class, () -> MusicCatalog.copy(new ByteArrayInputStream(new byte[0]), out, 1000));
+        assertThrows(IOException.class, () -> MusicCatalog.copy(new ByteArrayInputStream(new byte[8]), out, 7));
+        assertEquals(0, out.size());
+    }
+
+    @Test public void aProviderThatNeverEndsCannotExceedPerTrackQuota() {
+        InputStream endless = new InputStream() {
+            @Override public int read() { return 0; }
+            @Override public int read(byte[] buffer) { return buffer.length; }
+        };
+        assertThrows(IOException.class, () -> MusicCatalog.copy(endless, java.io.OutputStream.nullOutputStream(),
+                MusicCatalog.MAX_LIBRARY));
+    }
+}

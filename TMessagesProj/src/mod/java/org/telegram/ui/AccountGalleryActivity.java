@@ -53,6 +53,7 @@ import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.OptionSelector;
 import org.telegram.ui.Components.Premium.LimitReachedBottomSheet;
 
 import java.util.ArrayList;
@@ -63,6 +64,11 @@ import java.util.ArrayList;
  */
 public class AccountGalleryActivity extends BaseFragment {
 
+    private static final int TRY_TAG = 1;
+    private OptionSelector layoutSelector;
+    private FrameLayout profiles;
+    private ProfileListView profileList;
+    private boolean listMode;
     private AccountCarouselView carouselView;
     private boolean isDismissing = false;
 
@@ -76,9 +82,8 @@ public class AccountGalleryActivity extends BaseFragment {
     public void onResume() {
         super.onResume();
         MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), false, 0);
-        if (carouselView != null) {
-            carouselView.loadAccounts();
-        }
+        if (carouselView != null && carouselView.isAttachedToWindow()) carouselView.loadAccounts();
+        if (profileList != null && profileList.isAttachedToWindow()) profileList.reload();
     }
 
     @Override
@@ -86,10 +91,14 @@ public class AccountGalleryActivity extends BaseFragment {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
         actionBar.setTitle(LocaleController.getString(R.string.AccountGalleryTitle));
+        actionBar.createMenu().addItemWithWidth(TRY_TAG, R.drawable.msg_mention, dp(52),
+                LocaleController.getString(R.string.ModTryTag));
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
-                if (id == -1 && !isDismissing) {
+                if (id == TRY_TAG && !isDismissing) {
+                    GiftTryOnDialog.show(getParentActivity(), currentAccount, null, getResourceProvider());
+                } else if (id == -1 && !isDismissing) {
                     isDismissing = true;
                     finishFragment();
                 }
@@ -100,8 +109,13 @@ public class AccountGalleryActivity extends BaseFragment {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
 
-        carouselView = new AccountCarouselView(context);
-        root.addView(carouselView, new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, 0, 1f));
+        layoutSelector = new OptionSelector(context, index -> showProfiles(index == 1),
+                R.string.ModProfilesCards, R.string.ModProfilesList);
+        root.addView(layoutSelector, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
+                LayoutHelper.WRAP_CONTENT, 16, 8, 16, 4));
+        profiles = new FrameLayout(context);
+        root.addView(profiles, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
+        showProfiles(listMode);
 
         FrameLayout bottomBar = new FrameLayout(context);
         bottomBar.setPadding(dp(20), dp(8), dp(20), dp(20));
@@ -125,6 +139,33 @@ public class AccountGalleryActivity extends BaseFragment {
 
         fragmentView = root;
         return fragmentView;
+    }
+
+    private void showProfiles(boolean asList) {
+        if (isDismissing) return;
+        listMode = asList;
+        layoutSelector.refresh(asList ? 1 : 0, galleryAccent(), Theme.getColor(Theme.key_windowBackgroundWhite));
+        // Attach only the active view. Switching layouts releases the old avatar receivers and listener.
+        profiles.removeAllViews();
+        Context context = profiles.getContext();
+        profileList = asList ? new ProfileListView(context, galleryAccent(), this::chooseAccount) : null;
+        carouselView = asList ? null : new AccountCarouselView(context);
+        profiles.addView(asList ? profileList : carouselView,
+                LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+    }
+
+    private void chooseAccount(int target) {
+        if (isDismissing || !ModPrivacy.isVisibleActivatedAccount(target)) return;
+        long userId = UserConfig.getInstance(target).getClientUserId();
+        triggerDismissSafely();
+        if (target != UserConfig.selectedAccount) {
+            AndroidUtilities.runOnUIThread(() -> {
+                if (LaunchActivity.instance != null && ModPrivacy.isVisibleActivatedAccount(target)
+                        && userId == UserConfig.getInstance(target).getClientUserId()) {
+                    LaunchActivity.instance.switchToAccount(target, true);
+                }
+            }, 80);
+        }
     }
 
     private static int galleryAccent() {
@@ -166,10 +207,7 @@ public class AccountGalleryActivity extends BaseFragment {
 
     private static class AccountCard {
         int accountNum;
-        String displayName;
-        String handle;
-        String phone;
-        String action;
+        ProfileLabel displayName, handle, phone, action;
         int avatarColor;
         LinearGradient cover;
         float coverWidth, coverHeight;
@@ -213,6 +251,10 @@ public class AccountGalleryActivity extends BaseFragment {
         private final TextPaint namePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint subPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint btnPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final ProfileLabel.Ellipsizer fitName = ellipsizer(namePaint);
+        private final ProfileLabel.Ellipsizer fitDetail = ellipsizer(subPaint);
+        private final ProfileLabel.Ellipsizer fitAction = ellipsizer(btnPaint);
+        private final ProfileLabel empty = new ProfileLabel(LocaleController.getString(R.string.AccountGalleryEmpty), fitDetail);
         private final RectF cardRect = new RectF();
         private final RectF tmpRect = new RectF();
         private final SharedPreferences.OnSharedPreferenceChangeListener privacyListener = (prefs, key) -> {
@@ -242,11 +284,15 @@ public class AccountGalleryActivity extends BaseFragment {
             btnPaint.setTextAlign(Paint.Align.CENTER);
         }
 
+        private ProfileLabel.Ellipsizer ellipsizer(TextPaint paint) {
+            return (text, width) -> TextUtils.ellipsize(text, paint, width, TextUtils.TruncateAt.END);
+        }
+
         private void updateLabels(AccountCard card, TLRPC.User user) {
-            card.displayName = ModPrivacy.getAccountName(card.accountNum, user);
+            card.displayName = new ProfileLabel(ModPrivacy.getProfileName(card.accountNum, user), fitName);
             String username = user == null || ModPrivacy.hideSensitiveUsername() ? null : UserObject.getPublicUsername(user);
-            card.handle = TextUtils.isEmpty(username) ? "" : "@" + username;
-            card.phone = ModPrivacy.getAccountPhone(user);
+            card.handle = new ProfileLabel(TextUtils.isEmpty(username) ? "" : "@" + username, fitDetail);
+            card.phone = new ProfileLabel(ModPrivacy.getAccountPhone(user), fitDetail);
         }
 
         private void loadAccounts() {
@@ -276,7 +322,8 @@ public class AccountGalleryActivity extends BaseFragment {
                 card.accountNum = acc;
                 updateLabels(card, user);
                 card.isCurrent = (acc == UserConfig.selectedAccount);
-                card.action = LocaleController.getString(card.isCurrent ? R.string.AccountGalleryActive : R.string.AccountGallerySwitch);
+                card.action = new ProfileLabel(LocaleController.getString(card.isCurrent
+                        ? R.string.AccountGalleryActive : R.string.AccountGallerySwitch), fitAction);
 
                 ImageReceiver ir = new ImageReceiver(this);
                 ir.setInvalidateAll(true);
@@ -486,15 +533,7 @@ public class AccountGalleryActivity extends BaseFragment {
                 return false;
             }
             super.performClick();
-            triggerDismissSafely();
-            if (!card.isCurrent) {
-                int target = card.accountNum;
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (LaunchActivity.instance != null && ModPrivacy.isVisibleActivatedAccount(target)) {
-                        LaunchActivity.instance.switchToAccount(target, true);
-                    }
-                }, 80);
-            }
+            chooseAccount(card.accountNum);
             return true;
         }
 
@@ -504,7 +543,7 @@ public class AccountGalleryActivity extends BaseFragment {
             if (items.isEmpty()) return;
             AccountCard card = items.get(activeIdx);
             info.setClassName("android.widget.Button");
-            info.setContentDescription(card.displayName + ", " + card.action + ", "
+            info.setContentDescription(card.displayName.text + ", " + card.action.text + ", "
                     + LocaleController.formatString(R.string.Of, activeIdx + 1, items.size()));
             info.setScrollable(items.size() > 1);
             if (activeIdx > 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
@@ -559,7 +598,7 @@ public class AccountGalleryActivity extends BaseFragment {
             if (items.isEmpty()) {
                 subPaint.setColor(secondaryText);
                 subPaint.setTextSize(dp(15));
-                drawLabel(canvas, LocaleController.getString(R.string.AccountGalleryEmpty), subPaint,
+                drawLabel(canvas, empty, subPaint,
                         getWidth() * 0.5f, getHeight() * 0.5f, getWidth() - dp(32));
                 return;
             }
@@ -712,8 +751,8 @@ public class AccountGalleryActivity extends BaseFragment {
             float centerY = (cardRect.top + bottom) * 0.5f;
             boolean compact = room < dp(196);
             int lines = Math.min(2, Math.max(0, (int) ((room - dp(38)) / dp(21))));
-            boolean handle = lines > 0 && !TextUtils.isEmpty(card.handle);
-            boolean phone = lines > (handle ? 1 : 0) && !TextUtils.isEmpty(card.phone);
+            boolean handle = lines > 0 && !card.handle.text.isEmpty();
+            boolean phone = lines > (handle ? 1 : 0) && !card.phone.text.isEmpty();
             float textHeight = dp(26) + ((handle ? 1 : 0) + (phone ? 1 : 0)) * dp(21);
             float textX = 0;
             float textY = centerY - textHeight / 2 + dp(13);
@@ -766,8 +805,8 @@ public class AccountGalleryActivity extends BaseFragment {
             }
         }
 
-        private void drawLabel(Canvas canvas, String text, TextPaint paint, float x, float y, float width) {
-            CharSequence label = TextUtils.ellipsize(text, paint, Math.max(0, width), TextUtils.TruncateAt.END);
+        private void drawLabel(Canvas canvas, ProfileLabel text, TextPaint paint, float x, float y, float width) {
+            CharSequence label = text.fit(width, paint.getTextSize());
             canvas.drawText(label, 0, label.length(), x, y - (paint.ascent() + paint.descent()) / 2, paint);
         }
     }

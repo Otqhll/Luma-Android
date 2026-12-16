@@ -128,9 +128,14 @@ public final class ModPrivacy {
     }
 
     public static String getAccountName(int account, TLRPC.User user) {
+        if (hideSensitiveName() || hideSensitivePhone()) return getProfileName(account, user);
+        return UserObject.getUserName(user);
+    }
+
+    /** UserObject.getUserName can fall back to a phone number. Never do so in a preview or overview. */
+    public static String getProfileName(int account, TLRPC.User user) {
         if (hideSensitiveName()) return LocaleController.formatString(R.string.ModPrivacyAccountNumber, account + 1);
-        if (!hideSensitivePhone() || user == null || UserObject.isDeleted(user)) return UserObject.getUserName(user);
-        // UserObject.getUserName falls back to the phone number for nameless accounts.
+        if (user == null || UserObject.isDeleted(user)) return LocaleController.getString(R.string.HiddenName);
         String name = ContactsController.formatName(user.first_name, user.last_name);
         return TextUtils.isEmpty(name) ? LocaleController.getString(R.string.ModPrivacyHiddenName) : name;
     }

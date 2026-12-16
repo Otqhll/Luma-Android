@@ -337,6 +337,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     @Override
     public void onResume() {
         super.onResume();
+        tabsController.setTabsPinnedHidden(ModTabs.isHidden(currentAccount));
         blur3_updateColors();
         checkContactsTabBadge();
         checkUnreadCount(true);
@@ -924,7 +925,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         bundle.putBoolean("hasMainTabs", true);
         dialogsActivity = new DialogsActivity(bundle);
-        dialogsActivity.setMainTabsActivityController(new MainTabsActivityControllerImpl());
+        dialogsActivity.setMainTabsActivityController(tabsController);
         putFragmentAtPosition(positionChats(), dialogsActivity);
         return dialogsActivity;
     }
@@ -954,7 +955,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             Bundle args = new Bundle();
             args.putBoolean("hasMainTabs", true);
             dialogsActivity = new DialogsActivity(args);
-            dialogsActivity.setMainTabsActivityController(new MainTabsActivityControllerImpl());
+            dialogsActivity.setMainTabsActivityController(tabsController);
             return dialogsActivity;
         } else if (position == POSITION_PROFILE) {
             Bundle args = new Bundle();
@@ -1365,6 +1366,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     /* * */
+
+    private final MainTabsActivityControllerImpl tabsController = new MainTabsActivityControllerImpl();
 
     private class MainTabsActivityControllerImpl implements MainTabsActivityController {
         @Override

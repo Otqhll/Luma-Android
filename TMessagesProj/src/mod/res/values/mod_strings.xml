@@ -36,8 +36,8 @@
     <string name="FolderCardEmpty">Empty</string>
     <string name="ChatStyleMenuItem">Glass style</string>
     <string name="ChatStyleBubbleTransparency">Message bubble transparency</string>
-    <string name="AccountGalleryTitle">Accounts</string>
-    <string name="AccountGalleryMenuItem">Account gallery</string>
+    <string name="AccountGalleryTitle">Profiles</string>
+    <string name="AccountGalleryMenuItem">Profiles</string>
     <string name="AccountGalleryOnline">Online</string>
     <string name="AccountGalleryActive">Current account</string>
     <string name="AccountGallerySwitch">Switch account</string>
@@ -111,7 +111,7 @@
     <string name="ModSectionTools">Chats &amp; Tools</string>
     <string name="ModItemWallpapers">Choose wallpaper</string>
     <string name="ModSectionMainInfo">Choose a wallpaper, then adjust the blur and transparency in the preview.</string>
-    <string name="ModSectionToolsInfo">Control Center can also be opened by long-pressing the Settings tab or from the ⋮ menu. Account Gallery is also available by long-pressing Profile.</string>
+    <string name="ModSectionToolsInfo">Control Center can also be opened by long-pressing the Settings tab or from the ⋮ menu. Long-press Profile to open Profiles.</string>
     <string name="ModFeatureSorterCount">In folder: %1$d</string>
     <string name="CustomStudioSearch">Search appearance settings</string>
     <string name="CustomStudioNoResults">No settings found. Try a different name.</string>

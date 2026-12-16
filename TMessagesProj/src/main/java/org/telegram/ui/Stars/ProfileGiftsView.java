@@ -38,6 +38,7 @@ import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Components.ButtonBounce;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.GiftTapAnimation;
 import org.telegram.ui.ProfileActivity;
 
 import java.util.ArrayList;
@@ -902,6 +903,9 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
             }
         } else if (event.getAction() == MotionEvent.ACTION_UP) {
             if (pressedGift != null) {
+                if (pressedGift.emojiDrawable != null) {
+                    GiftTapAnimation.replay(pressedGift.emojiDrawable.getImageReceiver());
+                }
                 onGiftClick(pressedGift);
                 pressedGift.bounce.setPressed(false);
                 pressedGift = null;

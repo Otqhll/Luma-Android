@@ -42,6 +42,7 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.ChatActionCell;
+import org.telegram.ui.Components.GiftTapAnimation;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.ButtonBounce;
@@ -671,6 +672,7 @@ public class StarGiftUniqueActionLayout {
                         .show();
                 }
             } else {
+                GiftTapAnimation.replay(imageReceiver);
                 new StarGiftSheet(view.getContext(), currentAccount, currentMessageObject.getDialogId(), resourcesProvider)
                     .set(currentMessageObject)
                     .show();

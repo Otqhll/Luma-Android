@@ -1,0 +1,516 @@
+package org.telegram.ui;
+
+import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.LocaleController.getString;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.widget.BaseAdapter;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.FlagSecureReason;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
+import org.telegram.messenger.forkgram.MusicCatalog;
+import org.telegram.messenger.forkgram.MusicCatalog.Shelf;
+import org.telegram.messenger.forkgram.MusicCatalog.Track;
+import org.telegram.messenger.forkgram.MusicStore;
+import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.LayoutHelper;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Locale;
+
+/** A local virtual folder, independent of Telegram's server-side chat filters. */
+public final class MusicFolderActivity extends BaseFragment {
+    private static final int PICK_AUDIO = 5732;
+    private static final int BG = 0xff101412, PANEL = 0xff212824, INK = 0xffbdc8c2, GREEN = 0xff63ed9b;
+    private static final int MATCH = LayoutHelper.MATCH_PARENT, WRAP = LayoutHelper.WRAP_CONTENT;
+    private final EnumMap<Shelf, TextView> chips = new EnumMap<>(Shelf.class);
+    private MusicStore store;
+    private MusicPlayback player;
+    private MusicBotImport bot;
+    private MusicStore.Library library = new MusicStore.Library();
+    private Shelf shelf = Shelf.ALL;
+    private List<Track> tracks = new ArrayList<>();
+    private TrackAdapter adapter;
+    private EditText search;
+    private TextView fromFile, fromBot, heading, now, time;
+    private View controls;
+    private ImageView play;
+    private SeekBar seek;
+    private boolean seeking, loading, destroyed, picking;
+    private FlagSecureReason secure;
+
+    public MusicFolderActivity(int account) {
+        setCurrentAccount(account);
+    }
+
+    @Override public boolean onFragmentCreate() {
+        store = new MusicStore(currentAccount);
+        if (!store.active() || !super.onFragmentCreate()) return false;
+        player = new MusicPlayback(store, this::refreshPlayer, () -> toast(R.string.ModMusicPlayError));
+        bot = new MusicBotImport(this);
+        return true;
+    }
+
+    @Override public View createView(Context context) {
+        actionBar.setTitle(getString(R.string.ModMusicTitle));
+        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        actionBar.setBackgroundColor(BG);
+        actionBar.setTitleColor(Color.WHITE);
+        actionBar.setItemsColor(Color.WHITE, false);
+        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+            @Override public void onItemClick(int id) {
+                if (id == -1) finishFragment();
+            }
+        });
+        if (secure != null) secure.detach();
+        secure = new FlagSecureReason(getParentActivity().getWindow(), () -> true);
+        secure.attach();
+
+        LinearLayout root = column(context);
+        root.setFocusableInTouchMode(true);
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xff1c3d31, BG, BG}));
+        fragmentView = root;
+        ListView list = new ListView(context);
+        list.setDivider(null);
+        list.setSelector(android.R.color.transparent);
+        list.setVerticalScrollBarEnabled(false);
+        list.addHeaderView(header(context), null, false);
+        list.setAdapter(adapter = new TrackAdapter());
+        root.addView(list, LayoutHelper.createLinear(MATCH, 0, 1f));
+        controls = playerBar(context);
+        root.addView(controls, LayoutHelper.createLinear(MATCH, WRAP, 10, 4, 10, 10));
+        refreshPlayer();
+        busy(true);
+        store.load(result -> update(result, false));
+        return root;
+    }
+
+    private LinearLayout header(Context context) {
+        LinearLayout head = column(context);
+        head.setFocusableInTouchMode(true);
+        head.setPadding(dp(16), dp(8), dp(16), dp(4));
+        LinearLayout albums = new LinearLayout(context);
+        albums.addView(album(context, Shelf.FOCUS, R.string.ModMusicFocus, 0xff6147bc, 0xff253858),
+                LayoutHelper.createLinear(0, 116, 1f, 0, 0, 5, 0));
+        albums.addView(album(context, Shelf.ENERGY, R.string.ModMusicEnergy, 0xffb64037, 0xff632250),
+                LayoutHelper.createLinear(0, 116, 1f, 5, 0, 0, 0));
+        head.addView(albums, LayoutHelper.createLinear(MATCH, WRAP));
+
+        LinearLayout actions = new LinearLayout(context);
+        fromFile = action(context, R.string.ModMusicFromFile, R.drawable.msg_add, v -> pickAudio());
+        fromBot = action(context, R.string.ModMusicFromBot, R.drawable.msg_bot, v -> bot.open());
+        actions.addView(fromFile, LayoutHelper.createLinear(0, WRAP, 1f, 0, 0, 5, 0));
+        actions.addView(fromBot, LayoutHelper.createLinear(0, WRAP, 1f, 5, 0, 0, 0));
+        head.addView(actions, LayoutHelper.createLinear(MATCH, WRAP, 0, 12, 0, 0));
+        TextView hint = text(context, 12, INK, false);
+        hint.setText(getString(R.string.ModMusicHint));
+        head.addView(hint, LayoutHelper.createLinear(MATCH, WRAP, 0, 8, 0, 12));
+
+        search = new EditText(context);
+        search.setSingleLine(true);
+        search.setSaveEnabled(false);
+        search.setTextColor(Color.WHITE);
+        search.setTextSize(15);
+        search.setHint(getString(R.string.ModMusicSearch));
+        search.setHintTextColor(INK);
+        search.setBackground(Theme.createRoundRectDrawable(dp(13), PANEL));
+        search.setPadding(dp(14), 0, dp(14), 0);
+        search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        if (Build.VERSION.SDK_INT >= 26) {
+            search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            search.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        }
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void afterTextChanged(Editable s) { refresh(); }
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+        });
+        head.addView(search, LayoutHelper.createLinear(MATCH, 46));
+        HorizontalScrollView scroll = new HorizontalScrollView(context);
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout tabs = new LinearLayout(context);
+        chips.clear();
+        for (Shelf item : new Shelf[]{Shelf.ALL, Shelf.LIKED, Shelf.FILES, Shelf.BOTS}) {
+            TextView tab = text(context, 14, Color.WHITE, true);
+            tab.setText(label(item));
+            tab.setGravity(Gravity.CENTER);
+            tab.setPadding(dp(15), 0, dp(15), 0);
+            tab.setOnClickListener(v -> select(item));
+            tabs.addView(tab, LayoutHelper.createLinear(WRAP, 40, 0, 0, 7, 0));
+            chips.put(item, tab);
+        }
+        scroll.addView(tabs);
+        head.addView(scroll, LayoutHelper.createLinear(MATCH, WRAP, 0, 12, 0, 0));
+        heading = text(context, 17, Color.WHITE, true);
+        head.addView(heading, LayoutHelper.createLinear(MATCH, WRAP, 0, 16, 0, 4));
+        return head;
+    }
+
+    private View album(Context context, Shelf type, int title, int start, int end) {
+        FrameLayout card = new FrameLayout(context);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{start, end});
+        bg.setCornerRadius(dp(17));
+        card.setBackground(bg);
+        card.setClipToOutline(true);
+        View grooves = new View(context) {
+            final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas) {
+                float x = getWidth() * .84f, y = getHeight() * .25f;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0x990e1019);
+                canvas.drawCircle(x, y, dp(60), paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1));
+                paint.setColor(0x33ffffff);
+                for (int r = 22; r <= 58; r += 4) canvas.drawCircle(x, y, dp(r), paint);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(type == Shelf.FOCUS ? 0xffb7afff : 0xffffc582);
+                canvas.drawCircle(x, y, dp(18), paint);
+                paint.setColor(BG);
+                canvas.drawCircle(x, y, dp(4), paint);
+            }
+        };
+        card.addView(grooves, LayoutHelper.createFrame(MATCH, MATCH));
+        TextView name = text(context, 18, Color.WHITE, true);
+        name.setText(getString(title));
+        name.setShadowLayer(dp(4), 0, dp(1), 0xaa000000);
+        card.addView(name, LayoutHelper.createFrame(MATCH, WRAP, Gravity.BOTTOM, 12, 0, 8, 12));
+        card.setOnClickListener(v -> select(type));
+        return card;
+    }
+
+    private void select(Shelf type) {
+        shelf = type;
+        search.setText("");
+        search.clearFocus();
+        AndroidUtilities.hideKeyboard(search);
+        refresh();
+    }
+
+    private String label(Shelf shelf) {
+        return getString(switch (shelf) {
+            case ALL -> R.string.ModMusicAll;
+            case LIKED -> R.string.ModMusicLiked;
+            case FILES -> R.string.ModMusicFiles;
+            case BOTS -> R.string.ModMusicBots;
+            case FOCUS -> R.string.ModMusicFocus;
+            case ENERGY -> R.string.ModMusicEnergy;
+        });
+    }
+
+    private void refresh() {
+        if (adapter == null || destroyed) return;
+        tracks = MusicCatalog.filter(library.tracks, library.likes, shelf, search.getText().toString());
+        for (Shelf key : chips.keySet()) {
+            TextView chip = chips.get(key);
+            chip.setSelected(key == shelf);
+            chip.setTextColor(key == shelf ? BG : Color.WHITE);
+            chip.setBackground(Theme.createRoundRectDrawable(dp(22), key == shelf ? GREEN : PANEL));
+        }
+        heading.setText(loading ? getString(R.string.Loading) : tracks.isEmpty() ? getString(R.string.ModMusicEmpty)
+                : label(shelf) + "  ·  " + tracks.size());
+        adapter.notifyDataSetChanged();
+    }
+
+    boolean available() {
+        return !destroyed && !isFinished && store.active() && getParentActivity() != null;
+    }
+
+    void busy(boolean value) {
+        loading = value;
+        fromFile.setEnabled(!value);
+        fromBot.setEnabled(!value);
+        fromFile.setAlpha(value ? .5f : 1f);
+        fromBot.setAlpha(value ? .5f : 1f);
+        refresh();
+    }
+
+    private void update(MusicStore.Library result, boolean imported) {
+        if (!available()) return;
+        if (result != null) {
+            library = result;
+            library.tracks.add(new Track("tram", "Morning Tram", label(Shelf.FOCUS), 77000, Shelf.FOCUS, R.raw.mod_morning_tram));
+            library.tracks.add(new Track("rain", "After Rain", label(Shelf.FOCUS), 83000, Shelf.FOCUS, R.raw.mod_after_rain));
+            library.tracks.add(new Track("neon", "Neon Steps", label(Shelf.ENERGY), 67000, Shelf.ENERGY, R.raw.mod_neon_steps));
+            library.tracks.add(new Track("orbit", "Low Orbit", label(Shelf.ENERGY), 74000, Shelf.ENERGY, R.raw.mod_low_orbit));
+            if (imported) {
+                select(Shelf.ALL);
+                toast(result.duplicate ? R.string.ModMusicDuplicate : R.string.ModMusicAdded);
+            }
+        } else {
+            toast(R.string.ModMusicError);
+        }
+        busy(false);
+    }
+
+    private void pickAudio() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("audio/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            picking = true;
+            startActivityForResult(intent, PICK_AUDIO);
+        } catch (RuntimeException e) {
+            picking = false;
+            toast(R.string.ModMusicError);
+        }
+    }
+
+    @Override public void onActivityResultFragment(int code, int result, Intent intent) {
+        if (code != PICK_AUDIO || !picking) return;
+        picking = false;
+        if (!available() || result != Activity.RESULT_OK || intent == null || intent.getData() == null) return;
+        busy(true);
+        store.importFile(intent.getData(), value -> update(value, true));
+    }
+
+    void importBotAudio(File file, String title) {
+        store.importBotAudio(file, title, value -> update(value, true));
+    }
+
+    void toast(int id) {
+        if (available()) Toast.makeText(getParentActivity(), getString(id), Toast.LENGTH_SHORT).show();
+    }
+
+    private void remove(Track track) {
+        if (loading || track.resource != 0 || !available()) return;
+        showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(getString(R.string.ModMusicRemove))
+                .setMessage(getString(R.string.ModMusicRemoveHint))
+                .setNegativeButton(getString(R.string.Cancel), null)
+                .setPositiveButton(getString(R.string.Delete), (dialog, which) -> {
+                    player.forget(track.key);
+                    busy(true);
+                    store.remove(track, result -> update(result, false));
+                }).create());
+    }
+
+    private class TrackAdapter extends BaseAdapter {
+        @Override public int getCount() { return tracks.size(); }
+        @Override public Track getItem(int position) { return tracks.get(position); }
+        @Override public long getItemId(int position) { return position; }
+
+        @Override public View getView(int position, View convert, ViewGroup parent) {
+            TrackRow row = convert instanceof TrackRow previous ? previous : new TrackRow(parent.getContext());
+            row.bind(getItem(position));
+            return row;
+        }
+    }
+
+    private final class TrackRow extends LinearLayout {
+        final TextView title, detail;
+        final ImageView disc, like, delete;
+        Track item;
+
+        TrackRow(Context context) {
+            super(context);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setPadding(dp(16), dp(7), dp(8), dp(7));
+            setBackground(Theme.createSelectorDrawable(0x24ffffff, Theme.RIPPLE_MASK_ALL));
+            disc = new ImageView(context);
+            addView(disc, LayoutHelper.createLinear(46, 46));
+            LinearLayout labels = column(context);
+            title = single(context, 16, Color.WHITE);
+            detail = single(context, 13, INK);
+            labels.addView(title);
+            labels.addView(detail);
+            addView(labels, LayoutHelper.createLinear(0, WRAP, 1f, 12, 0, 2, 0));
+            like = icon(context, R.drawable.photo_star, R.string.ModMusicLiked, v -> {
+                if (loading || !available()) return;
+                busy(true);
+                store.toggleLike(item, result -> update(result, false));
+            });
+            addView(like, LayoutHelper.createLinear(46, 46));
+            delete = icon(context, R.drawable.msg_delete, R.string.ModMusicRemove, v -> remove(item));
+            addView(delete, LayoutHelper.createLinear(46, 46));
+            setOnClickListener(v -> {
+                if (available() && !isPaused()) player.select(tracks, tracks.indexOf(item));
+            });
+        }
+
+        void bind(Track track) {
+            item = track;
+            boolean active = player.current() != null && player.current().key.equals(item.key);
+            boolean liked = library.likes.contains(item.key);
+            title.setTextColor(active ? GREEN : Color.WHITE);
+            title.setText(item.title.isEmpty() ? getString(R.string.ModMusicTitle) : item.title);
+            detail.setText((item.artist.isEmpty() ? label(item.source) : item.artist) + "  ·  " + clock(item.duration));
+            disc.setImageResource(active && player.playing() ? R.drawable.ic_action_pause : R.drawable.ic_action_play);
+            disc.setColorFilter(Color.WHITE);
+            disc.setBackground(Theme.createRoundRectDrawable(dp(10), switch (item.source) {
+                case FOCUS -> 0xff574595;
+                case ENERGY -> 0xffa7374f;
+                case BOTS -> 0xff2b6091;
+                default -> 0xff267458;
+            }));
+            like.setImageResource(liked ? R.drawable.photo_star_fill : R.drawable.photo_star);
+            like.setColorFilter(liked ? GREEN : INK);
+            like.setSelected(liked);
+            delete.setVisibility(item.resource == 0 ? VISIBLE : GONE);
+        }
+    }
+
+    private View playerBar(Context context) {
+        LinearLayout panel = column(context);
+        panel.setBackground(Theme.createRoundRectDrawable(dp(16), 0xff234337));
+        panel.setPadding(dp(12), dp(5), dp(5), dp(2));
+        LinearLayout bar = new LinearLayout(context);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout labels = column(context);
+        now = single(context, 15, Color.WHITE);
+        time = text(context, 12, INK, false);
+        labels.addView(now);
+        labels.addView(time);
+        bar.addView(labels, LayoutHelper.createLinear(0, WRAP, 1f));
+        bar.addView(icon(context, R.drawable.ic_action_previous, R.string.ModMusicPrev, v -> player.skip(-1)), LayoutHelper.createLinear(46, 48));
+        play = icon(context, R.drawable.ic_action_play, R.string.ModMusicPlay, v -> player.toggle());
+        play.setBackground(Theme.createRoundRectDrawable(dp(24), GREEN));
+        play.setColorFilter(BG);
+        bar.addView(play, LayoutHelper.createLinear(46, 46));
+        bar.addView(icon(context, R.drawable.ic_action_next, R.string.Next, v -> player.skip(1)), LayoutHelper.createLinear(46, 48));
+        panel.addView(bar);
+        seek = new SeekBar(context);
+        seek.setProgressTintList(ColorStateList.valueOf(GREEN));
+        seek.setThumbTintList(ColorStateList.valueOf(GREEN));
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {}
+            @Override public void onStartTrackingTouch(SeekBar bar) { seeking = true; }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                seeking = false;
+                player.seek(bar.getProgress());
+                updateProgress();
+            }
+        });
+        panel.addView(seek, LayoutHelper.createLinear(MATCH, 32));
+        return panel;
+    }
+
+    private final Runnable tick = this::updateProgress;
+
+    private void updateProgress() {
+        AndroidUtilities.cancelRunOnUIThread(tick);
+        Track current = player.current();
+        if (destroyed || current == null || controls == null) return;
+        int position = player.position();
+        if (!seeking) seek.setProgress(position);
+        time.setText(clock(position) + " / " + clock(current.duration));
+        if (player.playing()) AndroidUtilities.runOnUIThread(tick, 500);
+    }
+
+    private void refreshPlayer() {
+        if (controls == null || destroyed) return;
+        Track track = player.current();
+        controls.setVisibility(track == null ? View.GONE : View.VISIBLE);
+        if (track != null) {
+            now.setText(track.title);
+            play.setContentDescription(getString(player.playing() ? R.string.ModMusicPause : R.string.ModMusicPlay));
+            play.setImageResource(player.playing() ? R.drawable.ic_action_pause : R.drawable.ic_action_play);
+            seek.setMax(track.duration);
+        }
+        updateProgress();
+        adapter.notifyDataSetChanged();
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        if (!store.active()) finishFragment();
+    }
+
+    @Override public void onPause() {
+        if (player != null) player.pause();
+        super.onPause();
+    }
+
+    @Override public void onFragmentDestroy() {
+        destroyed = true;
+        AndroidUtilities.cancelRunOnUIThread(tick);
+        if (secure != null) secure.detach();
+        if (bot != null) bot.close();
+        if (player != null) player.close();
+        super.onFragmentDestroy();
+    }
+
+    private static String clock(int ms) {
+        return String.format(Locale.ROOT, "%d:%02d", ms / 60000, ms / 1000 % 60);
+    }
+
+    private static LinearLayout column(Context context) {
+        LinearLayout result = new LinearLayout(context);
+        result.setOrientation(LinearLayout.VERTICAL);
+        result.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        return result;
+    }
+
+    private static TextView text(Context context, int size, int color, boolean bold) {
+        TextView label = new TextView(context);
+        label.setTextSize(size);
+        label.setTextColor(color);
+        if (bold) label.setTypeface(AndroidUtilities.bold());
+        return label;
+    }
+
+    private static TextView single(Context context, int size, int color) {
+        TextView label = text(context, size, color, size >= 15);
+        label.setSingleLine();
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        return label;
+    }
+
+    private static ImageView icon(Context context, int image, int description, View.OnClickListener click) {
+        ImageView button = new ImageView(context);
+        button.setImageResource(image);
+        button.setScaleType(ImageView.ScaleType.CENTER);
+        button.setColorFilter(Color.WHITE);
+        button.setBackground(Theme.createSelectorDrawable(0x33ffffff, Theme.RIPPLE_MASK_ALL));
+        button.setContentDescription(getString(description));
+        button.setOnClickListener(click);
+        return button;
+    }
+
+    private static TextView action(Context context, int title, int icon, View.OnClickListener click) {
+        TextView button = text(context, 15, Color.WHITE, true);
+        button.setText(getString(title));
+        button.setGravity(Gravity.CENTER);
+        button.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
+        button.getCompoundDrawables()[0].mutate().setTint(GREEN);
+        button.setCompoundDrawablePadding(dp(4));
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(10), dp(4), dp(10), dp(4));
+        button.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14), PANEL, 0x33ffffff, Color.WHITE));
+        button.setOnClickListener(click);
+        return button;
+    }
+}

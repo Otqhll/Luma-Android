@@ -66,6 +66,8 @@ import androidx.core.graphics.drawable.IconCompat;
 
 import com.google.common.collect.Lists;
 
+import org.telegram.messenger.forkgram.NotificationBatch;
+import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.messenger.utils.tlutils.TLKeyboardHelper;
 import org.telegram.messenger.utils.tlutils.TlUtils;
@@ -146,7 +148,8 @@ public class NotificationsController extends BaseController implements Notificat
     public boolean showBadgeMuted;
     public boolean showBadgeMessages;
 
-    private Runnable notificationDelayRunnable;
+    private final NotificationBatch notificationBatch = new NotificationBatch();
+    private final Runnable notificationDelayRunnable;
     private PowerManager.WakeLock notificationDelayWakelock;
 
     private long lastSoundPlay;
@@ -233,22 +236,7 @@ public class NotificationsController extends BaseController implements Notificat
             FileLog.e(e);
         }
 
-        notificationDelayRunnable = () -> {
-            if (BuildVars.LOGS_ENABLED) {
-                FileLog.d("delay reached");
-            }
-            if (!delayedPushMessages.isEmpty()) {
-                showOrUpdateNotification(true);
-                delayedPushMessages.clear();
-            }
-            try {
-                if (notificationDelayWakelock.isHeld()) {
-                    notificationDelayWakelock.release();
-                }
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
-        };
+        notificationDelayRunnable = this::deliverDelayedNotifications;
 
         dialogsNotificationsFacade = new NotificationsSettingsFacade(currentAccount);
 
@@ -452,16 +440,9 @@ public class NotificationsController extends BaseController implements Notificat
             wearNotificationsIds.clear();
             lastWearNotifiedMessageId.clear();
             openedInBubbleDialogs.clear();
-            delayedPushMessages.clear();
+            clearDelayedNotifications();
             notifyCheck = false;
             lastBadgeCount = 0;
-            try {
-                if (notificationDelayWakelock.isHeld()) {
-                    notificationDelayWakelock.release();
-                }
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
             dismissNotification();
             setBadge(getTotalAllUnreadCount());
             SharedPreferences preferences = getAccountInstance().getNotificationsSettings();
@@ -654,7 +635,7 @@ public class NotificationsController extends BaseController implements Notificat
             }
             if (old_unread_count != total_unread_count) {
                 if (!notifyCheck) {
-                    delayedPushMessages.clear();
+                    clearDelayedNotifications();
                     showOrUpdateNotification(notifyCheck);
                 } else {
                     scheduleNotificationDelay(lastOnlineFromOtherDevice > getConnectionsManager().getCurrentTime());
@@ -740,7 +721,7 @@ public class NotificationsController extends BaseController implements Notificat
             }
             if (old_unread_count != total_unread_count) {
                 if (!notifyCheck) {
-                    delayedPushMessages.clear();
+                    clearDelayedNotifications();
                     showOrUpdateNotification(notifyCheck);
                 } else {
                     scheduleNotificationDelay(lastOnlineFromOtherDevice > getConnectionsManager().getCurrentTime());
@@ -1354,7 +1335,7 @@ public class NotificationsController extends BaseController implements Notificat
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.d("NotificationsController processNewMessages: edited branch, showOrUpdateNotification " + notifyCheck);
                     }
-                    delayedPushMessages.clear();
+                    clearDelayedNotifications();
                     showOrUpdateNotification(notifyCheck);
                 } else if (added) {
                     if (BuildVars.LOGS_ENABLED) {
@@ -1406,7 +1387,7 @@ public class NotificationsController extends BaseController implements Notificat
                         pushDialogs.put(dialog_id, newCount);
                     }
                     if (old_unread_count != total_unread_count || storiesUpdated) {
-                        delayedPushMessages.clear();
+                        clearDelayedNotifications();
                         if (BuildVars.LOGS_ENABLED) {
                             FileLog.d("NotificationsController processNewMessages: added branch: " + notifyCheck);
                         }
@@ -1558,7 +1539,7 @@ public class NotificationsController extends BaseController implements Notificat
             }
             if (old_unread_count != total_unread_count) {
                 if (!notifyCheck) {
-                    delayedPushMessages.clear();
+                    clearDelayedNotifications();
                     showOrUpdateNotification(notifyCheck);
                 } else {
                     scheduleNotificationDelay(lastOnlineFromOtherDevice > getConnectionsManager().getCurrentTime());
@@ -3454,18 +3435,43 @@ public class NotificationsController extends BaseController implements Notificat
         }
     }
 
-    private void scheduleNotificationDelay(boolean onlineReason) {
+    private void clearDelayedNotifications() {
+        delayedPushMessages.clear();
+        if (!notificationBatch.clear()) return;
+        notificationsQueue.cancelRunnable(notificationDelayRunnable);
         try {
-            if (BuildVars.LOGS_ENABLED) {
-                FileLog.d("delay notification start, onlineReason = " + onlineReason);
+            if (notificationDelayWakelock != null && notificationDelayWakelock.isHeld()) {
+                notificationDelayWakelock.release();
             }
-            notificationDelayWakelock.acquire(10000);
-            notificationsQueue.cancelRunnable(notificationDelayRunnable);
-            notificationsQueue.postRunnable(notificationDelayRunnable, (onlineReason ? 3 * 1000 : 1000));
         } catch (Exception e) {
             FileLog.e(e);
-            showOrUpdateNotification(notifyCheck);
         }
+    }
+
+    private void deliverDelayedNotifications() {
+        try {
+            if (!delayedPushMessages.isEmpty()) showOrUpdateNotification(true);
+        } finally {
+            clearDelayedNotifications();
+        }
+    }
+
+    private void scheduleNotificationDelay(boolean onlineReason) {
+        if (delayedPushMessages.isEmpty()) {
+            clearDelayedNotifications();
+            return;
+        }
+        int delay = notificationBatch.schedule(SystemClock.elapsedRealtime(), onlineReason,
+                PersonalOption.FAST_NOTIFICATIONS.enabled());
+        if (delay < 0) return;
+        notificationsQueue.cancelRunnable(notificationDelayRunnable);
+        try {
+            if (notificationDelayWakelock != null) notificationDelayWakelock.acquire(10000);
+            if (notificationsQueue.postRunnable(notificationDelayRunnable, delay)) return;
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        deliverDelayedNotifications();
     }
 
     protected void repeatNotificationMaybe() {

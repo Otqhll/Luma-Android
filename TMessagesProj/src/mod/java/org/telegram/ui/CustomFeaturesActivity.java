@@ -24,6 +24,9 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.forkgram.ChatGlassStyle;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.MainScreenBackground;
+import org.telegram.messenger.forkgram.ModPrivacy;
+import org.telegram.messenger.forkgram.ModTabs;
+import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.forkgram.SmartChatSorter;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -35,10 +38,12 @@ import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.GlassStylePicker;
 import org.telegram.ui.Components.InterfaceModeSelector;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.OptionSelector;
 import org.telegram.ui.Components.QuickControlCenterSheet;
 import org.telegram.ui.Components.Switch;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 
 public class CustomFeaturesActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
     private final ArrayList<AppearanceRow> rows = new ArrayList<>();
@@ -49,7 +54,13 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private LinearLayout categories;
     private TextView basicHint;
     private AppearanceRow studio, background, wallpaper, glass, sorter;
-    private Switch carousel, autoHide;
+    private Switch carousel, autoHide, hideDock;
+    private final EnumMap<PersonalOption, Switch> optionSwitches = new EnumMap<>(PersonalOption.class);
+    private final LinearLayout[] pages = new LinearLayout[3];
+    private OptionSelector sections;
+    private ScrollView scroll;
+    private AppearanceRow quickControls;
+    private int currentSection;
 
     @Override
     public boolean onFragmentCreate() {
@@ -83,7 +94,9 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     @Override
     protected void onDialogDismiss(Dialog dialog) {
         super.onDialogDismiss(dialog);
-        if (dialog instanceof ChatSorterBottomSheet && fragmentView != null) refreshSorter();
+        if (fragmentView == null) return;
+        if (dialog instanceof ChatSorterBottomSheet) refreshSorter();
+        if (dialog instanceof QuickControlCenterSheet) refreshOptions();
     }
 
     private void refreshSorter() {
@@ -125,24 +138,44 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         shortcuts.clear();
         cards.clear();
         notes.clear();
-        ScrollView scroll = new ScrollView(context);
-        scroll.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        optionSwitches.clear();
+        LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        sections = new OptionSelector(context, this::selectSection, R.string.ModPriorityImportant,
+                R.string.CustomStudioSectionTitle, R.string.ModPriorityMore);
+        root.addView(sections, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 12, 8, 12, 0));
+        scroll = new ScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
+        root.addView(scroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(12), dp(12), dp(12), dp(24));
         scroll.addView(content, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        for (int i = 0; i < pages.length; i++) {
+            pages[i] = new LinearLayout(context);
+            pages[i].setOrientation(LinearLayout.VERTICAL);
+            content.addView(pages[i], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        }
 
-        LinearLayout quick = section(content, R.string.ModQuickAccess);
-        studio = row(quick, R.drawable.msg_palette, R.string.CustomStudioTitle, null,
-                () -> presentFragment(new CustomInterfaceStudioActivity()));
-        wallpaper = row(quick, R.drawable.msg_gallery, R.string.ModItemWallpapers, null,
-                () -> presentFragment(new MainScreenStyleActivity(true)));
-        row(quick, R.drawable.msg_customize, R.string.ControlCenterTitle, null, () -> {
+        LinearLayout important = section(pages[0], R.string.ModPriorityPrivacy);
+        quickControls = row(important, R.drawable.msg_secret, R.string.ControlCenterTitle, null, () -> {
             if (getParentActivity() != null) showDialog(new QuickControlCenterSheet(this));
         });
+        row(important, R.drawable.msg_limit_accounts, R.string.AccountGalleryMenuItem, null,
+                () -> presentFragment(new AccountGalleryActivity()));
+        option(important, PersonalOption.HIDE_SPONSORED, R.drawable.msg_block2, R.string.ModHideSponsored)
+                .setDetail(getString(R.string.ModHideSponsoredHint));
 
-        LinearLayout appearance = section(content, R.string.CustomStudioSectionTitle);
+        LinearLayout alerts = section(pages[0], R.string.Notifications);
+        option(alerts, PersonalOption.FAST_NOTIFICATIONS, R.drawable.msg_notifications, R.string.ModFastNotifications)
+                .setDetail(getString(R.string.ModFastNotificationsHint));
+        row(alerts, R.drawable.msg_unmute, R.string.NotificationsAndSounds, null,
+                () -> presentFragment(new NotificationsSettingsActivity()));
+
+        LinearLayout appearance = section(pages[1], R.string.CustomStudioSectionTitle);
+        studio = row(appearance, R.drawable.msg_palette, R.string.CustomStudioTitle, null,
+                () -> presentFragment(new CustomInterfaceStudioActivity()));
         modes = new InterfaceModeSelector(context, CustomUiConfig::setInterfaceMode);
         appearance.addView(modes, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 10, 4, 10, 4));
         categories = new LinearLayout(context);
@@ -152,9 +185,11 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         addShortcuts(R.string.CustomStudioCatRows, CustomInterfaceStudioActivity.CAT_ROWS,
                 R.string.CustomStudioCatChat, CustomInterfaceStudioActivity.CAT_CHAT);
         appearance.addView(categories, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 10, 0, 10, 8));
-        basicHint = note(content, R.string.CustomStudioSectionInfo);
+        basicHint = note(pages[1], R.string.CustomStudioSectionInfo);
 
-        LinearLayout main = section(content, R.string.ModSectionMainScreen);
+        LinearLayout main = section(pages[1], R.string.ModSectionMainScreen);
+        wallpaper = row(main, R.drawable.msg_gallery, R.string.ModItemWallpapers, null,
+                () -> presentFragment(new MainScreenStyleActivity(true)));
         background = row(main, R.drawable.msg_background, R.string.MainBgMenuItem, null,
                 () -> presentFragment(new MainScreenStyleActivity(false)));
         carousel = new Switch(context);
@@ -163,27 +198,72 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         autoHide = new Switch(context);
         row(main, R.drawable.msg_archive_hide, R.string.MainBgAutoHideBars, autoHide,
                 () -> MainScreenBackground.setAutoHideBarsEnabled(!MainScreenBackground.isAutoHideBarsEnabled()));
-        note(content, R.string.ModSectionMainInfo);
-
-        LinearLayout tools = section(content, R.string.ModSectionTools);
-        glass = row(tools, R.drawable.msg_msgbubble, R.string.ChatStyleMenuItem, null, () -> {
+        hideDock = new Switch(context);
+        row(main, R.drawable.msg_settings, R.string.ModHideDock, hideDock, () -> {
+            ModTabs.setHidden(currentAccount, !ModTabs.isHidden(currentAccount));
+            hideDock.setChecked(ModTabs.isHidden(currentAccount), SharedConfig.animationsEnabled());
+        });
+        note(pages[1], R.string.ModSectionMainInfo);
+        LinearLayout chat = section(pages[1], R.string.CustomStudioCatChat);
+        glass = row(chat, R.drawable.msg_msgbubble, R.string.ChatStyleMenuItem, null, () -> {
             if (getParentActivity() != null) showDialog(new ChatStyleBottomSheet(getParentActivity(), null));
         });
+
+        LinearLayout tools = section(pages[2], R.string.ModSectionTools);
+        row(tools, R.drawable.msg_filled_data_music, R.string.ModMusicTitle, null,
+                () -> presentFragment(new MusicFolderActivity(currentAccount))).setDetail(getString(R.string.ModMusicSubtitle));
         sorter = row(tools, R.drawable.msg_viewchats, R.string.ChatSorterTitle, null, () -> {
             if (getParentActivity() != null) showDialog(new ChatSorterBottomSheet(this));
         });
-        row(tools, R.drawable.msg_limit_accounts, R.string.AccountGalleryMenuItem, null,
-                () -> presentFragment(new AccountGalleryActivity()));
-        LinearLayout reset = section(content, R.string.ModResetTitle);
+        option(tools, PersonalOption.GIFT_ANIMATIONS, R.drawable.msg_gift_premium, R.string.ModGiftAnimations);
+        row(tools, R.drawable.msg_mention, R.string.ModTryTag, null,
+                () -> GiftTryOnDialog.show(getParentActivity(), currentAccount, null, getResourceProvider()))
+                .setDetail(getString(R.string.ModGiftMenuHint));
+        LinearLayout reset = section(pages[2], R.string.ModPriorityReset);
         row(reset, R.drawable.msg_reset, R.string.ModResetTitle, null, () -> ModResetDialog.show(this));
-        note(content, R.string.ModResetHint);
+        note(pages[2], R.string.ModResetHint);
 
-        fragmentView = scroll;
+        fragmentView = root;
+        selectSection(currentSection);
         refreshAppearance();
         refreshBackground(false);
         refreshGlass();
         refreshSorter();
-        return scroll;
+        return root;
+    }
+
+    private void selectSection(int index) {
+        currentSection = index;
+        for (int i = 0; i < pages.length; i++) {
+            pages[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+        }
+        scroll.scrollTo(0, 0);
+        refreshSections();
+    }
+
+    private void refreshSections() {
+        int surface = Theme.getColor(Theme.key_windowBackgroundWhite);
+        sections.refresh(currentSection, CustomUiConfig.getEffectiveAccent(
+                Theme.getColor(Theme.key_featuredStickers_addButton)), surface);
+    }
+
+    private AppearanceRow option(LinearLayout group, PersonalOption option, int icon, int label) {
+        Switch toggle = new Switch(group.getContext());
+        optionSwitches.put(option, toggle);
+        return row(group, icon, label, toggle, () -> {
+            boolean enabled = !option.enabled();
+            option.setEnabled(enabled);
+            toggle.setChecked(enabled, SharedConfig.animationsEnabled());
+        });
+    }
+
+    private void refreshOptions() {
+        for (PersonalOption option : optionSwitches.keySet()) {
+            optionSwitches.get(option).setChecked(option.enabled(), false);
+        }
+        quickControls.setDetail(getString(ModPrivacy.isLocked() ? R.string.ModPrivacyLocked
+                : ModPrivacy.hideSensitiveData() ? R.string.ModPrivacyActive : R.string.ModPrivacyControls));
+        hideDock.setChecked(ModTabs.isHidden(currentAccount), false);
     }
 
     private LinearLayout section(LinearLayout content, int title) {
@@ -198,7 +278,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         heading.setTypeface(AndroidUtilities.bold());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) heading.setAccessibilityHeading(true);
         card.addView(heading, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 14, 0, 14, 4));
-        content.addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, cards.isEmpty() ? 0 : 14, 0, 0));
+        content.addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, content.getChildCount() == 0 ? 0 : 14, 0, 0));
         cards.add(card);
         return card;
     }
@@ -249,6 +329,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         int accent = ColorUtils.setAlphaComponent(CustomUiConfig.getEffectiveAccent(
                 Theme.getColor(Theme.key_featuredStickers_addButton)), 255);
         fragmentView.setBackgroundColor(base);
+        refreshSections();
+        refreshOptions();
         for (LinearLayout card : cards) {
             card.setBackground(Theme.createRoundRectDrawable(dp(18), surface));
             ((TextView) card.getChildAt(0)).setTextColor(primary);

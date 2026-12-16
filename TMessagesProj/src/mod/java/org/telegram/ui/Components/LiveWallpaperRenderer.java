@@ -2,6 +2,7 @@ package org.telegram.ui.Components;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
@@ -77,6 +78,7 @@ public class LiveWallpaperRenderer {
     private int currentSource = MainScreenBackground.SOURCE_NONE;
 
     private final Paint orbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int orbStyle, orbAccent;
     private final Paint ripplePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint sparkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF ringRect = new RectF();
@@ -468,6 +470,28 @@ public class LiveWallpaperRenderer {
                 chatRadius, this, scene, moving, onReady);
     }
 
+    // Keep a unit gradient for the active style. Only the transform and opacity vary per frame.
+    private void drawGlow(Canvas canvas, int style, int accent, float x, float y, float radius, float opacity) {
+        if (orbPaint.getShader() == null || orbStyle != style || orbAccent != accent) {
+            orbStyle = style;
+            orbAccent = accent;
+            boolean aura = style == CustomUiConfig.WP_TOUCH_MAGNETIC_AURA;
+            boolean prism = style == CustomUiConfig.WP_TOUCH_PRISM_RING;
+            int centerAlpha = aura ? 74 : prism ? 44 : style == CustomUiConfig.WP_TOUCH_STARDUST_BURST ? 54 : 46;
+            orbPaint.setShader(new RadialGradient(0, 0, 1,
+                    new int[]{ColorUtils.setAlphaComponent(prism ? 0xFF38BDF8 : accent, centerAlpha),
+                            ColorUtils.setAlphaComponent(prism ? 0xFFF472B6 : Color.WHITE, aura || prism ? 28 : 18),
+                            Color.TRANSPARENT},
+                    new float[]{0f, aura ? 0.42f : prism ? 0.52f : 0.48f, 1f}, Shader.TileMode.CLAMP));
+        }
+        orbPaint.setAlpha(Math.max(0, Math.min(255, Math.round(255 * opacity))));
+        canvas.save();
+        canvas.translate(x, y);
+        canvas.scale(radius, radius);
+        canvas.drawCircle(0, 0, 1, orbPaint);
+        canvas.restore();
+    }
+
     /**
      * Draws interactive luminous touch ripples, swipe spotlight & drifting stardust wake.
      * Can be layered cleanly over ANY wallpaper type (procedural, video, photo, or system live).
@@ -491,12 +515,7 @@ public class LiveWallpaperRenderer {
                 float ty = touchNormY * h;
                 float energy = Math.max(touchGlowAlpha, swipeEnergy * 0.85f);
                 float r = minDim * (0.36f + swipeEnergy * 0.16f);
-                orbPaint.setShader(new RadialGradient(tx, ty, r,
-                        new int[]{ColorUtils.setAlphaComponent(accent, Math.round(74 * energy)),
-                                ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round(28 * energy)),
-                                0x00000000},
-                        new float[]{0f, 0.42f, 1f}, Shader.TileMode.CLAMP));
-                canvas.drawCircle(tx, ty, r, orbPaint);
+                drawGlow(canvas, fxStyle, accent, tx, ty, r, energy);
 
                 float ringR = minDim * (0.12f + 0.08f * energy);
                 ringRect.set(tx - ringR, ty - ringR, tx + ringR, ty + ringR);
@@ -535,12 +554,7 @@ public class LiveWallpaperRenderer {
                 float tx = touchNormX * w;
                 float ty = touchNormY * h;
                 float r = minDim * (0.34f + swipeEnergy * 0.14f);
-                orbPaint.setShader(new RadialGradient(tx, ty, r,
-                        new int[]{ColorUtils.setAlphaComponent(0xFF38BDF8, Math.round(44 * touchGlowAlpha)),
-                                ColorUtils.setAlphaComponent(0xFFF472B6, Math.round(28 * touchGlowAlpha)),
-                                0x00000000},
-                        new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
-                canvas.drawCircle(tx, ty, r, orbPaint);
+                drawGlow(canvas, fxStyle, accent, tx, ty, r, touchGlowAlpha);
             }
             float disp = (2.8f + swipeEnergy * 5.5f) * density;
             for (int i = 0; i < MAX_RIPPLES; i++) {
@@ -571,14 +585,7 @@ public class LiveWallpaperRenderer {
             float tx = touchNormX * w;
             float ty = touchNormY * h;
             float r = minDim * (0.34f + swipeEnergy * 0.14f);
-            int coreA = Math.round((fxStyle == CustomUiConfig.WP_TOUCH_STARDUST_BURST ? 54 : 46) * touchGlowAlpha);
-            int midA = Math.round(18 * touchGlowAlpha);
-            orbPaint.setShader(new RadialGradient(tx, ty, r,
-                    new int[]{ColorUtils.setAlphaComponent(accent, coreA),
-                            ColorUtils.setAlphaComponent(0xFFFFFFFF, midA),
-                            0x00000000},
-                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
-            canvas.drawCircle(tx, ty, r, orbPaint);
+            drawGlow(canvas, fxStyle, accent, tx, ty, r, touchGlowAlpha);
         }
 
         if (fxStyle == CustomUiConfig.WP_TOUCH_RIPPLES_SPARKS) {

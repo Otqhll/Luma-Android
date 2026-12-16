@@ -224,7 +224,7 @@ public class CustomUiConfig {
     public static final int ONLINE_DOT_ACCENT = 2;
     public static final int ONLINE_DOT_HIDDEN = 3;
 
-    public static final int USER_SLOT_COUNT = 3;
+    public static final int USER_SLOT_COUNT = ModResetSelection.SLOT_COUNT;
 
     // Curated Accent Swatches (0 = Follow Telegram Theme)
     public static final int[] ACCENT_SWATCHES = {
@@ -242,12 +242,11 @@ public class CustomUiConfig {
     };
 
     // Preference Keys
-    private static final String P_MODE = "fork_ui_mode";
     private static final String P_PRESET = "fork_ui_preset";
     private static final String P_BASIC_BUBBLE_RAD = "fork_ui_basic_bubble_radius";
 
-    private static final String P_USER_SLOT_PREFIX = "fork_ui_user_slot_";
-    private static final String P_SLOT_NAME_PREFIX = "fork_ui_slot_name_";
+    private static final String P_USER_SLOT_PREFIX = ModResetSelection.SLOT;
+    private static final String P_SLOT_NAME_PREFIX = ModResetSelection.NAME;
 
     private static volatile boolean initialized;
 
@@ -1188,15 +1187,19 @@ public class CustomUiConfig {
     }
 
     /** Apply one edit after confirmation. A partial style reset no longer matches a named preset. */
-    public static void resetGroups(EnumSet<ModResetGroup> selection) {
+    public static void resetGroups(ModResetSelection selection, int account) {
         if (selection.isEmpty()) return;
         EnumSet<ModResetGroup> saved = savedGroups();
         EnumSet<ModResetGroup> groups = saved.clone();
-        groups.retainAll(selection);
-        if (groups.isEmpty()) return;
+        groups.retainAll(selection.groups);
 
         SharedPreferences.Editor editor = prefs().edit();
         ModResetGroup.remove(groups, editor::remove);
+        selection.removeSlots(editor::remove);
+        if (selection.dock) ModTabs.setHidden(account, false);
+        if (groups.contains(ModResetGroup.MODE) && prefs().getInt(P_MODE, MODE_CUSTOM) == MODE_BASIC) {
+            editor.putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius);
+        }
         EnumSet<ModResetGroup> styles = EnumSet.of(ModResetGroup.APPEARANCE, ModResetGroup.BUTTONS,
                 ModResetGroup.PANELS, ModResetGroup.ROWS, ModResetGroup.CHAT, ModResetGroup.MOTION);
         styles.retainAll(saved);
@@ -1211,7 +1214,7 @@ public class CustomUiConfig {
         editor.apply();
         if (groups.contains(ModResetGroup.WALLPAPER)) MainScreenBackground.invalidateCache();
         if (groups.contains(ModResetGroup.GLASS)) ChatGlassStyle.invalidateCache();
-        if (updateStyle) {
+        if (updateStyle || groups.contains(ModResetGroup.MODE)) {
             initialized = false;
             ensureInit();
         }
@@ -2404,6 +2407,10 @@ public class CustomUiConfig {
         } catch (org.json.JSONException ignored) {
             return null;
         }
+    }
+
+    public static boolean hasSlotSettings(int slot) {
+        return ModResetSelection.hasSlot(slot, prefs()::contains);
     }
 
     public static boolean hasUserSlot(int slot) {

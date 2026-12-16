@@ -1,0 +1,146 @@
+package org.telegram.ui;
+
+import static org.telegram.messenger.LocaleController.getString;
+
+import android.view.WindowManager;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.DialogObject;
+import org.telegram.messenger.FileLoader;
+import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.R;
+import org.telegram.messenger.forkgram.MusicCatalog;
+import org.telegram.tgnet.TLRPC;
+import org.telegram.ui.ActionBar.AlertDialog;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashSet;
+
+/** Search a single existing bot chat. No bot API, account-wide search or outgoing message. */
+final class MusicBotImport implements NotificationCenter.NotificationCenterDelegate {
+    private final MusicFolderActivity host;
+    private final int account;
+    private final Runnable timeout = () -> finish(null);
+    private MessageObject pending;
+    private String fileName;
+    private int requestId;
+
+    MusicBotImport(MusicFolderActivity host) {
+        this.host = host;
+        account = host.getCurrentAccount();
+    }
+
+    private void choose(int title, ArrayList<String> labels, java.util.function.IntConsumer action) {
+        if (host.getParentActivity() == null || !host.available()) return;
+        AlertDialog dialog = new AlertDialog.Builder(host.getParentActivity(), host.getResourceProvider())
+                .setTitle(getString(title))
+                .setItems(labels.toArray(new String[0]), (d, index) -> {
+                    if (host.available()) action.accept(index);
+                }).setNegativeButton(getString(R.string.Cancel), null).create();
+        if (dialog.getWindow() != null) dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        host.showDialog(dialog);
+    }
+
+    void open() {
+        ArrayList<Long> ids = new ArrayList<>();
+        ArrayList<String> names = new ArrayList<>();
+        HashSet<Long> seen = new HashSet<>();
+        for (TLRPC.Dialog dialog : host.getMessagesController().getAllDialogs()) {
+            if (!DialogObject.isUserDialog(dialog.id) || !seen.add(dialog.id)) continue;
+            TLRPC.User user = host.getMessagesController().getUser(dialog.id);
+            if (user == null || user.deleted || !user.bot || host.getMessagesController().isPeerNoForwards(user.id)) continue;
+            ids.add(user.id);
+            names.add(MusicCatalog.clean(user.first_name) + (user.username == null ? "" : " · @" + user.username));
+        }
+        if (names.isEmpty()) host.toast(R.string.ModMusicNoBots);
+        else choose(R.string.ModMusicFromBot, names, i -> search(ids.get(i)));
+    }
+
+    private void search(long dialog) {
+        host.busy(true);
+        TLRPC.TL_messages_search req = new TLRPC.TL_messages_search();
+        req.peer = host.getMessagesController().getInputPeer(dialog);
+        req.q = "";
+        req.filter = new TLRPC.TL_inputMessagesFilterMusic();
+        req.limit = 50;
+        requestId = host.getConnectionsManager().sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, error) -> {
+            if (requestId == 0 || !host.available()) return;
+            requestId = 0;
+            host.busy(false);
+            if (res == null) {
+                host.toast(R.string.ModMusicNetworkError);
+                return;
+            }
+            ArrayList<MessageObject> tracks = new ArrayList<>();
+            ArrayList<String> labels = new ArrayList<>();
+            for (TLRPC.Message m : res.messages) {
+                if (m.out || m.id <= 0 || m.ttl != 0 || m.ttl_period != 0 || m.media == null || m.media.ttl_seconds != 0) continue;
+                MessageObject obj = new MessageObject(account, m, false, false);
+                if (obj.getDialogId() != dialog || !eligible(obj)) continue;
+                tracks.add(obj);
+                labels.add(MusicCatalog.clean(obj.getMusicTitle()) + " · " + MusicCatalog.clean(obj.getMusicAuthor()));
+            }
+            if (tracks.isEmpty()) host.toast(R.string.ModMusicNoTracks);
+            else choose(R.string.ModMusicChoose, labels, i -> download(tracks.get(i)));
+        });
+        host.getConnectionsManager().bindRequestToGuid(requestId, host.getClassGuid());
+    }
+
+    private boolean eligible(MessageObject obj) {
+        TLRPC.Document doc = obj.getDocument();
+        return doc != null && doc.size > 0 && doc.size <= MusicCatalog.MAX_TRACK && obj.isMusic()
+                && obj.canForwardMessage() && !obj.isSecretMedia()
+                && !host.getMessagesController().isPeerNoForwards(obj.getDialogId());
+    }
+
+    private void download(MessageObject track) {
+        if (!eligible(track)) {
+            host.toast(R.string.ModMusicError);
+            return;
+        }
+        host.busy(true);
+        pending = track;
+        TLRPC.Document doc = track.getDocument();
+        File file = host.getFileLoader().getPathToAttach(doc, true);
+        if (!file.isFile()) file = host.getFileLoader().getPathToAttach(doc);
+        if (file.isFile()) {
+            finish(file);
+            return;
+        }
+        fileName = FileLoader.getAttachFileName(doc);
+        NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.fileLoaded);
+        NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.fileLoadFailed);
+        AndroidUtilities.runOnUIThread(timeout, 120000);
+        host.getFileLoader().loadFile(doc, track, FileLoader.PRIORITY_NORMAL, 1);
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (fileName == null || !fileName.equals(args[0])) return;
+        finish(id == NotificationCenter.fileLoaded && args.length > 1 && args[1] instanceof File f ? f : null);
+    }
+
+    private void finish(File file) {
+        MessageObject track = pending;
+        close();
+        if (!host.available()) return;
+        if (track == null || file == null || !eligible(track) || file.length() != track.getDocument().size) {
+            host.busy(false);
+            host.toast(R.string.ModMusicError);
+            return;
+        }
+        host.importBotAudio(file, track.getMusicTitle());
+    }
+
+    void close() {
+        if (requestId != 0) host.getConnectionsManager().cancelRequest(requestId, true);
+        requestId = 0;
+        pending = null;
+        fileName = null;
+        AndroidUtilities.cancelRunOnUIThread(timeout);
+        NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.fileLoaded);
+        NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.fileLoadFailed);
+    }
+}
