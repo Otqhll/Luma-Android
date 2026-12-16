@@ -50,7 +50,9 @@ import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.utils.ViewOutlineProviderImpl;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.PopupSwipeBackLayout;
 
@@ -532,6 +534,25 @@ public class ActionBarPopupWindow extends PopupWindow {
                     }
                     backgroundDrawable.setBounds(AndroidUtilities.rectTmp2);
                     backgroundDrawable.draw(canvas);
+                    if (CustomUiConfig.isCustomMode() && CustomUiConfig.isPopupGlassRim()) {
+                        AndroidUtilities.rectTmp.set(
+                                AndroidUtilities.rectTmp2.left + bgPaddings.left,
+                                AndroidUtilities.rectTmp2.top + bgPaddings.top,
+                                AndroidUtilities.rectTmp2.right - bgPaddings.right,
+                                AndroidUtilities.rectTmp2.bottom - bgPaddings.bottom
+                        );
+                        if (AndroidUtilities.rectTmp.width() > dp(16) && AndroidUtilities.rectTmp.height() > dp(16)) {
+                            CustomUiDrawHelper.drawSurfaceRimOverlay(
+                                    canvas,
+                                    AndroidUtilities.rectTmp,
+                                    CustomUiConfig.scaleRadiusPx(12f),
+                                    1,
+                                    Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider),
+                                    Theme.isCurrentThemeDark(),
+                                    Math.min(backScaleX, backScaleY) * reactionsEnterProgress
+                            );
+                        }
+                    }
                     if (clipChildren) {
                         AndroidUtilities.rectTmp2.left += bgPaddings.left;
                         AndroidUtilities.rectTmp2.top += bgPaddings.top;

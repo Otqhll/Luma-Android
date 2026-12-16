@@ -1,0 +1,90 @@
+package org.telegram.ui.Components;
+
+import static org.telegram.messenger.AndroidUtilities.dpf2;
+
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Shader;
+
+import androidx.core.graphics.ColorUtils;
+
+import org.telegram.messenger.forkgram.CustomUiConfig;
+
+/** Shared by chat rows and the studio. Cache colors and the shader across count animations. */
+public final class ChatUnreadBadge {
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int style = -1;
+    private int base, surface, ink, background, border;
+    private float gradientHeight;
+    private LinearGradient gradient;
+
+    public ChatUnreadBadge() {
+        rim.setStyle(Paint.Style.STROKE);
+    }
+
+    private void updateColors(int style, int base, int surface, float height) {
+        if (this.style == style && this.base == base && this.surface == surface
+                && (style != CustomUiConfig.BADGE_GLASS_GLOW || gradientHeight == height)) return;
+        this.style = style;
+        this.base = base;
+        this.surface = surface;
+        gradient = null;
+        if (style == CustomUiConfig.BADGE_OUTLINED || style == CustomUiConfig.BADGE_SOFT_TINT) {
+            // Composite against a known surface so a photo behind a translucent row cannot wash out the number.
+            float strength = style == CustomUiConfig.BADGE_OUTLINED ? 0.12f : 0.26f;
+            background = ColorUtils.blendARGB(surface, base, strength);
+            ink = CustomUiDrawHelper.readableText(base, background);
+            border = CustomUiDrawHelper.ensureContrast(base, background, 3);
+        } else {
+            background = base;
+            ink = CustomUiDrawHelper.contrastText(base);
+            if (style == CustomUiConfig.BADGE_GLASS_GLOW) {
+                // Both ends stay at least as legible as the original accent.
+                int end = ink == Color.WHITE ? ColorUtils.blendARGB(base, Color.BLACK, 0.20f) : base;
+                int start = ink == Color.WHITE ? base : ColorUtils.blendARGB(base, Color.WHITE, 0.23f);
+                gradientHeight = height;
+                gradient = new LinearGradient(0, 0, 0, height, start, end, Shader.TileMode.CLAMP);
+            }
+        }
+    }
+
+    /** Returns the foreground color to use for this badge's digits. */
+    public int draw(Canvas canvas, RectF bounds, int accent, int surface, int alpha, float scale, Paint outline) {
+        int style = CustomUiConfig.getUnreadBadgeStyle();
+        updateColors(style, ColorUtils.setAlphaComponent(accent, 255), ColorUtils.setAlphaComponent(surface, 255), bounds.height());
+        float radius = Math.min(bounds.height() * (style == CustomUiConfig.BADGE_SQUIRCLE ? 0.36f : 0.5f),
+                CustomUiConfig.scaleRadiusPx(CustomUiConfig.getUnreadBadgeRadiusDp()) * scale);
+        if (gradient != null) {
+            float spread = dpf2(2.2f) * scale;
+            fill.setColor(ColorUtils.setAlphaComponent(base, Math.round(alpha * 0.27f)));
+            canvas.drawRoundRect(bounds.left - spread, bounds.top - spread, bounds.right + spread, bounds.bottom + spread,
+                    radius + spread, radius + spread, fill);
+            canvas.save();
+            canvas.translate(bounds.left, bounds.top);
+            fill.setShader(gradient);
+            fill.setAlpha(alpha);
+            canvas.drawRoundRect(0, 0, bounds.width(), bounds.height(), radius, radius, fill);
+            fill.setShader(null);
+            canvas.restore();
+            if (CustomUiConfig.isEffectiveGlassSheen()) {
+                rim.setStrokeWidth(dpf2(0.85f) * scale);
+                rim.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.round(alpha * 0.52f)));
+                canvas.drawRoundRect(bounds, radius, radius, rim);
+            }
+        } else {
+            fill.setColor(ColorUtils.setAlphaComponent(background, alpha));
+            canvas.drawRoundRect(bounds, radius, radius, fill);
+            if (style == CustomUiConfig.BADGE_OUTLINED) {
+                rim.setStrokeWidth(dpf2(1.4f) * scale);
+                rim.setColor(ColorUtils.setAlphaComponent(border, alpha));
+                canvas.drawRoundRect(bounds, radius, radius, rim);
+            }
+        }
+        if (outline != null) canvas.drawRoundRect(bounds, radius, radius, outline);
+        return ink;
+    }
+}

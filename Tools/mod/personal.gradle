@@ -1,0 +1,19 @@
+// Applied by the application and its native library for -PpersonalBuild=true only.
+// The original release variant supplies R8 rules and non-debug BuildConfig defaults.
+android {
+    defaultConfig {
+        ndk.abiFilters.clear()
+        ndk.abiFilters.add('arm64-v8a')
+    }
+
+    if (project.plugins.hasPlugin('com.android.library')) {
+        sourceSets.main.jniLibs.srcDir 'build/personal/jniLibs'
+        defaultConfig.consumerProguardFiles 'src/mod/consumer-rules.pro'
+    }
+    if (project.plugins.hasPlugin('com.android.application')) {
+        defaultConfig.applicationId = 'org.telegram.messenger.personalmod'
+        sourceSets.maybeCreate('afatRelease').manifest.srcFile rootProject.file('TMessagesProj/src/mod/AndroidManifest.xml')
+        productFlavors.getByName('afat').ndk.abiFilters.clear()
+        buildTypes.getByName('release').signingConfig = null
+    }
+}

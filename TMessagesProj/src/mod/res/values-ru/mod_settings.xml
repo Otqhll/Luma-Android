@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModSettingsTitle">Настройки мода</string>
+    <string name="ModSettingsSubtitle">Обои, стили и быстрое управление</string>
+    <string name="ModQuickAccess">Быстрый доступ</string>
+    <string name="ModResetTitle">Сброс по разделам</string>
+    <string name="ModResetHint">Выберите настройки для сброса. Аккаунты, приватность, сохранённые профили и файлы останутся без изменений.</string>
+    <string name="ModResetEmpty">Во всех разделах уже стоят исходные настройки.</string>
+    <string name="ModResetConfirm">Сбросить эти настройки?</string>
+    <string name="ModResetDone">Выбранные настройки сброшены</string>
+    <string name="ModResetHome">Заголовок, папки и панели</string>
+    <string name="ModResetMotion">Эффекты и синхронизация обоев</string>
+    <string name="ModResetWallpaper">Обои и размытие</string>
+</resources>

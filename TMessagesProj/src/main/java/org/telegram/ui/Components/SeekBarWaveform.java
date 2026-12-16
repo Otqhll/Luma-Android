@@ -29,6 +29,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 
 import java.util.ArrayList;
@@ -436,8 +437,12 @@ public class SeekBarWaveform {
         final float strokeWidth = AndroidUtilities.dpf2(2);
 
         isUnread = messageObject != null && messageObject.isContentUnread() && !messageObject.isOut() && this.progress <= 0;
-        paintInner.setColor(isUnread ? outerColor : (selected ? selectedColor : innerColor));
-        paintOuter.setColor(outerColor);
+        int effOuter = outerColor;
+        if (CustomUiConfig.isCustomMode() && CustomUiConfig.getWaveformStyle() == CustomUiConfig.WAVEFORM_ACCENT_GLOW) {
+            effOuter = ColorUtils.blendARGB(outerColor, CustomUiConfig.getEffectiveAccent(outerColor), 0.72f);
+        }
+        paintInner.setColor(isUnread ? effOuter : (selected ? selectedColor : innerColor));
+        paintOuter.setColor(effOuter);
 
         loadingFloat.setParent(parentView);
         boolean isPlaying = MediaController.getInstance().isPlayingMessage(messageObject);
@@ -476,9 +481,24 @@ public class SeekBarWaveform {
     }
 
     private void addBar(Path path, float x, float h) {
-        final float strokeWidth = AndroidUtilities.dpf2(2);
+        float barDp = 2f;
+        float ampBoost = 1f;
+        if (CustomUiConfig.isCustomMode()) {
+            int wfStyle = CustomUiConfig.getWaveformStyle();
+            if (wfStyle == CustomUiConfig.WAVEFORM_PILL_BOLD) {
+                barDp = 2.55f;
+                ampBoost = 1.10f;
+            } else if (wfStyle == CustomUiConfig.WAVEFORM_SLIM_NEON) {
+                barDp = 1.32f;
+                ampBoost = 1.22f;
+            } else if (wfStyle == CustomUiConfig.WAVEFORM_ACCENT_GLOW) {
+                barDp = 2.30f;
+                ampBoost = 1.15f;
+            }
+        }
+        final float strokeWidth = AndroidUtilities.dpf2(barDp);
         final int y = (height - dp(14)) / 2;
-        h *= waveScaling;
+        h *= waveScaling * ampBoost;
         AndroidUtilities.rectTmp.set(
             x + AndroidUtilities.dpf2(1) - strokeWidth / 2f,
             y + dp(7) + (-h - strokeWidth / 2f),

@@ -7,10 +7,15 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Outline;
 import android.graphics.PorterDuff;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 
@@ -20,6 +25,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RawRes;
 
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.utils.ViewOutlineProviderImpl;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
@@ -153,11 +159,73 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
     private boolean themedIconColorSet;
     private int themedBackgroundColor, themedBackgroundPressedColor;
 
+    private final RectF customBounds = new RectF();
+    private boolean customOutlineApplied;
+
+    @Override
+    public void setPressed(boolean pressed) {
+        super.setPressed(pressed);
+        CustomUiDrawHelper.applyPressBounce(this, pressed);
+    }
+
+    public void applyCustomStyle() {
+        updateColors();
+        if (getLayoutParams() instanceof FrameLayout.LayoutParams && !isSubButton) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) getLayoutParams();
+            int desiredSize = CustomUiConfig.isCustomMode() ? dp(CustomUiConfig.getFabSizeDp()) : dp(SIZE);
+            int desiredW = (CustomUiConfig.isCustomMode() && CustomUiConfig.getFabShape() == CustomUiConfig.SHAPE_SOFT_PILL)
+                    ? Math.round(desiredSize * 1.24f)
+                    : desiredSize;
+            if (lp.width != desiredW || lp.height != desiredSize) {
+                lp.width = desiredW;
+                lp.height = desiredSize;
+                setLayoutParams(lp);
+            }
+        }
+        invalidate();
+    }
+
+    private void syncCustomOutlineProvider() {
+        if (isSubButton || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            return;
+        }
+        if (CustomUiConfig.isCustomMode()) {
+            if (!customOutlineApplied) {
+                customOutlineApplied = true;
+                setOutlineProvider(new ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, Outline outline) {
+                        int w = view.getWidth();
+                        int h = view.getHeight();
+                        if (w <= 0 || h <= 0) return;
+                        customBounds.set(0, 0, w, h);
+                        float rad = CustomUiDrawHelper.resolveShapeCornerRadius(
+                                customBounds, CustomUiConfig.getFabShape(), CustomUiConfig.getFabCornerRadiusDp());
+                        outline.setRoundRect(0, 0, w, h, Math.min(Math.min(w, h) * 0.5f, rad));
+                    }
+                });
+            }
+            invalidateOutline();
+        } else if (customOutlineApplied) {
+            customOutlineApplied = false;
+            setOutlineProvider(ViewOutlineProviderImpl.BOUNDS_OVAL);
+            invalidateOutline();
+        }
+    }
+
     @Override
     public void updateColors() {
         if (imageView == null || progressView == null) {
             return;
         }
+        final boolean custom = CustomUiConfig.isCustomMode();
+        final boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+        syncCustomOutlineProvider();
+
+        float iconScale = custom ? (CustomUiConfig.getFabIconScalePct() / 100f) : 1f;
+        imageView.setScaleX(iconScale);
+        imageView.setScaleY(iconScale);
+
         final boolean recolorBackground = themedBackground != null && getBackground() == themedBackground;
         if (isSubButton) {
             final int iconColor = Theme.getColor(Theme.key_actionBarDefaultIcon, resourcesProvider);
@@ -175,13 +243,18 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
                 iBlur3ColorProviderTabs.updateColors();
             }
             if (iBlur3Background != null) {
+                if (custom) {
+                    iBlur3Background.setRadius(Math.round(CustomUiConfig.scaleRadiusPx(Math.min(20f, CustomUiConfig.getFabCornerRadiusDp()))));
+                } else {
+                    iBlur3Background.setRadius(dp(18));
+                }
                 iBlur3Background.updateColors();
             }
             invalidate();
 
-            int rad = dp(18);
+            int rad = custom ? Math.round(CustomUiConfig.scaleRadiusPx(Math.min(20f, CustomUiConfig.getFabCornerRadiusDp()))) : dp(18);
             int pressedColor = Theme.getColor(Theme.key_listSelector, resourcesProvider);
-            if (recolorBackground) {
+            if (recolorBackground && !custom) {
                 if (pressedColor != themedBackgroundPressedColor) {
                     themedBackgroundPressedColor = pressedColor;
                     Theme.setSelectorDrawableColor(themedBackground, pressedColor, true);
@@ -189,6 +262,18 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
             } else {
                 setBackground(themedBackground = Theme.createInsetRoundRectDrawable(themedBackgroundPressedColor = pressedColor, rad, dp(6)));
             }
+        } else if (custom) {
+            final int themeAccent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
+            final int defaultIcon = Theme.getColor(Theme.key_chats_actionIcon, resourcesProvider);
+            final int iconColor = CustomUiDrawHelper.resolveActionButtonIconColor(
+                    CustomUiConfig.getFabStyle(), defaultIcon, themeAccent, dark);
+            themedIconColor = iconColor;
+            themedIconColorSet = true;
+            imageView.setColorFilter(iconColor, PorterDuff.Mode.SRC_IN);
+            progressView.setProgressColor(iconColor);
+            themedBackground = null;
+            setBackground(null);
+            invalidate();
         } else {
             final int iconColor = Theme.getColor(Theme.key_chats_actionIcon, resourcesProvider);
             if (iconColor != themedIconColor || !themedIconColorSet) {
@@ -259,8 +344,40 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
 
     @Override
     public void draw(@NonNull Canvas canvas) {
-        if (iBlur3Background != null) {
-            iBlur3Background.draw(canvas);
+        if (isSubButton) {
+            if (iBlur3Background != null) {
+                iBlur3Background.draw(canvas);
+            }
+            if (CustomUiConfig.isCustomMode() && getWidth() > 0 && getHeight() > 0) {
+                int pad = dp(5);
+                customBounds.set(pad, pad, getWidth() - pad, getHeight() - pad);
+                boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+                int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
+                CustomUiDrawHelper.drawIconButtonBackdrop(
+                        canvas, customBounds.centerX(), customBounds.centerY(),
+                        Math.min(customBounds.width(), customBounds.height()),
+                        CustomUiConfig.getHeaderButtonStyle() == CustomUiConfig.ICON_BTN_BARE
+                                ? CustomUiConfig.ICON_BTN_SQUIRCLE_GLASS
+                                : CustomUiConfig.getHeaderButtonStyle(),
+                        CustomUiConfig.getFabCornerRadiusDp(),
+                        accent, dark, isPressed());
+            }
+        } else if (CustomUiConfig.isCustomMode() && getWidth() > 0 && getHeight() > 0) {
+            boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+            int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
+            customBounds.set(0, 0, getWidth(), getHeight());
+            CustomUiDrawHelper.drawStyledActionButton(
+                    canvas,
+                    customBounds,
+                    CustomUiConfig.getFabShape(),
+                    CustomUiConfig.getFabStyle(),
+                    CustomUiConfig.getFabCornerRadiusDp(),
+                    accent,
+                    CustomUiConfig.getFabGlassAlphaPct(),
+                    CustomUiConfig.getFabBorderWidthDp(),
+                    dark,
+                    isPressed()
+            );
         }
         super.draw(canvas);
     }

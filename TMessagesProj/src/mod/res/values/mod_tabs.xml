@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="MainTabsHiddenHint">Tabs hidden. Tap the arrow at the bottom or hold the title to show them.</string>
+</resources>

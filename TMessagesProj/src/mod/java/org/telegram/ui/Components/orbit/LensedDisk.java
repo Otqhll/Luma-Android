@@ -1,0 +1,60 @@
+package org.telegram.ui.Components.orbit;
+
+import java.io.DataInputStream;
+import java.io.IOException;
+
+/** Two images of the same accretion disk from Bruneton's Schwarzschild ray tracer.
+ * The far-side rays pass underneath the hole. The near image is composited last. */
+final class LensedDisk {
+    private final float[] low, delta;
+    final float[] xy, uv;
+    final int[] colors;
+    final short[] indices;
+
+    LensedDisk(DataInputStream in, int width, int height) throws IOException {
+        if (in.readInt() != 0x4c4e5331) throw new IOException("Unknown deflection map");
+        int sectors = in.readUnsignedShort(), rows = in.readUnsignedShort();
+        if (sectors < 3 || sectors > 240 || rows < 1 || rows > 64) throw new IOException("Invalid lens size");
+        int stride = rows + 1;
+        int n = (sectors + 1) * stride * 2;
+        low = new float[n * 2];
+        delta = new float[n * 2];
+        xy = new float[n * 2];
+        uv = new float[n * 2];
+        colors = new int[n];
+        indices = new short[sectors * rows * 12];
+        int k = 0, v = 0;
+        for (int image = 0; image < 2; image++) {
+            for (int i = 0; i <= sectors; i++) {
+                float phi = i / (float) sectors;
+                float side = (float) Math.sin(2 * Math.PI * phi) * (image == 0 ? -1 : 1);
+                for (int j = 0; j <= rows; j++, v++) {
+                    int p = 2 * v;
+                    low[p] = in.readShort() / 1024f;
+                    low[p + 1] = in.readShort() / 1024f;
+                    delta[p] = in.readShort() / 1024f - low[p];
+                    delta[p + 1] = in.readShort() / 1024f - low[p + 1];
+                    uv[p] = (phi + (image == 0 ? .5f : 0f)) * width;
+                    uv[p + 1] = j * (float) height / rows;
+                    float receding = .5f + .5f * side;
+                    int r = (int) (255 - 50 * receding);
+                    int g = (int) (252 - 115 * receding);
+                    int b = (int) (235 - 139 * receding);
+                    colors[v] = 0xff000000 | r << 16 | g << 8 | b;
+                    if (i == sectors || j == rows) continue;
+                    indices[k++] = (short) v;
+                    indices[k++] = (short) (v + stride);
+                    indices[k++] = (short) (v + 1);
+                    indices[k++] = (short) (v + 1);
+                    indices[k++] = (short) (v + stride);
+                    indices[k++] = (short) (v + stride + 1);
+                }
+            }
+        }
+    }
+
+    void project(float tilt, float scale) {
+        tilt = Math.max(0, Math.min(1, tilt));
+        for (int i = 0; i < xy.length; i++) xy[i] = scale * (low[i] + tilt * delta[i]);
+    }
+}

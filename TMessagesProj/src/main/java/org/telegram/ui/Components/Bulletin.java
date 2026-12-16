@@ -6,6 +6,7 @@ import static org.telegram.messenger.Utilities.dist;
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ObjectAnimator;
@@ -1309,6 +1310,7 @@ public class Bulletin {
                     canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), alpha, Canvas.ALL_SAVE_FLAG);
                 }
                 background.draw(canvas);
+                drawCustomBulletinRim(canvas, alpha);
                 super.dispatchDraw(canvas);
                 if (clip) {
                     if (clipPaint == null) {
@@ -1337,8 +1339,34 @@ public class Bulletin {
                 invalidate();
             } else {
                 background.draw(canvas);
+                drawCustomBulletinRim(canvas, alpha);
                 super.dispatchDraw(canvas);
             }
+        }
+
+        private void drawCustomBulletinRim(Canvas canvas, int alpha) {
+            if (!CustomUiConfig.isCustomMode() || background == null) {
+                return;
+            }
+            int bStyle = CustomUiConfig.getBulletinStyle();
+            if (bStyle == CustomUiConfig.BULLETIN_NATIVE) {
+                return;
+            }
+            Rect b = background.getBounds();
+            if (b.width() <= dp(16) || b.height() <= dp(12)) {
+                return;
+            }
+            AndroidUtilities.rectTmp.set(b.left, b.top, b.right, b.bottom);
+            float rad = Math.min(AndroidUtilities.rectTmp.height() * 0.45f, CustomUiConfig.scaleRadiusPx(11f));
+            CustomUiDrawHelper.drawSurfaceRimOverlay(
+                    canvas,
+                    AndroidUtilities.rectTmp,
+                    rad,
+                    bStyle,
+                    Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider),
+                    Theme.isCurrentThemeDark(),
+                    (alpha / 255f) * 0.92f
+            );
         }
 
         protected int getThemedColor(int key) {

@@ -91,6 +91,7 @@ import org.telegram.messenger.SvgHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.utils.DrawableUtils;
 import org.telegram.messenger.utils.tlutils.TlUtils;
@@ -3851,6 +3852,32 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
         return y;
     }
 
+    private Paint customServiceRimPaint;
+
+    private void drawCustomServicePillRim(Canvas canvas, int svcStyle, float alpha) {
+        if (alpha <= 0.02f) {
+            return;
+        }
+        if (customServiceRimPaint == null) {
+            customServiceRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        }
+        boolean dark = Theme.isCurrentThemeDark();
+        int accent = CustomUiConfig.getEffectiveAccent(getThemedColor(Theme.key_featuredStickers_addButton));
+        if (svcStyle == CustomUiConfig.SERVICE_PILL_SOFT_CAPSULE) {
+            customServiceRimPaint.setStyle(Paint.Style.FILL);
+            customServiceRimPaint.setColor(ColorUtils.setAlphaComponent(accent, Math.round((dark ? 40 : 28) * alpha)));
+            canvas.drawPath(backgroundPath, customServiceRimPaint);
+        }
+        customServiceRimPaint.setStyle(Paint.Style.STROKE);
+        customServiceRimPaint.setStrokeWidth(AndroidUtilities.dpf2(svcStyle == CustomUiConfig.SERVICE_PILL_OUTLINED ? 1.15f : 0.72f));
+        if (svcStyle == CustomUiConfig.SERVICE_PILL_OUTLINED) {
+            customServiceRimPaint.setColor(ColorUtils.setAlphaComponent(accent, Math.round((dark ? 185 : 165) * alpha)));
+        } else {
+            customServiceRimPaint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round((dark ? 58 : 88) * alpha)));
+        }
+        canvas.drawPath(backgroundPath, customServiceRimPaint);
+    }
+
     public void drawBackground(Canvas canvas, boolean fromParent) {
         if (canDrawInParent) {
             if (hasGradientService() && !fromParent) {
@@ -3931,6 +3958,12 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
                 }
                 canvas.drawPath(backgroundPath, dimPaint);
                 dimPaint.setAlpha(wasAlpha);
+            }
+            if (CustomUiConfig.isCustomMode()) {
+                int svcStyle = CustomUiConfig.getServicePillStyle();
+                if (svcStyle != CustomUiConfig.SERVICE_PILL_NATIVE) {
+                    drawCustomServicePillRim(canvas, svcStyle, (fromParent ? getAlpha() : 1f) * floatingAlpha);
+                }
             }
         }
 

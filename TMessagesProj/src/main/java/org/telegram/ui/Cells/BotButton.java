@@ -86,6 +86,15 @@ class BotButton {
             canvas.scale(s, s, rect.centerX(), rect.centerY());
         }
         Arrays.fill(radii, dp(Math.min(6.75f, SharedConfig.bubbleRadius)));
+        if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()) {
+            int inlineStyle = org.telegram.messenger.forkgram.CustomUiConfig.getInlineButtonStyle();
+            if (inlineStyle == org.telegram.messenger.forkgram.CustomUiConfig.INLINE_BTN_SOFT_CAPSULE) {
+                Arrays.fill(radii, Math.min(rect.height() * 0.5f, org.telegram.messenger.forkgram.CustomUiConfig.scaleRadiusPx(16f)));
+            } else {
+                float scaledInner = org.telegram.messenger.forkgram.CustomUiConfig.scaleRadiusPx(Math.min(9f, SharedConfig.bubbleRadius * 0.5f));
+                Arrays.fill(radii, Math.min(rect.height() * 0.45f, scaledInner));
+            }
+        }
         if (hasPositionFlag(MessageObject.POSITION_FLAG_LEFT | MessageObject.POSITION_FLAG_BOTTOM)) {
             radii[6] = radii[7] = dp(SharedConfig.bubbleRadius);
         }
@@ -118,6 +127,26 @@ class BotButton {
         final boolean hasGradientService = resourcesProvider != null ? resourcesProvider.hasGradientService() : Theme.hasGradientService();
         if (hasGradientService && (bgColor == BotInlineKeyboard.BackgroundColor.NONE || resourcesProvider != null && resourcesProvider.isDark())) {
             canvas.drawPath(path, Theme.chat_actionBackgroundGradientDarkenPaint);
+        }
+        if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()) {
+            int inlineStyle = org.telegram.messenger.forkgram.CustomUiConfig.getInlineButtonStyle();
+            if (inlineStyle != org.telegram.messenger.forkgram.CustomUiConfig.INLINE_BTN_NATIVE) {
+                Paint.Style oldStyle = paint.getStyle();
+                float oldStroke = paint.getStrokeWidth();
+                paint.setStyle(Paint.Style.STROKE);
+                if (inlineStyle == org.telegram.messenger.forkgram.CustomUiConfig.INLINE_BTN_OUTLINED) {
+                    int accent = org.telegram.messenger.forkgram.CustomUiConfig.getEffectiveAccent(
+                            Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
+                    paint.setStrokeWidth(AndroidUtilities.dpf2(1.1f));
+                    paint.setColor(Theme.multAlpha(accent, 0.72f));
+                } else {
+                    paint.setStrokeWidth(AndroidUtilities.dpf2(0.75f));
+                    paint.setColor(0x42FFFFFF);
+                }
+                canvas.drawPath(path, paint);
+                paint.setStyle(oldStyle);
+                paint.setStrokeWidth(oldStroke);
+            }
         }
 
 //        boolean drawProgress = (button instanceof TLRPC.TL_keyboardButtonCallback_layer228 || button instanceof TLRPC.TL_keyboardButtonGame || button instanceof TLRPC.TL_keyboardButtonBuy_layer228 || button instanceof TLRPC.TL_keyboardButtonUrlAuth_layer228) && SendMessagesHelper.getInstance(currentAccount).isSendingCallback(currentMessageObject, button)

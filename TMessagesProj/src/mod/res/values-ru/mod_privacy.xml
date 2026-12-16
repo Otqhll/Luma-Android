@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModPrivacyHint">В настройках, галерее и списке аккаунтов</string>
+    <string name="ModPrivacyLocked">Защищено прежним кодом настроек</string>
+    <string name="ModPrivacyName">Имя и фото профиля</string>
+    <string name="ModPrivacyPhone">Номер телефона</string>
+    <string name="ModPrivacyUsername">Имя пользователя</string>
+    <string name="ModPrivacyHiddenName">Имя скрыто</string>
+    <string name="ModPrivacyAccountNumber">Аккаунт %1$d</string>
+</resources>

@@ -87,6 +87,11 @@ public class HeaderCell extends FrameLayout {
             animatedTextView.setTypeface(AndroidUtilities.bold());
             animatedTextView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
             ThemeBind.textColor(animatedTextView, textColorKey, resourcesProvider);
+            if (textColorKey == Theme.key_windowBackgroundWhiteBlueHeader
+                    && org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
+                    && org.telegram.messenger.forkgram.CustomUiConfig.getAccentOverride() != 0) {
+                animatedTextView.setTextColor(org.telegram.messenger.forkgram.CustomUiConfig.getAccentOverride());
+            }
             animatedTextView.setTag(textColorKey);
             animatedTextView.getDrawable().setHacks(true, true, false);
             addView(animatedTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, height - topMargin, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, padding, topMargin, padding, text2 ? 0 : bottomMargin));
@@ -98,6 +103,11 @@ public class HeaderCell extends FrameLayout {
             textView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
             textView.setMinHeight(AndroidUtilities.dp(height - topMargin));
             ThemeBind.textColor(textView, textColorKey, resourcesProvider);
+            if (textColorKey == Theme.key_windowBackgroundWhiteBlueHeader
+                    && org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
+                    && org.telegram.messenger.forkgram.CustomUiConfig.getAccentOverride() != 0) {
+                textView.setTextColor(org.telegram.messenger.forkgram.CustomUiConfig.getAccentOverride());
+            }
             textView.setTag(textColorKey);
             addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, padding, topMargin, padding, text2 ? 0 : bottomMargin));
         }

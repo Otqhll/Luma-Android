@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# JVM-only checks for the mod. No Android SDK, native submodules or personal configuration.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../../TMessagesProj"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fetch_test_library() {
+    local path="$1" digest="$2" jar="$work/${1##*/}"
+    curl -fsSL --retry 3 "https://repo.maven.apache.org/maven2/$path" --output "$jar"
+    printf '%s  %s\n' "$digest" "$jar" | sha256sum --check
+}
+fetch_test_library junit/junit/4.13.2/junit-4.13.2.jar \
+    8e495b634469d64fb8acfa3495a065cbacc8a0fff55ce1e31007be4c16dc57d3
+fetch_test_library org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar \
+    66fdef91e9739348df7a096aa384a5685f4e875584cce89386a7a47251c4d8e9
+mapfile -t tests < <(find src/test/java/org/telegram/ui src/test/java/org/telegram/messenger/forkgram \
+    -name '*Test.java' -type f | LC_ALL=C sort)
+javac --release 17 -proc:none -encoding UTF-8 -cp "$work/*" -sourcepath src/mod/java \
+    -d "$work/classes" "${tests[@]}"
+tests=("${tests[@]#src/test/java/}")
+tests=("${tests[@]%.java}")
+java -cp "$work/classes:$work/*" org.junit.runner.JUnitCore "${tests[@]//\//.}"

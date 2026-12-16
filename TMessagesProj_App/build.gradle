@@ -177,4 +177,8 @@ telegramApp {
     apkName = "app.apk"
 }
 
-apply plugin: 'com.google.gms.google-services'
+if (providers.gradleProperty('personalBuild').map { it.toBoolean() }.getOrElse(false)) {
+    apply from: rootProject.file('Tools/mod/personal.gradle')
+} else {
+    apply plugin: 'com.google.gms.google-services'
+}

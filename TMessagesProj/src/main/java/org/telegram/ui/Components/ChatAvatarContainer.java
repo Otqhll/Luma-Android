@@ -19,8 +19,10 @@ import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
@@ -51,6 +53,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -214,8 +217,30 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                 }
             }
 
+            private Paint customRingPaint;
+            private final RectF customRingRect = new RectF();
+
+            private int resolveCustomAvatarRadiusPx() {
+                if (!CustomUiConfig.isCustomMode()) {
+                    return dp(21);
+                }
+                int shape = CustomUiConfig.getChatAvatarShape();
+                if (shape == CustomUiConfig.AVATAR_SQUIRCLE) {
+                    return dp(14);
+                } else if (shape == CustomUiConfig.AVATAR_ROUNDED_SQUARE) {
+                    return dp(10);
+                } else if (shape == CustomUiConfig.AVATAR_SOFT_SQUARE) {
+                    return dp(6);
+                }
+                return dp(21);
+            }
+
             @Override
             protected void onDraw(Canvas canvas) {
+                int targetRad = resolveCustomAvatarRadiusPx();
+                if (imageReceiver.getRoundRadius()[0] != targetRad) {
+                    setRoundRadius(targetRad);
+                }
                 if (allowDrawStories && animatedEmojiDrawable == null) {
                     params.originalAvatarRect.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
                     params.drawSegments = true;
@@ -235,6 +260,19 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                     StoriesUtilities.drawAvatarWithStory(dialogId, canvas, imageReceiver, params);
                 } else {
                     super.onDraw(canvas);
+                }
+                if (CustomUiConfig.isCustomMode() && CustomUiConfig.isChatAvatarRing() && getMeasuredWidth() > dp(16) && getMeasuredHeight() > dp(16)) {
+                    if (customRingPaint == null) {
+                        customRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                        customRingPaint.setStyle(Paint.Style.STROKE);
+                    }
+                    float stroke = dpf2(1.15f);
+                    customRingPaint.setStrokeWidth(stroke);
+                    int accent = CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
+                    customRingPaint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, Theme.isCurrentThemeDark() ? 165 : 135));
+                    customRingRect.set(stroke * 0.5f, stroke * 0.5f, getMeasuredWidth() - stroke * 0.5f, getMeasuredHeight() - stroke * 0.5f);
+                    float r = Math.min(customRingRect.width() * 0.5f, targetRad);
+                    canvas.drawRoundRect(customRingRect, r, r, customRingPaint);
                 }
             }
 

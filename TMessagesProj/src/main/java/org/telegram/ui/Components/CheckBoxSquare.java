@@ -19,6 +19,7 @@ import android.view.View;
 import androidx.annotation.Keep;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 
 public class CheckBoxSquare extends View {
@@ -145,7 +146,7 @@ public class CheckBoxSquare extends View {
         float checkProgress;
         float bounceProgress;
         int uncheckedColor = getThemedColor(key1);
-        int color = getThemedColor(key2);
+        int color = CustomUiConfig.getEffectiveAccent(getThemedColor(key2));
         if (progress <= 0.5f) {
             bounceProgress = checkProgress = progress / 0.5f;
             int rD = (int) ((Color.red(color) - Color.red(uncheckedColor)) * checkProgress);
@@ -165,12 +166,13 @@ public class CheckBoxSquare extends View {
         rectF.set(bounce, bounce, AndroidUtilities.dp(18) - bounce, AndroidUtilities.dp(18) - bounce);
 
         drawBitmap.eraseColor(0);
-        drawCanvas.drawRoundRect(rectF, AndroidUtilities.dp(4), AndroidUtilities.dp(4), Theme.checkboxSquare_backgroundPaint);
+        float cRad = CustomUiConfig.isCustomMode() ? Math.min(AndroidUtilities.dp(8.5f), CustomUiConfig.scaleRadiusPx(4.8f)) : AndroidUtilities.dp(4);
+        drawCanvas.drawRoundRect(rectF, cRad, cRad, Theme.checkboxSquare_backgroundPaint);
 
         if (checkProgress != 1) {
             float rad = Math.min(AndroidUtilities.dp(7), AndroidUtilities.dp(7) * checkProgress + bounce);
             rectF.set(AndroidUtilities.dp(1.33f) + rad, AndroidUtilities.dp(1.33f) + rad, AndroidUtilities.dp(16.66f) - rad, AndroidUtilities.dp(16.66f) - rad);
-            drawCanvas.drawRoundRect(rectF, AndroidUtilities.dp(3), AndroidUtilities.dp(3), Theme.checkboxSquare_eraserPaint);
+            drawCanvas.drawRoundRect(rectF, Math.max(AndroidUtilities.dp(2), cRad - AndroidUtilities.dp(1)), Math.max(AndroidUtilities.dp(2), cRad - AndroidUtilities.dp(1)), Theme.checkboxSquare_eraserPaint);
         }
 
         if (progress > 0.5f) {

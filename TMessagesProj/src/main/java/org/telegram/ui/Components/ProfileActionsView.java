@@ -41,6 +41,7 @@ import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
@@ -305,6 +306,17 @@ public class ProfileActionsView extends View {
             );
             if (glassFactory != null) {
                 drawGlass(canvas, AndroidUtilities.rectTmp, r, action.getAlpha() * alphaFraction1);
+                if (CustomUiConfig.isCustomMode() && CustomUiConfig.getProfileBtnStyle() != CustomUiConfig.PROFILE_BTN_NATIVE) {
+                    CustomUiDrawHelper.drawSurfaceRimOverlay(
+                            canvas,
+                            AndroidUtilities.rectTmp,
+                            r,
+                            CustomUiConfig.getProfileBtnStyle(),
+                            Theme.getColor(Theme.key_featuredStickers_addButton),
+                            Theme.isCurrentThemeDark(),
+                            action.getAlpha() * alphaFraction1
+                    );
+                }
                 continue;
             }
             int wasAlpha = paint.getAlpha();
@@ -322,6 +334,17 @@ public class ProfileActionsView extends View {
                 shaderPaint.setAlpha(wasAlpha2);
             }
             paint.setAlpha(wasAlpha);
+            if (CustomUiConfig.isCustomMode() && CustomUiConfig.getProfileBtnStyle() != CustomUiConfig.PROFILE_BTN_NATIVE) {
+                CustomUiDrawHelper.drawSurfaceRimOverlay(
+                        canvas,
+                        AndroidUtilities.rectTmp,
+                        r,
+                        CustomUiConfig.getProfileBtnStyle(),
+                        Theme.getColor(Theme.key_featuredStickers_addButton),
+                        Theme.isCurrentThemeDark(),
+                        action.getAlpha() * alphaFraction1
+                );
+            }
         }
         hideUnusedGlass();
 
@@ -469,6 +492,9 @@ public class ProfileActionsView extends View {
     }
 
     public float getRoundRadius() {
+        if (CustomUiConfig.isCustomMode()) {
+            return Math.min(dp(28), CustomUiConfig.scaleRadiusPx(CustomUiConfig.getProfileBtnRadiusDp()));
+        }
         return dp(16);
     }
 

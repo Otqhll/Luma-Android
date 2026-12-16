@@ -1,0 +1,1392 @@
+package org.telegram.ui;
+
+import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.AndroidUtilities.dpf2;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.text.TextPaint;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.ViewOutlineProvider;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.core.graphics.ColorUtils;
+import androidx.core.widget.NestedScrollView;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.FileLog;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.R;
+import org.telegram.messenger.Utilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.messenger.forkgram.LiveWallpaperApkImporter;
+import org.telegram.messenger.forkgram.MainScreenBackground;
+import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.ActionBarMenuItem;
+import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.BottomSheet;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.CustomUiDrawHelper;
+import org.telegram.ui.Components.GlassBlurHelper;
+import org.telegram.ui.Components.GlassStylePicker;
+import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.LiveProceduralBackdropView;
+import org.telegram.ui.Components.LiveVideoBackdropView;
+import org.telegram.ui.Components.LiveWallpaperRenderer;
+import org.telegram.ui.Components.Switch;
+
+import java.io.File;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Native Telegram themed Main Screen background, blur, transparency, and live wallpaper editor.
+ */
+public class MainScreenStyleActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
+
+    private static final int REQUEST_PICK_BACKGROUND = 7415;
+    private static final int REQUEST_PICK_LIVE_VIDEO = 7416;
+    private static final int REQUEST_PICK_LIVE_APK = 7417;
+    private static final int MENU_APPLY = 1;
+    private static final int MENU_PREVIEW = 2;
+
+    private WallpaperLayout wallpaperLayout;
+    private ActionBarMenuItem previewToggle;
+
+    private boolean openPickerOnResume;
+    private boolean sliderInteracting = false;
+
+    private WallpaperDraft draft;
+    private boolean refreshPending;
+    private boolean applying;
+
+    private Bitmap draftBaseBitmap;
+    private final AtomicInteger previewRenderToken = new AtomicInteger(0);
+    private final Runnable delayedStaticPreview = this::renderStaticPreview;
+    private boolean staticPreviewPending;
+
+    private PreviewCardView previewCard;
+    private GlassBlurHelper.GlassSteppedSlider blurSlider;
+    private GlassBlurHelper.GlassSteppedSlider transparencySlider;
+    private TextView blurPercentText;
+    private TextView blurNoteText;
+    private TextView transparencyPercentText;
+    private GlassStylePicker stylePicker;
+    private Switch zoomSwitch;
+    private Switch carouselSwitch;
+    private Switch autoHideSwitch;
+
+    public MainScreenStyleActivity() {
+        this(false);
+    }
+
+    public MainScreenStyleActivity(boolean openPickerOnResume) {
+        super();
+        this.openPickerOnResume = openPickerOnResume;
+    }
+
+    @Override
+    public boolean canBeginSlide() {
+        return !sliderInteracting && !isExpanded() && (draft == null || !draft.hasChanges());
+    }
+
+    @Override
+    public boolean onBackPressed(boolean invoked) {
+        if (!super.onBackPressed(invoked)) return false;
+        if (isExpanded()) {
+            if (invoked) setExpanded(false);
+            return false;
+        }
+        if (draft == null || !draft.hasChanges()) return true;
+        if (invoked && getParentActivity() != null && !isFinishing() && getVisibleDialog() == null) {
+            showDialog(new AlertDialog.Builder(getParentActivity())
+                    .setTitle(LocaleController.getString(R.string.MainBgApplyPrompt))
+                    .setMessage(LocaleController.getString(R.string.MainBgDiscardHint))
+                    .setPositiveButton(LocaleController.getString(R.string.MainBgApply), (dialog, which) -> applyDraft())
+                    .setNegativeButton(LocaleController.getString(R.string.MainBgCancel), null)
+                    .setNeutralButton(LocaleController.getString(R.string.MainBgDiscard), (dialog, which) -> finishFragment())
+                    .create());
+        }
+        return false;
+    }
+
+    private void applyDraft() {
+        if (applying || isFinishing()) return;
+        applying = true;
+        if (draft.hasChanges()) {
+            MainScreenBackground.saveConfig(draft.source, draft.blur, draft.transparency, draft.style,
+                    draft.zoom, draft.folderCarousel, draft.autoHideBars, draft.newMedia);
+        }
+        finishFragment();
+    }
+
+    private static WallpaperDraft.Saved savedSettings() {
+        return new WallpaperDraft.Saved(MainScreenBackground.getSource(), MainScreenBackground.getBlurStep(),
+                MainScreenBackground.getTransparencyStep(), MainScreenBackground.getStyle(), MainScreenBackground.isZoom(),
+                MainScreenBackground.isFolderCarouselEnabled(), MainScreenBackground.isAutoHideBarsEnabled());
+    }
+
+    @Override
+    public boolean onFragmentCreate() {
+        draft = new WallpaperDraft(savedSettings());
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.mainScreenBgChangedFork);
+        MainScreenBackground.discardDraftPhoto();
+        MainScreenBackground.discardDraftVideo();
+        MainScreenBackground.discardDraftApkArt();
+        return super.onFragmentCreate();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), false, 0);
+        if (previewCard != null) {
+            previewCard.setPlaybackActive(true);
+        }
+        if (openPickerOnResume) {
+            openPickerOnResume = false;
+            AndroidUtilities.runOnUIThread(this::showBackgroundSourcePicker, 120);
+        }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (previewCard != null) {
+            previewCard.setPlaybackActive(false);
+        }
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        cancelPendingPreview();
+        previewRenderToken.incrementAndGet();
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.mainScreenBgChangedFork);
+        super.onFragmentDestroy();
+        if (previewCard != null) {
+            previewCard.releaseLiveVideo();
+        }
+        MainScreenBackground.discardDraftPhoto();
+        MainScreenBackground.discardDraftVideo();
+        MainScreenBackground.discardDraftApkArt();
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id != NotificationCenter.mainScreenBgChangedFork || applying) return;
+        if (sliderInteracting) {
+            refreshPending = true;
+        } else {
+            refreshDraft();
+        }
+    }
+
+    private void setSliderInteracting(boolean dragging) {
+        sliderInteracting = dragging;
+        if (!dragging && refreshPending) refreshDraft();
+        if (!dragging && staticPreviewPending) {
+            cancelPendingPreview();
+            renderStaticPreview();
+        }
+    }
+
+    private void refreshDraft() {
+        refreshPending = false;
+        int previousSource = draft.source;
+        int previousBlur = draft.blur;
+        int previousStyle = draft.style;
+        boolean previousZoom = draft.zoom;
+        draft.refresh(savedSettings());
+        if (fragmentView == null) return;
+        previewCard.updateTitle();
+        transparencySlider.setStep(draft.transparency, false);
+        transparencyPercentText.setText(percent(draft.transparency));
+        blurSlider.setStep(draft.blur, false);
+        blurPercentText.setText(percent(draft.blur));
+        zoomSwitch.setChecked(draft.zoom, false);
+        carouselSwitch.setChecked(draft.folderCarousel, false);
+        autoHideSwitch.setChecked(draft.autoHideBars, false);
+        stylePicker.setSelectedStyle(draft.style, false);
+        if (previousSource != draft.source) {
+            loadDraftBaseAndRefresh();
+        } else if (previousBlur != draft.blur || previousStyle != draft.style || previousZoom != draft.zoom) {
+            requestPreviewRender();
+        } else {
+            previewCard.invalidate();
+        }
+    }
+
+    private static String percent(int step) {
+        return Math.round(100f * step / MainScreenBackground.MAX_STEP) + "%";
+    }
+
+    @Override
+    public View createView(Context context) {
+        boolean restoreExpanded = isExpanded();
+        int restoreScroll = wallpaperLayout == null ? 0 : wallpaperLayout.controlsScrollY();
+        int accent = CustomUiDrawHelper.readableText(CustomUiConfig.getEffectiveAccent(
+                Theme.getColor(Theme.key_featuredStickers_addButton)), Theme.getColor(Theme.key_windowBackgroundWhite));
+        int textPrimary = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
+        int textSecondary = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2);
+        int bgGray = Theme.getColor(Theme.key_windowBackgroundGray);
+        int bgWhite = Theme.getColor(Theme.key_windowBackgroundWhite);
+        int dividerColor = Theme.getColor(Theme.key_divider);
+        boolean lightMode = !Theme.isCurrentThemeDark();
+
+        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        actionBar.setAllowOverlayTitle(true);
+        actionBar.setTitle(LocaleController.getString(R.string.MainBgScreenTitle));
+        previewToggle = actionBar.createMenu().addItemWithWidth(MENU_PREVIEW, R.drawable.ic_gofullscreen,
+                dp(48), LocaleController.getString(R.string.MainBgExpandPreview));
+        actionBar.createMenu().addItemWithWidth(MENU_APPLY, R.drawable.ic_ab_done, dp(56), LocaleController.getString(R.string.MainBgApply));
+        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+            @Override
+            public void onItemClick(int id) {
+                if (id == -1) {
+                    if (onBackPressed(true)) finishFragment();
+                } else if (id == MENU_PREVIEW) {
+                    setExpanded(!isExpanded());
+                } else if (id == MENU_APPLY) {
+                    applyDraft();
+                }
+            }
+        });
+
+        WallpaperLayout root = wallpaperLayout = new WallpaperLayout(context);
+        root.setBackgroundColor(bgGray);
+
+        // Phone preview area
+        FrameLayout previewHost = new FrameLayout(context);
+        previewHost.setPadding(dp(20), dp(12), dp(20), dp(12));
+        previewCard = new PreviewCardView(context);
+        previewCard.setFocusable(true);
+        previewCard.setContentDescription(LocaleController.getString(R.string.MainBgChooseTitle));
+        previewCard.setOnClickListener(v -> {
+            if (isExpanded()) setExpanded(false);
+            else showBackgroundSourcePicker();
+        });
+        previewHost.addView(previewCard, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
+        root.addView(previewHost);
+
+        // Scrollable native settings panel
+        ScrollView controlsScroll = new ScrollView(context);
+        controlsScroll.setVerticalScrollBarEnabled(false);
+        GradientDrawable panelBg = new GradientDrawable();
+        panelBg.setColor(bgWhite);
+        panelBg.setCornerRadii(new float[]{dp(18), dp(18), dp(18), dp(18), 0, 0, 0, 0});
+        controlsScroll.setBackground(panelBg);
+
+        LinearLayout panel = new LinearLayout(context);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18), dp(14), dp(18), dp(18));
+
+        TextView choose = new TextView(context);
+        choose.setFocusable(true);
+        choose.setText(LocaleController.getString(R.string.MainBgChooseTitle));
+        choose.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        choose.setTypeface(AndroidUtilities.bold());
+        choose.setGravity(Gravity.CENTER);
+        choose.setMinHeight(dp(48));
+        choose.setPadding(dp(12), dp(8), dp(12), dp(8));
+        int fill = ColorUtils.blendARGB(bgWhite, accent, 0.13f);
+        choose.setTextColor(CustomUiDrawHelper.readableText(accent, fill));
+        choose.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14), fill,
+                Theme.getColor(Theme.key_listSelector), Color.WHITE));
+        choose.setOnClickListener(v -> showBackgroundSourcePicker());
+        panel.addView(choose, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14));
+
+        // Blur slider row
+        LinearLayout blurHeader = new LinearLayout(context);
+        blurHeader.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        blurHeader.setOrientation(LinearLayout.HORIZONTAL);
+        TextView blurLabel = new TextView(context);
+        blurLabel.setText(LocaleController.getString(R.string.MainBgBlur));
+        blurLabel.setTextColor(textPrimary);
+        blurLabel.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
+        blurHeader.addView(blurLabel, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
+
+        blurPercentText = new TextView(context);
+        blurPercentText.setText(percent(draft.blur));
+        blurPercentText.setTextColor(accent);
+        blurPercentText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
+        blurPercentText.setTypeface(AndroidUtilities.bold());
+        blurHeader.addView(blurPercentText);
+        panel.addView(blurHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 6));
+
+        blurSlider = new GlassBlurHelper.GlassSteppedSlider(context, MainScreenBackground.MAX_STEP, draft.blur, step -> {
+            draft.blur = step;
+            blurPercentText.setText(percent(step));
+            if (MainScreenBackground.isLiveVideo(draft.source)) {
+                previewCard.liveVideoView.applyBlurStep(step);
+            } else {
+                requestPreviewRender();
+            }
+        });
+        blurSlider.setContentDescription(blurLabel.getText());
+        blurSlider.setAccentColor(accent);
+        blurSlider.setLightMode(lightMode);
+        blurSlider.setOnTouchStateListener(this::setSliderInteracting);
+        panel.addView(blurSlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 4));
+
+        blurNoteText = new TextView(context);
+        blurNoteText.setText(LocaleController.getString(R.string.MainBgSystemBlurFallbackHint));
+        blurNoteText.setTextColor(textSecondary);
+        blurNoteText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f);
+        blurNoteText.setVisibility(View.GONE);
+        panel.addView(blurNoteText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8));
+
+        // Transparency slider row
+        LinearLayout transHeader = new LinearLayout(context);
+        transHeader.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        transHeader.setOrientation(LinearLayout.HORIZONTAL);
+        TextView transLabel = new TextView(context);
+        transLabel.setText(LocaleController.getString(R.string.MainBgTransparency));
+        transLabel.setTextColor(textPrimary);
+        transLabel.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
+        transHeader.addView(transLabel, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
+
+        transparencyPercentText = new TextView(context);
+        transparencyPercentText.setText(percent(draft.transparency));
+        transparencyPercentText.setTextColor(accent);
+        transparencyPercentText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
+        transparencyPercentText.setTypeface(AndroidUtilities.bold());
+        transHeader.addView(transparencyPercentText);
+        panel.addView(transHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 6));
+
+        transparencySlider = new GlassBlurHelper.GlassSteppedSlider(context, MainScreenBackground.MAX_STEP, draft.transparency, step -> {
+            draft.transparency = step;
+            transparencyPercentText.setText(percent(step));
+            if (previewCard != null) {
+                previewCard.invalidate();
+            }
+        });
+        transparencySlider.setContentDescription(transLabel.getText());
+        transparencySlider.setAccentColor(accent);
+        transparencySlider.setLightMode(lightMode);
+        transparencySlider.setOnTouchStateListener(this::setSliderInteracting);
+        panel.addView(transparencySlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 8));
+
+        TextView styleLabel = new TextView(context);
+        styleLabel.setText(LocaleController.getString(R.string.MainBgStyleHeader));
+        styleLabel.setTextColor(textPrimary);
+        styleLabel.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
+        panel.addView(styleLabel, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 6));
+        stylePicker = new GlassStylePicker(context, draft.style, accent, bgWhite, style -> {
+            draft.style = style;
+            if (MainScreenBackground.isProceduralLive(draft.source) || MainScreenBackground.isLiveVideo(draft.source)) {
+                previewCard.invalidate();
+            } else {
+                requestPreviewRender();
+            }
+        });
+        panel.addView(stylePicker, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
+
+        View div = new View(context);
+        div.setBackgroundColor(dividerColor);
+        panel.addView(div, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 0, 2, 0, 4));
+
+        // Native Switches
+        zoomSwitch = new Switch(context);
+        zoomSwitch.setChecked(draft.zoom, false);
+        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgZoomWallpaper), zoomSwitch, () -> {
+            draft.zoom = !draft.zoom;
+            zoomSwitch.setChecked(draft.zoom, true);
+            requestPreviewRender();
+        }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        carouselSwitch = new Switch(context);
+        carouselSwitch.setChecked(draft.folderCarousel, false);
+        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgFolderCarousel), carouselSwitch, () -> {
+            draft.folderCarousel = !draft.folderCarousel;
+            carouselSwitch.setChecked(draft.folderCarousel, true);
+            if (previewCard != null) {
+                previewCard.invalidate();
+            }
+        }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        autoHideSwitch = new Switch(context);
+        autoHideSwitch.setChecked(draft.autoHideBars, false);
+        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgAutoHideBars), autoHideSwitch, () -> {
+            draft.autoHideBars = !draft.autoHideBars;
+            autoHideSwitch.setChecked(draft.autoHideBars, true);
+        }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        controlsScroll.addView(panel, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        root.addView(controlsScroll);
+
+        if (restoreExpanded) setExpanded(true);
+        root.restoreScroll = restoreScroll;
+        loadDraftBaseAndRefresh();
+
+        fragmentView = root;
+        return fragmentView;
+    }
+
+    private boolean isExpanded() {
+        return wallpaperLayout != null && wallpaperLayout.expanded;
+    }
+
+    private void setExpanded(boolean expanded) {
+        wallpaperLayout.expanded = expanded;
+        int x = expanded ? 0 : dp(20), y = expanded ? 0 : dp(12);
+        wallpaperLayout.getChildAt(0).setPadding(x, y, x, y);
+        wallpaperLayout.getChildAt(1).setVisibility(expanded ? View.GONE : View.VISIBLE);
+        previewToggle.setIcon(expanded ? R.drawable.ic_outfullscreen : R.drawable.ic_gofullscreen);
+        previewToggle.setContentDescription(LocaleController.getString(
+                expanded ? R.string.MainBgCollapsePreview : R.string.MainBgExpandPreview));
+        previewCard.setContentDescription(LocaleController.getString(
+                expanded ? R.string.MainBgCollapsePreview : R.string.MainBgChooseTitle));
+        previewCard.setClipToOutline(!expanded);
+        previewCard.requestLayout();
+        previewCard.invalidate();
+    }
+
+    /** Keep the picker reachable even when a short window has no room for a phone preview. */
+    private static final class WallpaperLayout extends ViewGroup {
+        private boolean split;
+        private boolean expanded;
+        private int restoreScroll;
+
+        int controlsScrollY() {
+            return restoreScroll > 0 ? restoreScroll : getChildAt(1).getScrollY();
+        }
+
+        WallpaperLayout(Context context) {
+            super(context);
+            setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int w = MeasureSpec.getSize(widthSpec), h = MeasureSpec.getSize(heightSpec);
+            if (expanded) {
+                split = false;
+                getChildAt(0).setVisibility(VISIBLE);
+                getChildAt(0).measure(exact(w), exact(h));
+                setMeasuredDimension(w, h);
+                return;
+            }
+            split = w >= dp(640) || (w >= dp(500) && w > h);
+            int pw = split ? Math.min(dp(420), Math.round(w * 0.4f)) : w;
+            int ph = split ? h : Math.min(dp(420), Math.min(h - dp(180), Math.round(h * 0.46f)));
+            if (ph < dp(174) || pw < dp(160)) {
+                split = false;
+                ph = 0;
+            }
+            View preview = getChildAt(0);
+            preview.setVisibility(ph == 0 ? GONE : VISIBLE);
+            if (ph > 0) preview.measure(exact(pw), exact(ph));
+            getChildAt(1).measure(exact(split ? w - pw : w), exact(split ? h : h - ph));
+            setMeasuredDimension(w, h);
+        }
+
+        private static int exact(int size) {
+            return MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY);
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            View preview = getChildAt(0), controls = getChildAt(1);
+            boolean rtl = split && LocaleController.isRTL;
+            int x = rtl ? getWidth() - preview.getMeasuredWidth() : 0;
+            if (preview.getVisibility() == VISIBLE) {
+                preview.layout(x, 0, x + preview.getMeasuredWidth(), preview.getMeasuredHeight());
+            }
+            if (expanded) return;
+            int cx = rtl ? 0 : getWidth() - controls.getMeasuredWidth();
+            controls.layout(cx, getHeight() - controls.getMeasuredHeight(), cx + controls.getMeasuredWidth(), getHeight());
+            if (restoreScroll > 0) {
+                controls.scrollTo(0, restoreScroll);
+                restoreScroll = 0;
+            }
+        }
+    }
+
+    private LinearLayout createSwitchRow(Context context, String label, Switch sw, Runnable onToggle) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), dp(10), dp(2), dp(10));
+        row.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
+
+        TextView tv = new TextView(context);
+        tv.setText(label);
+        tv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.setContentDescription(label);
+        tv.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f);
+        row.addView(tv, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
+        sw.setClickable(false);
+        sw.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        sw.setFocusable(false);
+        LinearLayout.LayoutParams params = LayoutHelper.createLinear(37, 20);
+        params.setMarginStart(dp(12));
+        row.addView(sw, params);
+        row.setMinimumHeight(dp(52));
+        row.setFocusable(true);
+        row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName("android.widget.Switch");
+                info.setCheckable(true);
+                info.setChecked(sw.isChecked());
+            }
+        });
+
+        row.setOnClickListener(v -> {
+            if (onToggle != null) {
+                onToggle.run();
+            }
+        });
+        return row;
+    }
+
+    private void updateSourceControls() {
+        if (actionBar != null) {
+            actionBar.setSubtitle(draft.source == MainScreenBackground.SOURCE_CUSTOM_PHOTO
+                    ? LocaleController.getString(R.string.AttachPhoto)
+                    : WallpaperPreset.nameForSource(draft.source));
+        }
+        boolean canPreview = draft.source != MainScreenBackground.SOURCE_NONE
+                && !MainScreenBackground.isSystemLiveWallpaper(draft.source);
+        if (!canPreview && isExpanded()) setExpanded(false);
+        if (previewToggle != null) previewToggle.setVisibility(canPreview ? View.VISIBLE : View.GONE);
+        if (blurNoteText == null) {
+            return;
+        }
+        boolean showFallbackHint = MainScreenBackground.isSystemLiveWallpaper(draft.source)
+                && !MainScreenBackground.isCrossWindowBlurSupported(getParentActivity());
+        blurNoteText.setVisibility(showFallbackHint ? View.VISIBLE : View.GONE);
+    }
+
+    private void showBackgroundSourcePicker() {
+        Activity activity = getParentActivity();
+        if (activity == null || isFinished || isFinishing() || isPaused() || getVisibleDialog() != null) {
+            return;
+        }
+        showDialog(new BackgroundSourcePickerSheet(activity));
+    }
+
+    private void openGalleryPicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("image/*");
+            startActivityForResult(intent, REQUEST_PICK_BACKGROUND);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private void openLiveVideoPicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("video/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"video/mp4", "video/webm", "video/quicktime", "video/x-matroska", "video/*"});
+            startActivityForResult(intent, REQUEST_PICK_LIVE_VIDEO);
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                fallback.setType("video/*");
+                startActivityForResult(fallback, REQUEST_PICK_LIVE_VIDEO);
+            } catch (Exception e2) {
+                FileLog.e(e2);
+            }
+        }
+    }
+
+    private void openApkLiveWallpaperPicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                    "application/vnd.android.package-archive",
+                    "application/octet-stream",
+                    "*/*"
+            });
+            startActivityForResult(intent, REQUEST_PICK_LIVE_APK);
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                fallback.setType("*/*");
+                startActivityForResult(fallback, REQUEST_PICK_LIVE_APK);
+            } catch (Exception e2) {
+                FileLog.e(e2);
+            }
+        }
+    }
+
+    @Override
+    public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        if (requestCode != REQUEST_PICK_LIVE_APK && requestCode != REQUEST_PICK_LIVE_VIDEO
+                && requestCode != REQUEST_PICK_BACKGROUND) return;
+        int request = draft.beginImport();
+        Uri uri = data.getData();
+        if (requestCode == REQUEST_PICK_LIVE_APK) {
+            Activity act = getParentActivity();
+            if (act != null) {
+                Toast.makeText(act, LocaleController.getString(R.string.MainBgApkImporting), Toast.LENGTH_SHORT).show();
+            }
+            LiveWallpaperApkImporter.importApkFromUri(act, uri, res -> {
+                if (!draft.isCurrentImport(request) || isFinished || isFinishing()) return;
+                if (res != null && res.success) {
+                    if (res.hasEmbeddedVideo) {
+                        previewMedia(MainScreenBackground.SOURCE_LIVE_VIDEO, res.previewBitmap);
+                        if (getParentActivity() != null) {
+                            Toast.makeText(getParentActivity(), LocaleController.getString(R.string.MainBgApkVideoExtracted), Toast.LENGTH_SHORT).show();
+                        }
+                    } else if (getParentActivity() != null) {
+                        showApkInstallDialog(getParentActivity(), res);
+                    }
+                } else if (getParentActivity() != null) {
+                    Toast.makeText(getParentActivity(), LocaleController.getString(R.string.MainBgApkImportError), Toast.LENGTH_SHORT).show();
+                }
+            });
+        } else if (requestCode == REQUEST_PICK_LIVE_VIDEO || (requestCode == REQUEST_PICK_BACKGROUND && MainScreenBackground.isVideoUri(getParentActivity(), uri))) {
+            MainScreenBackground.saveDraftVideoFromUri(getParentActivity(), uri, thumb -> {
+                if (!draft.isCurrentImport(request) || isFinished || isFinishing()) return;
+                if (thumb != null) {
+                    previewMedia(MainScreenBackground.SOURCE_LIVE_VIDEO, thumb);
+                } else if (getParentActivity() != null) {
+                    Toast.makeText(getParentActivity(), LocaleController.getString(R.string.MainBgVideoImportError), Toast.LENGTH_SHORT).show();
+                }
+            });
+        } else if (requestCode == REQUEST_PICK_BACKGROUND) {
+            MainScreenBackground.saveDraftPhotoFromUri(uri, bitmap -> {
+                if (!draft.isCurrentImport(request) || isFinished || isFinishing()) return;
+                if (bitmap != null) {
+                    previewMedia(MainScreenBackground.SOURCE_CUSTOM_PHOTO, bitmap);
+                } else if (getParentActivity() != null) {
+                    Toast.makeText(getParentActivity(), LocaleController.getString(R.string.MainBgPhotoImportError), Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+    }
+
+    private void selectSource(int source) {
+        if (draft.selectSource(source, false)) loadDraftBaseAndRefresh();
+    }
+
+    private void previewMedia(int source, Bitmap bitmap) {
+        cancelPendingPreview();
+        previewRenderToken.incrementAndGet();
+        draft.selectSource(source, true);
+        draftBaseBitmap = bitmap;
+        updateSourceControls();
+        if (previewCard != null) {
+            previewCard.setRenderedBitmap(null);
+            previewCard.syncLiveSource();
+            if (!MainScreenBackground.isLiveVideo(source)) requestPreviewRender();
+        }
+        requestThumbnailsRender();
+    }
+
+    private void showApkInstallDialog(Activity activity, LiveWallpaperApkImporter.ImportResult res) {
+        AlertDialog.Builder b = new AlertDialog.Builder(activity);
+        b.setTitle(res.appLabel);
+        String msg = !TextUtils.isEmpty(res.packageName)
+                ? LocaleController.formatString(R.string.MainBgApkInstallDialogMsg, res.packageName)
+                : LocaleController.getString(R.string.MainBgApkInstallDialogMsgGeneric);
+        b.setMessage(msg);
+        b.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+        b.setNeutralButton(LocaleController.getString(R.string.MainBgSystemLiveTitle), (d, w) -> {
+            selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
+            LiveWallpaperApkImporter.openSystemLiveWallpaperChooser(activity);
+        });
+        b.setPositiveButton(LocaleController.getString(R.string.MainBgApkInstallBtn), (d, w) -> {
+            selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
+            LiveWallpaperApkImporter.launchApkInstaller(activity, res.savedApkFile);
+        });
+        showDialog(b.create());
+    }
+
+    private void loadDraftBaseAndRefresh() {
+        cancelPendingPreview();
+        int source = draft.source;
+        int token = previewRenderToken.incrementAndGet();
+        boolean useDraft = draft.newMedia;
+        draftBaseBitmap = null;
+        updateSourceControls();
+        if (previewCard != null) {
+            previewCard.setRenderedBitmap(null);
+            previewCard.syncLiveSource();
+        }
+        if (source == MainScreenBackground.SOURCE_NONE) {
+            requestThumbnailsRender();
+            return;
+        }
+        Utilities.globalQueue.postRunnable(() -> {
+            if (token != previewRenderToken.get()) return;
+            // Keep the entire ridge for landscape mode. Live scenes only need a style swatch.
+            boolean mountain = source == MainScreenBackground.SOURCE_PRESET_MOUNTAINS;
+            boolean live = MainScreenBackground.isOrbitalScene(source);
+            Bitmap loaded = MainScreenBackground.loadBaseBitmap(source, useDraft,
+                    mountain ? 1344 : live ? 240 : 720, mountain ? 1584 : live ? 360 : 1280);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (draft.source != source || token != previewRenderToken.get()) {
+                    return;
+                }
+                draftBaseBitmap = loaded;
+                if (!MainScreenBackground.isProceduralLive(source) && !MainScreenBackground.isLiveVideo(source)) {
+                    requestPreviewRender();
+                }
+                requestThumbnailsRender();
+            });
+        });
+    }
+
+    private void cancelPendingPreview() {
+        if (!staticPreviewPending) return;
+        AndroidUtilities.cancelRunOnUIThread(delayedStaticPreview);
+        staticPreviewPending = false;
+    }
+
+    private void requestPreviewRender() {
+        if (previewCard == null || isFinished || isFinishing()) return;
+        if (draft.source == MainScreenBackground.SOURCE_NONE) {
+            previewCard.setRenderedBitmap(null);
+            return;
+        }
+        if (MainScreenBackground.isProceduralLive(draft.source) || MainScreenBackground.isLiveVideo(draft.source)) {
+            previewCard.syncLiveSource();
+            return;
+        }
+        // The outstanding load will render with the latest slider values.
+        if (draftBaseBitmap == null || draftBaseBitmap.isRecycled()) return;
+        previewRenderToken.incrementAndGet();
+        cancelPendingPreview();
+        if (sliderInteracting) {
+            // Skip intermediate stops during a fast drag. Release flushes the last value.
+            staticPreviewPending = true;
+            AndroidUtilities.runOnUIThread(delayedStaticPreview, 60);
+        } else {
+            renderStaticPreview();
+        }
+    }
+
+    private void renderStaticPreview() {
+        staticPreviewPending = false;
+        Bitmap base = draftBaseBitmap;
+        if (base == null || base.isRecycled() || isFinished || isFinishing()) return;
+        int token = previewRenderToken.get();
+        int blur = draft.blur;
+        int style = draft.style;
+        boolean zoom = draft.zoom;
+        int w = previewCard.getWidth(), h = previewCard.getHeight();
+        if (w < 2 || h < 2) return;
+        float scale = Math.min(1f, (isExpanded() ? 1600f : 960f) / Math.max(w, h));
+        int targetW = Math.max(2, Math.round(w * scale)), targetH = Math.max(2, Math.round(h * scale));
+        Utilities.globalQueue.postRunnable(() -> {
+            if (previewRenderToken.get() != token) {
+                return;
+            }
+            Bitmap rendered = MainScreenBackground.renderStyledBitmap(base, targetW, targetH, blur, style, zoom);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (previewRenderToken.get() == token && previewCard != null) {
+                    previewCard.setRenderedBitmap(rendered);
+                } else if (rendered != null && rendered != base) {
+                    rendered.recycle();
+                }
+            });
+        });
+    }
+
+    private void requestThumbnailsRender() {
+        if (stylePicker != null) {
+            stylePicker.renderSamples(draft.source == MainScreenBackground.SOURCE_SYSTEM_LIVE ? null : draftBaseBitmap);
+        }
+    }
+
+    /**
+     * Native Telegram BottomSheet source picker (APK, Video, Photo, System Live Wallpaper, Presets).
+     */
+    private class BackgroundSourcePickerSheet extends BottomSheet {
+
+        BackgroundSourcePickerSheet(Context context) {
+            super(context, false);
+            fixNavigationBar();
+
+            int textPrimary = Theme.getColor(Theme.key_dialogTextBlack);
+            int surface = Theme.getColor(Theme.key_dialogBackground);
+            int textSecondary = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray3), surface);
+            int accent = CustomUiDrawHelper.readableText(CustomUiConfig.getEffectiveAccent(
+                    Theme.getColor(Theme.key_featuredStickers_addButton)), surface);
+            int iconColor = Theme.getColor(Theme.key_dialogIcon);
+            int dividerColor = Theme.getColor(Theme.key_divider);
+
+            setCanDismissWithSwipe(false);
+            NestedScrollView scroll = new NestedScrollView(context);
+            scroll.setVerticalScrollBarEnabled(false);
+
+            LinearLayout root = new LinearLayout(context);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            root.setPadding(dp(18), dp(12), dp(18), dp(18));
+
+            TextView title = new TextView(context);
+            title.setText(LocaleController.getString(R.string.MainBgChooseTitle));
+            title.setTextColor(textPrimary);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 19);
+            title.setTypeface(AndroidUtilities.bold());
+            root.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
+
+            root.addView(new WallpaperGallery(context, draft.source, accent, source -> {
+                selectSource(source);
+                dismiss();
+            }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 12));
+
+            // 1. Choose Photo
+            root.addView(createActionRow(context, R.drawable.msg_gallery, iconColor, textPrimary, textSecondary,
+                    LocaleController.getString(R.string.MainBgChoosePhoto), null, () -> {
+                        dismiss();
+                        openGalleryPicker();
+                    }));
+            root.addView(createDivider(context, dividerColor));
+
+            // 2. Import Video (MP4 / WebM)
+            root.addView(createActionRow(context, R.drawable.msg_video, iconColor, textPrimary, textSecondary,
+                    LocaleController.getString(R.string.MainBgImportLiveVideo), null, () -> {
+                        dismiss();
+                        openLiveVideoPicker();
+                    }));
+            root.addView(createDivider(context, dividerColor));
+
+            // 3. Import Live Wallpaper APK
+            String savedApk = MainScreenBackground.getApkLabel();
+            root.addView(createActionRow(context, R.drawable.msg_download, iconColor, textPrimary, textSecondary,
+                    LocaleController.getString(R.string.MainBgImportApkTitle),
+                    !TextUtils.isEmpty(savedApk) ? LocaleController.formatString(R.string.MainBgImportApkLoadedSub, savedApk) : null,
+                    () -> {
+                        dismiss();
+                        openApkLiveWallpaperPicker();
+                    }));
+            root.addView(createDivider(context, dividerColor));
+
+            // 4. System Live Wallpaper + Chooser button
+            LinearLayout sysRow = new LinearLayout(context);
+            sysRow.setOrientation(LinearLayout.HORIZONTAL);
+            sysRow.setFocusable(true);
+            sysRow.setSelected(draft.source == MainScreenBackground.SOURCE_SYSTEM_LIVE);
+            sysRow.setGravity(Gravity.CENTER_VERTICAL);
+            sysRow.setPadding(dp(2), dp(11), dp(2), dp(11));
+            sysRow.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
+
+            ImageView sysIcon = new ImageView(context);
+            sysIcon.setImageResource(R.drawable.msg_theme);
+            sysIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
+            sysRow.addView(sysIcon, iconLayout());
+
+            LinearLayout sysTexts = new LinearLayout(context);
+            sysTexts.setOrientation(LinearLayout.VERTICAL);
+            TextView sysTitle = new TextView(context);
+            sysTitle.setText(LocaleController.getString(R.string.MainBgSystemLiveTitle));
+            sysTitle.setTextColor(draft.source == MainScreenBackground.SOURCE_SYSTEM_LIVE ? accent : textPrimary);
+            sysTitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f);
+            sysTexts.addView(sysTitle);
+
+            TextView sysSub = new TextView(context);
+            sysSub.setText(LocaleController.getString(R.string.MainBgSystemLiveSub));
+            sysSub.setTextColor(textSecondary);
+            sysSub.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
+            sysTexts.addView(sysSub);
+            sysRow.addView(sysTexts, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
+
+            TextView pickSysBtn = new TextView(context);
+            pickSysBtn.setText(LocaleController.getString(R.string.MainBgSystemLiveChooseBtn));
+            pickSysBtn.setTextColor(accent);
+            pickSysBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
+            pickSysBtn.setTypeface(AndroidUtilities.bold());
+            pickSysBtn.setFocusable(true);
+            pickSysBtn.setMinHeight(dp(48));
+            pickSysBtn.setGravity(Gravity.CENTER);
+            pickSysBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+            pickSysBtn.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ROUNDRECT_6DP));
+            pickSysBtn.setOnClickListener(v -> {
+                selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
+                dismiss();
+                LiveWallpaperApkImporter.openSystemLiveWallpaperChooser(getParentActivity());
+            });
+            LinearLayout.LayoutParams buttonLayout = LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT);
+            buttonLayout.setMarginStart(dp(8));
+            sysRow.addView(pickSysBtn, buttonLayout);
+
+            sysRow.setOnClickListener(v -> {
+                selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
+                dismiss();
+            });
+            root.addView(sysRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            root.addView(createDivider(context, dividerColor));
+
+            root.addView(createActionRow(context, R.drawable.msg_delete, Theme.getColor(Theme.key_text_RedRegular),
+                    Theme.getColor(Theme.key_text_RedRegular), textSecondary,
+                    LocaleController.getString(R.string.MainBgReset), null, () -> {
+                        selectSource(MainScreenBackground.SOURCE_NONE);
+                        dismiss();
+                    }));
+
+            scroll.addView(root, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            setCustomView(scroll);
+        }
+
+        private LinearLayout.LayoutParams iconLayout() {
+            LinearLayout.LayoutParams icon = LayoutHelper.createLinear(24, 24);
+            icon.setMarginEnd(dp(16));
+            return icon;
+        }
+
+        private View createDivider(Context context, int color) {
+            View v = new View(context);
+            v.setBackgroundColor(color);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, 1);
+            params.setMarginStart(dp(42));
+            v.setLayoutParams(params);
+            return v;
+        }
+
+        private View createActionRow(Context context, int iconRes, int iconColor, int titleColor, int subColor,
+                                     String title, String sub, Runnable onClick) {
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setFocusable(true);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(2), dp(12), dp(2), dp(12));
+            row.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
+
+            ImageView iv = new ImageView(context);
+            iv.setImageResource(iconRes);
+            iv.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
+            row.addView(iv, iconLayout());
+
+            LinearLayout col = new LinearLayout(context);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView tv = new TextView(context);
+            tv.setText(title);
+            tv.setTextColor(titleColor);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f);
+            col.addView(tv);
+            if (!TextUtils.isEmpty(sub)) {
+                TextView stv = new TextView(context);
+                stv.setText(sub);
+                stv.setTextColor(subColor);
+                stv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
+                stv.setSingleLine(true);
+                stv.setEllipsize(TextUtils.TruncateAt.END);
+                col.addView(stv);
+            }
+            row.addView(col, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
+            row.setOnClickListener(v -> onClick.run());
+            return row;
+        }
+    }
+
+    private class PreviewCardView extends FrameLayout {
+        private Bitmap renderedBitmap;
+        private final LiveWallpaperRenderer previewLiveRenderer = new LiveWallpaperRenderer();
+        private final LiveVideoBackdropView liveVideoView;
+        private final LiveProceduralBackdropView liveProceduralView;
+        private boolean playbackActive;
+        private boolean resumed = true;
+        private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+        private final Paint tintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint uiPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private String title = "";
+        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Rect srcRect = new Rect();
+        private final RectF dstRect = new RectF();
+        private final RectF tmpRect = new RectF();
+        private final int touchSlop;
+        private VelocityTracker velocityTracker;
+        private boolean dragged;
+
+        private final int[] avatarColors = {0xFF5B9BD5, 0xFFE67E22, 0xFF2ECC71, 0xFF9B59B6, 0xFFE74C3C, 0xFF1ABC9C};
+
+        PreviewCardView(Context context) {
+            super(context);
+            setWillNotDraw(false);
+            titlePaint.setTextSize(dpf2(11.5f));
+            titlePaint.setTypeface(AndroidUtilities.bold());
+            touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                setOutlineProvider(new ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, Outline outline) {
+                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(22));
+                    }
+                });
+                setClipToOutline(true);
+            }
+
+            liveVideoView = new LiveVideoBackdropView(context);
+            liveVideoView.setVisibility(GONE);
+            addView(liveVideoView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+
+            liveProceduralView = new LiveProceduralBackdropView(context, previewLiveRenderer);
+            liveProceduralView.setVisibility(GONE);
+            addView(liveProceduralView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+
+            borderPaint.setStyle(Paint.Style.STROKE);
+            borderPaint.setStrokeWidth(dpf2(1f));
+            borderPaint.setColor(Theme.getColor(Theme.key_divider));
+        }
+
+        void syncLiveSource() {
+            if (MainScreenBackground.isLiveVideo(draft.source)) {
+                File f = draft.newMedia && MainScreenBackground.getDraftLiveVideoFile().exists()
+                        ? MainScreenBackground.getDraftLiveVideoFile()
+                        : MainScreenBackground.getLiveVideoFile();
+                if (f != null && f.exists()) {
+                    if (liveVideoView.getVisibility() != VISIBLE) {
+                        liveVideoView.setVisibility(VISIBLE);
+                    }
+                    liveVideoView.setVideoConfig(f, draft.zoom, draft.blur);
+                    liveVideoView.setPlaybackActive(playbackActive);
+                } else {
+                    liveVideoView.releasePlayer();
+                    liveVideoView.setVisibility(GONE);
+                }
+            } else if (liveVideoView.getVisibility() == VISIBLE) {
+                liveVideoView.setPlaybackActive(false);
+                liveVideoView.setVideoConfig(null, false, 0);
+                liveVideoView.setVisibility(GONE);
+            }
+
+            if (MainScreenBackground.isProceduralLive(draft.source)) {
+                if (liveProceduralView.getVisibility() != VISIBLE) {
+                    liveProceduralView.setVisibility(VISIBLE);
+                }
+                liveProceduralView.setConfig(draft.source, draft.blur, draft.zoom, draft.newMedia);
+                liveProceduralView.setAnimating(playbackActive);
+            } else {
+                liveProceduralView.setAnimating(false);
+                liveProceduralView.setVisibility(GONE);
+            }
+            invalidate();
+        }
+
+        @Override
+        protected void onVisibilityChanged(View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (liveVideoView != null && liveProceduralView != null) setPlaybackActive(resumed);
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            setPlaybackActive(resumed);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            finishSwipe(false);
+            super.onDetachedFromWindow();
+        }
+
+        void setPlaybackActive(boolean active) {
+            resumed = active;
+            active = resumed && isShown();
+            playbackActive = active;
+            liveVideoView.setPlaybackActive(active && MainScreenBackground.isLiveVideo(draft.source));
+            liveProceduralView.setAnimating(active && MainScreenBackground.isProceduralLive(draft.source));
+            if (active) {
+                previewLiveRenderer.resetClock();
+                invalidate();
+            }
+        }
+
+        void releaseLiveVideo() {
+            liveVideoView.releasePlayer();
+        }
+
+        void setRenderedBitmap(Bitmap bmp) {
+            this.renderedBitmap = bmp;
+            invalidate();
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (draftBaseBitmap != null && !MainScreenBackground.isProceduralLive(draft.source)
+                    && !MainScreenBackground.isLiveVideo(draft.source)) {
+                requestPreviewRender();
+            }
+            updateTitle();
+        }
+
+        void updateTitle() {
+            title = TextUtils.ellipsize(MainScreenBackground.getClientTitle(), titlePaint,
+                    getWidth() * 0.84f, TextUtils.TruncateAt.END).toString();
+        }
+
+        private float previewLastX;
+        private float previewLastY;
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            int action = event.getActionMasked();
+            float w = Math.max(1f, getWidth());
+            float h = Math.max(1f, getHeight());
+            if (action == MotionEvent.ACTION_DOWN) {
+                finishSwipe(false);
+                velocityTracker = VelocityTracker.obtain();
+                velocityTracker.addMovement(event);
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                previewLastX = event.getX();
+                previewLastY = event.getY();
+                dragged = false;
+                return true;
+            }
+            if (velocityTracker == null) return true;
+            if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
+                finishSwipe(false);
+                return true;
+            }
+            velocityTracker.addMovement(event);
+            if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
+                float dxStep = event.getX() - previewLastX;
+                float dyStep = event.getY() - previewLastY;
+                if (dragged || Math.hypot(dxStep, dyStep) > touchSlop) {
+                    dragged = true;
+                    previewLastX = event.getX();
+                    previewLastY = event.getY();
+                    previewLiveRenderer.onTouchSwipe(event.getX() / w, event.getY() / h,
+                            -dxStep / (w * 0.56f), -dyStep / (h * 0.72f));
+                    invalidateMotion();
+                }
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                finishSwipe(dragged);
+                if (!dragged) {
+                    previewLiveRenderer.onTap(event.getX() / w, event.getY() / h);
+                    invalidateMotion();
+                    performClick();
+                }
+            }
+            return true;
+        }
+
+        private void invalidateMotion() {
+            if (liveProceduralView.getVisibility() == VISIBLE) liveProceduralView.invalidate();
+            else invalidate();
+        }
+
+        private void finishSwipe(boolean fling) {
+            if (velocityTracker == null) return;
+            float vx = 0f, vy = 0f;
+            if (fling) {
+                // Match the drag and fling response in DialogsActivity.
+                velocityTracker.computeCurrentVelocity(1000);
+                vx = -velocityTracker.getXVelocity() / (Math.max(1, getWidth()) * 1.15f);
+                vy = -velocityTracker.getYVelocity() / (Math.max(1, getHeight()) * 1.35f);
+            }
+            velocityTracker.recycle();
+            velocityTracker = null;
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+            if (dragged) {
+                previewLiveRenderer.onTouchRelease(vx, vy);
+                invalidateMotion();
+            }
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (isExpanded()) {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                return;
+            }
+            int availW = MeasureSpec.getSize(widthMeasureSpec);
+            int availH = MeasureSpec.getSize(heightMeasureSpec);
+            float targetRatio = Math.min(0.82f, Math.max(9f / 17.5f, dp(146) / (float) Math.max(1, availH)));
+            int w;
+            int h;
+            if (availH > 0 && availW > 0) {
+                if (availW / (float) availH > targetRatio) {
+                    h = availH;
+                    w = Math.round(h * targetRatio);
+                } else {
+                    w = availW;
+                    h = Math.round(w / targetRatio);
+                }
+            } else {
+                w = availW;
+                h = availH;
+            }
+            super.onMeasure(
+                    MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+            );
+        }
+
+        @Override
+        protected void dispatchDraw(@NonNull Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) {
+                super.dispatchDraw(canvas);
+                return;
+            }
+
+            int themeBg = Theme.getColor(Theme.key_windowBackgroundWhite);
+
+            if (draft.source != MainScreenBackground.SOURCE_NONE) {
+                if (liveVideoView.getVisibility() == VISIBLE || liveProceduralView.getVisibility() == VISIBLE) {
+                    if (liveVideoView.getVisibility() == VISIBLE) {
+                        boolean moving = previewLiveRenderer.stepPhysics();
+                        liveVideoView.setSwipeParallax(previewLiveRenderer.getParallaxX(), previewLiveRenderer.getParallaxY());
+                        if (moving && playbackActive) postInvalidateOnAnimation();
+                    }
+                    // Let the live child schedule its own frames, including pauses.
+                    super.dispatchDraw(canvas);
+                    MainScreenBackground.drawGlassMaterialOverlay(canvas, w, h, draft.style);
+                } else if (renderedBitmap != null && !renderedBitmap.isRecycled()) {
+                    boolean moving = previewLiveRenderer.stepPhysics();
+                    srcRect.set(0, 0, renderedBitmap.getWidth(), renderedBitmap.getHeight());
+                    MainScreenBackground.positionBackground(srcRect, dstRect, w, h,
+                            previewLiveRenderer.getParallaxX(), previewLiveRenderer.getParallaxY());
+                    canvas.drawBitmap(renderedBitmap, srcRect, dstRect, bmpPaint);
+                    if (moving && playbackActive) {
+                        postInvalidateOnAnimation();
+                    }
+                } else {
+                    canvas.drawColor(themeBg);
+                }
+
+                if (isExpanded()) return;
+                boolean isDarkTheme = ColorUtils.calculateLuminance(themeBg) < 0.45;
+                int surfaceAlpha = MainScreenBackground.getAdaptiveScrimAlpha(
+                        getContext(), isDarkTheme, draft.transparency, draft.blur,
+                        MainScreenBackground.isSystemLiveWallpaper(draft.source)
+                );
+                tintPaint.setColor(ColorUtils.setAlphaComponent(themeBg, surfaceAlpha));
+                canvas.drawRect(0, 0, w, h, tintPaint);
+            } else {
+                canvas.drawColor(themeBg);
+            }
+
+            int textPrimary = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
+            int textSecondary = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2);
+            int accent = CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton));
+            float uiAlpha = draft.source == MainScreenBackground.SOURCE_NONE
+                    ? 1f
+                    : MainScreenBackground.getUiAlpha(draft.transparency);
+            int layer = uiAlpha >= 1f ? canvas.save()
+                    : canvas.saveLayerAlpha(0, 0, w, h, Math.round(255f * uiAlpha), Canvas.ALL_SAVE_FLAG);
+
+            float padX = w * 0.08f;
+            float y = h * 0.06f;
+
+            titlePaint.setColor(textPrimary);
+            titlePaint.setTextAlign(LocaleController.isRTL ? Paint.Align.RIGHT : Paint.Align.LEFT);
+            canvas.drawText(title, LocaleController.isRTL ? w - padX : padX, y + dp(10), titlePaint);
+            if (LocaleController.isRTL) canvas.scale(-1f, 1f, w * 0.5f, h * 0.5f);
+
+            // Search bar
+            y += dp(19);
+            uiPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 22));
+            tmpRect.set(padX, y, w - padX, y + dp(16));
+            canvas.drawRoundRect(tmpRect, dp(8), dp(8), uiPaint);
+
+            // Optional 3D folder carousel preview
+            if (draft.folderCarousel) {
+                y += dp(22);
+                float cardH = dp(38);
+                float centerW = w * 0.40f;
+                float cLeft = (w - centerW) * 0.5f;
+                tmpRect.set(cLeft, y, cLeft + centerW, y + cardH);
+                uiPaint.setColor(ColorUtils.setAlphaComponent(themeBg, 190));
+                canvas.drawRoundRect(tmpRect, dp(10), dp(10), uiPaint);
+                uiPaint.setStyle(Paint.Style.STROKE);
+                uiPaint.setStrokeWidth(dpf2(0.8f));
+                uiPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 48));
+                canvas.drawRoundRect(tmpRect, dp(10), dp(10), uiPaint);
+                uiPaint.setStyle(Paint.Style.FILL);
+                uiPaint.setColor(accent);
+                canvas.drawCircle(cLeft + dp(11), y + dp(11), dp(3.8f), uiPaint);
+                uiPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 185));
+                tmpRect.set(cLeft + dp(8), y + cardH - dp(9), cLeft + centerW * 0.62f, y + cardH - dp(6));
+                canvas.drawRoundRect(tmpRect, dp(2), dp(2), uiPaint);
+                y += cardH - dp(10);
+            }
+
+            // Miniature chat rows
+            y += dp(22);
+            float rowH = dp(32);
+            for (int i = 0; y + rowH <= h - dp(36); i++) {
+                float avR = dp(10);
+                float avCx = padX + avR;
+                float avCy = y + rowH * 0.5f;
+                uiPaint.setColor(avatarColors[i % avatarColors.length]);
+                canvas.drawCircle(avCx, avCy, avR, uiPaint);
+
+                float tx = avCx + avR + dp(8);
+                float lineW1 = w * (0.34f + (i % 3) * 0.08f);
+                float lineW2 = w * (0.44f - (i % 2) * 0.07f);
+                uiPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 210));
+                tmpRect.set(tx, avCy - dp(5), Math.min(w - padX - dp(14), tx + lineW1), avCy - dp(1.5f));
+                canvas.drawRoundRect(tmpRect, dp(2), dp(2), uiPaint);
+
+                uiPaint.setColor(ColorUtils.setAlphaComponent(textSecondary, 160));
+                tmpRect.set(tx, avCy + dp(2), Math.min(w - padX - dp(14), tx + lineW2), avCy + dp(5));
+                canvas.drawRoundRect(tmpRect, dp(1.5f), dp(1.5f), uiPaint);
+                y += rowH;
+            }
+
+            // Miniature bottom tabs pill
+            float pillW = w * 0.80f;
+            float pillH = dp(22);
+            float pillLeft = (w - pillW) * 0.5f;
+            float pillTop = h - pillH - dp(10);
+            tmpRect.set(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH);
+            uiPaint.setColor(ColorUtils.setAlphaComponent(themeBg, 215));
+            canvas.drawRoundRect(tmpRect, pillH * 0.5f, pillH * 0.5f, uiPaint);
+
+            for (int i = 0; i < 4; i++) {
+                float dotCx = pillLeft + pillW * (0.14f + i * 0.24f);
+                uiPaint.setColor(i == 0 ? accent : ColorUtils.setAlphaComponent(textSecondary, 130));
+                canvas.drawCircle(dotCx, pillTop + pillH * 0.5f, dp(3.2f), uiPaint);
+            }
+
+            canvas.restoreToCount(layer);
+
+            float hs = borderPaint.getStrokeWidth() * 0.5f;
+            tmpRect.set(hs, hs, w - hs, h - hs);
+            canvas.drawRoundRect(tmpRect, dp(22) - hs, dp(22) - hs, borderPaint);
+        }
+    }
+}

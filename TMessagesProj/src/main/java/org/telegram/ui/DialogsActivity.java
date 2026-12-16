@@ -37,6 +37,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.PointF;
@@ -44,6 +45,7 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.AnimatedVectorDrawable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
@@ -72,6 +74,8 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.Interpolator;
 import android.widget.Button;
@@ -162,6 +166,10 @@ import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Adapters.DialogsAdapter;
 import org.telegram.ui.Adapters.DialogsSearchAdapter;
 import org.telegram.ui.Adapters.FiltersView;
+import org.telegram.messenger.forkgram.ModTabs;
+import org.telegram.messenger.forkgram.ModPrivacy;
+import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.ui.Cells.ActiveGiftAuctionsHintCell;
 import org.telegram.ui.Cells.AnimatedStatusView;
 import org.telegram.ui.Cells.ArchiveHintInnerCell;
@@ -191,6 +199,7 @@ import org.telegram.ui.Components.ColoredImageSpan;
 import org.telegram.ui.Components.DialogsActivityStatusLayout;
 import org.telegram.ui.Components.DialogsActivityTopBubblesFadeView;
 import org.telegram.ui.Components.DialogsActivityTopPanelLayout;
+import org.telegram.ui.Components.FolderCarouselView;
 import org.telegram.ui.Components.FragmentFloatingButton;
 import org.telegram.ui.Components.FragmentSearchField;
 import org.telegram.ui.Components.IconBackgroundColors;
@@ -618,6 +627,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private FragmentContextView fragmentContextView;
     private FrameLayout fragmentContextViewWrapper;
     private DialogsActivityTopPanelLayout topPanelLayout;
+    private FolderCarouselView folderCarouselView;
+    private DialogsBackdrop backdrop;
+    private boolean parentChatsTabActive = true;
+    private int barsScrollAccumY = 0;
+    private boolean barsScrollHidden = false;
+    private final Paint headerGlassGradientPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint headerHairlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF headerIslandRect = new RectF();
     private DialogsActivityTopBubblesFadeView topBubblesFadeView;
     private ActiveGiftAuctionsHintCell activeGiftAuctionsHintCell;
     private DialogsHintCell dialogsHintCell;
@@ -886,8 +903,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-            if (child == blurredView) {
-                return true;
+            if (child == blurredView || backdrop != null && backdrop.owns(child)) {
+                // Drawn separately below. Returning true asks ViewGroup to redraw the entire list next frame.
+                return false;
             }
             boolean result;
             if (child == viewPages[0] || (viewPages.length > 1 && child == viewPages[1]) || child == topPanelLayout || child == filterTabsView) {
@@ -895,7 +913,24 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
                 final boolean doNotClip = child == topPanelLayout || child == filterTabsView;
                 if (!doNotClip) {
-                    canvas.clipRect(0, -getY() + getActionBarTop() + getActionBarFullHeight(), getMeasuredWidth(), getMeasuredHeight());
+                    float clipTop = -getY() + getActionBarTop() + getActionBarFullHeight();
+                    if (folderCarouselView != null && topPanelLayout != null
+                            && topPanelLayout.getVisibility() == View.VISIBLE
+                            && isMainScreenBgSupported()
+                            && MainScreenBackground.isFolderCarouselEnabled()
+                            && !searching
+                            && progressToActionMode <= 0.01f
+                            && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment())) {
+                        float carouselVis = 1f - folderCarouselView.getScrollHideProgress();
+                        if (carouselVis > 0.01f) {
+                            float panelVis = topPanelLayout.getMetadata().getTotalVisibility();
+                            float carouselBottom = topPanelLayout.getY() + topPanelLayout.getMeasuredHeight() - dp(12);
+                            if (carouselBottom > clipTop && panelVis > 0.01f) {
+                                clipTop = lerp(clipTop, carouselBottom, carouselVis * panelVis);
+                            }
+                        }
+                    }
+                    canvas.clipRect(0, clipTop, getMeasuredWidth(), getMeasuredHeight());
                 }
                 if (slideFragmentProgress != 1f) {
                     if (slideFragmentLite) {
@@ -926,6 +961,66 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         public void drawBlurRect(Canvas canvas, float y, Rect rectTmp, Paint blurScrimPaint) {
+            final boolean customUi = CustomUiConfig.isCustomMode();
+            final int hdrStyle = customUi ? CustomUiConfig.getHeaderStyle() : CustomUiConfig.HEADER_STYLE_GLASS_CANOPY;
+            final boolean glassHeader = (isMainScreenBgActive() || (customUi && hdrStyle != CustomUiConfig.HEADER_STYLE_NATIVE))
+                    && !searching
+                    && (actionBar == null || !actionBar.isActionModeShowed())
+                    && progressToActionMode <= 0.01f;
+            if (glassHeader && hdrStyle != CustomUiConfig.HEADER_STYLE_NATIVE) {
+                final float surfaceFactor = isMainScreenBgActive() ? (MainScreenBackground.getSurfaceAlpha() / 255f) : 0.85f;
+                final boolean isThemeLight = resourceProvider != null ? !resourceProvider.isDark() : !Theme.isCurrentThemeDark();
+                int bgSurface = getThemedColor(Theme.key_windowBackgroundWhite);
+                int accent = getThemedColor(Theme.key_featuredStickers_addButton);
+
+                if (hdrStyle == CustomUiConfig.HEADER_STYLE_FLOATING_ISLAND) {
+                    int topBarH = ActionBar.getCurrentActionBarHeight();
+                    float insetH = dp(10);
+                    float islandTop = Math.max(rectTmp.top + dp(2), rectTmp.bottom - topBarH + dp(2));
+                    float islandBottom = rectTmp.bottom - dp(2);
+                    if (islandBottom > islandTop + dp(20)) {
+                        headerIslandRect.set(rectTmp.left + insetH, islandTop, rectTmp.right - insetH, islandBottom);
+                        float rad = Math.min(headerIslandRect.height() * 0.5f, CustomUiConfig.scaleRadiusPx(22f));
+                        int opPct = isMainScreenBgActive()
+                                ? Math.round(lerp(56f, 84f, surfaceFactor))
+                                : (isThemeLight ? 92 : 86);
+                        org.telegram.ui.Components.CustomUiDrawHelper.drawGlassCardSurface(
+                                canvas, headerIslandRect, rad, bgSurface, opPct,
+                                false, false, accent, !isThemeLight);
+                        return;
+                    }
+                } else if (hdrStyle == CustomUiConfig.HEADER_STYLE_FROSTED_BAR) {
+                    int barAlpha = Math.round(lerp(135f, isThemeLight ? 226f : 210f, surfaceFactor));
+                    headerGlassGradientPaint.setShader(null);
+                    headerGlassGradientPaint.setColor(ColorUtils.setAlphaComponent(bgSurface, barAlpha));
+                    canvas.drawRect(rectTmp.left, rectTmp.top, rectTmp.right, rectTmp.bottom, headerGlassGradientPaint);
+                    if (CustomUiConfig.isHeaderHairline()) {
+                        headerHairlinePaint.setColor(ColorUtils.setAlphaComponent(isThemeLight ? 0xFF000000 : 0xFFFFFFFF, isThemeLight ? 24 : 34));
+                        headerHairlinePaint.setStrokeWidth(Math.max(1f, AndroidUtilities.dpf2(0.75f)));
+                        canvas.drawLine(rectTmp.left, rectTmp.bottom - 1, rectTmp.right, rectTmp.bottom - 1, headerHairlinePaint);
+                    }
+                    return;
+                }
+
+                // Seamless translucent glass canopy
+                int baseTint = isThemeLight ? 0xFFF3F6FC : 0xFF0A0F1A;
+                int topAlpha = Math.round(lerp(56f, isThemeLight ? 156f : 138f, surfaceFactor));
+                int midAlpha = Math.round(lerp(28f, isThemeLight ? 102f : 86f, surfaceFactor));
+                float fadeBottom = rectTmp.bottom + dp(14);
+                headerGlassGradientPaint.setShader(new LinearGradient(
+                        0, rectTmp.top, 0, fadeBottom,
+                        new int[]{
+                                ColorUtils.setAlphaComponent(baseTint, topAlpha),
+                                ColorUtils.setAlphaComponent(baseTint, midAlpha),
+                                0x00000000
+                        },
+                        new float[]{0f, 0.68f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                canvas.drawRect(rectTmp.left, rectTmp.top, rectTmp.right, fadeBottom, headerGlassGradientPaint);
+                return;
+            }
+
             if (!SharedConfig.chatBlurEnabled() || iBlur3SourceGlassFrosted == null || !BlurredBackgroundProviderImpl.checkBlurEnabled(currentAccount, resourceProvider)) {
                 canvas.drawRect(rectTmp, blurScrimPaint);
                 return;
@@ -944,9 +1039,27 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             blurScrimPaint.setAlpha(oldScrimAlpha);
         }
 
+        private DialogsBackdrop createBackdrop() {
+            return new DialogsBackdrop(DialogsActivity.this, this, super::drawChild);
+        }
+
         @Override
         protected void dispatchDraw(Canvas canvas) {
             glassEngine.invalidate();
+            if (isMainScreenBgSupported()) {
+                final int source = visibleBackdropSource();
+                if (backdrop != null && source != MainScreenBackground.SOURCE_NONE) {
+                    backdrop.draw(canvas, source, false);
+                } else {
+                    boolean useCardCanvas = CustomUiConfig.isCustomMode()
+                            && !searching
+                            && !searchIsShowed
+                            && (CustomUiConfig.getChatRowStyle() == CustomUiConfig.ROW_STYLE_FLOATING_GLASS
+                            || CustomUiConfig.getChatRowStyle() == CustomUiConfig.ROW_STYLE_OUTLINED_CARDS
+                            || CustomUiConfig.getChatRowStyle() == CustomUiConfig.ROW_STYLE_SOFT_CARDS);
+                    canvas.drawColor(getThemedColor(useCardCanvas ? Theme.key_windowBackgroundGray : Theme.key_windowBackgroundWhite));
+                }
+            }
             if (invalidateScrollY && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment()) && progressToActionMode == 0) {
                 invalidateScrollY = false;
                 int firstItemPosition = hasHiddenArchive() && viewPages[0].dialogsType == DIALOGS_TYPE_DEFAULT ? 1 : 0;
@@ -1082,7 +1195,19 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             updateContextViewPosition();
             updateStoriesViewAlpha(storiesAlpha);
+            final boolean useUiLayer = isMainScreenBgActive()
+                    && !searching
+                    && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment())
+                    && (actionBar == null || !actionBar.isActionModeShowed());
+            final float uiAlpha = useUiLayer ? MainScreenBackground.getUiAlpha() : 1f;
+            int uiLayer = -1;
+            if (useUiLayer && uiAlpha < 0.999f) {
+                uiLayer = canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), Math.round(255f * uiAlpha), Canvas.ALL_SAVE_FLAG);
+            }
             super.dispatchDraw(canvas);
+            if (uiLayer != -1) {
+                canvas.restoreToCount(uiLayer);
+            }
             drawHeaderShadow(canvas, top + actionBarHeight);
 
             /*if (fragmentContextView != null && fragmentContextView.isCallStyle()) {
@@ -1115,7 +1240,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
             if (!hasMainTabs && communityId == 0) {
-                AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundWhite), navigationBarHeight);
+                int navColor = getThemedColor(Theme.key_windowBackgroundWhite);
+                if (isMainScreenBgActive()) {
+                    navColor = ColorUtils.setAlphaComponent(navColor, MainScreenBackground.getSurfaceAlpha());
+                }
+                AndroidUtilities.drawNavigationBarProtection(canvas, this, navColor, navigationBarHeight);
             }
             wasDrawn = true;
         }
@@ -1579,6 +1708,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent ev) {
+            if (backdrop != null) backdrop.track(ev, canTrackWallpaperSwipe());
             return clickHelper.onTouchEvent(this, ev) || super.dispatchTouchEvent(ev);
         }
 
@@ -1597,6 +1727,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         protected void onDetachedFromWindow() {
+            if (backdrop != null) backdrop.cancelSwipe();
             super.onDetachedFromWindow();
             if (statusDrawable != null) {
                 statusDrawable.detach();
@@ -2733,6 +2864,179 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         glassEngine.invalidate();
     }
 
+    private boolean isMainScreenBgSupported() {
+        return !onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT && folderId == 0 && communityId == 0 && TextUtils.isEmpty(searchString);
+    }
+
+    private boolean isMainScreenBgActive() {
+        return isMainScreenBgSupported() && MainScreenBackground.isActive();
+    }
+
+    private boolean canShowBackdrop() {
+        return !searching && !searchIsShowed && slideFragmentProgress >= 0.995f
+                && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment());
+    }
+
+    private int visibleBackdropSource() {
+        return canShowBackdrop() ? MainScreenBackground.getSource() : MainScreenBackground.SOURCE_NONE;
+    }
+
+    private boolean canTrackWallpaperSwipe() {
+        return parentChatsTabActive && !isPaused && canShowBackdrop()
+                && CustomUiConfig.isWallpaperSwipeEnabled() && isMainScreenBgActive();
+    }
+
+    private void updateBackdropPlayback() {
+        if (backdrop != null) backdrop.setPlaying(!isPaused && parentChatsTabActive && canShowBackdrop());
+    }
+
+    public void onParentMainTabsScroll(float position, int count) {
+        if (count <= 1 || !canShowBackdrop() || !CustomUiConfig.isWallpaperSwipeEnabled() || !isMainScreenBgActive()) {
+            return;
+        }
+        if (backdrop != null) backdrop.moveTabs(position, count);
+    }
+
+    public void onParentTabActiveChanged(boolean active) {
+        if (parentChatsTabActive == active) {
+            return;
+        }
+        parentChatsTabActive = active;
+        syncBackdrop();
+        if (fragmentView != null) {
+            fragmentView.invalidate();
+        }
+    }
+
+    private void syncBackdrop() {
+        if (backdrop == null) return;
+        boolean top = parentLayout == null || parentLayout.getLastFragment() == this
+                || (hasMainTabs && parentLayout.getLastFragment() instanceof MainTabsActivity);
+        backdrop.configure(isMainScreenBgSupported() ? MainScreenBackground.getSource() : MainScreenBackground.SOURCE_NONE, top && !inPreviewMode);
+        updateBackdropPlayback();
+    }
+
+    private void applyMainScreenBackgroundUi() {
+        syncBackdrop();
+        if (topBubblesFadeView != null) {
+            int color = Theme.getColor(Theme.key_windowBackgroundWhite);
+            if (isMainScreenBgActive()) {
+                color = ColorUtils.setAlphaComponent(color, Math.round(MainScreenBackground.getSurfaceAlpha() * 0.32f));
+            }
+            topBubblesFadeView.setColor(color);
+        }
+        if (!MainScreenBackground.isAutoHideBarsEnabled()) {
+            setBarsScrollHidden(false);
+        }
+        updateFolderCarouselState(true);
+        updateFilterTabsVisibility(true);
+        applyCustomUiToDialogsViews();
+        if (fragmentView != null) {
+            fragmentView.invalidate();
+        }
+        glassEngine.invalidate();
+    }
+
+    private void updateMainTitle() {
+        String custom = MainScreenBackground.getCustomClientTitleRaw();
+        if (!TextUtils.isEmpty(custom)) {
+            actionBar.setTitle(custom, statusDrawable);
+        } else if (logoDrawable != null) {
+            SpannableStringBuilder title = new SpannableStringBuilder(getString(R.string.AppName));
+            title.setSpan(new ImageSpan(logoDrawable), 0, title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            actionBar.setTitle(title, statusDrawable);
+        }
+    }
+
+    private void applyCustomUiToDialogsViews() {
+        if (floatingButton3 != null) {
+            floatingButton3.applyCustomStyle();
+        }
+        if (floatingButtonStories != null) {
+            floatingButtonStories.applyCustomStyle();
+            applySecondaryFabConfig();
+        }
+        updateFloatingButtonVisibility(true);
+        updateFloatingButtonOffset();
+        if (actionBar != null) {
+            if (isMainScreenBgSupported() && !searching && folderId == 0 && !onlySelect && communityId == 0) {
+                updateMainTitle();
+            }
+            actionBar.setAllowCustomCenterTitle(isMainScreenBgSupported());
+            actionBar.requestLayout();
+            actionBar.invalidate();
+        }
+        if (filterTabsView != null) {
+            filterTabsView.invalidate();
+        }
+        if (folderCarouselView != null) {
+            folderCarouselView.invalidate();
+        }
+        if (viewPages != null) {
+            for (ViewPage page : viewPages) {
+                if (page != null && page.listView != null) {
+                    for (int i = 0; i < page.listView.getChildCount(); i++) {
+                        View child = page.listView.getChildAt(i);
+                        if (child instanceof DialogCell) {
+                            ((DialogCell) child).refreshCustomUiState();
+                        } else {
+                            child.invalidate();
+                        }
+                    }
+                    page.listView.invalidate();
+                }
+            }
+        }
+    }
+
+    private void setBarsScrollHidden(boolean hidden) {
+        if (hidden && !MainScreenBackground.isAutoHideBarsEnabled()) {
+            hidden = false;
+        }
+        if (barsScrollHidden == hidden) {
+            return;
+        }
+        barsScrollHidden = hidden;
+        if (folderCarouselView != null && isMainScreenBgSupported() && MainScreenBackground.isFolderCarouselEnabled()) {
+            folderCarouselView.setScrollHidden(hidden, true);
+        }
+        if (mainTabsActivityController != null) {
+            mainTabsActivityController.setTabsScrollHidden(hidden);
+        }
+    }
+
+    private int getActiveFilterIdForCarousel() {
+        if (viewPages != null && viewPages.length > 0 && viewPages[0] != null) {
+            ArrayList<MessagesController.DialogFilter> filters = getMessagesController().getDialogFilters();
+            int sel = viewPages[0].selectedType;
+            if (filters != null && sel >= 0 && sel < filters.size()) {
+                return filters.get(sel).id;
+            }
+        }
+        return 0;
+    }
+
+    private void updateFolderCarouselState(boolean animated) {
+        if (folderCarouselView == null || topPanelLayout == null) {
+            return;
+        }
+        boolean show = isMainScreenBgSupported()
+                && MainScreenBackground.isFolderCarouselEnabled()
+                && !searching
+                && !searchIsShowed;
+        if (show) {
+            folderCarouselView.setVisibility(View.VISIBLE);
+            folderCarouselView.setAlpha(1f);
+            folderCarouselView.setEnabled(true);
+            folderCarouselView.reloadFolders(getActiveFilterIdForCarousel());
+        } else {
+            folderCarouselView.setAlpha(0f);
+            folderCarouselView.setEnabled(false);
+            folderCarouselView.setVisibility(View.GONE);
+        }
+        topPanelLayout.setViewVisible(folderCarouselView, show, animated);
+    }
+
     @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
@@ -2792,7 +3096,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             SharedConfig.loadProxyList();
         }
 
+        if (isMainScreenBgSupported()) {
+            setHasOwnBackground(true);
+        }
+
         observersGroup = getNotificationCenter().createObserversGroup(this);
+        observersGroup.addGlobal(NotificationCenter.mainScreenBgChangedFork);
+        observersGroup.addGlobal(NotificationCenter.customUiStyleChangedFork);
 
         if (searchString == null) {
             currentConnectionState = getConnectionsManager().getConnectionState();
@@ -2885,8 +3195,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         BirthdayController.getInstance(currentAccount).check();
-        additionNavigationBarHeight = hasMainTabs ? dp(MAIN_TABS_HEIGHT_WITH_MARGINS) : 0;
-        additionFloatingButtonOffset = hasMainTabs ? dp(DialogsActivity.MAIN_TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN) : 0;
+        additionNavigationBarHeight = hasMainTabs ? dp(ModTabs.heightDp() + MAIN_TABS_MARGIN * 2 + ModTabs.liftDp()) : 0;
+        additionFloatingButtonOffset = hasMainTabs ? dp(ModTabs.heightDp() + MAIN_TABS_MARGIN + ModTabs.liftDp()) : 0;
 
         return true;
     }
@@ -2987,6 +3297,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         if (commentView != null) {
             commentView.onDestroy();
+        }
+        if (backdrop != null) {
+            backdrop.release();
+            backdrop = null;
         }
         if (shareTopView != null) {
             shareTopView.stopHintRotation();
@@ -3137,6 +3451,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         dialogsHintCell = null;
         communityPendingRequests = null;
         topPanelLayout = null;
+        folderCarouselView = null;
 
         ActionBarMenu menu = actionBar.createMenu();
         menu.setTranslationX(-dp(5));
@@ -3244,6 +3559,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             @Override
             public void onSearchExpand() {
                 searching = true;
+                syncBackdrop();
+                updateFolderCarouselState(false);
                 if (switchItem != null) {
                     switchItem.setVisibility(View.GONE);
                 }
@@ -3308,6 +3625,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
                 searching = false;
                 searchWas = false;
+                syncBackdrop();
+                updateFolderCarouselState(true);
                 if (viewPages[0] != null) {
                     viewPages[0].listView.setEmptyView(folderId == 0 ? viewPages[0].progressView : null);
                     showSearch(false, false, true);
@@ -3443,9 +3762,25 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 // a new drawable (also when the view is recreated after a theme switch made elsewhere): remember its tint, the
                 // theme hook only recolors when the color differs from the last one applied
                 logoDrawable.setColorFilter(lastLogoDrawableColor = getThemedColor(Theme.key_telegram_color_dialogsLogo), PorterDuff.Mode.MULTIPLY);
-                SpannableStringBuilder ssb = new SpannableStringBuilder(getString(R.string.AppName));
-                ssb.setSpan(new ImageSpan(logoDrawable), 0, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                actionBar.setTitle(ssb, statusDrawable);
+                updateMainTitle();
+                actionBar.setAllowCustomCenterTitle(isMainScreenBgSupported());
+                actionBar.setOnLongClickListener(v -> {
+                    boolean mainTabsHidden = !ModTabs.isHidden(currentAccount);
+                    ModTabs.setHidden(currentAccount, mainTabsHidden);
+                    checkUi_mainTabsVisible();
+                    if (mainTabsHidden && getParentActivity() != null) {
+                        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
+                        if (!preferences.getBoolean("mainTabsHiddenHintAcknowledged", false)) {
+                            BulletinFactory.of(DialogsActivity.this).createSimpleBulletin(
+                                    R.raw.filter_reorder, getString(R.string.MainTabsHiddenHint), getString(R.string.GotIt),
+                                    Bulletin.DURATION_PROLONG,
+                                    () -> preferences.edit().putBoolean("mainTabsHiddenHintAcknowledged", true).apply()
+                            ).show();
+                        }
+                    }
+                    return true;
+                });
+
                 updateStatus(UserConfig.getInstance(currentAccount).getCurrentUser(), false);
             }
             if (folderId == 0) {
@@ -3956,9 +4291,20 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         ContentView contentView = new ContentView(context);
         fragmentView = contentView;
+        if (isMainScreenBgSupported()) {
+            if (backdrop != null) backdrop.release();
+            backdrop = contentView.createBackdrop();
+            syncBackdrop();
+        }
 
         final PointF tmpPoint = new PointF();
         iBlur3Capture = (canvas, position) -> {
+            if (isMainScreenBgSupported()) {
+                final int source = visibleBackdropSource();
+                if (backdrop != null && source != MainScreenBackground.SOURCE_NONE) {
+                    backdrop.draw(canvas, source, true);
+                }
+            }
             final int searchViewAlpha = searchViewPager != null ? (int) (searchViewPager.getAlpha() * 255) : 0;
 
             for (ViewPage viewPage : viewPages) {
@@ -4535,7 +4881,29 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     final int firstViewTop = topChild != null ? topChild.getTop() : 0;
                     final boolean shadowVisible = !(firstVisiblePosition <= topIndex && (firstViewTop - scrollYOffset + dp(5)) >= viewPage.listView.getPaddingTop());
                     animatorShadowVisible.setValue(shadowVisible, true);
+                    if (recyclerView == viewPages[0].listView && !searching && isMainScreenBgSupported() && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment())) {
+                        boolean atTop = firstVisiblePosition <= topIndex && (firstViewTop - scrollYOffset + dp(10)) >= viewPage.listView.getPaddingTop();
+                        if (atTop) {
+                            barsScrollAccumY = 0;
+                            setBarsScrollHidden(false);
+                        } else if (dy != 0 && MainScreenBackground.isAutoHideBarsEnabled()) {
+                            if ((dy > 0 && barsScrollAccumY < 0) || (dy < 0 && barsScrollAccumY > 0)) {
+                                barsScrollAccumY = 0;
+                            }
+                            barsScrollAccumY += dy;
+                            if (barsScrollAccumY > dp(14)) {
+                                setBarsScrollHidden(true);
+                                barsScrollAccumY = 0;
+                            } else if (barsScrollAccumY < -dp(22)) {
+                                setBarsScrollHidden(false);
+                                barsScrollAccumY = 0;
+                            }
+                        }
+                    }
                     if (dy != 0) {
+                        if (backdrop != null && recyclerView == viewPages[0].listView && canTrackWallpaperSwipe()) {
+                            backdrop.scroll(dy);
+                        }
                         if (scrollableViewNoiseSuppressor != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             scrollableViewNoiseSuppressor.onScrolled(dx, dy);
                         }
@@ -4639,6 +5007,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         topBubblesFadeView = new DialogsActivityTopBubblesFadeView(context);
         topBubblesFadeView.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        applyMainScreenBackgroundUi();
         contentView.addView(topBubblesFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 100, Gravity.TOP));
 
         searchViewPagerIndex = contentView.getChildCount();
@@ -4664,11 +5033,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         floatingButtonStories = new FragmentFloatingButton(context, resourceProvider, true);
         floatingButtonStories.setContentDescription(getString(R.string.StoryPrivacyButtonPost));
         floatingButtonStories.setImageResource(R.drawable.outline_fab_story_24);
-        floatingButtonStories.setOnClickListener(v -> openStoriesRecorder());
+        floatingButtonStories.setOnClickListener(v -> onSecondaryFabClicked());
         contentView.addView(floatingButtonStories, FragmentFloatingButton.createSubButtonLayoutParams());
 
         floatingButton3 = new FragmentFloatingButton(context, resourceProvider);
         contentView.addView(floatingButton3, FragmentFloatingButton.createDefaultLayoutParams());
+        floatingButton3.applyCustomStyle();
+        floatingButtonStories.applyCustomStyle();
+        applySecondaryFabConfig();
         floatingButton3.setOnClickListener(v -> {
             if (parentLayout != null && parentLayout.isInPreviewMode()) {
                 finishPreviewFragment();
@@ -4738,6 +5110,55 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             topPanelLayout.setPadding(dp(11), dp(21), dp(11), dp(21));
             topPanelLayout.setBlurredBackground(topPanelLayoutBackground);
             topPanelLayout.setDefaultRadiusDp(communityId != 0 ? 18 : 24);
+
+            if (isMainScreenBgSupported()) {
+                folderCarouselView = new FolderCarouselView(context, currentAccount, new FolderCarouselView.Delegate() {
+                    @Override
+                    public void onCardSelected(int actionType, int filterId) {
+                        if (actionType == FolderCarouselView.ACTION_SELECT_FILTER) {
+                            scrollToFolder(filterId);
+                        } else if (actionType == FolderCarouselView.ACTION_OPEN_ARCHIVE) {
+                            Bundle args = new Bundle();
+                            args.putInt("folderId", 1);
+                            presentFragment(new DialogsActivity(args));
+                        } else if (actionType == FolderCarouselView.ACTION_OPEN_SETUP) {
+                            presentFragment(new FiltersSetupActivity());
+                        }
+                    }
+
+                    @Override
+                    public void onManageFoldersRequested() {
+                        presentFragment(new FiltersSetupActivity());
+                    }
+
+                    @Override
+                    public void onCarouselScroll(float normalizedPosition, float delta) {
+                        if (backdrop != null && canTrackWallpaperSwipe()) {
+                            backdrop.moveFolders(normalizedPosition, delta);
+                        }
+                    }
+
+                    @Override
+                    public void onCarouselHeightChanged() {
+                        if (topPanelLayout != null) {
+                            topPanelLayout.syncChildHeightsImmediate();
+                        }
+                        if (viewPages != null && viewPages.length > 0 && viewPages[0] != null && viewPages[0].listView != null) {
+                            viewPages[0].listView.requestLayout();
+                        }
+                        updateContextViewPosition();
+                        if (fragmentView != null) {
+                            fragmentView.invalidate();
+                        }
+                    }
+                });
+                folderCarouselView.setFrostedGlassSource(iBlur3SourceGlassFrosted, contentView);
+                topPanelLayout.addView(folderCarouselView);
+                topPanelLayout.setFramelessView(folderCarouselView);
+                topPanelLayout.setPriority(folderCarouselView, 10);
+                topPanelLayout.setDebugName(folderCarouselView, "folder carousel");
+                updateFolderCarouselState(false);
+            }
 
             fragmentLocationContextViewWrapper = new FrameLayout(context);
             topPanelLayout.addView(fragmentLocationContextViewWrapper);
@@ -5381,6 +5802,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
             @Override
             public void openAnimationStarted(boolean open) {
+                updateBackdropPlayback();
                 rightFragmentTransitionInProgress = true;
                 rightFragmentTransitionIsOpen = open;
                 contentView.requestLayout();
@@ -5459,6 +5881,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
             @Override
             public void openAnimationFinished(boolean backward) {
+                updateBackdropPlayback();
                 transitionPage.layoutManager.setNeedFixGap(true);
                 transitionPage.dialogsAdapter.setCollapsedView(hasFragment(), transitionPage.listView);
                 transitionPage.dialogsAdapter.setDialogsListFrozen(false);
@@ -6777,6 +7200,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         viewPages[a].dialogsAdapter.setDialogsType(viewPages[a].dialogsType);
         viewPages[a].layoutManager.scrollToPositionWithOffset(viewPages[a].dialogsType == DIALOGS_TYPE_DEFAULT && hasHiddenArchive() && viewPages[a].archivePullViewState == ARCHIVE_ITEM_STATE_HIDDEN ? 1 : 0, (int) scrollYOffset);
         checkListLoad(viewPages[a]);
+        if (folderCarouselView != null && isMainScreenBgSupported() && MainScreenBackground.isFolderCarouselEnabled()) {
+            folderCarouselView.selectFilterId(filter.id, animated);
+        }
+        barsScrollAccumY = 0;
+        setBarsScrollHidden(false);
     }
 
     private boolean scrollBarVisible = true;
@@ -7017,6 +7445,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (rightSlidingDialogContainer != null) {
             rightSlidingDialogContainer.onResume();
         }
+        syncBackdrop();
+        if (fragmentView != null && isMainScreenBgActive() && MainScreenBackground.isProceduralLive()) {
+            fragmentView.invalidate();
+        }
         if (!parentLayout.isInPreviewMode() && blurredView != null && blurredView.getVisibility() == View.VISIBLE) {
             blurredView.setVisibility(View.GONE);
             blurredView.setBackground(null);
@@ -7255,6 +7687,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (commentView != null) {
             commentView.onPause();
         }
+        updateBackdropPlayback();
         if (undoView[0] != null) {
             undoView[0].hide(true, 0);
         }
@@ -7472,6 +7905,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private void showSearch(boolean show, boolean startFromDownloads, boolean animated, boolean forceNotOnlyDialogs) {
         animatorSearchVisible.setValue(show, animated);
+        if (show) {
+            searchIsShowed = true;
+            updateFolderCarouselState(false);
+            syncBackdrop();
+        }
 
         if (!show) {
             updateSpeedItem(false);
@@ -7486,6 +7924,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             searchAnimator = null;
         }
         searchIsShowed = show;
+        if (!show) {
+            updateFolderCarouselState(animated);
+            syncBackdrop();
+        }
         glassEngine.invalidate();
         if (!show) {
             updateFilterTabs(false, animated);
@@ -7736,7 +8178,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (searchIsShowed) {
             return;
         }
-        animatorFilterTabsVisible.setValue(canShowFilterTabsView, animated);
+        boolean hideFlatTabs = isMainScreenBgSupported() && MainScreenBackground.isFolderCarouselEnabled();
+        animatorFilterTabsVisible.setValue(canShowFilterTabsView && !hideFlatTabs, animated);
     }
 
     private void updateSearchActionBarItemsColors() {
@@ -8860,6 +9303,66 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         return false;
     }
 
+    private void applySecondaryFabConfig() {
+        if (floatingButtonStories == null) {
+            return;
+        }
+        if (!CustomUiConfig.isCustomMode()) {
+            floatingButtonStories.setImageResource(R.drawable.outline_fab_story_24);
+            floatingButtonStories.setContentDescription(getString(R.string.StoryPrivacyButtonPost));
+            return;
+        }
+        int action = CustomUiConfig.getSecondaryFabAction();
+        if (action == CustomUiConfig.SEC_FAB_CONTROL_CENTER) {
+            floatingButtonStories.setImageResource(R.drawable.msg_customize);
+            floatingButtonStories.setContentDescription(getString(R.string.ControlCenterTitle));
+        } else if (action == CustomUiConfig.SEC_FAB_STUDIO) {
+            floatingButtonStories.setImageResource(R.drawable.msg_palette);
+            floatingButtonStories.setContentDescription(getString(R.string.CustomStudioTitle));
+        } else if (action == CustomUiConfig.SEC_FAB_SAVED) {
+            floatingButtonStories.setImageResource(R.drawable.msg_saved);
+            floatingButtonStories.setContentDescription(getString(R.string.SavedMessages));
+        } else {
+            floatingButtonStories.setImageResource(R.drawable.outline_fab_story_24);
+            floatingButtonStories.setContentDescription(getString(R.string.StoryPrivacyButtonPost));
+        }
+    }
+
+    private void onSecondaryFabClicked() {
+        if (!CustomUiConfig.isCustomMode()) {
+            openStoriesRecorder();
+            return;
+        }
+        int action = CustomUiConfig.getSecondaryFabAction();
+        if (action == CustomUiConfig.SEC_FAB_CONTROL_CENTER) {
+            if (getParentActivity() != null) {
+                showDialog(new org.telegram.ui.Components.QuickControlCenterSheet(this));
+            }
+        } else if (action == CustomUiConfig.SEC_FAB_STUDIO) {
+            presentFragment(new CustomInterfaceStudioActivity());
+        } else if (action == CustomUiConfig.SEC_FAB_SAVED) {
+            Bundle args = new Bundle();
+            args.putLong("user_id", getUserConfig().getClientUserId());
+            presentFragment(new ChatActivity(args));
+        } else if (action == CustomUiConfig.SEC_FAB_STORIES) {
+            openStoriesRecorder();
+        }
+    }
+
+    private boolean shouldShowSecondaryFab() {
+        if (!CustomUiConfig.isCustomMode()) {
+            return true;
+        }
+        int action = CustomUiConfig.getSecondaryFabAction();
+        if (action == CustomUiConfig.SEC_FAB_HIDDEN) {
+            return false;
+        }
+        if (action == CustomUiConfig.SEC_FAB_STORIES && !storiesEnabled) {
+            return false;
+        }
+        return true;
+    }
+
     private void updateFloatingButtonVisibility(boolean animated) {
         final boolean isVisible = !(onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden);
 
@@ -8867,7 +9370,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             floatingButton3.setButtonVisible(isVisible, animated);
         }
         if (floatingButtonStories != null) {
-            floatingButtonStories.setButtonVisible(isVisible, animated);
+            floatingButtonStories.setButtonVisible(isVisible && shouldShowSecondaryFab(), animated);
         }
     }
 
@@ -9904,6 +10407,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             viewPages[0].layoutManager.scrollToPositionWithOffset(position, offset);
             resetScroll();
         }
+        barsScrollAccumY = 0;
+        setBarsScrollHidden(false);
     }
 
     private void updateCounters(boolean hide) {
@@ -10702,6 +11207,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             updateUnreadOnlyBanner(true);
             slowedReloadAfterDialogClick = false;
+            updateFolderCarouselState(true);
         } else if (id == NotificationCenter.topicsDidLoaded) {
             updateVisibleRows(0);
             // a forum's unread state comes from its topics: lists hiding read dialogs may change once they load
@@ -10730,6 +11236,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE) {
                 filterTabsView.notifyTabCounterChanged(filterTabsView.getDefaultTabId());
             }
+            updateFolderCarouselState(true);
         } else if (id == NotificationCenter.dialogsUnreadPollVotesCounterChanged) {
             updateVisibleRows(0);
         } else if (id == NotificationCenter.dialogsUnreadReactionsCounterChanged) {
@@ -10917,6 +11424,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         } else if (id == NotificationCenter.dialogFiltersUpdated) {
             updateFilterTabs(true, true);
             updateUnreadOnlyBanner(true);
+            updateFolderCarouselState(true);
         } else if (id == NotificationCenter.dialogFiltersUnreadOnlyChanged || id == NotificationCenter.dialogsReadKeptReleased) {
             reloadPages(id == NotificationCenter.dialogFiltersUnreadOnlyChanged);
             updateUnreadOnlyBanner(true);
@@ -11048,6 +11556,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             updateDialogsHint();
         } else if (id == NotificationCenter.activeAuctionsUpdated) {
             updateDialogsHint();
+        } else if (id == NotificationCenter.mainScreenBgChangedFork || id == NotificationCenter.customUiStyleChangedFork) {
+            applyMainScreenBackgroundUi();
         }
     }
 
@@ -12551,7 +13061,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         slideFragmentLite = SharedConfig.getDevicePerformanceClass() <= SharedConfig.PERFORMANCE_CLASS_AVERAGE || !LiteMode.isEnabled(LiteMode.FLAG_CHAT_SCALE);
+        final boolean wasShowingBackdrop = canShowBackdrop();
         slideFragmentProgress = progress;
+        if (wasShowingBackdrop != canShowBackdrop()) {
+            updateBackdropPlayback();
+        }
         if (fragmentView != null) {
             fragmentView.invalidate();
         }
@@ -13544,7 +14058,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private void showItemOptions() {
         ItemOptions io = ItemOptions.makeOptions(this, optionsItem);
         io.setColors(getThemedColor(Theme.key_actionBarDefaultTitle), getThemedColor(Theme.key_actionBarDefaultTitle));
-        io.setDimAlpha(0x08);
+        io.setBlur(true);
+        io.setMenuGlassRadius(dp(20));
+        io.setDimAlpha(0x18);
 
         final Activity activity = getParentActivity();
         final LaunchActivity launchActivity;
@@ -13633,6 +14149,20 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             Theme.turnOffAutoNight(BulletinFactory.of(this), () -> {
                 presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_NIGHT));
             });
+        });
+        io.add(R.drawable.msg_palette, getString(R.string.CustomStudioTitle), () -> {
+            presentFragment(new CustomInterfaceStudioActivity());
+        });
+        io.add(R.drawable.msg_theme, getString(R.string.MainBgMenuItem), () -> {
+            presentFragment(new MainScreenStyleActivity());
+        });
+        io.add(R.drawable.msg_customize, getString(R.string.ControlCenterTitle), () -> {
+            if (getParentActivity() != null) {
+                showDialog(new org.telegram.ui.Components.QuickControlCenterSheet(this));
+            }
+        });
+        io.add(R.drawable.msg_contacts, getString(R.string.AccountGalleryMenuItem), () -> {
+            presentFragment(new AccountGalleryActivity());
         });
         io.addGap();
         io.add(R.drawable.msg_contacts, getString(R.string.Contacts), () -> {
@@ -13959,8 +14489,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private void checkUi_mainTabsVisible() {
         final boolean mainTabsVisible = !searching && (blurredView == null || blurredView.getBackground() == null || blurredView.getAlpha() < 0.01f || blurredView.getVisibility() == View.GONE);
+        if (searching) {
+            barsScrollAccumY = 0;
+            setBarsScrollHidden(false);
+        }
         if (mainTabsActivityController != null) {
             mainTabsActivityController.setTabsVisible(mainTabsVisible);
+            mainTabsActivityController.setTabsPinnedHidden(ModTabs.isHidden(currentAccount));
         }
     }
 
@@ -14103,8 +14638,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         if (BitwiseUtils.hasFlag(flags, GlassEngine.FLAG_INVALIDATED_POSITIONS)) {
             final int additionalList = dp(48);
-            final int mainTabBottom = fragmentView.getMeasuredHeight() - navigationBarHeight - dp(DialogsActivity.MAIN_TABS_MARGIN);
-            final int mainTabTop = mainTabBottom - dp(DialogsActivity.MAIN_TABS_HEIGHT);
+            final int mainTabBottom = fragmentView.getMeasuredHeight() - navigationBarHeight - dp(DialogsActivity.MAIN_TABS_MARGIN + ModTabs.liftDp());
+            final int mainTabTop = mainTabBottom - dp(ModTabs.heightDp());
 
             final int actionBarHeight = actionBar.getMeasuredHeight()
                 + dp(DialogsActivity.SEARCH_FIELD_HEIGHT)
@@ -14244,8 +14779,19 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         */
         if (headerShadowAlpha > 0 && headerShadowAlphaBase > 0 && headerShadowY > 0 && parentLayout != null) {
-            final int shadowAlpha = (int) (255 * headerShadowAlpha * headerShadowAlphaBase);
-            parentLayout.drawHeaderShadow(canvas, shadowAlpha, headerShadowY);
+            if ((isMainScreenBgActive() || CustomUiConfig.isCustomMode()) && !searching) {
+                boolean showHair = !CustomUiConfig.isCustomMode() || CustomUiConfig.isHeaderHairline();
+                if (showHair && scrollYOffset < -dp(6)) {
+                    boolean dark = resourceProvider != null ? resourceProvider.isDark() : Theme.isCurrentThemeDark();
+                    headerHairlinePaint.setColor(ColorUtils.setAlphaComponent(dark ? 0xFFFFFFFF : 0xFF000000,
+                            Math.round((dark ? 32 : 22) * headerShadowAlpha * headerShadowAlphaBase)));
+                    headerHairlinePaint.setStrokeWidth(Math.max(1f, AndroidUtilities.dpf2(0.6f)));
+                    canvas.drawLine(0, headerShadowY, canvas.getWidth(), headerShadowY, headerHairlinePaint);
+                }
+            } else {
+                final int shadowAlpha = (int) (255 * headerShadowAlpha * headerShadowAlphaBase);
+                parentLayout.drawHeaderShadow(canvas, shadowAlpha, headerShadowY);
+            }
         }
     }
 
@@ -14257,7 +14803,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
 
         final AvatarDrawable avatarDrawable = new AvatarDrawable();
-        avatarDrawable.setInfo(user);
 
         final FrameLayout avatarContainer = new FrameLayout(getContext()) {
             private final Paint selectedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -14280,14 +14825,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             avatarView.setScaleY(0.833f);
         }
         avatarView.setRoundRadius(dp(16));
-        avatarView.getImageReceiver().setCurrentAccount(account);
-        avatarView.setForUserOrChat(user, avatarDrawable);
+        ModPrivacy.bindAvatar(avatarView, avatarDrawable, account, user);
         avatarContainer.addView(avatarView, LayoutHelper.createLinear(32, 32, Gravity.CENTER, 1, 1, 1, 1));
 
         final TextView textView = new TextView(getContext());
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
         ThemeBind.textColor(textView, Theme.key_dialogTextBlack, getResourceProvider());
-        textView.setText(UserObject.getUserName(user));
+        textView.setText(ModPrivacy.getAccountName(account, user));
         textView.setMaxLines(2);
         textView.setEllipsize(TextUtils.TruncateAt.END);
         btn.addView(textView, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL, 13, 0, 14, 0));
@@ -14298,22 +14842,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private boolean openAccountSelector(View view) {
         final ArrayList<Integer> accountNumbers = new ArrayList<>();
 
-        accountNumbers.clear();
-        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            if (UserConfig.getInstance(a).isClientActivated()) {
-                accountNumbers.add(a);
-            }
-        }
-        Collections.sort(accountNumbers, (o1, o2) -> {
-            long l1 = UserConfig.getInstance(o1).loginTime;
-            long l2 = UserConfig.getInstance(o2).loginTime;
-            if (l1 > l2) {
-                return 1;
-            } else if (l1 < l2) {
-                return -1;
-            }
-            return 0;
-        });
+        ModPrivacy.collectVisibleAccountNumbers(accountNumbers);
 
         ItemOptions o = ItemOptions.makeOptions(this, view);
         if (accountNumbers.size() > 0) {
@@ -14322,7 +14851,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 final int account = acc;
                 final View btn = accountView(acc, currentAccount == acc);
                 btn.setOnClickListener(v -> {
-                    if (currentAccount == account) return;
+                    if (currentAccount == account || !ModPrivacy.isVisibleActivatedAccount(account)) return;
                     o.dismiss();
 
                     if (getParentActivity() == null) return;
@@ -14365,9 +14894,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     public void onThemeColorsChanged() {
         try {
             super.onThemeColorsChanged();
+            MainScreenBackground.invalidateCache();
             actionBarDefaultPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
             cellDelegateThemeColors();
             updateExtraThemeColors();
+            syncBackdrop();
+            if (fragmentView != null) {
+                fragmentView.invalidate();
+            }
         } catch (Exception e) {
             FileLog.e(e);
         }
@@ -14529,7 +15063,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         topPanelLayout.updateColors();
                     }
                     if (topBubblesFadeView != null) {
-                        topBubblesFadeView.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                        applyMainScreenBackgroundUi();
                     }
                     if (fragmentContextView != null) {
                         fragmentContextView.updateColors();

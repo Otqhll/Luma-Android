@@ -223,6 +223,12 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
         setTextAndIcon(text, icon, null);
     }
 
+    @Override
+    public void setPressed(boolean pressed) {
+        super.setPressed(pressed);
+        org.telegram.ui.Components.CustomUiDrawHelper.applyPressBounce(this, pressed);
+    }
+
     boolean expandIfMultiline;
 
     public void setMultiline() {

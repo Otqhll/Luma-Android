@@ -13,6 +13,8 @@ import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProviderBuilder;
@@ -21,32 +23,44 @@ public class BlurredBackgroundProviderImpl {
     public static BlurredBackgroundProvider mainTabs(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
             .setBackgroundColor((r, isDark) -> {
-                final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
+                float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
+                if (MainScreenBackground.isActive()) {
+                    float t = MainScreenBackground.getTransparencyFraction();
+                    alpha = isDark ? (0.72f - 0.30f * t) : (0.78f - 0.28f * t);
+                }
+                if (CustomUiConfig.isCustomMode()) {
+                    float customAlpha = CustomUiConfig.getDockOpacityPct() / 100f;
+                    alpha = MainScreenBackground.isActive() ? Math.min(alpha, customAlpha) : customAlpha;
+                }
                 final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
                 final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTabs, r);
                 return solveSrcColor(colorBg, colorTarget, alpha);
             })
-            .setStrokeColorTop(0x11000000, 0x06FFFFFF)
-            .setStrokeColorBottom(0x20000000, 0x11FFFFFF)
-            .setShadowColor(0x20000000, 0x04FFFFFF)
-            .setShadowLayer(dpf2(2.667f), 0, dpf2(0.85f))
-            .setStrokeWidth(dpf2(0.4f), dpf2(0.4f))
+            .setStrokeColorTop(0x28000000, 0x36FFFFFF)
+            .setStrokeColorBottom(0x24000000, 0x18FFFFFF)
+            .setShadowColor(0x2A000000, 0x10FFFFFF)
+            .setShadowLayer(dpf2(3.5f), 0, dpf2(1.2f))
+            .setStrokeWidth(dpf2(0.75f), dpf2(0.55f))
             .build();
     }
 
     public static BlurredBackgroundProvider topPanel(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
             .setBackgroundColor((r, isDark) -> {
-                final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
+                float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
+                if (MainScreenBackground.isActive()) {
+                    float t = MainScreenBackground.getTransparencyFraction();
+                    alpha = isDark ? (0.68f - 0.30f * t) : (0.76f - 0.28f * t);
+                }
                 final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
                 final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTopPanel, r);
                 return solveSrcColor(colorBg, colorTarget, alpha);
             })
-            .setStrokeColorTop(0x11000000, 0x06FFFFFF)
-            .setStrokeColorBottom(0x20000000, 0x11FFFFFF)
-            .setShadowColor(0x20000000, 0x04FFFFFF)
-            .setShadowLayer(dpf2(2.667f), 0, dpf2(0.85f))
-            .setStrokeWidth(dpf2(0.4f), dpf2(0.4f))
+            .setStrokeColorTop(0x22000000, 0x32FFFFFF)
+            .setStrokeColorBottom(0x22000000, 0x16FFFFFF)
+            .setShadowColor(0x24000000, 0x0CFFFFFF)
+            .setShadowLayer(dpf2(3.0f), 0, dpf2(1.0f))
+            .setStrokeWidth(dpf2(0.65f), dpf2(0.5f))
             .build();
     }
 
@@ -54,16 +68,20 @@ public class BlurredBackgroundProviderImpl {
     public static BlurredBackgroundProvider topPanelTabs(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
             .setBackgroundColor((r, isDark) -> {
-                final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
+                float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
+                if (MainScreenBackground.isActive()) {
+                    float t = MainScreenBackground.getTransparencyFraction();
+                    alpha = isDark ? (0.68f - 0.30f * t) : (0.76f - 0.28f * t);
+                }
                 final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
                 final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTopPanel, r);
                 return solveSrcColor(colorBg, colorTarget, alpha);
             })
-            .setStrokeColorTop(0x11000000, 0x06FFFFFF)
-            .setStrokeColorBottom(0x20000000, 0x11FFFFFF)
-            .setShadowColor(0x20000000, 0x04FFFFFF)
-            .setShadowLayer(dpf2(1.75f), 0, dpf2(0.6f))
-            .setStrokeWidth(dpf2(0.4f), dpf2(0.4f))
+            .setStrokeColorTop(0x22000000, 0x32FFFFFF)
+            .setStrokeColorBottom(0x22000000, 0x16FFFFFF)
+            .setShadowColor(0x22000000, 0x0AFFFFFF)
+            .setShadowLayer(dpf2(2.0f), 0, dpf2(0.7f))
+            .setStrokeWidth(dpf2(0.65f), dpf2(0.5f))
             .build();
     }
 
@@ -167,11 +185,14 @@ public class BlurredBackgroundProviderImpl {
     public static BlurredBackgroundProvider bottomPanelChatActivity(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
                 .setBackgroundColor((r, isDark) -> {
-                    if (!checkBlurEnabled(resourcesProvider)) {
+                    if (!checkBlurEnabled(resourcesProvider) && !CustomUiConfig.isCustomMode()) {
                         return ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_chat_messagePanelBackground, r), 255);
                     }
 
-                    final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
+                    float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
+                    if (CustomUiConfig.isCustomMode()) {
+                        alpha = CustomUiConfig.getComposerOpacityPct() / 100f;
+                    }
                     final int colorBg = Theme.getColor(Theme.key_chat_messagePanelBackground, r);
                     return Theme.multAlpha(colorBg, alpha);
                 })

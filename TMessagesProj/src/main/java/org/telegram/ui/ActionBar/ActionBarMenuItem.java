@@ -294,6 +294,37 @@ public class ActionBarMenuItem extends FrameLayout {
     }
 
     @Override
+    public void setPressed(boolean pressed) {
+        super.setPressed(pressed);
+        if (!isSearchField) {
+            org.telegram.ui.Components.CustomUiDrawHelper.applyPressBounce(this, pressed);
+        }
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
+                && iconView != null
+                && iconView.getVisibility() == VISIBLE
+                && (searchContainer == null || searchContainer.getVisibility() != VISIBLE)
+                && getWidth() > 0 && getHeight() > 0) {
+            int btnStyle = org.telegram.messenger.forkgram.CustomUiConfig.getHeaderButtonStyle();
+            if (btnStyle != org.telegram.messenger.forkgram.CustomUiConfig.ICON_BTN_BARE) {
+                boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+                int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
+                float sz = Math.min(Math.min(getWidth(), getHeight()) - AndroidUtilities.dp(8), AndroidUtilities.dp(36));
+                if (sz > AndroidUtilities.dp(16)) {
+                    org.telegram.ui.Components.CustomUiDrawHelper.drawIconButtonBackdrop(
+                            canvas, getWidth() * 0.5f, getHeight() * 0.5f, sz,
+                            btnStyle, org.telegram.messenger.forkgram.CustomUiConfig.getHeaderButtonRadiusDp(),
+                            accent, dark, isPressed());
+                }
+            }
+        }
+        super.dispatchDraw(canvas);
+    }
+
+    @Override
     public void draw(Canvas canvas) {
         if (fixBackground) {
             getBackground().draw(canvas);
@@ -1528,6 +1559,40 @@ public class ActionBarMenuItem extends FrameLayout {
             searchContainer = new FrameLayout(getContext()) {
 
                 private boolean ignoreRequestLayout;
+                private final android.graphics.RectF customSearchRect = new android.graphics.RectF();
+
+                @Override
+                protected void dispatchDraw(Canvas canvas) {
+                    if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
+                            && getMeasuredWidth() > AndroidUtilities.dp(64)
+                            && getMeasuredHeight() > AndroidUtilities.dp(28)) {
+                        int sStyle = org.telegram.messenger.forkgram.CustomUiConfig.getSearchBarStyle();
+                        if (sStyle != org.telegram.messenger.forkgram.CustomUiConfig.SEARCH_BAR_NATIVE) {
+                            int vPad = AndroidUtilities.dp(7);
+                            int hPad = AndroidUtilities.dp(2);
+                            customSearchRect.set(hPad, vPad, getMeasuredWidth() - hPad, getMeasuredHeight() - vPad);
+                            float rad = Math.min(customSearchRect.height() * 0.5f,
+                                    org.telegram.messenger.forkgram.CustomUiConfig.scaleRadiusPx(sStyle == org.telegram.messenger.forkgram.CustomUiConfig.SEARCH_BAR_SOFT_CARD ? 14f : 20f));
+                            boolean dark = Theme.isCurrentThemeDark();
+                            int surface = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
+                            int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
+                            int opacity = sStyle == org.telegram.messenger.forkgram.CustomUiConfig.SEARCH_BAR_SOFT_CARD ? 88
+                                    : (sStyle == org.telegram.messenger.forkgram.CustomUiConfig.SEARCH_BAR_OUTLINED ? 62 : 76);
+                            org.telegram.ui.Components.CustomUiDrawHelper.drawGlassCardSurface(
+                                    canvas,
+                                    customSearchRect,
+                                    rad,
+                                    surface,
+                                    opacity,
+                                    sStyle == org.telegram.messenger.forkgram.CustomUiConfig.SEARCH_BAR_OUTLINED,
+                                    false,
+                                    accent,
+                                    dark
+                            );
+                        }
+                    }
+                    super.dispatchDraw(canvas);
+                }
 
                 @Override
                 public void setVisibility(int visibility) {

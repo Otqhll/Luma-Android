@@ -64,6 +64,7 @@ class TelegramBuildAppPlugin : Plugin<Project> {
                 "generate${suffix}TelegramStrings"
             ) {
                 stringsXml.from(
+                    telegramModule.fileTree("src/mod/res/values") { include("mod_*.xml") },
                     telegramModule.fileTree("src/main/res/values") {
                         include("strings.xml")
                     },
@@ -73,6 +74,7 @@ class TelegramBuildAppPlugin : Plugin<Project> {
                 )
 
                 localizationFiles.from(
+                    telegramModule.fileTree("src/mod/res") { include("values-*/mod_*.xml") },
                     telegramModule.fileTree("src/main/res") {
                         include("values-*/strings.xml")
                     },

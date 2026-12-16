@@ -43,6 +43,7 @@ import org.telegram.messenger.SvgHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.MessageDrawable;
@@ -53,6 +54,7 @@ import org.telegram.ui.Cells.IMessageCell;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedEmojiSpan;
 import org.telegram.ui.Components.AnimatedFileDrawable;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.AvatarsDrawable;
 import org.telegram.ui.Components.ButtonBounce;
@@ -996,6 +998,10 @@ public class ReactionsLayoutInBubble {
 
             AndroidUtilities.rectTmp.set(x, y, x + width, y + height);
             float rad = height / 2f;
+            int reactStyle = (CustomUiConfig.isCustomMode() && !isTag) ? CustomUiConfig.getReactionPillStyle() : CustomUiConfig.REACTION_NATIVE;
+            if (reactStyle == CustomUiConfig.REACTION_SQUIRCLE) {
+                rad = Math.min(height / 2f, CustomUiConfig.scaleRadiusPx(8f));
+            }
 
             particles.bounds.set(AndroidUtilities.rectTmp);
             particles.bounds.inset(-dp(4), -dp(4));
@@ -1122,6 +1128,10 @@ public class ReactionsLayoutInBubble {
                 canvas.scale(bounceScale, bounceScale, x + w / 2f, y + height / 2f);
             }
             float rad = height / 2f;
+            int reactStyle = (CustomUiConfig.isCustomMode() && !isTag) ? CustomUiConfig.getReactionPillStyle() : CustomUiConfig.REACTION_NATIVE;
+            if (reactStyle == CustomUiConfig.REACTION_SQUIRCLE) {
+                rad = Math.min(height / 2f, CustomUiConfig.scaleRadiusPx(8f));
+            }
             if (getDrawServiceShaderBackground() > 0 && !drawBgOnlyIfChosen) {
                 Paint paint1 = Theme.getThemePaint(Theme.key_paint_chatActionBackground, resourcesProvider);
                 Paint paint2 = Theme.getThemePaint(Theme.key_paint_chatActionBackgroundDarken, resourcesProvider);
@@ -1149,6 +1159,18 @@ public class ReactionsLayoutInBubble {
             }
             final boolean particlesEnabled = particles != null && LiteMode.isEnabled(LiteMode.FLAG_ANIMATED_EMOJI_REACTIONS);
             drawRoundRect(canvas, AndroidUtilities.rectTmp, rad, paint);
+            if (reactStyle != CustomUiConfig.REACTION_NATIVE) {
+                int rimMode = reactStyle == CustomUiConfig.REACTION_OUTLINED ? 2 : 1;
+                CustomUiDrawHelper.drawSurfaceRimOverlay(
+                        canvas,
+                        AndroidUtilities.rectTmp,
+                        rad,
+                        rimMode,
+                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider),
+                        Theme.isCurrentThemeDark(),
+                        alpha * (choosen ? 0.95f : 0.72f)
+                );
+            }
             if (isTag && drawTagDot()) {
                 Paint paint;
                 if (cutTagCircle) {

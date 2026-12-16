@@ -43,6 +43,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Adapters.FiltersView;
@@ -914,6 +915,10 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
     }
 
     private int getThemedColor(int key) {
-        return Theme.getColor(key, resourcesProvider);
+        int c = Theme.getColor(key, resourcesProvider);
+        if (key == Theme.key_player_progress) {
+            return CustomUiConfig.getEffectiveAccent(c);
+        }
+        return c;
     }
 }

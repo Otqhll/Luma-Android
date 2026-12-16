@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModPrivacyHint">Mask details in Settings, the account gallery and the account switcher</string>
+    <string name="ModPrivacyLocked">Protected by your previous settings lock</string>
+    <string name="ModPrivacyName">Name and profile photo</string>
+    <string name="ModPrivacyPhone">Phone number</string>
+    <string name="ModPrivacyUsername">Username</string>
+    <string name="ModPrivacyHiddenName">Name hidden</string>
+    <string name="ModPrivacyAccountNumber">Account %1$d</string>
+</resources>

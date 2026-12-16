@@ -1,0 +1,49 @@
+package org.telegram.messenger.forkgram;
+
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.Set;
+
+import static org.junit.Assert.*;
+import static org.telegram.messenger.forkgram.ModPreferenceKeys.*;
+import static org.telegram.messenger.forkgram.ModResetGroup.*;
+
+public class ModResetGroupTest {
+    @Test
+    public void everyVisualPreferenceBelongsToOneGroup() throws IllegalAccessException {
+        Set<String> seen = new HashSet<>();
+        for (ModResetGroup group : values()) {
+            Set<String> keys = new HashSet<>();
+            remove(EnumSet.of(group), key -> {
+                assertTrue(key, seen.add(key));
+                keys.add(key);
+            });
+            assertTrue(group.hasSettings(keys::contains));
+            assertFalse(group.hasSettings(key -> false));
+        }
+        for (java.lang.reflect.Field field : ModPreferenceKeys.class.getDeclaredFields()) {
+            assertTrue(field.getName(), seen.contains(field.get(null)));
+        }
+    }
+
+    @Test
+    public void multiSelectionLeavesOtherSectionsIntact() {
+        Set<String> settings = new HashSet<>(Arrays.asList(PREF_SOURCE, PREF_BLUR, P_WP_GYRO_TILT,
+                P_AVATAR_SHAPE, P_FAB_SIZE, PREF_CHAT_BLUR));
+        remove(EnumSet.noneOf(ModResetGroup.class), settings::remove);
+        assertEquals(6, settings.size());
+        remove(EnumSet.of(WALLPAPER, ROWS), settings::remove);
+        assertEquals(new HashSet<>(Arrays.asList(P_WP_GYRO_TILT, P_FAB_SIZE, PREF_CHAT_BLUR)), settings);
+    }
+
+    @Test
+    public void fullResetPreservesAccountsPrivacySavedProfilesAndUnknownKeys() {
+        Set<String> protectedKeys = new HashSet<>(Arrays.asList("selectedAccount", "user", "hideSensitiveData",
+                "hideSensitivePhone", "fg_accountsOrder", "fg_forkSettingsLockHash", "fork_ui_user_slot_0",
+                "fork_ui_slot_name_0", "fork_ui_future_setting"));
+        remove(EnumSet.allOf(ModResetGroup.class), key -> assertFalse(key, protectedKeys.contains(key)));
+    }
+}

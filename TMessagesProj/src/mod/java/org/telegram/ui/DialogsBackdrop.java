@@ -1,0 +1,315 @@
+package org.telegram.ui;
+
+import static org.telegram.messenger.AndroidUtilities.dp;
+
+import android.app.Activity;
+import android.app.WallpaperManager;
+import android.graphics.Canvas;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.View;
+import android.view.ViewGroup;
+
+import androidx.core.graphics.ColorUtils;
+
+import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.messenger.forkgram.MainScreenBackground;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.LiveProceduralBackdropView;
+import org.telegram.ui.Components.LiveVideoBackdropView;
+import org.telegram.ui.Components.LiveWallpaperRenderer;
+import org.telegram.ui.Components.WallpaperParallaxEffect;
+
+/** Owns the dialogs wallpaper and input. Only the host knows when Telegram obscures its content. */
+final class DialogsBackdrop {
+    interface ChildDrawer {
+        boolean draw(Canvas canvas, View child, long drawingTime);
+    }
+
+    private final BaseFragment fragment;
+    private final ViewGroup host;
+    private final ChildDrawer children;
+    private final Runnable backdropReady;
+    private final LiveWallpaperRenderer renderer = new LiveWallpaperRenderer();
+    private final LiveVideoBackdropView videoView;
+    private final LiveProceduralBackdropView sceneView;
+    private WallpaperParallaxEffect gyro;
+    private boolean systemWallpaperStepsSent;
+    private boolean playing, top, systemVisible;
+    private int source;
+
+    DialogsBackdrop(BaseFragment fragment, ViewGroup host, ChildDrawer children) {
+        this.fragment = fragment;
+        this.host = host;
+        this.children = children;
+        backdropReady = host::invalidate;
+        videoView = new LiveVideoBackdropView(host.getContext());
+        sceneView = new LiveProceduralBackdropView(host.getContext(), renderer);
+        for (View child : new View[]{videoView, sceneView}) {
+            child.setVisibility(View.GONE);
+            host.addView(child, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        }
+    }
+
+    boolean owns(View child) {
+        return child == sceneView || child == videoView;
+    }
+
+    void configure(int source, boolean top) {
+        if (this.source != source) cancelSwipe();
+        this.source = source;
+        this.top = top;
+        if (MainScreenBackground.isLiveVideo(source) && MainScreenBackground.hasLiveVideoFile()) {
+            videoView.setVisibility(View.VISIBLE);
+            videoView.setVideoConfig(MainScreenBackground.getLiveVideoFile(), MainScreenBackground.isZoom(),
+                    MainScreenBackground.getBlurStep());
+        } else if (videoView.getVisibility() == View.VISIBLE) {
+            videoView.setPlaybackActive(false);
+            videoView.releasePlayer();
+            videoView.setVisibility(View.GONE);
+        }
+        if (MainScreenBackground.isProceduralLive(source)) {
+            sceneView.setVisibility(View.VISIBLE);
+            sceneView.setConfig(source, MainScreenBackground.getBlurStep(), MainScreenBackground.isZoom(), false);
+        } else {
+            sceneView.setVisibility(View.GONE);
+        }
+    }
+
+    void setPlaying(boolean active) {
+        if (active && !playing) renderer.resetClock();
+        playing = active;
+        if (!playing) cancelSwipe();
+        videoView.setPlaybackActive(active && videoView.getVisibility() == View.VISIBLE);
+        sceneView.setAnimating(active && sceneView.getVisibility() == View.VISIBLE);
+        boolean system = active && top && MainScreenBackground.isSystemLiveWallpaper(source);
+        if (system || systemVisible) {
+            MainScreenBackground.syncSystemWallpaperWindow(fragment.getParentActivity(), system, MainScreenBackground.getBlurStep());
+            systemVisible = system;
+        }
+        boolean enabled = active && top && source != MainScreenBackground.SOURCE_NONE && CustomUiConfig.isWallpaperGyroEnabled();
+        if (enabled && gyro == null) {
+            gyro = new WallpaperParallaxEffect(host.getContext());
+            gyro.setCallback((x, y, angle) -> {
+                if (!playing || !top) return;
+                float scale = Math.max(1, dp(16));
+                renderer.setGyroTilt(x / scale, y / scale);
+                invalidateBackdrop();
+            });
+        }
+        if (gyro != null) {
+            gyro.setEnabled(enabled);
+            if (!enabled) renderer.setGyroTilt(0f, 0f);
+        }
+    }
+
+    void release() {
+        setPlaying(false);
+        videoView.releasePlayer();
+        renderer.releaseScene();
+    }
+
+    private void invalidateBackdrop() {
+        if (sceneView.getVisibility() == View.VISIBLE) sceneView.invalidate();
+        else host.invalidate();
+    }
+
+    void scroll(int dy) {
+        renderer.addScrollParallaxY(dy / (float) dp(920));
+        invalidateBackdrop();
+    }
+
+    void moveFolders(float position, float delta) {
+        renderer.setTargetParallaxX(position);
+        renderer.addSwipeImpulse(delta * 1.35f, 0f);
+        invalidateBackdrop();
+    }
+
+    void moveTabs(float position, int count) {
+        float normalized = position / (count - 1) * 2f - 1f;
+        renderer.setTargetParallaxX(normalized);
+        renderer.addSwipeImpulse((normalized - renderer.getParallaxX()) * 1.1f, 0f);
+        // Keep following a pager gesture after it deactivates the chats tab.
+        invalidateBackdrop();
+    }
+
+    void draw(Canvas canvas, int source, boolean glassCapture) {
+        final boolean system = MainScreenBackground.isSystemLiveWallpaper(source);
+        if (MainScreenBackground.isProceduralLive(source)) {
+            if (sceneView.getVisibility() == View.VISIBLE) {
+                // Hardware glass captures reference the same child display list as the screen.
+                // The child alone advances physics and renders the blurred scene.
+                children.draw(canvas, sceneView, host.getDrawingTime());
+                MainScreenBackground.drawGlassMaterialOverlay(canvas, host.getWidth(), host.getHeight(), MainScreenBackground.getStyle());
+            } else {
+                canvas.drawColor(fragment.getThemedColor(Theme.key_windowBackgroundWhite));
+            }
+        } else if (system && !playing) {
+            canvas.drawColor(fragment.getThemedColor(Theme.key_windowBackgroundWhite));
+        } else if (system && glassCapture) {
+            // The system wallpaper belongs to a different window.
+            MainScreenBackground.drawBackground(canvas, host.getWidth(), host.getHeight(), backdropReady);
+        } else {
+            final boolean moving = !glassCapture && renderer.stepPhysics();
+            final boolean video = MainScreenBackground.isLiveVideo(source) && videoView.getVisibility() == View.VISIBLE;
+            if (system) {
+                pushSystemWallpaperOffset();
+            } else if (video) {
+                if (!glassCapture) {
+                    videoView.setSwipeState(
+                            renderer.getParallaxX(), renderer.getParallaxY(),
+                            renderer.getVelocityX(), renderer.getVelocityY()
+                    );
+                }
+                children.draw(canvas, videoView, host.getDrawingTime());
+            } else {
+                MainScreenBackground.drawBackgroundWithParallax(
+                        canvas, host.getWidth(), host.getHeight(),
+                        renderer.getParallaxX(), renderer.getParallaxY(), backdropReady
+                );
+            }
+            renderer.drawInteractiveSwipeOverlay(canvas, host.getWidth(), host.getHeight());
+            if (system || video) {
+                MainScreenBackground.drawGlassMaterialOverlay(canvas, host.getWidth(), host.getHeight(), MainScreenBackground.getStyle());
+            }
+            if (moving && playing) {
+                host.postInvalidateOnAnimation();
+            }
+        }
+        Theme.ResourcesProvider resourceProvider = fragment.getResourceProvider();
+        final boolean darkTheme = resourceProvider != null ? resourceProvider.isDark() : Theme.isCurrentThemeDark();
+        final int surfaceAlpha = MainScreenBackground.getAdaptiveScrimAlpha(
+                host.getContext(), darkTheme, MainScreenBackground.getTransparencyStep(), MainScreenBackground.getBlurStep(), system
+        );
+        if (surfaceAlpha > 0) {
+            canvas.drawColor(ColorUtils.setAlphaComponent(fragment.getThemedColor(Theme.key_windowBackgroundWhite), surfaceAlpha));
+        }
+    }
+
+    private float liveTouchDownX;
+    private float liveTouchDownY;
+    private float liveTouchLastX;
+    private float liveTouchLastY;
+    private boolean liveTouchTracking;
+    private boolean liveTouchMovedFar;
+    private VelocityTracker liveSwipeVelocityTracker;
+
+    void cancelSwipe() {
+        if (liveTouchTracking) {
+            liveTouchTracking = false;
+            renderer.onTouchRelease(0f, 0f);
+        }
+        if (liveSwipeVelocityTracker != null) {
+            liveSwipeVelocityTracker.recycle();
+            liveSwipeVelocityTracker = null;
+        }
+    }
+
+    void track(MotionEvent ev, boolean enabled) {
+        if (ev == null || ev.getActionMasked() == MotionEvent.ACTION_CANCEL || ev.getPointerCount() > 1 || !enabled) {
+            if (liveTouchTracking) {
+                cancelSwipe();
+                invalidateBackdrop();
+            }
+        } else {
+            int action = ev.getActionMasked();
+            float w = Math.max(dp(240), host.getWidth());
+            float h = Math.max(dp(360), host.getHeight());
+            if (action == MotionEvent.ACTION_DOWN) {
+                liveTouchDownX = ev.getX();
+                liveTouchDownY = ev.getY();
+                liveTouchLastX = liveTouchDownX;
+                liveTouchLastY = liveTouchDownY;
+                liveTouchTracking = true;
+                liveTouchMovedFar = false;
+                if (liveSwipeVelocityTracker == null) {
+                    liveSwipeVelocityTracker = VelocityTracker.obtain();
+                } else {
+                    liveSwipeVelocityTracker.clear();
+                }
+                liveSwipeVelocityTracker.addMovement(ev);
+            } else if (action == MotionEvent.ACTION_MOVE && liveTouchTracking) {
+                if (liveSwipeVelocityTracker != null) {
+                    liveSwipeVelocityTracker.addMovement(ev);
+                }
+                float dx = ev.getX() - liveTouchLastX;
+                float dy = ev.getY() - liveTouchLastY;
+                if (Math.hypot(ev.getX() - liveTouchDownX, ev.getY() - liveTouchDownY) > dp(12)) {
+                    liveTouchMovedFar = true;
+                }
+                if (Math.abs(dx) > dp(1.5f) || Math.abs(dy) > dp(1.5f)) {
+                    liveTouchLastX = ev.getX();
+                    liveTouchLastY = ev.getY();
+                    renderer.onTouchSwipe(
+                            ev.getX() / w, ev.getY() / h,
+                            -dx / (w * 0.56f), -dy / (h * 0.72f)
+                    );
+                    invalidateBackdrop();
+                }
+            } else if (action == MotionEvent.ACTION_UP) {
+                if (liveTouchTracking) {
+                    liveTouchTracking = false;
+                    float vxNorm = 0f;
+                    float vyNorm = 0f;
+                    if (liveSwipeVelocityTracker != null) {
+                        liveSwipeVelocityTracker.addMovement(ev);
+                        liveSwipeVelocityTracker.computeCurrentVelocity(1000);
+                        vxNorm = -liveSwipeVelocityTracker.getXVelocity() / (w * 1.15f);
+                        vyNorm = -liveSwipeVelocityTracker.getYVelocity() / (h * 1.35f);
+                        liveSwipeVelocityTracker.recycle();
+                        liveSwipeVelocityTracker = null;
+                    }
+                    if (!liveTouchMovedFar) {
+                        renderer.onTap(ev.getX() / w, ev.getY() / h);
+                        sendSystemWallpaperTapCommand(ev.getRawX(), ev.getRawY());
+                    }
+                    renderer.onTouchRelease(vxNorm, vyNorm);
+                    invalidateBackdrop();
+                }
+            }
+        }
+    }
+
+    private void pushSystemWallpaperOffset() {
+        if (!playing || host.getWindowToken() == null) {
+            return;
+        }
+        if (!CustomUiConfig.isWallpaperSystemForwardEnabled()) {
+            return;
+        }
+        try {
+            Activity act = fragment.getParentActivity();
+            if (act == null) {
+                return;
+            }
+            WallpaperManager wm = WallpaperManager.getInstance(act);
+            if (!systemWallpaperStepsSent) {
+                systemWallpaperStepsSent = true;
+                wm.setWallpaperOffsetSteps(0.25f, 0.25f);
+            }
+            float gain = Math.max(0.35f, Math.min(1.5f, CustomUiConfig.getWallpaperSwipeScale()));
+            float xOff = Math.max(0f, Math.min(1f, 0.5f + renderer.getParallaxX() * 0.45f * gain));
+            float yOff = Math.max(0f, Math.min(1f, 0.5f + renderer.getParallaxY() * 0.35f * gain));
+            wm.setWallpaperOffsets(host.getWindowToken(), xOff, yOff);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void sendSystemWallpaperTapCommand(float rawX, float rawY) {
+        if (!MainScreenBackground.isSystemLiveWallpaper() || !CustomUiConfig.isWallpaperSystemForwardEnabled()
+                || !playing || host.getWindowToken() == null) {
+            return;
+        }
+        try {
+            Activity act = fragment.getParentActivity();
+            if (act != null) {
+                WallpaperManager wm = WallpaperManager.getInstance(act);
+                wm.sendWallpaperCommand(host.getWindowToken(), WallpaperManager.COMMAND_TAP,
+                        Math.round(rawX), Math.round(rawY), 0, null);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+}

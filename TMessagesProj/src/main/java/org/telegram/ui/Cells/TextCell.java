@@ -35,6 +35,7 @@ import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.SimpleTextView;
@@ -42,6 +43,7 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedTextView;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.RLottieImageView;
@@ -1029,6 +1031,33 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         }
         valueTextView.setAlpha((1f - drawLoadingProgress) * (emojiDrawable == null ? 1f : 1f - emojiDrawable.isNotEmpty()) * (isEnabled() ? 1.0f : 0.5f));
         valueSpoilersTextView.setAlpha((1f - drawLoadingProgress) * (emojiDrawable == null ? 1f : 1f - emojiDrawable.isNotEmpty()) * (isEnabled() ? 1.0f : 0.5f));
+        if (CustomUiConfig.isCustomMode()
+                && imageView != null
+                && imageView.getVisibility() == VISIBLE
+                && imageView.getDrawable() != null
+                && imageView.getMeasuredWidth() > 0
+                && imageView.getMeasuredWidth() <= dp(36)
+                && imageView.getBackground() == null) {
+            int iconTile = CustomUiConfig.getSettingsIconStyle();
+            if (iconTile != CustomUiConfig.SETTINGS_ICON_NATIVE) {
+                int mapped = iconTile == CustomUiConfig.SETTINGS_ICON_CIRCLE
+                        ? CustomUiConfig.ICON_BTN_CIRCLE_GLASS
+                        : (iconTile == CustomUiConfig.SETTINGS_ICON_SOFT_TINT
+                                ? CustomUiConfig.ICON_BTN_SOFT_TINT
+                                : CustomUiConfig.ICON_BTN_SQUIRCLE_GLASS);
+                CustomUiDrawHelper.drawIconButtonBackdrop(
+                        canvas,
+                        imageView.getX() + imageView.getMeasuredWidth() * 0.5f,
+                        imageView.getY() + imageView.getMeasuredHeight() * 0.5f,
+                        dp(34),
+                        mapped,
+                        10f,
+                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider),
+                        Theme.isCurrentThemeDark(),
+                        isPressed()
+                );
+            }
+        }
         super.dispatchDraw(canvas);
         if (emojiDrawable != null) {
             updateEmojiBounds();

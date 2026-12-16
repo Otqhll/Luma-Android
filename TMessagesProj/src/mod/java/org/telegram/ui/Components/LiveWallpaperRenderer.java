@@ -1,0 +1,634 @@
+package org.telegram.ui.Components;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.os.SystemClock;
+
+import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.Utilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.messenger.forkgram.MainScreenBackground;
+
+/** Shared motion, interactive overlays and live background rendering for chats and previews. */
+public class LiveWallpaperRenderer {
+
+    private float targetParallaxX = 0f;
+    private float targetParallaxY = 0f;
+    private float parallaxX = 0f;
+    private float parallaxY = 0f;
+    private float gyroTargetX = 0f;
+    private float gyroTargetY = 0f;
+    private float gyroX = 0f;
+    private float gyroY = 0f;
+    private float velX = 0f;
+    private float velY = 0f;
+    private float impulseX = 0f;
+    private float impulseY = 0f;
+    private float swirlPhaseX = 0f;
+    private float swipeEnergy = 0f;
+
+    // Interactive finger spotlight (tracks active touch smoothly)
+    private float touchNormX = 0.5f;
+    private float touchNormY = 0.5f;
+    private float touchGlowAlpha = 0f;
+    private boolean fingerDown = false;
+
+    // Shooting star state
+    private float meteorProgress = 0f;
+    private float meteorStartX = 0.2f;
+    private float meteorStartY = 0.18f;
+    private float meteorDirX = 1f;
+    private float meteorDirY = 0.35f;
+
+    // Pooled expanding touch ripples (zero allocation)
+    private static final int MAX_RIPPLES = 6;
+    private final float[] rippleX = new float[MAX_RIPPLES];
+    private final float[] rippleY = new float[MAX_RIPPLES];
+    private final float[] rippleProgress = new float[MAX_RIPPLES]; // 0 = inactive, >0..1 active
+    private final float[] rippleStrength = new float[MAX_RIPPLES];
+    private int nextRippleSlot = 0;
+
+    // Pooled drifting swipe stardust particles (zero allocation)
+    private static final int MAX_SPARKS = 28;
+    private final float[] sparkX = new float[MAX_SPARKS];
+    private final float[] sparkY = new float[MAX_SPARKS];
+    private final float[] sparkVx = new float[MAX_SPARKS];
+    private final float[] sparkVy = new float[MAX_SPARKS];
+    private final float[] sparkLife = new float[MAX_SPARKS];
+    private final float[] sparkSize = new float[MAX_SPARKS];
+    private int nextSparkSlot = 0;
+    private int sparkRandSeed = 0x51A7E29;
+
+    private long lastFrameMs = 0L;
+    private float timeSec = 0f;
+
+    @Nullable
+    private Bitmap apkArtworkBitmap;
+    private long artworkVersion = -1;
+    private boolean draftArtwork;
+    private int artworkRequest;
+    private int currentSource = MainScreenBackground.SOURCE_NONE;
+
+    private final Paint orbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint ripplePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint sparkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF ringRect = new RectF();
+
+    public LiveWallpaperRenderer() {
+        ripplePaint.setStyle(Paint.Style.STROKE);
+    }
+
+    void prepareArtwork(boolean draft, long version, Runnable onReady) {
+        if (artworkVersion == version && draftArtwork == draft) return;
+        draftArtwork = draft;
+        artworkVersion = version;
+        final int request = ++artworkRequest;
+        Utilities.globalQueue.postRunnable(() -> {
+            Bitmap bitmap = MainScreenBackground.loadBaseBitmap(MainScreenBackground.SOURCE_LIVE_APK_ART, draft, 720, 1280);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (request != artworkRequest) return;
+                apkArtworkBitmap = bitmap;
+                releaseBlur();
+                onReady.run();
+            });
+        });
+    }
+
+    private float getSwipeGain() {
+        return CustomUiConfig.getWallpaperSwipeScale();
+    }
+
+    public void setTargetParallax(float nx, float ny) {
+        float gain = getSwipeGain();
+        if (gain <= 0.001f) {
+            return;
+        }
+        this.targetParallaxX = Math.max(-1.25f, Math.min(1.25f, nx * Math.min(1.35f, gain)));
+        this.targetParallaxY = Math.max(-1.25f, Math.min(1.25f, ny * Math.min(1.35f, gain)));
+    }
+
+    public void setTargetParallaxX(float nx) {
+        float gain = getSwipeGain();
+        if (gain <= 0.001f) {
+            return;
+        }
+        this.targetParallaxX = Math.max(-1.25f, Math.min(1.25f, nx * Math.min(1.35f, gain)));
+    }
+
+    /**
+     * Feeds smooth 3D accelerometer/gyroscope device tilt (normalized -1..1) blended harmoniously
+     * with touch swipe parallax.
+     */
+    public void setGyroTilt(float nx, float ny) {
+        if (!CustomUiConfig.isWallpaperGyroEnabled()) {
+            gyroTargetX = 0f;
+            gyroTargetY = 0f;
+            return;
+        }
+        float gain = Math.min(1.3f, Math.max(0.35f, getSwipeGain()));
+        gyroTargetX = Math.max(-0.55f, Math.min(0.55f, nx * 0.42f * gain));
+        gyroTargetY = Math.max(-0.45f, Math.min(0.45f, ny * 0.34f * gain));
+    }
+
+    public void addScrollParallaxY(float deltaNorm) {
+        float gain = getSwipeGain();
+        if (gain <= 0.001f) {
+            return;
+        }
+        float scaled = deltaNorm * gain;
+        this.targetParallaxY = Math.max(-1.25f, Math.min(1.25f, targetParallaxY + scaled));
+        addSwipeImpulse(0f, scaled * 2.8f);
+    }
+
+    public void addSwipeParallax(float dxNorm, float dyNorm) {
+        float gain = getSwipeGain();
+        if (gain <= 0.001f) {
+            return;
+        }
+        float sdx = dxNorm * gain;
+        float sdy = dyNorm * gain;
+        this.targetParallaxX = Math.max(-1.25f, Math.min(1.25f, targetParallaxX + sdx));
+        this.targetParallaxY = Math.max(-1.25f, Math.min(1.25f, targetParallaxY + sdy));
+        addSwipeImpulse(sdx * 3.1f, sdy * 2.7f);
+    }
+
+    /**
+     * Feeds live finger position and swipe delta for interactive spotlight, trail sparks,
+     * and tactile wave deformation across all live wallpapers.
+     */
+    public void onTouchSwipe(float normX, float normY, float dxNorm, float dyNorm) {
+        float gain = getSwipeGain();
+        if (gain <= 0.001f) {
+            return;
+        }
+        fingerDown = true;
+        touchNormX = Math.max(0f, Math.min(1f, normX));
+        touchNormY = Math.max(0f, Math.min(1f, normY));
+        addSwipeParallax(dxNorm, dyNorm);
+
+        float speed = (float) Math.hypot(dxNorm, dyNorm) * gain;
+        swipeEnergy = Math.min(1f, swipeEnergy + speed * 3.2f);
+        if (CustomUiConfig.isWallpaperTouchRipplesEnabled() && speed > 0.008f) {
+            int fxStyle = CustomUiConfig.getWallpaperTouchEffectStyle();
+            int sparkCount = fxStyle == CustomUiConfig.WP_TOUCH_STARDUST_BURST ? 3 : 1;
+            for (int k = 0; k < sparkCount; k++) {
+                spawnTrailSpark(touchNormX, touchNormY, -dxNorm * 1.8f, -dyNorm * 1.8f, Math.min(1.5f, 0.55f + speed * 8f));
+            }
+            if (speed > 0.055f) {
+                spawnTouchRipple(touchNormX, touchNormY, Math.min(1f, 0.35f + speed * 3.5f));
+            }
+        }
+    }
+
+    /**
+     * Feeds kinetic fling velocity on finger release so the live scene glides with natural momentum.
+     */
+    public void onTouchRelease(float velXNormPerSec, float velYNormPerSec) {
+        fingerDown = false;
+        float gain = getSwipeGain();
+        if (gain > 0.001f) {
+            float vx = Math.max(-4.5f, Math.min(4.5f, velXNormPerSec * gain));
+            float vy = Math.max(-4.5f, Math.min(4.5f, velYNormPerSec * gain));
+            velX += vx * 0.52f;
+            velY += vy * 0.45f;
+            addSwipeImpulse(vx * 0.35f, vy * 0.30f);
+            float speed = (float) Math.hypot(vx, vy);
+            if (speed > 0.65f) {
+                swipeEnergy = Math.min(1f, swipeEnergy + 0.45f);
+                if (CustomUiConfig.isWallpaperTouchRipplesEnabled()) {
+                    spawnTouchRipple(touchNormX, touchNormY, Math.min(1f, speed * 0.35f));
+                    for (int i = 0; i < 4; i++) {
+                        spawnTrailSpark(touchNormX, touchNormY, vx * 0.14f, vy * 0.14f, 1.15f);
+                    }
+                }
+            }
+        }
+        relaxParallaxOnRelease();
+    }
+
+    /**
+     * Spawns a gentle luminous ripple at tap coordinates.
+     */
+    public void onTap(float normX, float normY) {
+        if (!CustomUiConfig.isWallpaperTouchRipplesEnabled()) {
+            return;
+        }
+        touchNormX = Math.max(0f, Math.min(1f, normX));
+        touchNormY = Math.max(0f, Math.min(1f, normY));
+        spawnTouchRipple(touchNormX, touchNormY, 0.85f);
+        if (CustomUiConfig.getWallpaperTouchEffectStyle() == CustomUiConfig.WP_TOUCH_STARDUST_BURST) {
+            for (int i = 0; i < 6; i++) {
+                float a = i * 1.0472f;
+                spawnTrailSpark(touchNormX, touchNormY, (float) Math.cos(a) * 0.25f, (float) Math.sin(a) * 0.25f, 1.3f);
+            }
+        }
+        swipeEnergy = Math.min(1f, swipeEnergy + 0.25f);
+    }
+
+    public void relaxParallaxOnRelease() {
+        this.targetParallaxX *= 0.38f;
+        this.targetParallaxY *= 0.38f;
+    }
+
+    public void addSwipeImpulse(float dx, float dy) {
+        float gain = getSwipeGain();
+        if (gain <= 0.001f) {
+            return;
+        }
+        impulseX = Math.max(-3.6f, Math.min(3.6f, impulseX + dx));
+        impulseY = Math.max(-3.6f, Math.min(3.6f, impulseY + dy));
+        float mag = (float) Math.hypot(dx, dy);
+        swipeEnergy = Math.min(1f, swipeEnergy + mag * 0.35f);
+        if (mag > 0.22f && meteorProgress <= 0.02f) {
+            meteorProgress = 1f;
+            meteorDirX = dx >= 0 ? 1f : -1f;
+            meteorDirY = Math.max(-0.5f, Math.min(0.65f, 0.26f + dy * 0.25f));
+            meteorStartX = dx >= 0 ? 0.10f : 0.90f;
+            meteorStartY = 0.10f + ((Math.abs(timeSec * 0.43f)) % 0.42f);
+        }
+    }
+
+    private void spawnTouchRipple(float nx, float ny, float strength) {
+        int slot = nextRippleSlot;
+        nextRippleSlot = (nextRippleSlot + 1) % MAX_RIPPLES;
+        rippleX[slot] = nx;
+        rippleY[slot] = ny;
+        rippleProgress[slot] = 0.001f;
+        rippleStrength[slot] = Math.max(0.25f, Math.min(1.2f, strength));
+    }
+
+    private void spawnTrailSpark(float nx, float ny, float vx, float vy, float sizeScale) {
+        int slot = nextSparkSlot;
+        nextSparkSlot = (nextSparkSlot + 1) % MAX_SPARKS;
+        sparkRandSeed = sparkRandSeed * 1103515245 + 12345;
+        float jitterX = (((sparkRandSeed >>> 16) & 0x7FFF) / 32767f - 0.5f) * 0.045f;
+        sparkRandSeed = sparkRandSeed * 1103515245 + 12345;
+        float jitterY = (((sparkRandSeed >>> 16) & 0x7FFF) / 32767f - 0.5f) * 0.045f;
+        sparkX[slot] = nx + jitterX;
+        sparkY[slot] = ny + jitterY;
+        sparkVx[slot] = vx * 0.45f + jitterX * 2.2f;
+        sparkVy[slot] = vy * 0.45f + jitterY * 2.2f - 0.035f;
+        sparkLife[slot] = 1.0f;
+        sparkSize[slot] = Math.max(0.6f, Math.min(2.2f, sizeScale));
+    }
+
+    public float getParallaxX() {
+        float v = Math.max(-1f, Math.min(1f, parallaxX + gyroX));
+        return CustomUiConfig.isWallpaperParallaxInvert() ? -v : v;
+    }
+
+    public float getParallaxY() {
+        float v = Math.max(-1f, Math.min(1f, parallaxY + gyroY));
+        return CustomUiConfig.isWallpaperParallaxInvert() ? -v : v;
+    }
+
+    public float getVelocityX() {
+        return velX + impulseX * 0.45f;
+    }
+
+    public float getVelocityY() {
+        return velY + impulseY * 0.45f;
+    }
+
+    public boolean hasActiveEffects() {
+        if (touchGlowAlpha > 0.01f || swipeEnergy > 0.01f || meteorProgress > 0f) {
+            return true;
+        }
+        for (int i = 0; i < MAX_RIPPLES; i++) {
+            if (rippleProgress[i] > 0f) return true;
+        }
+        for (int i = 0; i < MAX_SPARKS; i++) {
+            if (sparkLife[i] > 0f) return true;
+        }
+        return false;
+    }
+
+    public boolean stepPhysics() {
+        long now = SystemClock.uptimeMillis();
+        float dt = lastFrameMs == 0L ? 0.016f : Math.max(0.004f, Math.min(0.05f, (now - lastFrameMs) / 1000f));
+        lastFrameMs = now;
+
+        timeSec += dt * CustomUiConfig.getWallpaperAnimSpeedScale();
+
+        if (CustomUiConfig.isWallpaperSpringInertiaEnabled()) {
+            // Smooth critically-underdamped spring-damper physics for organic elastic feel
+            final float stiffness = 54f;
+            final float damping = 10.5f;
+            float ax = (targetParallaxX - parallaxX) * stiffness - velX * damping;
+            float ay = (targetParallaxY - parallaxY) * stiffness - velY * damping;
+            velX += ax * dt;
+            velY += ay * dt;
+            parallaxX += velX * dt;
+            parallaxY += velY * dt;
+            parallaxX = Math.max(-1.35f, Math.min(1.35f, parallaxX));
+            parallaxY = Math.max(-1.35f, Math.min(1.35f, parallaxY));
+        } else {
+            float follow = 1f - (float) Math.exp(-dt * 9.0f);
+            parallaxX += (targetParallaxX - parallaxX) * follow;
+            parallaxY += (targetParallaxY - parallaxY) * follow;
+            velX *= 0.8f;
+            velY *= 0.8f;
+        }
+
+        float gyroFollow = 1f - (float) Math.exp(-dt * 5.5f);
+        gyroX += (gyroTargetX - gyroX) * gyroFollow;
+        gyroY += (gyroTargetY - gyroY) * gyroFollow;
+
+        swirlPhaseX += (impulseX * 2.5f + velX * 0.7f) * dt;
+        float decay = (float) Math.exp(-dt * 3.8f);
+        impulseX *= decay;
+        impulseY *= decay;
+        swipeEnergy *= (float) Math.exp(-dt * 2.6f);
+        if (swipeEnergy < 0.004f) {
+            swipeEnergy = 0f;
+        }
+
+        // Touch spotlight smoothing
+        float glowTarget = (fingerDown && CustomUiConfig.isWallpaperTouchRipplesEnabled()) ? 1f : 0f;
+        touchGlowAlpha += (glowTarget - touchGlowAlpha) * (1f - (float) Math.exp(-dt * (fingerDown ? 12f : 5.5f)));
+        if (touchGlowAlpha < 0.004f) {
+            touchGlowAlpha = 0f;
+        }
+
+        // Update pooled touch ripples
+        boolean activeEffects = touchGlowAlpha > 0.004f || swipeEnergy > 0.004f;
+        for (int i = 0; i < MAX_RIPPLES; i++) {
+            if (rippleProgress[i] > 0f) {
+                rippleProgress[i] += dt * 1.45f;
+                if (rippleProgress[i] >= 1f) {
+                    rippleProgress[i] = 0f;
+                } else {
+                    activeEffects = true;
+                }
+            }
+        }
+
+        // Update pooled swipe sparks
+        for (int i = 0; i < MAX_SPARKS; i++) {
+            if (sparkLife[i] > 0f) {
+                sparkX[i] += sparkVx[i] * dt;
+                sparkY[i] += sparkVy[i] * dt;
+                sparkVx[i] *= (float) Math.exp(-dt * 2.4f);
+                sparkVy[i] *= (float) Math.exp(-dt * 2.4f);
+                sparkLife[i] -= dt * 1.35f;
+                if (sparkLife[i] <= 0f) {
+                    sparkLife[i] = 0f;
+                } else {
+                    activeEffects = true;
+                }
+            }
+        }
+
+        if (meteorProgress > 0f) {
+            meteorProgress = Math.max(0f, meteorProgress - dt * 1.45f);
+            activeEffects = true;
+        }
+
+        return activeEffects
+                || Math.abs(targetParallaxX - parallaxX) > 0.002f
+                || Math.abs(targetParallaxY - parallaxY) > 0.002f
+                || Math.abs(velX) > 0.004f
+                || Math.abs(velY) > 0.004f
+                || Math.abs(impulseX) > 0.005f
+                || Math.abs(impulseY) > 0.005f;
+    }
+
+    public void resetClock() {
+        lastFrameMs = 0L;
+    }
+
+    private final LiveWallpaperScene scene = new LiveWallpaperScene();
+    private LiveWallpaperBlur blur;
+
+    void snapshot(LiveWallpaperScene target, int source, boolean zoom) {
+        target.source = source;
+        target.zoom = zoom;
+        target.timeSec = timeSec;
+        target.parallaxX = getParallaxX();
+        target.parallaxY = getParallaxY();
+        target.swipeEnergy = swipeEnergy;
+        target.streakX = (velX * .5f + impulseX * .35f) * .018f;
+        target.streakY = (velY * .5f + impulseY * .35f) * .015f;
+        target.meteorProgress = meteorProgress;
+        target.meteorStartX = meteorStartX;
+        target.meteorStartY = meteorStartY;
+        target.meteorDirX = meteorDirX;
+        target.meteorDirY = meteorDirY;
+        target.tintPct = CustomUiConfig.getWallpaperThemeTintPct();
+        target.tintColor = target.tintPct > 0 ? CustomUiConfig.getEffectiveAccent(0xff38bdf8) : 0;
+        target.apkArtworkBitmap = apkArtworkBitmap;
+    }
+
+    public void releaseScene() {
+        if (currentSource == MainScreenBackground.SOURCE_NONE && artworkVersion == -1) return;
+        currentSource = MainScreenBackground.SOURCE_NONE;
+        artworkRequest++;
+        artworkVersion = -1;
+        apkArtworkBitmap = null;
+        scene.release();
+        releaseBlur();
+    }
+
+    private void releaseBlur() {
+        if (blur != null) {
+            blur.release();
+            blur = null;
+        }
+    }
+
+    /** Keep glass and touch feedback at the original resolution, outside the blur layer. */
+    public void drawProceduralBaseOnly(Canvas canvas, int width, int height, int source, int blurStep,
+                                       boolean zoom, float chatRadius, Runnable onReady) {
+        if (width <= 0 || height <= 0) return;
+        if (currentSource != source) {
+            if (currentSource == MainScreenBackground.SOURCE_LIVE_APK_ART) releaseScene();
+            if (source == MainScreenBackground.SOURCE_LIVE_APK_ART) {
+                scene.release();
+                releaseBlur();
+            }
+            currentSource = source;
+        }
+        boolean moving = stepPhysics();
+        if (blurStep <= 0) {
+            releaseBlur();
+            snapshot(scene, source, zoom);
+            scene.prepare(onReady);
+            scene.draw(canvas, width, height);
+            return;
+        }
+        if (blur == null) blur = new LiveWallpaperBlur();
+        blur.draw(canvas, width, height, source, MainScreenBackground.clampStep(blurStep), zoom,
+                chatRadius, this, scene, moving, onReady);
+    }
+
+    /**
+     * Draws interactive luminous touch ripples, swipe spotlight & drifting stardust wake.
+     * Can be layered cleanly over ANY wallpaper type (procedural, video, photo, or system live).
+     */
+    public void drawInteractiveSwipeOverlay(Canvas canvas, int w, int h) {
+        if (!CustomUiConfig.isWallpaperTouchRipplesEnabled() || w <= 0 || h <= 0) {
+            return;
+        }
+        int fxStyle = CustomUiConfig.getWallpaperTouchEffectStyle();
+        if (fxStyle == CustomUiConfig.WP_TOUCH_OFF) {
+            return;
+        }
+        float minDim = Math.min(w, h);
+        float density = Math.max(1f, w / 360f);
+        int accent = CustomUiConfig.getEffectiveAccent(0xFF7DD3FC);
+
+        if (fxStyle == CustomUiConfig.WP_TOUCH_MAGNETIC_AURA) {
+            // Magnetic plasma field tracking finger + kinetic orbiting magnetic arcs
+            if (touchGlowAlpha > 0.01f || swipeEnergy > 0.02f) {
+                float tx = touchNormX * w;
+                float ty = touchNormY * h;
+                float energy = Math.max(touchGlowAlpha, swipeEnergy * 0.85f);
+                float r = minDim * (0.36f + swipeEnergy * 0.16f);
+                orbPaint.setShader(new RadialGradient(tx, ty, r,
+                        new int[]{ColorUtils.setAlphaComponent(accent, Math.round(74 * energy)),
+                                ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round(28 * energy)),
+                                0x00000000},
+                        new float[]{0f, 0.42f, 1f}, Shader.TileMode.CLAMP));
+                canvas.drawCircle(tx, ty, r, orbPaint);
+
+                float ringR = minDim * (0.12f + 0.08f * energy);
+                ringRect.set(tx - ringR, ty - ringR, tx + ringR, ty + ringR);
+                float rot = timeSec * 120f + swirlPhaseX * 90f;
+                ripplePaint.setStrokeWidth(2.0f * density);
+                ripplePaint.setColor(ColorUtils.setAlphaComponent(accent, Math.round(145 * energy)));
+                canvas.drawArc(ringRect, rot, 110f, false, ripplePaint);
+                canvas.drawArc(ringRect, rot + 180f, 110f, false, ripplePaint);
+
+                float innerR = ringR * 0.66f;
+                ringRect.set(tx - innerR, ty - innerR, tx + innerR, ty + innerR);
+                ripplePaint.setStrokeWidth(1.25f * density);
+                ripplePaint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round(110 * energy)));
+                canvas.drawArc(ringRect, -rot * 1.4f, 95f, false, ripplePaint);
+                canvas.drawArc(ringRect, -rot * 1.4f + 180f, 95f, false, ripplePaint);
+            }
+            // Subtle magnetic pulse on tap
+            for (int i = 0; i < MAX_RIPPLES; i++) {
+                float p = rippleProgress[i];
+                if (p <= 0f) continue;
+                float ease = 1f - (1f - p) * (1f - p);
+                float curR = minDim * (0.24f * ease);
+                int alpha = Math.max(0, Math.min(150, Math.round(95 * (1f - p) * (1f - p))));
+                if (alpha > 2 && curR > 2f) {
+                    ripplePaint.setStrokeWidth(1.8f * density);
+                    ripplePaint.setColor(ColorUtils.setAlphaComponent(accent, alpha));
+                    canvas.drawCircle(rippleX[i] * w, rippleY[i] * h, curR, ripplePaint);
+                }
+            }
+            return;
+        }
+
+        if (fxStyle == CustomUiConfig.WP_TOUCH_PRISM_RING) {
+            // Chromatic RGB-split triple refraction shockwaves + iridescent spotlight
+            if (touchGlowAlpha > 0.01f) {
+                float tx = touchNormX * w;
+                float ty = touchNormY * h;
+                float r = minDim * (0.34f + swipeEnergy * 0.14f);
+                orbPaint.setShader(new RadialGradient(tx, ty, r,
+                        new int[]{ColorUtils.setAlphaComponent(0xFF38BDF8, Math.round(44 * touchGlowAlpha)),
+                                ColorUtils.setAlphaComponent(0xFFF472B6, Math.round(28 * touchGlowAlpha)),
+                                0x00000000},
+                        new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+                canvas.drawCircle(tx, ty, r, orbPaint);
+            }
+            float disp = (2.8f + swipeEnergy * 5.5f) * density;
+            for (int i = 0; i < MAX_RIPPLES; i++) {
+                float p = rippleProgress[i];
+                if (p <= 0f) continue;
+                float ease = 1f - (1f - p) * (1f - p);
+                float rx = rippleX[i] * w;
+                float ry = rippleY[i] * h;
+                float curR = minDim * (0.30f + 0.14f * rippleStrength[i]) * ease;
+                float fade = (1f - p) * (1f - p) * rippleStrength[i];
+                int alpha = Math.max(0, Math.min(190, Math.round(128 * fade)));
+                if (alpha > 2 && curR > 3f) {
+                    ripplePaint.setStrokeWidth((2.2f - 1.3f * p) * density);
+                    ripplePaint.setColor(ColorUtils.setAlphaComponent(0xFF38BDF8, alpha));
+                    canvas.drawCircle(rx - disp, ry - disp * 0.4f, curR, ripplePaint);
+                    ripplePaint.setColor(ColorUtils.setAlphaComponent(0xFFF472B6, alpha));
+                    canvas.drawCircle(rx + disp, ry + disp * 0.4f, curR, ripplePaint);
+                    ripplePaint.setStrokeWidth(1.3f * density);
+                    ripplePaint.setColor(ColorUtils.setAlphaComponent(0xFFFDE047, Math.round(alpha * 0.78f)));
+                    canvas.drawCircle(rx, ry, curR * 0.86f, ripplePaint);
+                }
+            }
+            return;
+        }
+
+        // Shared spotlight for Ripples & Sparks (1) and Stardust Burst (3)
+        if (touchGlowAlpha > 0.01f) {
+            float tx = touchNormX * w;
+            float ty = touchNormY * h;
+            float r = minDim * (0.34f + swipeEnergy * 0.14f);
+            int coreA = Math.round((fxStyle == CustomUiConfig.WP_TOUCH_STARDUST_BURST ? 54 : 46) * touchGlowAlpha);
+            int midA = Math.round(18 * touchGlowAlpha);
+            orbPaint.setShader(new RadialGradient(tx, ty, r,
+                    new int[]{ColorUtils.setAlphaComponent(accent, coreA),
+                            ColorUtils.setAlphaComponent(0xFFFFFFFF, midA),
+                            0x00000000},
+                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawCircle(tx, ty, r, orbPaint);
+        }
+
+        if (fxStyle == CustomUiConfig.WP_TOUCH_RIPPLES_SPARKS) {
+            // Expanding shockwave touch ripples
+            for (int i = 0; i < MAX_RIPPLES; i++) {
+                float p = rippleProgress[i];
+                if (p <= 0f) {
+                    continue;
+                }
+                float ease = 1f - (1f - p) * (1f - p);
+                float rx = rippleX[i] * w;
+                float ry = rippleY[i] * h;
+                float maxR = minDim * (0.28f + 0.14f * rippleStrength[i]);
+                float curR = maxR * ease;
+                float fade = (1f - p) * (1f - p) * rippleStrength[i];
+                int alpha = Math.max(0, Math.min(180, Math.round(115 * fade)));
+                if (alpha > 2 && curR > 2f) {
+                    ripplePaint.setStrokeWidth((2.4f - 1.5f * p) * density);
+                    ripplePaint.setColor(ColorUtils.setAlphaComponent(accent, alpha));
+                    canvas.drawCircle(rx, ry, curR, ripplePaint);
+
+                    if (curR > 10f) {
+                        ripplePaint.setStrokeWidth(1.1f * density);
+                        ripplePaint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round(alpha * 0.55f)));
+                        canvas.drawCircle(rx, ry, curR * 0.78f, ripplePaint);
+                    }
+                }
+            }
+        }
+
+        // Drifting swipe wake stardust sparks (enhanced 4-point cross glints in Stardust Burst mode)
+        boolean crossGlints = fxStyle == CustomUiConfig.WP_TOUCH_STARDUST_BURST;
+        for (int i = 0; i < MAX_SPARKS; i++) {
+            float life = sparkLife[i];
+            if (life <= 0f) {
+                continue;
+            }
+            float sx = sparkX[i] * w;
+            float sy = sparkY[i] * h;
+            int a = Math.max(0, Math.min(235, Math.round((crossGlints ? 215 : 185) * life * life)));
+            float sr = (1.6f + 1.4f * life) * sparkSize[i] * density;
+            int col = ColorUtils.setAlphaComponent(i % 2 == 0 ? 0xFFFFFFFF : accent, a);
+            sparkPaint.setColor(col);
+            canvas.drawCircle(sx, sy, sr, sparkPaint);
+            if (crossGlints && sr > 1.8f) {
+                float arm = sr * 2.9f;
+                sparkPaint.setStrokeWidth(Math.max(1f, sr * 0.45f));
+                canvas.drawLine(sx - arm, sy, sx + arm, sy, sparkPaint);
+                canvas.drawLine(sx, sy - arm, sx, sy + arm, sparkPaint);
+            }
+        }
+    }
+}

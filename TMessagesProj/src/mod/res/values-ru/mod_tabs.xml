@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="MainTabsHiddenHint">Панель скрыта. Нажмите на стрелку внизу или удерживайте заголовок, чтобы вернуть панель.</string>
+</resources>

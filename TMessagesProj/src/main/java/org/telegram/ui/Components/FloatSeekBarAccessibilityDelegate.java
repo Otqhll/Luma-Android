@@ -34,8 +34,11 @@ public abstract class FloatSeekBarAccessibilityDelegate extends SeekBarAccessibi
         if (super.performAccessibilityActionInternal(host, action, args)) {
             return true;
         }
-        if (action == AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SET_PROGRESS.getId()) {
-            setProgress(args.getFloat(AccessibilityNodeInfoCompat.ACTION_ARGUMENT_PROGRESS_VALUE));
+        if (action == AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SET_PROGRESS.getId()
+                && args != null && args.containsKey(AccessibilityNodeInfoCompat.ACTION_ARGUMENT_PROGRESS_VALUE)) {
+            float progress = args.getFloat(AccessibilityNodeInfoCompat.ACTION_ARGUMENT_PROGRESS_VALUE);
+            if (Float.isNaN(progress) || Float.isInfinite(progress)) return false;
+            setProgress(progress);
             return true;
         }
         return false;

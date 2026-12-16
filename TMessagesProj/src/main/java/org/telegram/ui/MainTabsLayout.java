@@ -23,11 +23,13 @@ import android.util.Log;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedLinearLayout;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
+import org.telegram.ui.Components.glass.DockDecoration;
 import org.telegram.ui.Components.glass.GlassTabView;
 
 import java.util.HashSet;
@@ -297,7 +299,9 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
     private void setSkipDrawSelector(boolean skipDrawSelector) {
         drawCustomSelector = skipDrawSelector;
         if (drawCustomSelector) {
-            selectorPaint.setColor(Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.09f));
+            int baseSel = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
+            int effSel = CustomUiConfig.isCustomMode() ? CustomUiConfig.getEffectiveAccent(baseSel) : baseSel;
+            selectorPaint.setColor(Theme.multAlpha(effSel, CustomUiConfig.isCustomMode() ? 0.16f : 0.09f));
         }
         for (int a = 0, N = getChildCount(); a < N; a++) {
             final View child = getChildAt(a);
@@ -312,14 +316,11 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
         invalidate();
     }
 
-
-
-
-
-
+    private final DockDecoration dockDecoration = new DockDecoration();
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
+        dockDecoration.draw(canvas, getWidth(), getHeight(), resourcesProvider);
         if (drawCustomSelector) {
             final float x = animatedLongSelectedViewCenterX + animatedLongSelectedViewOffsetX;
             final float sWidth = getInterpolatedWidthByX(x, this);

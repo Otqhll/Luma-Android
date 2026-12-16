@@ -1703,6 +1703,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int bot_settings = 31;
     private final static int call = 32;
     private final static int video_call = 33;
+    private final static int fork_chat_glass_style = 199;
 
     private final static int attach_photo = 0;
     private final static int attach_gallery = 1;
@@ -2784,6 +2785,7 @@ public class ChatActivity extends BaseFragment implements
                 isSubscriberSuggestions = !ChatObject.canManageMonoForum(currentAccount, currentChat);
             }
             dialog_id = -chatId;
+            org.telegram.messenger.forkgram.SmartChatSorter.recordDialogVisit(currentAccount, dialog_id);
             if (ChatObject.isChannel(currentChat)) {
                 if (ChatObject.isNotInChat(currentChat) && !ChatObject.isMonoForum(currentChat) && !isThreadChat() && !isInScheduleMode()) {
                     waitingForGetDifference = true;
@@ -3038,6 +3040,8 @@ public class ChatActivity extends BaseFragment implements
         if (chatMode == MODE_SEARCH) {
             observersGroup.add(NotificationCenter.hashtagSearchUpdated);
         }
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.chatGlassStyleChangedFork);
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.customUiStyleChangedFork);
 
         super.onFragmentCreate();
 
@@ -3413,6 +3417,8 @@ public class ChatActivity extends BaseFragment implements
         if (channelMembershipMenu != null) channelMembershipMenu.dismissImmediately();
         TranscribeButton.stopLocal(dialog_id); // [DICTATION] on-device transcriptions of this chat's voice messages
         getMessagesController().setSkipPeerDialogOnLoad(classGuid, false);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.chatGlassStyleChangedFork);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.customUiStyleChangedFork);
         super.onFragmentDestroy();
         if (messageMetricsView != null) {
             messageMetricsView.finish();
@@ -4095,6 +4101,20 @@ public class ChatActivity extends BaseFragment implements
                     }
                 } else if (id == change_colors) {
                     showChatThemeBottomSheet();
+                } else if (id == fork_chat_glass_style) {
+                    if (getParentActivity() != null) {
+                        showDialog(new org.telegram.ui.Components.ChatStyleBottomSheet(getParentActivity(), () -> {
+                            if (contentView != null) {
+                                contentView.updateChatGlassStyle();
+                            }
+                            if (chatListView != null) {
+                                for (int i = 0; i < chatListView.getChildCount(); i++) {
+                                    chatListView.getChildAt(i).invalidate();
+                                }
+                                chatListView.invalidate();
+                            }
+                        }));
+                    }
                 } else if (id == topic_close) {
                     if (forumTopic == null)
                         return;
@@ -4513,6 +4533,7 @@ public class ChatActivity extends BaseFragment implements
             if (themeDelegate.isThemeChangeAvailable(true)) {
                 headerItem.lazilyAddSubItem(change_colors, R.drawable.msg_background, LocaleController.getString(R.string.SetWallpapers));
             }
+            headerItem.lazilyAddSubItem(fork_chat_glass_style, R.drawable.msg_theme, LocaleController.getString(R.string.ChatStyleMenuItem));
             if (currentUser != null && currentUser.self && getDialogId() != UserObject.VERIFY) {
                 headerItem.lazilyAddSubItem(add_shortcut, R.drawable.msg_home, LocaleController.getString(R.string.AddShortcut));
             }
@@ -4630,6 +4651,8 @@ public class ChatActivity extends BaseFragment implements
         }
         removingFromParent = false;
         fragmentView = contentView = new ChatActivityFragmentView(context, parentLayout);
+        contentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
+        contentView.setChatGlassStyleEnabled(true);
 
         viewPositionWatcher = new ViewPositionWatcher(contentView);
 
@@ -7011,6 +7034,9 @@ public class ChatActivity extends BaseFragment implements
                 final ChatActivity chatToUpdate = parentChatActivity != null ? parentChatActivity : ChatActivity.this;
 
                 chatListView.invalidate();
+                if (dy != 0 && contentView != null) {
+                    contentView.addChatWallpaperParallax(dx, dy);
+                }
                 if (chatListThanosEffect != null) {
                     chatListThanosEffect.scroll(dx, dy);
                 }
@@ -18652,6 +18678,7 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent ev) {
+            onChatTouchEvent(ev);
             if (messageMetricsView != null) {
                 messageMetricsView.setIsUserActive();
             }
@@ -21813,6 +21840,34 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void didReceivedNotification(int id, int account, final Object... args) {
+        if (id == NotificationCenter.chatGlassStyleChangedFork || id == NotificationCenter.customUiStyleChangedFork) {
+            if (contentView != null) {
+                contentView.updateChatGlassStyle();
+                contentView.invalidate();
+            }
+            if (actionBar != null) {
+                actionBar.invalidate();
+            }
+            if (avatarContainer != null) {
+                avatarContainer.invalidate();
+                if (avatarContainer.getAvatarImageView() != null) {
+                    avatarContainer.getAvatarImageView().invalidate();
+                }
+            }
+            if (chatActivityEnterView != null) {
+                chatActivityEnterView.invalidate();
+            }
+            if (sideControlsButtonsLayout != null) {
+                sideControlsButtonsLayout.updateColors();
+            }
+            if (chatListView != null) {
+                for (int i = 0; i < chatListView.getChildCount(); i++) {
+                    chatListView.getChildAt(i).invalidate();
+                }
+                chatListView.invalidate();
+            }
+            return;
+        }
         if (id == NotificationCenter.messagesDidLoad) {
             didReceivedNotification_messagesDidLoad(id, account, args);
         } else {
@@ -31342,6 +31397,7 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onResume() {
         super.onResume();
+        org.telegram.messenger.forkgram.MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), false, 0);
         checkShowBlur(false);
         activityResumeTime = System.currentTimeMillis();
         if (wasPaused && currentUser != null && currentUser.bot && chatMode == MODE_DEFAULT) {
@@ -44631,6 +44687,12 @@ public class ChatActivity extends BaseFragment implements
             switchingFromTopics = true;
             if (actionBar != null) {
                 actionBar.invalidate();
+            }
+            if (avatarContainer != null) {
+                avatarContainer.invalidate();
+                if (avatarContainer.getAvatarImageView() != null) {
+                    avatarContainer.getAvatarImageView().invalidate();
+                }
             }
             if (contentView != null) {
                 contentView.invalidate();

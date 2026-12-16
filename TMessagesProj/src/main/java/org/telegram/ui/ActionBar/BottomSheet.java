@@ -63,6 +63,7 @@ import androidx.core.view.WindowInsetsCompat;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.BuildConfig;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
@@ -1382,6 +1383,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
+                drawCustomSheetHandle(canvas);
                 mainContainerDispatchDraw(canvas);
             }
 
@@ -1452,6 +1454,49 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
     protected void onInsetsChanged() {
 
+    }
+
+    private Paint customSheetHandlePaint;
+
+    private void drawCustomSheetHandle(Canvas canvas) {
+        if (!CustomUiConfig.isCustomMode() || !CustomUiConfig.isSheetDragHandle()) {
+            return;
+        }
+        if (containerView == null || containerView.getVisibility() != View.VISIBLE || !applyTopPadding) {
+            return;
+        }
+        float w = containerView.getMeasuredWidth() - backgroundPaddingLeft * 2;
+        float topY = containerView.getY() + backgroundPaddingTop;
+        if (w <= dp(120) || topY <= AndroidUtilities.statusBarHeight * 0.45f || containerView.getAlpha() <= 0.05f) {
+            return;
+        }
+        if (customSheetHandlePaint == null) {
+            customSheetHandlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        }
+        boolean dark = Theme.isCurrentThemeDark();
+        float cx = containerView.getLeft() + backgroundPaddingLeft + w * 0.5f;
+        float pillW = dp(38);
+        float pillH = dp(4);
+        float py = topY + dp(6);
+        int pillAlpha = Math.round((dark ? 78 : 48) * containerView.getAlpha());
+        customSheetHandlePaint.setStyle(Paint.Style.FILL);
+        customSheetHandlePaint.setColor(ColorUtils.setAlphaComponent(dark ? 0xFFFFFFFF : 0xFF000000, pillAlpha));
+        AndroidUtilities.rectTmp.set(cx - pillW * 0.5f, py, cx + pillW * 0.5f, py + pillH);
+        canvas.drawRoundRect(AndroidUtilities.rectTmp, pillH * 0.5f, pillH * 0.5f, customSheetHandlePaint);
+
+        // Delicate top glass specular edge along sheet crown
+        if (CustomUiConfig.isEffectiveGlassSheen()) {
+            int rimAlpha = Math.round((dark ? 34 : 56) * containerView.getAlpha());
+            customSheetHandlePaint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, rimAlpha));
+            float inset = dp(18);
+            canvas.drawRect(
+                    containerView.getLeft() + backgroundPaddingLeft + inset,
+                    topY,
+                    containerView.getRight() - backgroundPaddingLeft - inset,
+                    topY + Math.max(1f, dp(0.7f)),
+                    customSheetHandlePaint
+            );
+        }
     }
 
     protected void mainContainerDispatchDraw(Canvas canvas) {

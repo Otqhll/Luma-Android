@@ -59,6 +59,7 @@ import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.ContactsController;
@@ -2683,6 +2684,34 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         }
         super.dispatchDraw(canvas);
 
+        if (CustomUiConfig.isCustomMode()
+                && currentStyle != STYLE_ACTIVE_GROUP_CALL
+                && currentStyle != STYLE_CONNECTING_GROUP_CALL
+                && frameLayout.getMeasuredWidth() > dp(40)
+                && frameLayout.getMeasuredHeight() > dp(16)) {
+            int pStyle = CustomUiConfig.getPinnedBarStyle();
+            if (pStyle != CustomUiConfig.PINNED_BAR_NATIVE) {
+                float insetX = dp(3);
+                float insetY = dp(2);
+                AndroidUtilities.rectTmp.set(
+                        frameLayout.getLeft() + insetX,
+                        frameLayout.getTop() + insetY,
+                        frameLayout.getRight() - insetX,
+                        frameLayout.getBottom() - insetY
+                );
+                float rad = Math.min(AndroidUtilities.rectTmp.height() * 0.45f, CustomUiConfig.scaleRadiusPx(12f));
+                CustomUiDrawHelper.drawSurfaceRimOverlay(
+                        canvas,
+                        AndroidUtilities.rectTmp,
+                        rad,
+                        pStyle,
+                        getThemedColor(Theme.key_featuredStickers_addButton),
+                        Theme.isCurrentThemeDark(),
+                        0.92f
+                );
+            }
+        }
+
         if (currentStyle == STYLE_AUDIO_PLAYER) {
             MessageObject playingMessageObject = MediaController.getInstance().getPlayingMessageObject();
             if (playingMessageObject != null) {
@@ -2692,7 +2721,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 final float bottom = getMeasuredHeight();
                 final float top = bottom - dpf2(2);
 
-                progressPaint.setColor(getThemedColor(Theme.key_telegram_color));
+                progressPaint.setColor(CustomUiConfig.getEffectiveAccent(getThemedColor(Theme.key_telegram_color)));
                 canvas.drawRoundRect(left, top, p, bottom, dpf2(1), dpf2(1), progressPaint);
             }
         }

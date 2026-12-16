@@ -9,6 +9,7 @@ import android.graphics.BlendModeColorFilter;
 import android.graphics.Canvas;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.RectF;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.view.Gravity;
@@ -20,10 +21,12 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.CircularProgressDrawable;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
@@ -57,9 +60,41 @@ public class ChatActivityBlurredRoundButton extends FrameLayout implements Facto
         backgroundDrawable.setBounds(0, 0, w, h);
     }
 
+    private final RectF customBtnRect = new RectF();
+
+    @Override
+    public void setPressed(boolean pressed) {
+        super.setPressed(pressed);
+        CustomUiDrawHelper.applyPressBounce(this, pressed);
+    }
+
     @Override
     public void draw(@NonNull Canvas canvas) {
-        backgroundDrawable.draw(canvas);
+        if (CustomUiConfig.isCustomMode() && getWidth() > 0 && getHeight() > 0) {
+            int pad = dp(CLICK_ZONE_MARGIN);
+            customBtnRect.set(pad, pad, getWidth() - pad, getHeight() - pad);
+            float rad = CustomUiDrawHelper.resolveShapeCornerRadius(
+                    customBtnRect, CustomUiConfig.getFabShape(), CustomUiConfig.getFabCornerRadiusDp());
+            if (backgroundDrawable != null) {
+                backgroundDrawable.setRadius(Math.round(rad));
+                backgroundDrawable.draw(canvas);
+            }
+            boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+            int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
+            int hdrStyle = CustomUiConfig.getHeaderButtonStyle();
+            if (hdrStyle != CustomUiConfig.ICON_BTN_BARE) {
+                CustomUiDrawHelper.drawIconButtonBackdrop(
+                        canvas, customBtnRect.centerX(), customBtnRect.centerY(),
+                        Math.min(customBtnRect.width(), customBtnRect.height()),
+                        hdrStyle, CustomUiConfig.getFabCornerRadiusDp(),
+                        accent, dark, isPressed());
+            }
+        } else {
+            if (backgroundDrawable != null) {
+                backgroundDrawable.setRadius(dp(BUTTON_SIZE / 2f));
+                backgroundDrawable.draw(canvas);
+            }
+        }
         super.draw(canvas);
     }
 

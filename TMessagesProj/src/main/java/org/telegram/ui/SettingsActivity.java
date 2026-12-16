@@ -79,7 +79,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
-import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.messenger.SharedPrefsHelper;
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 import org.telegram.ui.Cells.TextCell;
@@ -142,7 +142,6 @@ import org.telegram.ui.bots.SetupEmojiStatusSheet;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Locale;
 import java.util.Set;
 
@@ -153,6 +152,7 @@ import java.util.HashSet;
 public class SettingsActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate, ImageUpdater.ImageUpdaterDelegate, MainTabsActivity.TabFragmentDelegate, FactorAnimator.Target {
 
     private static final int ANIMATOR_ID_SEARCH_PAGE_VISIBLE = 0;
+    private static final int MOD_SETTINGS = 101;
 
     private final BoolAnimator animatorSearchPageVisible = new BoolAnimator(ANIMATOR_ID_SEARCH_PAGE_VISIBLE,
             this, CubicBezierInterpolator.EASE_OUT_QUINT, 350);
@@ -199,6 +199,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private NotificationCenter.ObserversGroup observersGroup;
+    private final SharedPreferences.OnSharedPreferenceChangeListener privacyListener = (prefs, key) -> {
+        if (ModPrivacy.affectsPrivacy(key)) {
+            setInfo();
+            if (listView != null && listView.adapter != null) {
+                listView.adapter.update(false);
+            }
+        }
+    };
 
     @Override
     public boolean onFragmentCreate() {
@@ -207,6 +215,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             observersGroup = null;
         }
 
+        MessagesController.getGlobalMainSettings().registerOnSharedPreferenceChangeListener(privacyListener);
         observersGroup = getNotificationCenter()
             .createObserversGroup(this)
             .add(NotificationCenter.updateInterfaces)
@@ -258,6 +267,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
             }
         };
+        ThemeBind.backgroundColor(contentView, Theme.key_windowBackgroundGray, getResourceProvider());
 
         simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
         leftButtonIsBack = true; // the view may be rebuilt (theme, language): checkUi_menuItems swaps it to QR again
@@ -346,7 +356,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         contentView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         actionBarFadeView = new View(context);
-        actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
+        updateActionBarBackingColor();
         contentView.addView(actionBarFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
         contentView.addView(simpleActionBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.TOP));
 
@@ -493,6 +503,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public void onFragmentDestroy() {
+        MessagesController.getGlobalMainSettings().unregisterOnSharedPreferenceChangeListener(privacyListener);
         super.onFragmentDestroy();
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
@@ -522,31 +533,43 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     public void setInfo(TLRPC.User user) {
         if (avatarView == null) return;
-        if (avatarUploadingRequest != -1) return;
-
-        avatarDrawable.setInfo(user);
-        avatarView.setForUserOrChat(user, avatarDrawable);
-        titleView.setText(UserObject.getUserName(user));
-        final StringBuilder sb = new StringBuilder();
-        if (user != null) {
-            sb.append(PhoneFormat.getInstance().format("+" + user.phone));
+        if (avatarUploadingRequest == -1 || ModPrivacy.hideSensitiveName()) {
+            ModPrivacy.bindAvatar(avatarView, avatarDrawable, currentAccount, user);
         }
-        final String username = UserObject.getPublicUsername(user);
-        if (username != null) {
-            sb.append(" • @").append(username);
+        titleView.setText(ModPrivacy.getAccountName(currentAccount, user));
+        final StringBuilder sb = new StringBuilder();
+        if (user != null && !TextUtils.isEmpty(user.phone)) {
+            sb.append(ModPrivacy.getAccountPhone(user));
+        }
+        final String username = ModPrivacy.hideSensitiveUsername() ? null : UserObject.getPublicUsername(user);
+        if (!TextUtils.isEmpty(username)) {
+            if (sb.length() > 0) sb.append(" • ");
+            sb.append("@").append(username);
         }
         subtitleView.setText(sb);
 
         versionView.setText(getVersionName());
     }
 
-
     private int lastNavigationBarColor;
+
+    private void updateActionBarBackingColor() {
+        if (actionBarFadeView == null) {
+            return;
+        }
+        int bg = getThemedColor(Theme.key_windowBackgroundGray);
+        GradientDrawable scrim = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{bg, bg, Theme.multAlpha(bg, 0.94f), Theme.multAlpha(bg, 0f)}
+        );
+        actionBarFadeView.setBackground(scrim);
+    }
 
     public void updateColors() {
         titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
         subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
         searchItem.updateColor();
+        updateActionBarBackingColor();
 
         final int navigationBarColor = getThemedColor(Theme.key_windowBackgroundWhite);
         if (navigationBar.getBackground() == null || navigationBarColor != lastNavigationBarColor) {
@@ -579,6 +602,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             final View firstChild = listView.getChildAt(0);
             visible = (
                 listView.getChildAdapterPosition(firstChild) > 0 ||
+                firstChild.getTop() < -dp(12) ||
                 firstChild.getY() + firstChild.getHeight() < simpleActionBar.getHeight()
             );
         } else {
@@ -608,7 +632,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void onResume() {
         super.onResume();
-        if (listView.adapter != null) {
+        org.telegram.messenger.forkgram.MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), false, 0);
+        setInfo();
+        if (listView != null && listView.adapter != null) {
             listView.adapter.update(false);
         }
     }
@@ -704,7 +730,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     private void updateActionBarFadeHeight(int insetTop) {
         if (actionBarFadeView == null) return;
-        int height = insetTop + ActionBar.getCurrentActionBarHeight();
+        int height = insetTop + ActionBar.getCurrentActionBarHeight() + dp(12);
         ViewGroup.LayoutParams params = actionBarFadeView.getLayoutParams();
         if (params.height != height) {
             params.height = height;
@@ -722,22 +748,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         items.add(UItem.asCustomShadow(topView, 200 - 12));
 
-        accountNumbers.clear();
-        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            if (UserConfig.getInstance(a).isClientActivated() && currentAccount != a) {
-                accountNumbers.add(a);
-            }
-        }
-        Collections.sort(accountNumbers, (o1, o2) -> {
-            long l1 = UserConfig.getInstance(o1).loginTime;
-            long l2 = UserConfig.getInstance(o2).loginTime;
-            if (l1 > l2) {
-                return 1;
-            } else if (l1 < l2) {
-                return -1;
-            }
-            return 0;
-        });
+        ModPrivacy.collectVisibleAccountNumbers(accountNumbers, currentAccount);
 
         final Set<String> suggestions = getMessagesController().pendingSuggestions;
         if (suggestions.contains("PREMIUM_GRACE")) {
@@ -753,7 +764,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(UItem.asShadow(null));
         } else if (suggestions.contains("VALIDATE_PHONE_NUMBER") && getUserConfig().getCurrentUser() != null) {
             items.add(SuggestionCell.Factory.of(
-                formatString(R.string.CheckPhoneNumber, PhoneFormat.getInstance().format("+" + getUserConfig().getCurrentUser().phone)),
+                ModPrivacy.hideSensitivePhone() ? getString(R.string.CheckPhoneNumberPrivate)
+                        : formatString(R.string.CheckPhoneNumber, PhoneFormat.getInstance().format("+" + getUserConfig().getCurrentUser().phone)),
                 replaceSingleTag(getString(R.string.CheckPhoneNumberInfo), () -> {
                     Browser.openUrl(getContext(), getString(R.string.CheckPhoneNumberLearnMoreUrl));
                 }),
@@ -796,6 +808,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         items.add(SettingCell.Factory.of(1, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.settings_account, getString(R.string.SettingsAccount), getString(R.string.SettingsAccountInfo)));
         items.add(SettingCell.Factory.of(2, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.settings_chat, getString(R.string.SettingsChat), getString(R.string.SettingsChatInfo)));
+        items.add(SettingCell.Factory.of(MOD_SETTINGS, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom,
+                R.drawable.msg_palette, getString(R.string.ModSettingsTitle), getString(R.string.ModSettingsSubtitle)));
         items.add(SettingCell.Factory.of(3, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_privacy, getString(R.string.SettingsPrivacySecurity), getString(R.string.SettingsPrivacySecurityInfo)));
         items.add(SettingCell.Factory.of(5, IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom, R.drawable.settings_sounds, getString(R.string.SettingsNotifications), getString(R.string.SettingsNotificationsInfo)));
         items.add(SettingCell.Factory.of(6, IconBackgroundColors.BLUE_DEEP.top, IconBackgroundColors.BLUE_DEEP.bottom, R.drawable.settings_data, getString(R.string.SettingsData), getString(R.string.SettingsDataInfo)));
@@ -889,7 +903,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
         if (item.instanceOf(AccountCell.Factory.class)) {
             final int account = item.intValue;
-            if (LaunchActivity.instance != null) {
+            if (LaunchActivity.instance != null && ModPrivacy.isVisibleActivatedAccount(account)) {
                 LaunchActivity.instance.switchToAccount(account, true);
             }
             return;
@@ -912,6 +926,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 break;
             case 2:
                 presentSettingFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC));
+                break;
+            case MOD_SETTINGS:
+                presentSettingFragment(new CustomFeaturesActivity());
                 break;
             case 3:
                 presentSettingFragment(new PrivacySettingsActivity());
@@ -1174,10 +1191,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         public void set(int account) {
             final TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
 
-            avatarDrawable.setInfo(account, user);
-            avatarView.getImageReceiver().setCurrentAccount(account);
-            avatarView.setForUserOrChat(user, avatarDrawable);
-            textView.setText(UserObject.getUserName(user));
+            ModPrivacy.bindAvatar(avatarView, avatarDrawable, account, user);
+            textView.setText(ModPrivacy.getAccountName(account, user));
 
             botDrawable.setCurrentAccount(account);
             emojiStatusDrawable.setCurrentAccount(account);
@@ -1649,7 +1664,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             } else {
                 avatar = smallSize.location;
                 avatarBig = bigSize.location;
-                avatarView.setImage(ImageLocation.getForLocal(avatar), "90_90", avatarDrawable, null);
+                if (!ModPrivacy.hideSensitiveName()) {
+                    avatarView.setImage(ImageLocation.getForLocal(avatar), "90_90", avatarDrawable, null);
+                }
                 showAvatarProgress(true, false);
             }
             simpleActionBar.createMenu().requestLayout();

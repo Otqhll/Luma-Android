@@ -7,15 +7,20 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -35,12 +40,14 @@ import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.Premium.PremiumGradient;
 import org.telegram.ui.Components.RLottieDrawable;
@@ -58,7 +65,11 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private BackupImageView backupImageView;
     private Theme.ResourcesProvider resourcesProvider;
     private final Paint paintCounterBackground = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint customIndicatorStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final AnimatedTextView.AnimatedTextDrawable counter;
+    private boolean isMainDockTab;
+    private final DockTabGeometry geometry = new DockTabGeometry();
+    private boolean iconsOnly;
 
     private static final int ANIMATOR_ID_IS_SELECTED = 0;
     private static final int ANIMATOR_ID_COUNTER_VISIBLE = 1;
@@ -69,6 +80,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private final BoolAnimator isHasCounterErrorAnimator = new BoolAnimator(ANIMATOR_ID_COUNTER_ERROR, this, CubicBezierInterpolator.EASE_OUT_QUINT, 380);
     private int colorSelected;
     private int colorSelectedText;
+    private int selectedSurface;
     private int colorDefault;
     private boolean usePremiumCounter;
 
@@ -101,6 +113,88 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         counter.setGravity(Gravity.CENTER);
         counter.setTextColor(Color.WHITE);
         counter.setTextSize(dp(10));
+        customIndicatorStrokePaint.setStyle(Paint.Style.STROKE);
+        customIndicatorStrokePaint.setStrokeWidth(dpf2(1.35f));
+    }
+
+    @Override
+    public void setPressed(boolean pressed) {
+        super.setPressed(pressed);
+        if (isMainDockTab) {
+            CustomUiDrawHelper.applyPressBounce(this, pressed);
+        }
+    }
+
+    public void updateCustomDockStyle() {
+        if (!isMainDockTab) {
+            return;
+        }
+        updateColorsLottie();
+        applyCustomIconAndLabelLayout();
+        invalidate();
+    }
+
+    private void applyCustomIconAndLabelLayout() {
+        if (!isMainDockTab) {
+            return;
+        }
+        final boolean custom = CustomUiConfig.isCustomMode();
+        // Measure the full label before placing it in the remaining space below the icon.
+        LayoutParams params = (LayoutParams) textView.getLayoutParams();
+        int top = custom ? 0 : dp(28.33f);
+        if (params.topMargin != top) {
+            params.topMargin = top;
+            textView.setLayoutParams(params);
+        }
+        final float selectedFactor = hasGestureSelectedOverride ? gestureSelectedOverride : isSelectedAnimator.getFloatValue();
+        final float baseScale = custom ? (CustomUiConfig.getDockIconScalePct() / 100f) : 1f;
+        final float bounceBoost = (custom && CustomUiConfig.isDockTabScaleBounce()) ? (1f + 0.11f * selectedFactor) : 1f;
+        final int labelMode = custom ? CustomUiConfig.getDockLabelMode() : CustomUiConfig.DOCK_LABELS_ALWAYS;
+        final boolean hideLabels = labelMode == CustomUiConfig.DOCK_LABELS_ICONS_ONLY;
+        if (iconsOnly != hideLabels) {
+            iconsOnly = hideLabels;
+            textView.setVisibility(iconsOnly ? INVISIBLE : VISIBLE);
+            requestLayout(); // The parent distributes icon-only tabs evenly.
+        }
+        float labelAlpha = iconsOnly ? 0f : labelMode == CustomUiConfig.DOCK_LABELS_ACTIVE_ONLY ? selectedFactor : 1f;
+        textView.setAlpha(labelAlpha);
+
+        View icon = backupImageView == null ? imageView : backupImageView;
+        if (custom && icon.getHeight() > 0) {
+            int indicator = CustomUiConfig.getDockIndicatorStyle();
+            float reserve = indicator == CustomUiConfig.TAB_IND_GLOW_DOT ? dpf2(6f)
+                    : indicator == CustomUiConfig.TAB_IND_UNDERLINE ? dpf2(4.5f) : 0f;
+            geometry.measure(getWidth(), getHeight(), icon.getHeight() * baseScale * bounceBoost,
+                    textView.getHeight(), labelAlpha, reserve, dpf2(1f));
+            float scale = geometry.iconSize / icon.getHeight() * attachScale;
+            icon.setScaleX(scale);
+            icon.setScaleY(scale);
+            icon.setTranslationY(geometry.iconCenterY - icon.getTop() - icon.getHeight() * 0.5f);
+            textView.setTranslationY(geometry.labelTop - textView.getTop());
+        } else {
+            icon.setScaleX(attachScale);
+            icon.setScaleY(attachScale);
+            icon.setTranslationY(0);
+            textView.setTranslationY(0);
+        }
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        applyCustomIconAndLabelLayout();
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (!isMainDockTab) return;
+        info.setSelected(isTabSelected());
+        if (TextUtils.isEmpty(info.getContentDescription())) {
+            CharSequence count = counter.getText();
+            info.setContentDescription(TextUtils.isEmpty(count) ? textView.getText()
+                    : TextUtils.concat(textView.getText(), ", ", count));
+        }
     }
 
     private boolean hasVisualWidth;
@@ -124,6 +218,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         if (hasVisualWidth) {
             final float offset = (visualWidth - getMeasuredWidth()) / 2f;
             imageView.setTranslationX(offset);
+            if (isMainDockTab && backupImageView != null) backupImageView.setTranslationX(offset);
             textView.setTranslationX(offset);
         }
     }
@@ -137,6 +232,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     public void setGestureSelectedOverride(float gestureSelectedOverride, boolean allow) {
         this.gestureSelectedOverride = gestureSelectedOverride;
         this.hasGestureSelectedOverride = allow;
+        if (isMainDockTab && CustomUiConfig.isCustomMode()) applyCustomIconAndLabelLayout();
         invalidate();
     }
 
@@ -153,15 +249,87 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         final float selectedFactor = hasGestureSelectedOverride ? gestureSelectedOverride : isSelectedAnimator.getFloatValue();
         if (selectedFactor > 0 && !skipDrawSelector) {
             final float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
+            final boolean custom = isMainDockTab && CustomUiConfig.isCustomMode();
+            final int indStyle = custom ? CustomUiConfig.getDockIndicatorStyle() : CustomUiConfig.TAB_IND_SOFT_PILL;
+            final int effSelectedColor = custom ? CustomUiConfig.getEffectiveAccent(colorSelected) : colorSelected;
+            final boolean isDark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
 
-            paintCounterBackground.setColor(Theme.multAlpha(colorSelected, 0.09f * alpha));
-            tmpRectF.set(0, 0, viewWidth, getHeight());
-            final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
-            final float s = lerp(0.6f, 1, selectedFactor) * MathUtils.clamp(attachScale, 0, 1);
-            canvas.save();
-            canvas.scale(s, s, tmpRectF.centerX(), tmpRectF.centerY());
-            canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
-            canvas.restore();
+            if (indStyle == CustomUiConfig.TAB_IND_NONE) {
+                // Intentionally clean without indicator backdrop
+            } else if (indStyle == CustomUiConfig.TAB_IND_UNDERLINE) {
+                float barW = Math.min(viewWidth * 0.48f, dp(28)) * lerp(0.45f, 1f, selectedFactor);
+                float barH = dpf2(2.5f);
+                float cx = viewWidth * 0.5f;
+                float cy = getHeight() - dpf2(2.25f);
+                paintCounterBackground.setShader(null);
+                paintCounterBackground.setColor(Theme.multAlpha(effSelectedColor, 0.92f * alpha));
+                tmpRectF.set(cx - barW * 0.5f, cy - barH * 0.5f, cx + barW * 0.5f, cy + barH * 0.5f);
+                canvas.drawRoundRect(tmpRectF, barH * 0.5f, barH * 0.5f, paintCounterBackground);
+            } else if (indStyle == CustomUiConfig.TAB_IND_GLOW_DOT) {
+                float cx = viewWidth * 0.5f;
+                float cy = getHeight() - dpf2(3f);
+                float dotR = dpf2(2.2f) * lerp(0.5f, 1f, selectedFactor);
+                paintCounterBackground.setShader(new RadialGradient(
+                        cx, cy, dotR * 3.8f,
+                        new int[]{Theme.multAlpha(effSelectedColor, 0.52f * alpha), Theme.multAlpha(effSelectedColor, 0.14f * alpha), 0x00000000},
+                        new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP
+                ));
+                canvas.drawCircle(cx, cy, dotR * 3.8f, paintCounterBackground);
+                paintCounterBackground.setShader(null);
+                paintCounterBackground.setColor(Theme.multAlpha(effSelectedColor, 0.98f * alpha));
+                canvas.drawCircle(cx, cy, dotR, paintCounterBackground);
+            } else if (indStyle == CustomUiConfig.TAB_IND_OUTLINED_RING) {
+                tmpRectF.set(dpf2(2), dpf2(2), viewWidth - dpf2(2), getHeight() - dpf2(2));
+                final float r = Math.min(Math.min(tmpRectF.width(), tmpRectF.height()) / 2f,
+                        CustomUiConfig.scaleRadiusPx(Math.min(24f, CustomUiConfig.getDockCornerRadiusDp())));
+                final float s = lerp(0.72f, 1f, selectedFactor) * MathUtils.clamp(attachScale, 0, 1);
+                canvas.save();
+                canvas.scale(s, s, tmpRectF.centerX(), tmpRectF.centerY());
+                paintCounterBackground.setShader(null);
+                paintCounterBackground.setColor(Theme.multAlpha(effSelectedColor, (isDark ? 0.14f : 0.10f) * alpha));
+                canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
+                customIndicatorStrokePaint.setColor(Theme.multAlpha(effSelectedColor, 0.72f * alpha));
+                canvas.drawRoundRect(tmpRectF, r, r, customIndicatorStrokePaint);
+                canvas.restore();
+            } else if (indStyle == CustomUiConfig.TAB_IND_ACCENT_GLOW) {
+                tmpRectF.set(dpf2(1), dpf2(1), viewWidth - dpf2(1), getHeight() - dpf2(1));
+                final float r = Math.min(Math.min(tmpRectF.width(), tmpRectF.height()) / 2f,
+                        CustomUiConfig.scaleRadiusPx(Math.min(26f, CustomUiConfig.getDockCornerRadiusDp())));
+                final float s = lerp(0.68f, 1f, selectedFactor) * MathUtils.clamp(attachScale, 0, 1);
+                canvas.save();
+                canvas.scale(s, s, tmpRectF.centerX(), tmpRectF.centerY());
+                // Soft ambient radial glow halo behind active tab icon
+                paintCounterBackground.setShader(new RadialGradient(
+                        tmpRectF.centerX(), tmpRectF.centerY(), Math.max(tmpRectF.width(), tmpRectF.height()) * 0.65f,
+                        new int[]{Theme.multAlpha(effSelectedColor, (isDark ? 0.36f : 0.24f) * alpha), Theme.multAlpha(effSelectedColor, (isDark ? 0.10f : 0.06f) * alpha), 0x00000000},
+                        new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP
+                ));
+                canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
+                paintCounterBackground.setShader(null);
+                if (CustomUiConfig.isEffectiveGlassSheen()) {
+                    customIndicatorStrokePaint.setStrokeWidth(dpf2(0.95f));
+                    customIndicatorStrokePaint.setShader(new LinearGradient(
+                            tmpRectF.left, tmpRectF.top, tmpRectF.right, tmpRectF.bottom,
+                            Theme.multAlpha(Color.WHITE, (isDark ? 0.34f : 0.52f) * alpha),
+                            Theme.multAlpha(effSelectedColor, (isDark ? 0.56f : 0.38f) * alpha),
+                            Shader.TileMode.CLAMP
+                    ));
+                    canvas.drawRoundRect(tmpRectF, r, r, customIndicatorStrokePaint);
+                    customIndicatorStrokePaint.setShader(null);
+                    customIndicatorStrokePaint.setStrokeWidth(dpf2(1.35f));
+                }
+                canvas.restore();
+            } else {
+                paintCounterBackground.setShader(null);
+                paintCounterBackground.setColor(Theme.multAlpha(effSelectedColor, 0.09f * alpha));
+                tmpRectF.set(0, 0, viewWidth, getHeight());
+                final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
+                final float s = lerp(0.6f, 1, selectedFactor) * MathUtils.clamp(attachScale, 0, 1);
+                canvas.save();
+                canvas.scale(s, s, tmpRectF.centerX(), tmpRectF.centerY());
+                canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
+                canvas.restore();
+            }
         }
 
         final float hasCounter = (usePremiumCounter ? 1f : isHasCounterAnimator.getFloatValue()) * attachScale;
@@ -176,10 +344,12 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             canvas.save();
 
             final float gap = dpf2(1.33f);
-            final float cx = viewWidth / 2f + dpf2(11);
-            final float cy = dpf2(10);
             final float height = dpf2(16);
             final float width = Math.max(height, counter.getCurrentWidth() + dp(8));
+            final boolean customDock = isMainDockTab && CustomUiConfig.isCustomMode();
+            final float offset = customDock ? Math.max(0, Math.min(dpf2(11), (viewWidth - width) / 2f - gap)) : dpf2(11);
+            final float cx = viewWidth / 2f + (customDock && LocaleController.isRTL ? -offset : offset);
+            final float cy = dpf2(10);
             final float rOuter = dpf2(9.333f);
             final float rInner = dpf2(8f);
             tmpRectF.set(
@@ -205,8 +375,15 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
                 premiumStarDrawable.setBounds(x, y, x + dp(14), y + dp(14));
                 premiumStarDrawable.draw(canvas);
             } else {
-                paintCounterBackground.setColor(ColorUtils.blendARGB(Theme.getColor(Theme.key_telegram_color), Theme.getColor(Theme.key_fill_RedNormal), isHasCounterErrorAnimator.getFloatValue()));
+                int normalBadge = customDock
+                        ? CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_telegram_color))
+                        : Theme.getColor(Theme.key_telegram_color);
+                paintCounterBackground.setShader(null);
+                paintCounterBackground.setColor(ColorUtils.blendARGB(normalBadge, Theme.getColor(Theme.key_fill_RedNormal), isHasCounterErrorAnimator.getFloatValue()));
                 canvas.drawRoundRect(tmpRectF, rInner, rInner, paintCounterBackground);
+                if (isMainDockTab) {
+                    counter.setTextColor(customDock ? CustomUiDrawHelper.contrastText(paintCounterBackground.getColor()) : Color.WHITE);
+                }
                 counter.setBounds(tmpRectF);
                 counter.draw(canvas);
             }
@@ -245,6 +422,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     public void onFactorChanged(int id, float factor, float fraction, FactorAnimator callee) {
         if (id == ANIMATOR_ID_IS_SELECTED) {
             applyColors();
+            applyCustomIconAndLabelLayout();
         }
         invalidate();
     }
@@ -252,8 +430,15 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private boolean needUpdateBackupViewColor;
 
     private void applyColors() {
-        final int color = ColorUtils.blendARGB(colorDefault, colorSelected, isSelectedAnimator.getFloatValue());
-        final int colorText = ColorUtils.blendARGB(colorDefault, colorSelectedText, isSelectedAnimator.getFloatValue());
+        if (isMainDockTab) selectedSurface = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
+        int effSelected = colorSelected;
+        int effSelectedText = colorSelectedText;
+        if (isMainDockTab && CustomUiConfig.isCustomMode()) {
+            effSelected = CustomUiDrawHelper.ensureContrast(CustomUiConfig.getEffectiveAccent(colorSelected), selectedSurface, 3);
+            effSelectedText = CustomUiDrawHelper.readableText(CustomUiConfig.getEffectiveAccent(colorSelectedText), selectedSurface);
+        }
+        final int color = ColorUtils.blendARGB(colorDefault, effSelected, isSelectedAnimator.getFloatValue());
+        final int colorText = ColorUtils.blendARGB(colorDefault, effSelectedText, isSelectedAnimator.getFloatValue());
 
         final PorterDuffColorFilter filter = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
         if (backupImageView != null && needUpdateBackupViewColor) {
@@ -269,7 +454,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         // every theme frame: applyColors allocates a color filter, so only when a color changed
         if (colorDefault != Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider) ||
             colorSelected != Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider) ||
-            colorSelectedText != Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider)) {
+            colorSelectedText != Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider) ||
+            isMainDockTab && selectedSurface != Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)) {
             updateColorsLottie();
         }
     }
@@ -277,6 +463,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     @Override
     public void addColorKeys(java.util.HashSet<Integer> colors) {
         colors.add(Theme.key_glass_tabUnselected);
+        if (isMainDockTab) colors.add(Theme.key_windowBackgroundWhite);
         colors.add(Theme.key_glass_tabSelected);
         colors.add(Theme.key_glass_tabSelectedText);
     }
@@ -470,6 +657,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     public static GlassTabView createMainTab(Context context, Theme.ResourcesProvider resourcesProvider, TabAnimation tabAnimation, @StringRes int stringRes) {
         GlassTabView tab = new GlassTabView(context);
+        tab.isMainDockTab = true;
+        tab.textView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tab.setFocusable(true);
         tab.resourcesProvider = resourcesProvider;
         tab.tabAnimation = tabAnimation;
         tab.textView.setText(LocaleController.getString(stringRes));
@@ -479,11 +669,16 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         tab.colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
         tab.colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
         tab.applyColors();
+        tab.applyCustomIconAndLabelLayout();
         return tab;
     }
 
     public static GlassTabView createAvatar(Context context, Theme.ResourcesProvider resourcesProvider, int currentAccount, @StringRes int stringRes) {
         GlassTabView tab = new GlassTabView(context);
+        tab.isMainDockTab = true;
+        tab.textView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tab.setFocusable(true);
+        tab.resourcesProvider = resourcesProvider;
         tab.textView.setText(LocaleController.getString(stringRes));
         tab.imageView.setVisibility(GONE);
 
@@ -500,6 +695,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         tab.colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
         tab.colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
         tab.applyColors();
+        tab.applyCustomIconAndLabelLayout();
         return tab;
     }
 
@@ -586,6 +782,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     @Override
     public float measureTextWidth() {
+        if (iconsOnly) return 0;
         return defaultTextPaint.measureText(textView.getText().toString());
     }
 
@@ -593,6 +790,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     @Override
     public float measureTextWidth(float textSizeDp) {
+        if (iconsOnly) return 0;
         if (scaledTextPaint == null) {
             scaledTextPaint = new TextPaint(defaultTextPaint);
         }

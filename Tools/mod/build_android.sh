@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Linux x86_64, JDK 21, Android command-line tools. Run prepare before generating
+# the personal JNI library. Run assemble after, without CI credentials in the environment.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK not found}}"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+export NDK_VERSION=27.2.12479018
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+export ABIS=arm64-v8a
+export API=23
+build_tools="$ANDROID_HOME/build-tools/36.0.0"
+jni=TMessagesProj/jni
+
+check_native_archives() {
+    local name archive
+    for name in avcodec avformat avutil crypto dav1d openh264 opus sqlite ssl swresample \
+                swscale tde2e tdutils tgrust twidget_rust vpx; do
+        archive="$jni/prebuild/lib/$ABIS/lib$name.a"
+        if [[ ! -s "$archive" || "$(head -c 7 "$archive")" != '!<arch>' ]]; then
+            echo "Missing or invalid archive: $archive" >&2
+            exit 1
+        fi
+    done
+}
+
+prepare() {
+    local sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+    "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;36.0.0' \
+        'platform-tools' "ndk;$NDK_VERSION" 'cmake;3.22.1'
+
+    git submodule sync --recursive
+    git submodule update --init --recursive --depth=1 --jobs=4 ||
+        git -c http.version=HTTP/1.1 submodule update --init --recursive --depth=1 --jobs=2
+    # Telegram ships pinned static dependencies and generated headers in prebuild/.
+    # Rebuild these only for changes to native dependencies, in a disposable CI checkout.
+    if [[ "${REBUILD_NATIVE:-0}" == 1 ]]; then
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+            build-essential git golang gperf meson nasm ninja-build pkg-config yasm zlib1g-dev
+        export CMAKE_BIN="$ANDROID_HOME/cmake/3.22.1/bin/cmake"
+        local crate
+        for crate in rust-bundle gram-wallet twidget/rust; do
+            (cd "$jni/$crate" && rustup show active-toolchain && rustup target add aarch64-linux-android)
+        done
+        "$jni/prebuild/build_all.sh"
+    fi
+    check_native_archives
+}
+
+assemble() {
+    check_native_archives
+    ./gradlew --no-daemon --no-build-cache --no-configuration-cache --no-parallel \
+        --max-workers=2 -PpersonalBuild=true :TMessagesProj_App:assembleAfatRelease
+
+    local apk=TMessagesProj_App/build/outputs/apk/afat/release/app.apk
+    local info
+    info="$("$build_tools/aapt2" dump badging "$apk")"
+    grep -q "^package: name='org\.telegram\.messenger\.personalmod' " <<<"$info" || {
+        echo 'Unexpected personal package identifier.' >&2
+        exit 1
+    }
+    if grep -q '^application-debuggable' <<<"$info"; then
+        echo 'Refusing a debuggable APK.' >&2
+        exit 1
+    fi
+    grep -Eq "^native-code:[[:space:]]+'arm64-v8a'[[:space:]]*$" <<<"$info" || {
+        echo 'The APK must contain only arm64-v8a native libraries.' >&2
+        exit 1
+    }
+}
+
+if ! java -version 2>&1 | grep -Eq 'version "21([."]|-)'; then
+    echo 'Select JDK 21 before preparing or building the personal APK.' >&2
+    exit 1
+fi
+
+case "${1:-}" in
+    prepare) prepare ;;
+    assemble) assemble ;;
+    *) echo "Usage: $0 prepare|assemble" >&2; exit 2 ;;
+esac

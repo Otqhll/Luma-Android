@@ -59,6 +59,7 @@ import androidx.recyclerview.widget.LinearSmoothScroller;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
@@ -346,16 +347,16 @@ public class FilterTabsView extends FrameLayout {
             }
             if (animateToKey < 0) {
                 if ((animatingIndicator || manualScrollingToId != -1) && (currentTab.id == id1 || currentTab.id == id2)) {
-                    textPaint.setColor(ColorUtils.blendARGB(Theme.getColor(otherKey, resourcesProvider), Theme.getColor(key, resourcesProvider), animatingIndicatorProgress));
+                    textPaint.setColor(ColorUtils.blendARGB(resolveTabColor(otherKey), resolveTabColor(key), animatingIndicatorProgress));
                 } else {
-                    textPaint.setColor(Theme.getColor(key, resourcesProvider));
+                    textPaint.setColor(resolveTabColor(key));
                 }
             } else {
-                int color1 = Theme.getColor(key, resourcesProvider);
-                int color2 = Theme.getColor(animateToKey, resourcesProvider);
+                int color1 = resolveTabColor(key);
+                int color2 = resolveTabColor(animateToKey);
                 if ((animatingIndicator || manualScrollingToPosition != -1) && (currentTab.id == id1 || currentTab.id == id2)) {
-                    int color3 = Theme.getColor(otherKey, resourcesProvider);
-                    int color4 = Theme.getColor(animateToOtherKey, resourcesProvider);
+                    int color3 = resolveTabColor(otherKey);
+                    int color4 = resolveTabColor(animateToOtherKey);
                     textPaint.setColor(ColorUtils.blendARGB(ColorUtils.blendARGB(color3, color4, animationValue), ColorUtils.blendARGB(color1, color2, animationValue), animatingIndicatorProgress));
                 } else {
                     textPaint.setColor(ColorUtils.blendARGB(color1, color2, animationValue));
@@ -455,9 +456,9 @@ public class FilterTabsView extends FrameLayout {
                     textCounterPaint.setColor(ColorUtils.blendARGB(color1, color2, animationValue));
                 }
                 if (Theme.hasThemeKey(unreadKey) && Theme.hasThemeKey(unreadOtherKey)) {
-                    int color1 = Theme.getColor(unreadKey, resourcesProvider);
+                    int color1 = resolveTabColor(unreadKey);
                     if ((animatingIndicator || manualScrollingToPosition != -1) && (currentTab.id == id1 || currentTab.id == id2)) {
-                        int color3 = Theme.getColor(unreadOtherKey, resourcesProvider);
+                        int color3 = resolveTabColor(unreadOtherKey);
                         counterPaint.setColor(ColorUtils.blendARGB(color3, color1, animatingIndicatorProgress));
                     } else {
                         counterPaint.setColor(color1);
@@ -900,8 +901,8 @@ public class FilterTabsView extends FrameLayout {
         public void setValue(FilterTabsView object, float value) {
             animationValue = value;
 
-            int color1 = Theme.getColor(tabLineColorKey, resourcesProvider);
-            int color2 = Theme.getColor(aTabLineColorKey, resourcesProvider);
+            int color1 = resolveTabColor(tabLineColorKey);
+            int color2 = resolveTabColor(aTabLineColorKey);
             selectorDrawable.setColor(ColorUtils.blendARGB(color1, color2, value));
 
             listView.invalidateViews();
@@ -929,7 +930,7 @@ public class FilterTabsView extends FrameLayout {
         selectorDrawable = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, null);
         float rad = AndroidUtilities.dpf2(14);
         selectorDrawable.setCornerRadii(new float[]{rad, rad, rad, rad, rad, rad, rad, rad});
-        selectorDrawable.setColor(Theme.getColor(tabLineColorKey, resourcesProvider));
+        selectorDrawable.setColor(resolveTabColor(tabLineColorKey));
 
         setHorizontalScrollBarEnabled(false);
         listView = new RecyclerListView(context) {
@@ -1453,12 +1454,20 @@ public class FilterTabsView extends FrameLayout {
         adapter.notifyDataSetChanged();
     }
 
+    private int resolveTabColor(int key) {
+        int c = Theme.getColor(key, resourcesProvider);
+        if (key == activeTextColorKey || key == tabLineColorKey || key == Theme.key_chats_tabUnreadActiveBackground) {
+            return CustomUiConfig.getEffectiveAccent(c);
+        }
+        return c;
+    }
+
     public void setColors(int line, int active, int unactive, int selector, int background) {
         tabLineColorKey = line;
         backgroundColorKey = background;
         activeTextColorKey = active;
         unactiveTextColorKey = unactive;
-        selectorDrawable.setColor(Theme.getColor(tabLineColorKey, resourcesProvider));
+        selectorDrawable.setColor(resolveTabColor(tabLineColorKey));
         ThemeBind.listSelectorColor(listView, selector, resourcesProvider);
 
         listView.invalidateViews();

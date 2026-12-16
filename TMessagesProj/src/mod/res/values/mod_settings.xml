@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModSettingsTitle">Mod settings</string>
+    <string name="ModSettingsSubtitle">Wallpapers, styles and quick controls</string>
+    <string name="ModQuickAccess">Quick access</string>
+    <string name="ModResetTitle">Reset by category</string>
+    <string name="ModResetHint">Choose which settings to reset. Your accounts, privacy, saved profiles and files will stay intact.</string>
+    <string name="ModResetEmpty">All categories are already at their defaults.</string>
+    <string name="ModResetConfirm">Reset these settings?</string>
+    <string name="ModResetDone">Selected settings reset</string>
+    <string name="ModResetHome">Title, folders and auto-hide</string>
+    <string name="ModResetMotion">Wallpaper effects and sync</string>
+    <string name="ModResetWallpaper">Wallpaper and blur</string>
+</resources>

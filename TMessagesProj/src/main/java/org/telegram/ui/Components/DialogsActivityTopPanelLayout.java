@@ -27,9 +27,33 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
     }
 
     BlurredBackgroundDrawable backgroundDrawable;
+    private View framelessView;
 
     public void setBlurredBackground(BlurredBackgroundDrawable background) {
         backgroundDrawable = background;
+    }
+
+    public void setFramelessView(View view) {
+        framelessView = view;
+        if (view != null) {
+            setClipChildren(false);
+            setClipToPadding(false);
+        }
+        invalidate();
+    }
+
+    private float getFramedEntriesMaxVisibility() {
+        if (framelessView == null) {
+            return getMetadata().getTotalVisibility();
+        }
+        float maxVis = 0f;
+        for (int a = 0, N = getEntriesCount(); a < N; a++) {
+            final ListAnimator.Entry<AnimatedLinearLayout.Holder> entry = getEntry(a);
+            if (entry.item.view != framelessView) {
+                maxVis = Math.max(maxVis, entry.getVisibility());
+            }
+        }
+        return maxVis;
     }
 
     @Override
@@ -47,8 +71,13 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        return super.dispatchTouchEvent(ev)
-            || ev.getAction() == MotionEvent.ACTION_DOWN && backgroundDrawable != null && backgroundDrawable.getBounds().contains((int) ev.getX(), (int) ev.getY());
+        if (super.dispatchTouchEvent(ev)) {
+            return true;
+        }
+        return ev.getAction() == MotionEvent.ACTION_DOWN
+            && getFramedEntriesMaxVisibility() > 0.05f
+            && backgroundDrawable != null
+            && backgroundDrawable.getBounds().contains((int) ev.getX(), (int) ev.getY());
     }
 
     private final Path clipPath = new Path();
@@ -102,7 +131,9 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
     protected void dispatchDraw(@NonNull Canvas canvas) {
         if (getMetadata().getTotalVisibility() == 0) return;
 
-        if (backgroundDrawable != null) {
+        final float framedVis = getFramedEntriesMaxVisibility();
+        if (backgroundDrawable != null && framedVis > 0.005f) {
+            backgroundDrawable.setAlpha((int) (framedVis * 255));
             backgroundDrawable.draw(canvas);
         }
 
@@ -135,7 +166,9 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
         }
 
         canvas.save();
-        canvas.clipPath(clipPath);
+        if (framedVis > 0.005f) {
+            canvas.clipPath(clipPath);
+        }
         for (int a = 0, N = getEntriesCount(); a < N; a++) {
             final ListAnimator.Entry<AnimatedLinearLayout.Holder> entry = getEntry(a);
             final float top = getPaddingTop() + entry.getRectF().top;
@@ -148,7 +181,7 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
                 continue;
             }
 
-            if (callDrawnView == view) {
+            if (callDrawnView == view || view == framelessView) {
                 continue;
             }
 

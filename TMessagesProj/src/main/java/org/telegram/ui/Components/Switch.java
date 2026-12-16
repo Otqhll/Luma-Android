@@ -428,7 +428,13 @@ public class Switch extends View implements Theme.Colorable {
             }
 
             color1 = processColor(Theme.getColor(trackColorKey, resourcesProvider));
-            color2 = processColor(Theme.getColor(trackCheckedColorKey, resourcesProvider));
+            int rawColor2 = processColor(Theme.getColor(trackCheckedColorKey, resourcesProvider));
+            if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
+                    && org.telegram.messenger.forkgram.CustomUiConfig.getAccentOverride() != 0) {
+                color2 = org.telegram.messenger.forkgram.CustomUiConfig.getEffectiveAccent(rawColor2);
+            } else {
+                color2 = rawColor2;
+            }
             if (a == 0 && iconDrawable != null && lastIconColor != (isChecked ? color2 : color1)) {
                 iconDrawable.setColorFilter(new PorterDuffColorFilter(lastIconColor = (isChecked ? color2 : color1), PorterDuff.Mode.MULTIPLY));
             }
@@ -450,9 +456,43 @@ public class Switch extends View implements Theme.Colorable {
             paint.setColor(color);
             paint2.setColor(color);
 
-            rectF.set(x, y, x + width, y + AndroidUtilities.dpf2(14));
-            canvasToDraw.drawRoundRect(rectF, AndroidUtilities.dpf2(7), AndroidUtilities.dpf2(7), paint);
-            canvasToDraw.drawCircle(tx, ty, AndroidUtilities.dpf2(10), paint);
+            if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()) {
+                int swStyle = org.telegram.messenger.forkgram.CustomUiConfig.getSwitchStyle();
+                if (swStyle == org.telegram.messenger.forkgram.CustomUiConfig.SWITCH_MODERN_PILL) {
+                    float pillH = AndroidUtilities.dpf2(20);
+                    float pillTop = (getMeasuredHeight() - pillH) * 0.5f;
+                    rectF.set(x - AndroidUtilities.dpf2(2), pillTop, x + width + AndroidUtilities.dpf2(2), pillTop + pillH);
+                    canvasToDraw.drawRoundRect(rectF, pillH * 0.5f, pillH * 0.5f, paint);
+                } else if (swStyle == org.telegram.messenger.forkgram.CustomUiConfig.SWITCH_SLIM) {
+                    float slimH = AndroidUtilities.dpf2(9);
+                    float slimTop = (getMeasuredHeight() - slimH) * 0.5f;
+                    rectF.set(x, slimTop, x + width, slimTop + slimH);
+                    canvasToDraw.drawRoundRect(rectF, slimH * 0.5f, slimH * 0.5f, paint);
+                    canvasToDraw.drawCircle(tx, ty, AndroidUtilities.dpf2(9.5f), paint);
+                } else if (swStyle == org.telegram.messenger.forkgram.CustomUiConfig.SWITCH_GLOWING) {
+                    if (colorProgress > 0.05f) {
+                        int glowCol = ((Math.round(72 * colorProgress) & 0xff) << 24) | (color & 0x00ffffff);
+                        paint.setColor(glowCol);
+                        float glowH = AndroidUtilities.dpf2(24);
+                        float glowTop = (getMeasuredHeight() - glowH) * 0.5f;
+                        rectF.set(x - AndroidUtilities.dpf2(4), glowTop, x + width + AndroidUtilities.dpf2(4), glowTop + glowH);
+                        canvasToDraw.drawRoundRect(rectF, glowH * 0.5f, glowH * 0.5f, paint);
+                        paint.setColor(color);
+                    }
+                    float pillH = AndroidUtilities.dpf2(18);
+                    float pillTop = (getMeasuredHeight() - pillH) * 0.5f;
+                    rectF.set(x - AndroidUtilities.dpf2(1), pillTop, x + width + AndroidUtilities.dpf2(1), pillTop + pillH);
+                    canvasToDraw.drawRoundRect(rectF, pillH * 0.5f, pillH * 0.5f, paint);
+                } else {
+                    rectF.set(x, y, x + width, y + AndroidUtilities.dpf2(14));
+                    canvasToDraw.drawRoundRect(rectF, AndroidUtilities.dpf2(7), AndroidUtilities.dpf2(7), paint);
+                    canvasToDraw.drawCircle(tx, ty, AndroidUtilities.dpf2(10), paint);
+                }
+            } else {
+                rectF.set(x, y, x + width, y + AndroidUtilities.dpf2(14));
+                canvasToDraw.drawRoundRect(rectF, AndroidUtilities.dpf2(7), AndroidUtilities.dpf2(7), paint);
+                canvasToDraw.drawCircle(tx, ty, AndroidUtilities.dpf2(10), paint);
+            }
 
             if (a == 0 && rippleDrawable != null) {
                 rippleDrawable.setBounds(tx - AndroidUtilities.dp(18), ty - AndroidUtilities.dp(18), tx + AndroidUtilities.dp(18), ty + AndroidUtilities.dp(18));

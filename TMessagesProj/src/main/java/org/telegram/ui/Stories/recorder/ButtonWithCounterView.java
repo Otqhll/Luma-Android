@@ -27,12 +27,14 @@ import androidx.core.content.ContextCompat;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.CircularProgressDrawable;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.Loadable;
 import org.telegram.ui.Components.LoadingDrawable;
@@ -117,7 +119,8 @@ public class ButtonWithCounterView extends FrameLayout implements Loadable, Them
         addView(rippleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         if (filled) {
-            ThemeBind.fillBackground(this, Theme.createRoundRectDrawable(dp(8), backgroundColor = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider)), ThemeBind.of(Theme.key_featuredStickers_addButton), resourcesProvider);
+            backgroundColor = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
+            setFilledBackground();
         }
 
         paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -166,9 +169,20 @@ public class ButtonWithCounterView extends FrameLayout implements Loadable, Them
         removeView(rippleView);
     }
 
+    private int getEffectiveRadiusPx() {
+        if (CustomUiConfig.isCustomMode()) {
+            return Math.round(CustomUiConfig.scaleRadiusPx(Math.max(radiusDp, 12)));
+        }
+        return dp(radiusDp);
+    }
+
     private void setFilledBackground() {
-        final Drawable drawable = Theme.createRoundRectDrawable(dp(radiusDp), backgroundColor);
-        if (customBackgroundColor) {
+        int radPx = getEffectiveRadiusPx();
+        int effColor = (!customBackgroundColor && !neutral && CustomUiConfig.isCustomMode())
+                ? CustomUiConfig.getEffectiveAccent(backgroundColor)
+                : backgroundColor;
+        final Drawable drawable = Theme.createRoundRectDrawable(radPx, effColor);
+        if (customBackgroundColor || (!neutral && CustomUiConfig.isCustomMode() && CustomUiConfig.getAccentOverride() != 0)) {
             setBackground(drawable);
         } else {
             ThemeBind.fillBackground(this, drawable, ThemeBind.of(neutral ? Theme.key_buttonNeutral : Theme.key_featuredStickers_addButton), resourcesProvider);
@@ -206,11 +220,19 @@ public class ButtonWithCounterView extends FrameLayout implements Loadable, Them
     @Override
     public void updateColors() {
         if (!customBackgroundColor) {
-            backgroundColor = Theme.getColor(neutral ? Theme.key_buttonNeutral : Theme.key_featuredStickers_addButton, resourcesProvider);
+            int base = Theme.getColor(neutral ? Theme.key_buttonNeutral : Theme.key_featuredStickers_addButton, resourcesProvider);
+            backgroundColor = (!neutral && CustomUiConfig.isCustomMode()) ? CustomUiConfig.getEffectiveAccent(base) : base;
+            if (filled) {
+                setFilledBackground();
+            }
         }
         if (!customTextColor) {
             final int key = textColorKey >= 0 ? textColorKey : filled ? (neutral ? Theme.key_buttonNeutralText : Theme.key_featuredStickers_buttonText) : Theme.key_featuredStickers_addButton;
-            text.setTextColor(Theme.getColor(key, resourcesProvider));
+            int tc = Theme.getColor(key, resourcesProvider);
+            if (!filled && textColorKey < 0 && CustomUiConfig.isCustomMode()) {
+                tc = CustomUiConfig.getEffectiveAccent(tc);
+            }
+            text.setTextColor(tc);
         }
         if (filled) {
             setRippleColor(Theme.getColor(Theme.key_listSelector, resourcesProvider));
@@ -235,7 +257,8 @@ public class ButtonWithCounterView extends FrameLayout implements Loadable, Them
         if (background instanceof android.graphics.drawable.RippleDrawable) {
             ((android.graphics.drawable.RippleDrawable) background).setColor(android.content.res.ColorStateList.valueOf(color));
         } else {
-            rippleView.setBackground(Theme.createRadSelectorDrawable(color, radiusDp, radiusDp));
+            int effRadDp = CustomUiConfig.isCustomMode() ? Math.round(CustomUiConfig.scaleRadiusDp(Math.max(radiusDp, 12))) : radiusDp;
+            rippleView.setBackground(Theme.createRadSelectorDrawable(color, effRadDp, effRadDp));
         }
     }
 
@@ -528,8 +551,26 @@ public class ButtonWithCounterView extends FrameLayout implements Loadable, Them
     }
 
     @Override
+    public void setPressed(boolean pressed) {
+        super.setPressed(pressed);
+        CustomUiDrawHelper.applyPressBounce(this, pressed);
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
         rippleView.draw(canvas);
+        if (filled && !neutral && CustomUiConfig.isCustomMode() && getMeasuredWidth() > 0 && getMeasuredHeight() > 0) {
+            AndroidUtilities.rectTmp.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
+            CustomUiDrawHelper.drawSurfaceRimOverlay(
+                    canvas,
+                    AndroidUtilities.rectTmp,
+                    getEffectiveRadiusPx(),
+                    1,
+                    backgroundColor,
+                    Theme.isCurrentThemeDark(),
+                    isEnabled() ? 0.9f : 0.45f
+            );
+        }
 
         if (flickeringLoading) {
             if (loading) {

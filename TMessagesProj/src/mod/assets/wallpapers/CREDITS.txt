@@ -1,0 +1,28 @@
+WALLPAPER SOURCES
+
+Mars, Saturn and the ring system
+3D models and textures courtesy of NASA. Saturn model by NASA
+Visualization Technology Applications and Development (VTAD).
+The Android assets contain quantized geometry and resized, color-adjusted maps.
+https://science.nasa.gov/wp-content/uploads/2023/09/Mars_1_6792.glb
+https://science.nasa.gov/resource/saturn-3d-model/
+https://assets.science.nasa.gov/content/dam/science/psd/solar/2023/09/s/Saturn_1_120536.glb
+
+Deep Star Maps 2020
+NASA/Goddard Space Flight Center Scientific Visualization Studio.
+Gaia DR2 — ESA/Gaia/DPAC. Cropped and exposure-adjusted celestial map.
+https://svs.gsfc.nasa.gov/4851/
+
+Black hole
+Light paths computed using Eric Bruneton's Schwarzschild ray tracer
+and dimensional_types. The disk material and animation are app-specific.
+https://github.com/ebruneton/black_hole_shader
+https://github.com/ebruneton/dimensional_types
+See BLACK_HOLE_LICENSE.txt and DIMENSIONAL_TYPES_LICENSE.txt in this directory.
+
+Matterhorn
+Elevation data © Federal Office of Topography swisstopo, swissALTI3D,
+2024, 2 m grid. Rendered with simulated snow and sunlight.
+https://www.swisstopo.admin.ch/en/height-model-swissalti3d
+
+Use of these sources does not imply endorsement of this app.

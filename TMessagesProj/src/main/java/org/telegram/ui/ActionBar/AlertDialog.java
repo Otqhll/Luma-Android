@@ -19,6 +19,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -63,6 +64,8 @@ import androidx.core.graphics.ColorUtils;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
@@ -1279,6 +1282,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
             if (positiveButtonText != null) {
                 TextViewWithLoading textView = new TextViewWithLoading(getContext()) {
+                    private boolean customStyling;
                     @Override
                     public void setEnabled(boolean enabled) {
                         super.setEnabled(enabled);
@@ -1286,7 +1290,26 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                     }
 
                     @Override
+                    public void setPressed(boolean pressed) {
+                        super.setPressed(pressed);
+                        CustomUiDrawHelper.applyPressBounce(this, pressed);
+                    }
+
+                    @Override
                     public void setTextColor(int color) {
+                        if (customStyling) {
+                            super.setTextColor(color);
+                            return;
+                        }
+                        int style = CustomUiConfig.isCustomMode() ? CustomUiConfig.getAlertBtnStyle() : CustomUiConfig.ALERT_BTN_NATIVE;
+                        if (style != CustomUiConfig.ALERT_BTN_NATIVE) {
+                            int eff = (color == getThemedColor(dialogButtonColorKey)) ? CustomUiConfig.getEffectiveAccent(color) : color;
+                            customStyling = true;
+                            super.setTextColor(style == CustomUiConfig.ALERT_BTN_FILLED_PILL ? Color.WHITE : eff);
+                            customStyling = false;
+                            setBackground(CustomUiDrawHelper.createAlertButtonBackground(style, eff, true, Theme.isCurrentThemeDark()));
+                            return;
+                        }
                         super.setTextColor(color);
                         setBackground(Theme.getRoundRectSelectorDrawable(dp(20), color));
                     }
@@ -1298,8 +1321,16 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 textView.setGravity(Gravity.CENTER);
                 textView.setTypeface(AndroidUtilities.bold());
                 textView.setText(positiveButtonText);
-                textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
-                textView.setPadding(dp(12), 0, dp(12), 0);
+                int posAlertStyle = CustomUiConfig.isCustomMode() ? CustomUiConfig.getAlertBtnStyle() : CustomUiConfig.ALERT_BTN_NATIVE;
+                if (posAlertStyle != CustomUiConfig.ALERT_BTN_NATIVE) {
+                    int eff = CustomUiConfig.getEffectiveAccent(getThemedColor(dialogButtonColorKey));
+                    textView.setTextColor(getThemedColor(dialogButtonColorKey));
+                    textView.setBackground(CustomUiDrawHelper.createAlertButtonBackground(posAlertStyle, eff, true, Theme.isCurrentThemeDark()));
+                    textView.setPadding(dp(16), 0, dp(16), 0);
+                } else {
+                    textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
+                    textView.setPadding(dp(12), 0, dp(12), 0);
+                }
                 if (verticalButtons) {
                     buttonsLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
                 } else {
@@ -1318,6 +1349,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
             if (negativeButtonText != null) {
                 TextViewWithLoading textView = new TextViewWithLoading(getContext()) {
+                    private boolean customStyling;
                     @Override
                     public void setEnabled(boolean enabled) {
                         super.setEnabled(enabled);
@@ -1325,7 +1357,26 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                     }
 
                     @Override
+                    public void setPressed(boolean pressed) {
+                        super.setPressed(pressed);
+                        CustomUiDrawHelper.applyPressBounce(this, pressed);
+                    }
+
+                    @Override
                     public void setTextColor(int color) {
+                        if (customStyling) {
+                            super.setTextColor(color);
+                            return;
+                        }
+                        int style = CustomUiConfig.isCustomMode() ? CustomUiConfig.getAlertBtnStyle() : CustomUiConfig.ALERT_BTN_NATIVE;
+                        if (style != CustomUiConfig.ALERT_BTN_NATIVE) {
+                            int eff = (color == getThemedColor(dialogButtonColorKey)) ? CustomUiConfig.getEffectiveAccent(color) : color;
+                            customStyling = true;
+                            super.setTextColor(eff);
+                            customStyling = false;
+                            setBackground(CustomUiDrawHelper.createAlertButtonBackground(style, eff, false, Theme.isCurrentThemeDark()));
+                            return;
+                        }
                         super.setTextColor(color);
                         setBackground(Theme.getRoundRectSelectorDrawable(dp(20), color));
                     }
@@ -1339,8 +1390,16 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 textView.setEllipsize(TextUtils.TruncateAt.END);
                 textView.setSingleLine(true);
                 textView.setText(negativeButtonText.toString());
-                textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
-                textView.setPadding(dp(12), 0, dp(12), 0);
+                int negAlertStyle = CustomUiConfig.isCustomMode() ? CustomUiConfig.getAlertBtnStyle() : CustomUiConfig.ALERT_BTN_NATIVE;
+                if (negAlertStyle != CustomUiConfig.ALERT_BTN_NATIVE) {
+                    int eff = CustomUiConfig.getEffectiveAccent(getThemedColor(dialogButtonColorKey));
+                    textView.setTextColor(getThemedColor(dialogButtonColorKey));
+                    textView.setBackground(CustomUiDrawHelper.createAlertButtonBackground(negAlertStyle, eff, false, Theme.isCurrentThemeDark()));
+                    textView.setPadding(dp(15), 0, dp(15), 0);
+                } else {
+                    textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
+                    textView.setPadding(dp(12), 0, dp(12), 0);
+                }
                 if (verticalButtons) {
                     buttonsLayout.addView(textView, 0, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
                 } else {
@@ -1359,6 +1418,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
             if (neutralButtonText != null) {
                 TextViewWithLoading textView = new TextViewWithLoading(getContext()) {
+                    private boolean customStyling;
                     @Override
                     public void setEnabled(boolean enabled) {
                         super.setEnabled(enabled);
@@ -1366,7 +1426,26 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                     }
 
                     @Override
+                    public void setPressed(boolean pressed) {
+                        super.setPressed(pressed);
+                        CustomUiDrawHelper.applyPressBounce(this, pressed);
+                    }
+
+                    @Override
                     public void setTextColor(int color) {
+                        if (customStyling) {
+                            super.setTextColor(color);
+                            return;
+                        }
+                        int style = CustomUiConfig.isCustomMode() ? CustomUiConfig.getAlertBtnStyle() : CustomUiConfig.ALERT_BTN_NATIVE;
+                        if (style != CustomUiConfig.ALERT_BTN_NATIVE) {
+                            int eff = (color == getThemedColor(dialogButtonColorKey)) ? CustomUiConfig.getEffectiveAccent(color) : color;
+                            customStyling = true;
+                            super.setTextColor(eff);
+                            customStyling = false;
+                            setBackground(CustomUiDrawHelper.createAlertButtonBackground(style, eff, false, Theme.isCurrentThemeDark()));
+                            return;
+                        }
                         super.setTextColor(color);
                         setBackground(Theme.getRoundRectSelectorDrawable(dp(20), color));
                     }
@@ -1380,8 +1459,16 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 textView.setEllipsize(TextUtils.TruncateAt.END);
                 textView.setSingleLine(true);
                 textView.setText(neutralButtonText.toString());
-                textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
-                textView.setPadding(dp(12), 0, dp(12), 0);
+                int neuAlertStyle = CustomUiConfig.isCustomMode() ? CustomUiConfig.getAlertBtnStyle() : CustomUiConfig.ALERT_BTN_NATIVE;
+                if (neuAlertStyle != CustomUiConfig.ALERT_BTN_NATIVE) {
+                    int eff = CustomUiConfig.getEffectiveAccent(getThemedColor(dialogButtonColorKey));
+                    textView.setTextColor(getThemedColor(dialogButtonColorKey));
+                    textView.setBackground(CustomUiDrawHelper.createAlertButtonBackground(neuAlertStyle, eff, false, Theme.isCurrentThemeDark()));
+                    textView.setPadding(dp(14), 0, dp(14), 0);
+                } else {
+                    textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
+                    textView.setPadding(dp(12), 0, dp(12), 0);
+                }
                 if (verticalButtons) {
                     buttonsLayout.addView(textView, 1, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
                 } else {
@@ -1400,6 +1487,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
             if (negative2ButtonText != null) {
                 TextViewWithLoading textView = new TextViewWithLoading(getContext()) {
+                    private boolean customStyling;
                     @Override
                     public void setEnabled(boolean enabled) {
                         super.setEnabled(enabled);
@@ -1407,7 +1495,26 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                     }
 
                     @Override
+                    public void setPressed(boolean pressed) {
+                        super.setPressed(pressed);
+                        CustomUiDrawHelper.applyPressBounce(this, pressed);
+                    }
+
+                    @Override
                     public void setTextColor(int color) {
+                        if (customStyling) {
+                            super.setTextColor(color);
+                            return;
+                        }
+                        int style = CustomUiConfig.isCustomMode() ? CustomUiConfig.getAlertBtnStyle() : CustomUiConfig.ALERT_BTN_NATIVE;
+                        if (style != CustomUiConfig.ALERT_BTN_NATIVE) {
+                            int eff = (color == getThemedColor(dialogButtonColorKey)) ? CustomUiConfig.getEffectiveAccent(color) : color;
+                            customStyling = true;
+                            super.setTextColor(eff);
+                            customStyling = false;
+                            setBackground(CustomUiDrawHelper.createAlertButtonBackground(style, eff, false, Theme.isCurrentThemeDark()));
+                            return;
+                        }
                         super.setTextColor(color);
                         setBackgroundDrawable(Theme.getRoundRectSelectorDrawable(dp(20), color));
                     }
@@ -1421,8 +1528,16 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 textView.setEllipsize(TextUtils.TruncateAt.END);
                 textView.setSingleLine(true);
                 textView.setText(negative2ButtonText.toString());
-                textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
-                textView.setPadding(dp(12), 0, dp(12), 0);
+                int neg2Style = CustomUiConfig.isCustomMode() ? CustomUiConfig.getAlertBtnStyle() : CustomUiConfig.ALERT_BTN_NATIVE;
+                if (neg2Style != CustomUiConfig.ALERT_BTN_NATIVE) {
+                    int eff = CustomUiConfig.getEffectiveAccent(getThemedColor(dialogButtonColorKey));
+                    textView.setTextColor(getThemedColor(dialogButtonColorKey));
+                    textView.setBackground(CustomUiDrawHelper.createAlertButtonBackground(neg2Style, eff, false, Theme.isCurrentThemeDark()));
+                    textView.setPadding(dp(15), 0, dp(15), 0);
+                } else {
+                    textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
+                    textView.setPadding(dp(12), 0, dp(12), 0);
+                }
                 if (verticalButtons) {
                     buttonsLayout.addView(textView, 0, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
                 } else {

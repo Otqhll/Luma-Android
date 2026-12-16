@@ -30,6 +30,7 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.utils.RadiiUtils;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
@@ -574,10 +575,31 @@ public class ReplyMessageLine {
     public void drawLine(Canvas canvas, RectF rect, float alpha) {
         checkThemedDefault();
         final int rad = (int) Math.floor(SharedConfig.bubbleRadius / (sponsored ? 2f : 3f));
-        final float lineRight = rect.left + Math.max(dp(3), dp(2 * rad));
+        final int repStyle = CustomUiConfig.isCustomMode() ? CustomUiConfig.getReplyBarStyle() : CustomUiConfig.REPLY_BAR_NATIVE;
+        final float barWidth = repStyle == CustomUiConfig.REPLY_BAR_BOLD_CAPSULE ? dpf2(4.4f)
+                : (repStyle == CustomUiConfig.REPLY_BAR_ACCENT_GLOW ? dpf2(3.6f) : dp(3));
+        final float lineRight = rect.left + Math.max(barWidth, dp(2 * rad));
 
         final int c1 = color1Animated.set(color1);
         color1Paint.setColor(Theme.multAlpha(c1, alpha));
+
+        if (repStyle == CustomUiConfig.REPLY_BAR_ACCENT_GLOW) {
+            int wasA = color1Paint.getAlpha();
+            color1Paint.setAlpha((int) (wasA * 0.28f));
+            rectF.set(rect.left, rect.top, rect.left + dpf2(8.5f), rect.bottom);
+            canvas.drawRoundRect(rectF, dpf2(4), dpf2(4), color1Paint);
+            color1Paint.setAlpha(wasA);
+        } else if (repStyle == CustomUiConfig.REPLY_BAR_GLASS_FRAME) {
+            CustomUiDrawHelper.drawSurfaceRimOverlay(
+                    canvas,
+                    rect,
+                    Math.max(dp(4), dp(rad)),
+                    1,
+                    c1,
+                    Theme.isCurrentThemeDark(),
+                    alpha * 0.85f
+            );
+        }
 
         final float loadingAlpha = loadingStateT.set(loading);
         final float color2Alpha = this.color2Alpha.set(hasColor2);
@@ -589,7 +611,7 @@ public class ReplyMessageLine {
             color1Paint.setAlpha((int) (wasAlpha * .3f));
             rectF.set(rect.left, rect.top, lineRight, rect.bottom);
             canvas.save();
-            canvas.clipRect(rectF.left, rectF.top, rectF.left + dp(3), rectF.bottom);
+            canvas.clipRect(rectF.left, rectF.top, rectF.left + barWidth, rectF.bottom);
             canvas.drawRoundRect(rectF, dp(rad), dp(rad), color1Paint);
             color1Paint.setAlpha(wasAlpha);
 
@@ -616,7 +638,7 @@ public class ReplyMessageLine {
             // single color
             rectF.set(rect.left, rect.top, lineRight, rect.bottom);
             canvas.save();
-            canvas.clipRect(rectF.left, rectF.top, rectF.left + dp(3), rectF.bottom);
+            canvas.clipRect(rectF.left, rectF.top, rectF.left + barWidth, rectF.bottom);
             canvas.drawRoundRect(rectF, dp(rad), dp(rad), color1Paint);
             canvas.restore();
         } else {
@@ -639,7 +661,7 @@ public class ReplyMessageLine {
             patternPaint.getShader().setLocalMatrix(shaderMatrix);
             patternPaint.setAlpha(0xFF);
             rectF.set(0, 0, lineRight - rect.left, rect.bottom - rect.top);
-            canvas.clipRect(rectF.left, rectF.top, rectF.left + dp(3), rectF.bottom);
+            canvas.clipRect(rectF.left, rectF.top, rectF.left + barWidth, rectF.bottom);
             canvas.drawRoundRect(rectF, dp(rad), dp(rad), patternPaint);
 
             canvas.restore();

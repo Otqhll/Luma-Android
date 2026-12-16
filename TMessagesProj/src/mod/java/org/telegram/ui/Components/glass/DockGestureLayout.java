@@ -1,0 +1,155 @@
+package org.telegram.ui.Components.glass;
+
+import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.AndroidUtilities.lerp;
+
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
+import android.os.Build;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.widget.FrameLayout;
+
+import androidx.core.math.MathUtils;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.forkgram.ModTabs;
+import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.CustomUiDrawHelper;
+
+/** Only takes a drag after vertical intent is clear. Tab taps and horizontal gestures stay with Telegram. */
+public final class DockGestureLayout extends FrameLayout {
+    private final int threshold;
+    private final Runnable onMove;
+    private final Runnable onDismiss;
+    private float downX, downY, offset;
+    private boolean tracking, dragging;
+    private ValueAnimator settle;
+    private float lastTabsBlurRadius;
+
+    public DockGestureLayout(Context context, Runnable onMove, Runnable onDismiss) {
+        super(context);
+        this.onMove = onMove;
+        this.onDismiss = onDismiss;
+        threshold = Math.max(dp(18), 2 * ViewConfiguration.get(context).getScaledTouchSlop());
+    }
+
+    public void updatePosition(View tabsView, int updateLayoutHeight, int navigationBarHeight,
+                               boolean visible, float rawFactor) {
+        final int extraLift = dp(ModTabs.liftDp());
+        final int normalY = -(updateLayoutHeight + extraLift);
+        final int hiddenY = normalY + dp(88) + Math.min(dp(24), navigationBarHeight / 2);
+
+        setEnabled(visible);
+        final float dragNorm = MathUtils.clamp(offset / dp(96), 0f, 1f);
+        final float visualFactor = MathUtils.clamp(rawFactor * (1f - dragNorm * 0.85f), 0f, 1f);
+
+        final float scale = lerp(0.80f, 1f, visualFactor);
+        final float alpha = MathUtils.clamp((visualFactor - 0.06f) / 0.94f, 0f, 1f);
+
+        setTranslationY(lerp(hiddenY, normalY, rawFactor) + offset);
+        if (getWidth() > 0 && getHeight() > 0) {
+            setPivotX(getWidth() * 0.5f);
+            setPivotY(getHeight());
+        }
+        setScaleX(scale);
+        setScaleY(scale);
+        tabsView.setClickable(rawFactor > 0.5f && offset < dp(12));
+        tabsView.setEnabled(rawFactor > 0.5f && offset < dp(12));
+        tabsView.setAlpha(alpha);
+        setVisibility(rawFactor > 0.005f ? VISIBLE : INVISIBLE);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            float targetBlur = (visualFactor > 0.02f && visualFactor < 0.985f)
+                    ? AndroidUtilities.dpf2(7.5f) * (1f - visualFactor) * (1f - visualFactor)
+                    : 0f;
+            if (Math.abs(targetBlur - lastTabsBlurRadius) > 0.25f || (targetBlur == 0 && lastTabsBlurRadius != 0)) {
+                lastTabsBlurRadius = targetBlur;
+                if (targetBlur > 0.5f) {
+                    setRenderEffect(RenderEffect.createBlurEffect(targetBlur, targetBlur, Shader.TileMode.CLAMP));
+                } else {
+                    setRenderEffect(null);
+                }
+            }
+        }
+    }
+
+    public float getDragOffset() {
+        return offset;
+    }
+
+    @Override
+    public boolean onInterceptTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                tracking = isEnabled() && getChildCount() != 0 && getChildAt(0).getVisibility() == VISIBLE;
+                downX = event.getRawX();
+                downY = event.getRawY();
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (!tracking) break;
+                float dx = Math.abs(event.getRawX() - downX);
+                float dy = event.getRawY() - downY;
+                if (dx > threshold && dx > Math.abs(dy)) tracking = false;
+                if (dy > threshold && dy > dx * 1.65f) {
+                    if (settle != null) settle.cancel();
+                    dragging = true;
+                    updateOffset(dy);
+                    return true;
+                }
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+            case MotionEvent.ACTION_CANCEL:
+            case MotionEvent.ACTION_UP:
+                tracking = false;
+                break;
+        }
+        return super.onInterceptTouchEvent(event);
+    }
+
+    private void updateOffset(float dy) {
+        offset = Math.min(dp(86), Math.max(0, dy * .85f));
+        onMove.run();
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (!dragging) return super.onTouchEvent(event);
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_MOVE) {
+            updateOffset(event.getRawY() - downY);
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+                || action == MotionEvent.ACTION_POINTER_DOWN) {
+            tracking = dragging = false;
+            float dy = event.getRawY() - downY;
+            long elapsed = Math.max(1, event.getEventTime() - event.getDownTime());
+            if (action == MotionEvent.ACTION_UP && (dy > dp(30) || (dy > threshold && dy * 1000 / elapsed > dp(360)))) {
+                CustomUiDrawHelper.performHaptic(this, false);
+                onDismiss.run();
+            }
+            settle = ValueAnimator.ofFloat(offset, 0);
+            settle.setDuration(240);
+            settle.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+            settle.addUpdateListener(a -> {
+                offset = (float) a.getAnimatedValue();
+                onMove.run();
+            });
+            settle.start();
+        }
+        return true;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (settle != null) {
+            settle.cancel();
+            settle = null;
+        }
+        offset = 0;
+        tracking = dragging = false;
+        super.onDetachedFromWindow();
+    }
+}

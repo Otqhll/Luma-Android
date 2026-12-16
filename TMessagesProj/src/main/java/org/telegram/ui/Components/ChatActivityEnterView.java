@@ -4048,7 +4048,24 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         emojiButton = new ChatActivityEnterViewAnimatedIconView(context) {
             @Override
+            public void setPressed(boolean pressed) {
+                super.setPressed(pressed);
+                CustomUiDrawHelper.applyPressBounce(this, pressed);
+            }
+
+            @Override
             protected void onDraw(Canvas canvas) {
+                if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode() && !dictTrashShown()) {
+                    int s = org.telegram.messenger.forkgram.CustomUiConfig.getComposerSideButtonStyle();
+                    if (s != org.telegram.messenger.forkgram.CustomUiConfig.ICON_BTN_BARE && getWidth() > 0 && getHeight() > 0) {
+                        boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+                        int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
+                        CustomUiDrawHelper.drawIconButtonBackdrop(
+                                canvas, getWidth() * 0.5f, getHeight() * 0.5f,
+                                Math.min(dp(34), Math.min(getWidth(), getHeight()) - dp(6)),
+                                s, 14f, accent, dark, isPressed());
+                    }
+                }
                 if (dictTrashShown()) { // [DICT-VOICE] the recording's own bin stays in the smiley's place (same glyph, same size)
                     final RLottieDrawable bin = dictTrashBin(this);
                     // exactly where the recording row's bin was (its centre, its 28 dp) — the hand-over doesn't move it
@@ -4174,7 +4191,29 @@ public class ChatActivityEnterView extends FrameLayout implements
             messageEditTextContainer.addView(attachLayout, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, DEFAULT_HEIGHT, Gravity.BOTTOM | Gravity.RIGHT, 0, 0, DEFAULT_HEIGHT, 0));
 
             if (chatMode != ChatActivity.MODE_WELCOME_MESSAGES) {
-                notifyButton = new ImageView(context);
+                notifyButton = new ImageView(context) {
+                    @Override
+                    public void setPressed(boolean pressed) {
+                        super.setPressed(pressed);
+                        CustomUiDrawHelper.applyPressBounce(this, pressed);
+                    }
+
+                    @Override
+                    protected void onDraw(Canvas canvas) {
+                        if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()) {
+                            int s = org.telegram.messenger.forkgram.CustomUiConfig.getComposerSideButtonStyle();
+                            if (s != org.telegram.messenger.forkgram.CustomUiConfig.ICON_BTN_BARE && getWidth() > 0 && getHeight() > 0) {
+                                boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+                                int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
+                                CustomUiDrawHelper.drawIconButtonBackdrop(
+                                        canvas, getWidth() * 0.5f, getHeight() * 0.5f,
+                                        Math.min(dp(34), Math.min(getWidth(), getHeight()) - dp(6)),
+                                        s, 14f, accent, dark, isPressed());
+                            }
+                        }
+                        super.onDraw(canvas);
+                    }
+                };
                 notifySilentDrawable = new CrossOutDrawable(context, R.drawable.input_notify_on, Theme.key_glass_defaultIcon);
                 notifyButton.setImageDrawable(notifySilentDrawable);
                 notifySilentDrawable.setCrossOut(silent, false);
@@ -4211,6 +4250,28 @@ public class ChatActivityEnterView extends FrameLayout implements
                 public boolean dispatchTouchEvent(MotionEvent event) {
                     if (getAlpha() < 0.5f || dictationButtonsHidden > 0f) return false;
                     return super.dispatchTouchEvent(event);
+                }
+
+                @Override
+                public void setPressed(boolean pressed) {
+                    super.setPressed(pressed);
+                    CustomUiDrawHelper.applyPressBounce(this, pressed);
+                }
+
+                @Override
+                protected void onDraw(Canvas canvas) {
+                    if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode() && dictationButtonsHidden < 0.9f) {
+                        int s = org.telegram.messenger.forkgram.CustomUiConfig.getComposerSideButtonStyle();
+                        if (s != org.telegram.messenger.forkgram.CustomUiConfig.ICON_BTN_BARE && getWidth() > 0 && getHeight() > 0) {
+                            boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+                            int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
+                            CustomUiDrawHelper.drawIconButtonBackdrop(
+                                    canvas, getWidth() * 0.5f, getHeight() * 0.5f,
+                                    Math.min(dp(34), Math.min(getWidth(), getHeight()) - dp(6)),
+                                    s, 14f, accent, dark, isPressed());
+                        }
+                    }
+                    super.onDraw(canvas);
                 }
 
                 @Override
@@ -7271,6 +7332,8 @@ public class ChatActivityEnterView extends FrameLayout implements
         drawBackground(canvas, true);
     }
 
+    private final RectF customComposerRect = new RectF();
+
     public void drawBackground(Canvas canvas, boolean withComposeShadowDrawable) {
         if (!shouldDrawBackground) {
             return;
@@ -7281,6 +7344,29 @@ public class ChatActivityEnterView extends FrameLayout implements
             top += (1f - getTopViewEnterProgress()) * topView.getLayoutParams().height;
         }
         int bottom = top + Theme.chat_composeShadowDrawable.getIntrinsicHeight();
+
+        if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()) {
+            int style = org.telegram.messenger.forkgram.CustomUiConfig.getComposerStyle();
+            if (style != org.telegram.messenger.forkgram.CustomUiConfig.COMPOSER_STANDARD) {
+                float padH = style == org.telegram.messenger.forkgram.CustomUiConfig.COMPOSER_SOFT_CARD ? dp(6) : dp(8);
+                float padV = dp(3);
+                customComposerRect.set(padH, bottom + padV, getWidth() - padH, getHeight() - padV);
+                if (customComposerRect.width() > dp(32) && customComposerRect.height() > dp(24)) {
+                    float rad = Math.min(customComposerRect.height() * 0.5f,
+                            org.telegram.messenger.forkgram.CustomUiConfig.scaleRadiusPx(
+                                    org.telegram.messenger.forkgram.CustomUiConfig.getComposerRadiusDp()));
+                    boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+                    int bg = getThemedColor(Theme.key_chat_messagePanelBackground);
+                    int accent = getThemedColor(Theme.key_featuredStickers_addButton);
+                    boolean outlined = style == org.telegram.messenger.forkgram.CustomUiConfig.COMPOSER_OUTLINED_GLASS;
+                    CustomUiDrawHelper.drawGlassCardSurface(
+                            canvas, customComposerRect, rad, bg,
+                            org.telegram.messenger.forkgram.CustomUiConfig.getComposerOpacityPct(),
+                            outlined, false, accent, dark);
+                    return;
+                }
+            }
+        }
 
         if (withComposeShadowDrawable) {
             Theme.chat_composeShadowDrawable.setAlpha((int) (composeShadowAlpha * 0xFF));
@@ -20120,6 +20206,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         public void setPressed(boolean pressed) {
             super.setPressed(pressed);
             bounce.setPressed(pressed);
+            CustomUiDrawHelper.applyPressBounce(this, pressed);
         }
 
         private Drawable ephemeralOutlineDrawable;
@@ -20141,7 +20228,23 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             // user 11-25: no halo around the send button while Always-AI rewrites (aiFx.drawGlow)
             if (isNewDesignSendButton) {
-                canvas.drawRoundRect(backgroundRect, dp(RADIUS), dp(RADIUS), backgroundPaint);
+                if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()) {
+                    boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+                    CustomUiDrawHelper.drawStyledActionButton(
+                            canvas,
+                            backgroundRect,
+                            org.telegram.messenger.forkgram.CustomUiConfig.getSendButtonShape(),
+                            org.telegram.messenger.forkgram.CustomUiConfig.getSendButtonStyle(),
+                            Math.min(RADIUS, org.telegram.messenger.forkgram.CustomUiConfig.getComposerRadiusDp()),
+                            backgroundPaint.getColor(),
+                            org.telegram.messenger.forkgram.CustomUiConfig.getComposerOpacityPct(),
+                            1.0f,
+                            dark,
+                            isPressed()
+                    );
+                } else {
+                    canvas.drawRoundRect(backgroundRect, dp(RADIUS), dp(RADIUS), backgroundPaint);
+                }
             }
             if (aiFxOn) aiFx.drawUnder(canvas, backgroundRect, backgroundPaint.getColor());
 
@@ -20382,7 +20485,9 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         public void setBlurredBackgroundDrawable(BlurredBackgroundDrawable blurredBackgroundDrawable) {
             this.blurredBackgroundDrawable = blurredBackgroundDrawable;
-            this.blurredBackgroundDrawable.setRadius(dp(22));
+            int radDp = org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
+                    ? org.telegram.messenger.forkgram.CustomUiConfig.getComposerRadiusDp() : 22;
+            this.blurredBackgroundDrawable.setRadius(dp(radDp));
             this.blurredBackgroundDrawable.setPadding(dp(4));
         }
 

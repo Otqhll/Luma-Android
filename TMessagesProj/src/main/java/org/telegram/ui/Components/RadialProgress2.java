@@ -17,10 +17,12 @@ import android.graphics.RectF;
 import android.view.View;
 
 import androidx.annotation.Keep;
+import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.ImageReceiver;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.MessageDrawable;
 import org.telegram.ui.ActionBar.Theme;
@@ -41,6 +43,7 @@ public class RadialProgress2 {
     private Paint overlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     public Paint circlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Paint circleMiniPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private Paint customRimPaint;
     public MediaActionDrawable mediaActionDrawable;
     private MediaActionDrawable miniMediaActionDrawable;
     private float miniIconScale = 1.0f;
@@ -470,6 +473,17 @@ public class RadialProgress2 {
                         canvas.drawCircle(centerX, centerY, (circleRadius - AndroidUtilities.dp(3.5f)), circlePaint);
                     } else {
                         canvas.drawCircle(centerX, centerY, circleRadius, circlePaint);
+                        if (CustomUiConfig.isCustomMode() && CustomUiConfig.isEffectiveGlassSheen() && circleRadius >= AndroidUtilities.dp(12)) {
+                            if (customRimPaint == null) {
+                                customRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                                customRimPaint.setStyle(Paint.Style.STROKE);
+                            }
+                            float sw = AndroidUtilities.dpf2(0.95f);
+                            customRimPaint.setStrokeWidth(sw);
+                            int rimAlpha = Math.round((Theme.isCurrentThemeDark() ? 78 : 108) * wholeAlpha * overrideAlpha * overrideCircleAlpha);
+                            customRimPaint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.max(0, Math.min(255, rimAlpha))));
+                            canvas.drawCircle(centerX, centerY, Math.max(1f, circleRadius - sw * 0.5f), customRimPaint);
+                        }
                     }
                 }
             }

@@ -396,7 +396,34 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         if (backButtonImageView != null) {
             return;
         }
-        backButtonImageView = new ImageView(getContext());
+        backButtonImageView = new ImageView(getContext()) {
+            @Override
+            public void setPressed(boolean pressed) {
+                super.setPressed(pressed);
+                org.telegram.ui.Components.CustomUiDrawHelper.applyPressBounce(this, pressed);
+            }
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
+                        && getDrawable() != null
+                        && getWidth() > 0 && getHeight() > 0) {
+                    int btnStyle = org.telegram.messenger.forkgram.CustomUiConfig.getHeaderButtonStyle();
+                    if (btnStyle != org.telegram.messenger.forkgram.CustomUiConfig.ICON_BTN_BARE) {
+                        boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+                        int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
+                        float sz = Math.min(Math.min(getWidth(), getHeight()) - dp(12), dp(36));
+                        if (sz > dp(16)) {
+                            org.telegram.ui.Components.CustomUiDrawHelper.drawIconButtonBackdrop(
+                                    canvas, getWidth() * 0.5f, getHeight() * 0.5f, sz,
+                                    btnStyle, org.telegram.messenger.forkgram.CustomUiConfig.getHeaderButtonRadiusDp(),
+                                    accent, dark, isPressed());
+                        }
+                    }
+                }
+                super.onDraw(canvas);
+            }
+        };
         backButtonImageView.setScaleType(ImageView.ScaleType.CENTER);
         backButtonImageView.setBackgroundDrawable(Theme.createSelectorDrawable(itemsBackgroundColor));
         backButtonImageView.setPadding(dp(1), 0, 0, 0);
@@ -1687,6 +1714,14 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
     int prevWidth;
+    private boolean allowCustomCenterTitle;
+
+    public void setAllowCustomCenterTitle(boolean allow) {
+        if (this.allowCustomCenterTitle != allow) {
+            this.allowCustomCenterTitle = allow;
+            requestLayout();
+        }
+    }
 
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
@@ -1722,7 +1757,21 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                         textTop = (getCurrentActionBarHeight() - titleTextView[i].getTextHeight()) / 2;
                     }
                 }
-                int titleLeft = centerTitleAndGlass ? (getMeasuredWidth() - titleTextView[i].getMeasuredWidth()) / 2 : textLeft;
+                boolean useCenter = centerTitleAndGlass
+                        || (allowCustomCenterTitle
+                        && org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
+                        && org.telegram.messenger.forkgram.CustomUiConfig.isHeaderTitleCenter()
+                        && !isSearchFieldVisible
+                        && !actionModeVisible);
+                int titleLeft;
+                if (useCenter) {
+                    int centered = (getMeasuredWidth() - titleTextView[i].getMeasuredWidth()) / 2;
+                    int menuW = (menu != null && menu.getVisibility() != GONE) ? menu.getMeasuredWidth() : 0;
+                    int maxLeft = Math.max(textLeft, getMeasuredWidth() - menuW - titleTextView[i].getMeasuredWidth() - dp(8));
+                    titleLeft = Math.max(textLeft, Math.min(maxLeft, centered));
+                } else {
+                    titleLeft = textLeft;
+                }
                 titleTextView[i].layout(titleLeft, additionalTop + textTop - titleTextView[i].getPaddingTop(), titleLeft + titleTextView[i].getMeasuredWidth(), additionalTop + textTop + titleTextView[i].getTextHeight() - titleTextView[i].getPaddingTop() + titleTextView[i].getPaddingBottom());
             }
         }

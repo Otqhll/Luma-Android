@@ -6917,6 +6917,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onPause() {
         super.onPause();
+        org.telegram.messenger.forkgram.MainScreenBackground.syncSystemWallpaperWindow(this, false, 0);
         isResumed = false;
         WidgetMedia.onAppPaused(true);
         PipCoordinator.getInstance().onActivityPause(this);
@@ -7232,6 +7233,18 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     View feedbackView;
 
     @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            if (org.telegram.messenger.forkgram.MainScreenBackground.isActive()) {
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
+            }
+        } else {
+            org.telegram.messenger.forkgram.MainScreenBackground.syncSystemWallpaperWindow(this, false, 0);
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         WidgetMedia.onAppPaused(false);
@@ -7259,6 +7272,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         checkFreeDiscSpace(0);
         MediaController.checkGallery();
         onPasscodeResume();
+        if (org.telegram.messenger.forkgram.MainScreenBackground.isActive()) {
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
+        }
         if (passcodeDialog == null || passcodeDialog.passcodeView.getVisibility() != View.VISIBLE) {
             actionBarLayout.onResume();
             if (AndroidUtilities.isTablet()) {

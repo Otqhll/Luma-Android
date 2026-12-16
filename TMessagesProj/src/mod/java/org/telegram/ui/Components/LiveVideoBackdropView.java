@@ -1,0 +1,274 @@
+package org.telegram.ui.Components;
+
+import static org.telegram.messenger.AndroidUtilities.dp;
+
+import android.content.Context;
+import android.graphics.Matrix;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
+import android.graphics.SurfaceTexture;
+import android.media.MediaPlayer;
+import android.os.Build;
+import android.view.Surface;
+import android.view.TextureView;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import org.telegram.messenger.FileLog;
+
+import java.io.File;
+
+/**
+ * Hardware-accelerated muted looping Video Live Wallpaper backdrop view with:
+ * - Overscan center-crop transform so swipe parallax never exposes black borders
+ * - Real-time swipe-reactive translation & subtle depth scale
+ * - Native API 31+ RenderEffect blur matching the Main Screen blur slider
+ * - Clean battery-safe pause/resume/release lifecycle
+ */
+public class LiveVideoBackdropView extends TextureView implements TextureView.SurfaceTextureListener {
+
+    private MediaPlayer mediaPlayer;
+    private Surface surface;
+    private File currentFile;
+    private long currentFileModified = -1L;
+    private long currentFileLength = -1L;
+    private boolean zoomEnabled;
+    private int appliedBlurStep = -1;
+    private boolean playbackActive = true;
+    private boolean surfaceReady = false;
+    private boolean playerPrepared = false;
+
+    private int videoWidth;
+    private int videoHeight;
+    private float parallaxX = 0f;
+    private float parallaxY = 0f;
+    private float velocityX = 0f;
+    private float velocityY = 0f;
+    private final Matrix cropMatrix = new Matrix();
+
+    public LiveVideoBackdropView(@NonNull Context context) {
+        super(context);
+        setOpaque(false);
+        setSurfaceTextureListener(this);
+    }
+
+    public void setVideoConfig(@Nullable File videoFile, boolean zoom, int blurStep) {
+        long mod = videoFile != null ? videoFile.lastModified() : -1L;
+        long len = videoFile != null ? videoFile.length() : -1L;
+        boolean fileChanged = (videoFile == null && currentFile != null)
+                || (videoFile != null && (currentFile == null
+                || !videoFile.getAbsolutePath().equals(currentFile.getAbsolutePath())
+                || mod != currentFileModified
+                || len != currentFileLength));
+
+        this.zoomEnabled = zoom;
+        applyBlurStep(blurStep);
+
+        if (fileChanged || (videoFile != null && surfaceReady && mediaPlayer == null)) {
+            this.currentFile = videoFile;
+            this.currentFileModified = mod;
+            this.currentFileLength = len;
+            if (videoFile == null || !videoFile.exists()) {
+                releasePlayer();
+            } else if (surfaceReady) {
+                startPlayerForCurrentFile();
+            }
+        } else {
+            updateVideoTransform();
+        }
+    }
+
+    public void applyBlurStep(int blurStep) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && appliedBlurStep != blurStep) {
+            appliedBlurStep = blurStep;
+            if (blurStep > 0) {
+                float r = dp(blurStep * 6.8f);
+                setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.MIRROR));
+            } else {
+                setRenderEffect(null);
+            }
+        }
+    }
+
+    public void setSwipeParallax(float nx, float ny) {
+        setSwipeState(nx, ny, 0f, 0f);
+    }
+
+    public void setSwipeState(float nx, float ny, float vx, float vy) {
+        float clampedX = Math.max(-1f, Math.min(1f, nx));
+        float clampedY = Math.max(-1f, Math.min(1f, ny));
+        float clampedVx = Math.max(-3f, Math.min(3f, vx));
+        float clampedVy = Math.max(-3f, Math.min(3f, vy));
+        if (Math.abs(clampedX - parallaxX) > 0.0005f
+                || Math.abs(clampedY - parallaxY) > 0.0005f
+                || Math.abs(clampedVx - velocityX) > 0.005f
+                || Math.abs(clampedVy - velocityY) > 0.005f) {
+            parallaxX = clampedX;
+            parallaxY = clampedY;
+            velocityX = clampedVx;
+            velocityY = clampedVy;
+            updateVideoTransform();
+        }
+    }
+
+    public void setPlaybackActive(boolean active) {
+        this.playbackActive = active;
+        if (mediaPlayer != null && playerPrepared) {
+            try {
+                if (active) {
+                    if (!mediaPlayer.isPlaying()) {
+                        mediaPlayer.start();
+                    }
+                } else {
+                    if (mediaPlayer.isPlaying()) {
+                        mediaPlayer.pause();
+                    }
+                }
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+        }
+    }
+
+    private void startPlayerForCurrentFile() {
+        releasePlayer();
+        if (currentFile == null || !currentFile.exists() || !surfaceReady) {
+            return;
+        }
+        SurfaceTexture st = getSurfaceTexture();
+        if (st == null) {
+            return;
+        }
+        try {
+            surface = new Surface(st);
+            mediaPlayer = new MediaPlayer();
+            mediaPlayer.setDataSource(currentFile.getAbsolutePath());
+            mediaPlayer.setSurface(surface);
+            mediaPlayer.setLooping(true);
+            mediaPlayer.setVolume(0f, 0f);
+            mediaPlayer.setOnVideoSizeChangedListener((mp, w, h) -> {
+                if (mp != mediaPlayer) return;
+                videoWidth = w;
+                videoHeight = h;
+                updateVideoTransform();
+            });
+            mediaPlayer.setOnPreparedListener(mp -> {
+                if (mp != mediaPlayer) return;
+                playerPrepared = true;
+                videoWidth = mp.getVideoWidth();
+                videoHeight = mp.getVideoHeight();
+                updateVideoTransform();
+                if (playbackActive) {
+                    try {
+                        mp.start();
+                    } catch (Throwable e) {
+                        FileLog.e(e);
+                    }
+                }
+            });
+            mediaPlayer.setOnErrorListener((mp, what, extra) -> {
+                if (mp == mediaPlayer) releasePlayer();
+                return true;
+            });
+            mediaPlayer.prepareAsync();
+        } catch (Throwable e) {
+            FileLog.e(e);
+            releasePlayer();
+        }
+    }
+
+    public void releasePlayer() {
+        playerPrepared = false;
+        if (mediaPlayer != null) {
+            try {
+                mediaPlayer.stop();
+            } catch (Throwable ignored) {
+            }
+            try {
+                mediaPlayer.release();
+            } catch (Throwable ignored) {
+            }
+            mediaPlayer = null;
+        }
+        if (surface != null) {
+            try {
+                surface.release();
+            } catch (Throwable ignored) {
+            }
+            surface = null;
+        }
+    }
+
+    private void updateVideoTransform() {
+        int vw = getWidth();
+        int vh = getHeight();
+        if (vw <= 0 || vh <= 0 || videoWidth <= 0 || videoHeight <= 0) {
+            return;
+        }
+        float viewRatio = vw / (float) vh;
+        float videoRatio = videoWidth / (float) videoHeight;
+
+        float scaleX = 1f;
+        float scaleY = 1f;
+        if (videoRatio > viewRatio) {
+            scaleX = videoRatio / viewRatio;
+        } else {
+            scaleY = viewRatio / videoRatio;
+        }
+
+        // Overscan inside TextureView cropMatrix so dynamic swipe parallax + subtle kinetic tilt never exposes borders
+        float gain = org.telegram.messenger.forkgram.CustomUiConfig.getWallpaperSwipeScale();
+        float speedMag = (float) Math.hypot(velocityX, velocityY);
+        float dynamicExtra = Math.min(0.06f, (Math.abs(parallaxX) + Math.abs(parallaxY)) * 0.022f + speedMag * 0.015f) * Math.min(1.4f, gain);
+        float overscan = (zoomEnabled ? 1.32f : 1.20f) + dynamicExtra;
+        float finalScaleX = scaleX * overscan;
+        float finalScaleY = scaleY * overscan;
+
+        float maxShiftX = vw * Math.max(0.05f, (finalScaleX - 1f) * 0.44f);
+        float maxShiftY = vh * Math.max(0.05f, (finalScaleY - 1f) * 0.44f);
+        float travelGain = Math.max(0.4f, Math.min(1.65f, gain));
+        float shiftX = -parallaxX * Math.min(dp(34) * travelGain, maxShiftX);
+        float shiftY = -parallaxY * Math.min(dp(26) * travelGain, maxShiftY);
+        float tiltDeg = Math.max(-2.4f, Math.min(2.4f, (parallaxX * 1.15f + velocityX * 0.35f) * Math.min(1.2f, gain)));
+
+        cropMatrix.reset();
+        cropMatrix.setScale(finalScaleX, finalScaleY, vw * 0.5f, vh * 0.5f);
+        if (Math.abs(tiltDeg) > 0.02f) {
+            cropMatrix.postRotate(tiltDeg, vw * 0.5f, vh * 0.5f);
+        }
+        cropMatrix.postTranslate(shiftX, shiftY);
+        setTransform(cropMatrix);
+        invalidate();
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        updateVideoTransform();
+    }
+
+    @Override
+    public void onSurfaceTextureAvailable(@NonNull SurfaceTexture st, int width, int height) {
+        surfaceReady = true;
+        if (currentFile != null && currentFile.exists()) {
+            startPlayerForCurrentFile();
+        }
+    }
+
+    @Override
+    public void onSurfaceTextureSizeChanged(@NonNull SurfaceTexture st, int width, int height) {
+        updateVideoTransform();
+    }
+
+    @Override
+    public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture st) {
+        surfaceReady = false;
+        releasePlayer();
+        return true;
+    }
+
+    @Override
+    public void onSurfaceTextureUpdated(@NonNull SurfaceTexture st) {
+    }
+}
