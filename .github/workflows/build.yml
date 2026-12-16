@@ -1,0 +1,75 @@
+name: Build protected Android APK
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: personal-android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check that the personal build is configured
+        env:
+          CONFIGURED: ${{ secrets.APP_ID != '' && secrets.APP_HASH != '' && secrets.APK_PASSWORD != '' }}
+        run: |
+          if [[ "$CONFIGURED" != true ]]; then
+            echo "::error::Personal build settings are incomplete in this repository."
+            exit 1
+          fi
+      - name: Verify mod UI and wallpaper data
+        run: bash Tools/mod/check_ui.sh
+      - name: Prepare isolated packaging tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends 7zip
+          python3 -m venv "$RUNNER_TEMP/packaging"
+          "$RUNNER_TEMP/packaging/bin/pip" install --only-binary=:all: cryptography==46.0.5
+          echo "$RUNNER_TEMP/packaging/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+      - name: Prepare Android SDK and pinned native sources
+        run: bash Tools/mod/build_android.sh prepare
+      - name: Check packaging using synthetic inputs
+        run: python3 -B -m unittest discover -s Tools/mod
+      - name: Compile the personal login library
+        env:
+          APP_ID: ${{ secrets.APP_ID }}
+          APP_HASH: ${{ secrets.APP_HASH }}
+        run: python3 -B Tools/mod/native_api.py
+      - name: Build ARM64 release
+        run: bash Tools/mod/build_android.sh assemble
+      - name: Sign, verify and encrypt
+        env:
+          APK_PASSWORD: ${{ secrets.APK_PASSWORD }}
+        run: |
+          umask 077
+          python3 -B Tools/mod/sign_apk.py TMessagesProj_App/build/outputs/apk/afat/release/app.apk "$RUNNER_TEMP/signed.apk"
+          python3 -B Tools/mod/package_apk.py "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/personal-arm64.7z"
+      - name: Upload encrypted archive
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: telegram-personal-arm64-v8a
+          path: ${{ runner.temp }}/personal-arm64.7z
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Remove personal build outputs
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/signed.apk.idsig" "$RUNNER_TEMP/personal-arm64.7z"
+          rm -rf TMessagesProj/build/personal TMessagesProj_App/build/outputs/apk
