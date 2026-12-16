@@ -2,7 +2,7 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="oval">
-            <gradient android:angle="315" android:startColor="#5847CA" android:endColor="#101632" />
+            <gradient android:angle="315" android:startColor="#1ADAC3" android:endColor="#142574" />
         </shape>
     </item>
     <item android:drawable="@drawable/mod_orbit" />

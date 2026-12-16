@@ -13,6 +13,23 @@ public class MusicLinksTest {
                 MusicLinks.search(" AC/DC & Я "));
     }
 
+    @Test public void audiusSearchKeepsTheQueryInOneParameter() {
+        assertNull(MusicLinks.audius("   "));
+        assertNull(MusicLinks.audius("x".repeat(121)));
+        assertEquals("https://api.audius.co/v1/tracks/search?app_name=Luma&limit=25&query=AC%2FDC+%26+%D0%AF",
+                MusicLinks.audius(" AC/DC & Я "));
+    }
+
+    @Test public void streamsAreBuiltFromTrackIdsAndPagesUseAudius() {
+        assertEquals("https://api.audius.co/v1/tracks/6RN8l/stream?app_name=Luma", MusicLinks.stream("6RN8l"));
+        assertEquals("https://audius.co/artist/my-song", MusicLinks.audiusPage("/artist/my-song"));
+        for (String bad : new String[]{null, "", "../x", "/../x", "//other.example/x",
+                "https://other.example/x", "a?b", "id#1", "bad name"}) {
+            assertNull(MusicLinks.stream(bad));
+            assertNull(MusicLinks.audiusPage(bad));
+        }
+    }
+
     @Test public void linksMustMatchTheirRole() {
         String page = "https://music.apple.com/us/album/example/123?i=456";
         String audio = "https://audio-ssl.itunes.apple.com/itunes-assets/Music/example.m4a";

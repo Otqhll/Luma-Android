@@ -12,7 +12,7 @@ import java.util.Set;
 
 /** No paths, account identifiers or Telegram objects in the presentation model. */
 public final class MusicCatalog {
-    public enum Shelf { ALL, LIKED, FILES, BOTS, FOCUS, ENERGY, APPLE }
+    public enum Shelf { ALL, LIKED, FILES, BOTS, FOCUS, ENERGY, AUDIUS, APPLE }
     public static final long MAX_TRACK = 64L * 1024 * 1024;
     public static final long MAX_LIBRARY = 512L * 1024 * 1024;
 
@@ -20,6 +20,7 @@ public final class MusicCatalog {
         public final String key, title, artist;
         public final int duration, resource;
         public final Shelf source;
+        private final String keywords;
 
         public Track(String key, String title, String artist, int duration, Shelf source, int resource) {
             this.key = key;
@@ -28,16 +29,27 @@ public final class MusicCatalog {
             this.duration = duration;
             this.source = source;
             this.resource = resource;
+            keywords = normalize(title + " " + artist);
         }
     }
 
+    private static String normalize(String text) {
+        return text.toLowerCase(Locale.ROOT).replace('ё', 'е').trim();
+    }
+
     public static List<Track> filter(List<Track> tracks, Set<String> likes, Shelf shelf, String query) {
-        String needle = query.trim().toLowerCase(Locale.ROOT);
+        String[] words = normalize(query).split("[\\s–—-]+");
         ArrayList<Track> result = new ArrayList<>();
         for (Track track : tracks) {
             if (shelf == Shelf.LIKED ? !likes.contains(track.key) : shelf != Shelf.ALL && track.source != shelf) continue;
-            if (needle.isEmpty() || track.title.toLowerCase(Locale.ROOT).contains(needle)
-                    || track.artist.toLowerCase(Locale.ROOT).contains(needle)) result.add(track);
+            boolean match = true;
+            for (String word : words) {
+                if (!track.keywords.contains(word)) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) result.add(track);
         }
         return result;
     }

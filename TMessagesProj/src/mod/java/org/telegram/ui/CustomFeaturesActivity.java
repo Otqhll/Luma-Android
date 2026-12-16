@@ -167,6 +167,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         row(important, R.drawable.msg_gift_premium, R.string.ModTryTitle, null,
                 () -> GiftTryOnDialog.show(getParentActivity(), currentAccount, null, getResourceProvider()))
                 .setDetail(getString(R.string.ModGiftMenuHint));
+        option(important, PersonalOption.GHOST, R.drawable.msg_secret, R.string.ModGhost)
+                .setDetail(getString(R.string.ModGhostHint));
         option(important, PersonalOption.GIFT_ANIMATIONS, R.drawable.msg_customize, R.string.ModGiftAnimations)
                 .setDetail(getString(R.string.ModGiftEffectHint));
         option(important, PersonalOption.HIDE_SPONSORED, R.drawable.msg_block2, R.string.ModHideSponsored)
@@ -223,6 +225,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             if (getParentActivity() != null) showDialog(new ChatSorterBottomSheet(this));
         });
         LinearLayout reset = section(pages[2], R.string.ModPriorityReset);
+        row(reset, R.drawable.msg_bot, R.string.ModReviewBots, null, () -> BotReview.show(this))
+                .setDetail(getString(R.string.ModReviewBotsHint));
         row(reset, R.drawable.msg_reset, R.string.ModResetTitle, null, () -> ModResetDialog.show(this));
         note(pages[2], R.string.ModResetHint);
 

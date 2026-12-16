@@ -93,6 +93,7 @@ public class MainScreenBackground {
         if (!TextUtils.isEmpty(custom)) {
             return custom;
         }
+        if (org.telegram.messenger.BuildConfig.PERSONAL_BUILD) return "Luma";
         String appName = LocaleController.getString(R.string.AppName);
         return !TextUtils.isEmpty(appName) ? appName : "Fork Client";
     }

@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application
-        android:label="TG Personal"
+        android:label="Luma"
         android:icon="@mipmap/mod_launcher"
         android:roundIcon="@mipmap/mod_launcher"
         tools:replace="android:label,android:icon,android:roundIcon" />

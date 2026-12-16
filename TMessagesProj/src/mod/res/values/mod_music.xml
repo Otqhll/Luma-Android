@@ -38,4 +38,8 @@
     <string name="ModMusicSound">Play collection</string>
     <string name="ModMusicNone">No results. Try another artist or title.</string>
     <string name="ModMusicFind">Artist or song</string>
+    <string name="ModAudius">Audius</string>
+    <string name="ModAudiusBrowse">Search full tracks</string>
+    <string name="ModAudiusHint">Tap Search to send your query to Audius. Listen to full tracks made available for streaming by their creators.</string>
+    <string name="ModAudiusOpen">Open in Audius</string>
 </resources>

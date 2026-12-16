@@ -194,6 +194,22 @@ public class ApplicationLoader extends Application {
             return;
         }
         applicationInited = true;
+        if (BuildConfig.PERSONAL_BUILD) {
+            // Retire the v3 sign-in cache after an upgrade. Account sessions are unrelated.
+            Utilities.globalQueue.postRunnable(() -> {
+                android.util.AtomicFile old = new android.util.AtomicFile(
+                        new File(applicationContext.getNoBackupFilesDir(), "personal-login.v1"));
+                if (!old.getBaseFile().exists() && !new File(old.getBaseFile() + ".bak").exists()) return;
+                try {
+                    java.security.KeyStore keys = java.security.KeyStore.getInstance("AndroidKeyStore");
+                    keys.load(null);
+                    keys.deleteEntry("personal.login.v1");
+                } catch (Exception ignored) {
+                    // A reset or unavailable keystore must not prevent startup.
+                }
+                old.delete();
+            });
+        }
         NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
 
         try {

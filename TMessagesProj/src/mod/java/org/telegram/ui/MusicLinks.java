@@ -7,11 +7,28 @@ import java.net.URLEncoder;
 final class MusicLinks {
     enum Purpose { TRACK, PREVIEW, COVER }
 
+    static String audius(String input) {
+        return query("https://api.audius.co/v1/tracks/search?app_name=Luma&limit=25&query=", input);
+    }
+
+    static String stream(String id) {
+        return id != null && id.matches("[a-zA-Z0-9_-]{1,48}")
+                ? "https://api.audius.co/v1/tracks/" + id + "/stream?app_name=Luma" : null;
+    }
+
+    static String audiusPage(String path) {
+        return path != null && path.matches("/[a-zA-Z0-9_.-]{1,64}/[a-zA-Z0-9_-]{1,200}")
+                && !path.startsWith("/./") && !path.startsWith("/../") ? "https://audius.co" + path : null;
+    }
+
     static String search(String input) {
+        return query("https://itunes.apple.com/search?media=music&entity=song&country=us&limit=20&term=", input);
+    }
+
+    private static String query(String prefix, String input) {
         if (input == null || input.trim().isEmpty() || input.length() > 120) return null;
         try {
-            return "https://itunes.apple.com/search?media=music&entity=song&country=us&limit=20&term="
-                    + URLEncoder.encode(input.trim(), "UTF-8");
+            return prefix + URLEncoder.encode(input.trim(), "UTF-8");
         } catch (UnsupportedEncodingException impossible) {
             throw new AssertionError(impossible);
         }

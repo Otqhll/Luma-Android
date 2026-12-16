@@ -26,9 +26,9 @@ import java.util.function.Consumer;
 import javax.net.ssl.HttpsURLConnection;
 
 /** A user-initiated public catalog query. No Telegram identifiers, device files or disk cache. */
-final class AppleMusicSearch {
+final class OnlineMusicSearch {
     static final class Song extends Track {
-        final String page, preview, artwork;
+        final String page, stream, artwork;
         private Bitmap cover;
         private boolean requested;
 
@@ -36,8 +36,16 @@ final class AppleMusicSearch {
             super("apple-" + entry.optLong("trackId"), MusicCatalog.clean(entry.optString("trackName")),
                     MusicCatalog.clean(entry.optString("artistName")), 30000, Shelf.APPLE, 0);
             page = MusicLinks.validate(entry.optString("trackViewUrl"), MusicLinks.Purpose.TRACK);
-            preview = MusicLinks.validate(entry.optString("previewUrl"), MusicLinks.Purpose.PREVIEW);
+            stream = MusicLinks.validate(entry.optString("previewUrl"), MusicLinks.Purpose.PREVIEW);
             artwork = MusicLinks.validate(entry.optString("artworkUrl100"), MusicLinks.Purpose.COVER);
+        }
+
+        Song(JSONObject entry, JSONObject user) {
+            super("audius-" + entry.optString("id"), MusicCatalog.clean(entry.optString("title")),
+                    MusicCatalog.clean(user.optString("name")), entry.optInt("duration") * 1000, Shelf.AUDIUS, 0);
+            stream = MusicLinks.stream(entry.optString("id", ""));
+            page = MusicLinks.audiusPage(entry.optString("permalink"));
+            artwork = null;
         }
     }
 
@@ -53,22 +61,38 @@ final class AppleMusicSearch {
         worker.shutdownNow();
     }
 
-    void search(String query, Consumer<List<Track>> done) {
-        String url = MusicLinks.search(query);
+    void search(Shelf provider, String query, Consumer<List<Track>> done) {
+        boolean full = provider == Shelf.AUDIUS;
+        String url = full ? MusicLinks.audius(query) : MusicLinks.search(query);
         if (url == null) return;
         int token = ++generation;
         worker.execute(() -> {
             if (token != generation) return;
             try {
-                String response = new String(read(url, 512 * 1024), StandardCharsets.UTF_8);
-                JSONArray entries = new JSONObject(response).getJSONArray("results");
+                String response = new String(read(url, 1024 * 1024), StandardCharsets.UTF_8);
+                JSONArray entries = new JSONObject(response).getJSONArray(full ? "data" : "results");
                 ArrayList<Track> results = new ArrayList<>();
                 HashSet<String> ids = new HashSet<>();
-                for (int i = 0; i < Math.min(20, entries.length()); i++) {
+                for (int i = 0; i < Math.min(25, entries.length()); i++) {
                     JSONObject data = entries.optJSONObject(i);
-                    if (data == null || data.optLong("trackId") <= 0 || !"song".equals(data.optString("kind"))) continue;
-                    Song song = new Song(data);
-                    if (song.page != null && !song.title.isEmpty() && ids.add(song.key)) results.add(song);
+                    if (data == null) continue;
+                    Song song;
+                    if (full) {
+                        JSONObject user = data.optJSONObject("user");
+                        JSONObject access = data.optJSONObject("access");
+                        if (user == null || data.isNull("id") || !data.optBoolean("is_streamable")
+                                || data.optBoolean("is_stream_gated") || data.optBoolean("is_delete")
+                                || !data.optBoolean("is_available", true) || data.optBoolean("is_unlisted")
+                                || (access != null && !access.optBoolean("stream", true))
+                                || data.optLong("duration") <= 0 || data.optLong("duration") > 86400) continue;
+                        song = new Song(data, user);
+                        if (song.stream == null) continue;
+                    } else {
+                        if (data.optLong("trackId") <= 0 || !"song".equals(data.optString("kind"))) continue;
+                        song = new Song(data);
+                        if (song.page == null) continue;
+                    }
+                    if (!song.title.isEmpty() && ids.add(song.key)) results.add(song);
                 }
                 AndroidUtilities.runOnUIThread(() -> { if (token == generation) done.accept(results); });
             } catch (Exception e) {
@@ -105,6 +129,8 @@ final class AppleMusicSearch {
     private static byte[] read(String url, int limit) throws IOException {
         HttpsURLConnection conn = (HttpsURLConnection) new URL(url).openConnection();
         try {
+            conn.setRequestProperty("Accept", "application/json, image/jpeg, */*");
+            conn.setRequestProperty("User-Agent", "Luma/1.0 (Android)");
             conn.setInstanceFollowRedirects(false);
             conn.setUseCaches(false);
             conn.setConnectTimeout(7000);

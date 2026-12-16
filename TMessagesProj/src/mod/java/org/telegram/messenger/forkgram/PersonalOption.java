@@ -6,6 +6,7 @@ import org.telegram.messenger.MessagesController;
 
 /** Global switches shared by the mod screen and the Telegram entry points. */
 public enum PersonalOption {
+    GHOST(P_GHOST),
     HIDE_SPONSORED(P_HIDE_SPONSORED),
     FAST_NOTIFICATIONS(P_FAST_NOTIFICATIONS),
     CHANNEL_WALLPAPER(P_CHANNEL_WALLPAPER),
@@ -18,7 +19,7 @@ public enum PersonalOption {
     }
 
     public boolean enabled() {
-        return MessagesController.getGlobalMainSettings().getBoolean(key, this != GIFT_ANIMATIONS);
+        return MessagesController.getGlobalMainSettings().getBoolean(key, this != GHOST);
     }
 
     public void setEnabled(boolean enabled) {

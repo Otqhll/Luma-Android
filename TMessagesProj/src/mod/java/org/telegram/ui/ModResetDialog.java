@@ -26,6 +26,7 @@ import java.util.EnumSet;
 final class ModResetDialog {
     private static String label(ModResetGroup group) {
         return getString(switch (group) {
+            case GHOST -> R.string.ModGhost;
             case SPONSORED -> R.string.ModHideSponsored;
             case NOTIFICATIONS -> R.string.ModFastNotifications;
             case GIFTS -> R.string.ModGiftAnimations;

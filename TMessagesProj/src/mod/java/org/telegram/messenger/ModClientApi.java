@@ -7,6 +7,5 @@ final class ModClientApi {
 
     private ModClientApi() {}
     static native int id();
-    // BuildVars must never cache the on-device hash. Only PhoneView supplies it at sign-in.
-    static String hash() { return ""; }
+    static native String hash();
 }

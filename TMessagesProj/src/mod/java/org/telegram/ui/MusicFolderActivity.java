@@ -59,12 +59,15 @@ public final class MusicFolderActivity extends BaseFragment {
     private static final int BG = 0xff101412, PANEL = 0xff212824, INK = 0xffbdc8c2, GREEN = 0xff63ed9b;
     private static final int MATCH = LayoutHelper.MATCH_PARENT, WRAP = LayoutHelper.WRAP_CONTENT;
     private final EnumMap<Shelf, TextView> chips = new EnumMap<>(Shelf.class);
-    private final AppleMusicSearch catalog = new AppleMusicSearch();
+    private final OnlineMusicSearch catalog = new OnlineMusicSearch();
     private List<Track> results = new ArrayList<>();
-    private boolean online, searching, submitted;
+    private Shelf mode = Shelf.ALL;
+    private boolean searching, submitted, failed;
+    private ListView list;
+    private String query = "";
     private LinearLayout local;
     private View localFilters, forward, previous;
-    private TextView myMusic, apple, submit, networkHint;
+    private TextView myMusic, audius, apple, submit, networkHint;
     private MusicStore store;
     private MusicPlayback player;
     private MusicBotImport bot;
@@ -112,11 +115,13 @@ public final class MusicFolderActivity extends BaseFragment {
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0xff1c3d31, BG, BG}));
         fragmentView = root;
-        ListView list = new ListView(context);
+        // ListView may detach or steal focus from an editable header on every filter pass.
+        list = new ListView(context);
         list.setDivider(null);
         list.setSelector(android.R.color.transparent);
         list.setVerticalScrollBarEnabled(false);
-        list.addHeaderView(header(context), null, false);
+        root.addView(header(context), LayoutHelper.createLinear(MATCH, WRAP));
+        list.addHeaderView(browse(context), null, false);
         list.setAdapter(adapter = new TrackAdapter());
         root.addView(list, LayoutHelper.createLinear(MATCH, 0, 1f));
         controls = playerBar(context);
@@ -134,12 +139,69 @@ public final class MusicFolderActivity extends BaseFragment {
         LinearLayout modes = new LinearLayout(context);
         modes.setBackground(Theme.createRoundRectDrawable(dp(16), 0xff101b17));
         modes.setPadding(dp(4), dp(4), dp(4), dp(4));
-        myMusic = mode(context, R.string.ModMusicLocal, false);
-        apple = mode(context, R.string.ModMusicOnline, true);
+        myMusic = mode(context, R.string.ModMusicLocal, Shelf.ALL);
+        audius = mode(context, R.string.ModAudius, Shelf.AUDIUS);
+        apple = mode(context, R.string.ModMusicOnline, Shelf.APPLE);
         modes.addView(myMusic, LayoutHelper.createLinear(0, 44, 1f));
+        modes.addView(audius, LayoutHelper.createLinear(0, 44, 1f));
         modes.addView(apple, LayoutHelper.createLinear(0, 44, 1f));
         head.addView(modes, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 12));
 
+        LinearLayout searchBar = new LinearLayout(context);
+        search = new EditText(context);
+        search.setFocusableInTouchMode(true);
+        search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
+        search.setSingleLine(true);
+        search.setSaveEnabled(false);
+        search.setTextColor(Color.WHITE);
+        search.setTextSize(15);
+        search.setHint(getString(R.string.ModMusicSearch));
+        search.setHintTextColor(INK);
+        search.setBackground(Theme.createRoundRectDrawable(dp(13), PANEL));
+        search.setPadding(dp(14), 0, dp(14), 0);
+        search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        if (Build.VERSION.SDK_INT >= 26) {
+            search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            search.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        }
+        search.setText(query);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void afterTextChanged(Editable s) {
+                query = s.toString();
+                if (mode != Shelf.ALL) {
+                    resetResults();
+                    enableSearch();
+                }
+                refresh();
+                list.setSelection(0);
+            }
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+        });
+        search.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE
+                    || event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                if (mode != Shelf.ALL) findMusic();
+                else AndroidUtilities.hideKeyboard(search);
+                return true;
+            }
+            return false;
+        });
+        submit = text(context, 14, BG, true);
+        submit.setText(getString(R.string.ModMusicSubmit));
+        submit.setGravity(Gravity.CENTER);
+        submit.setBackground(Theme.createRoundRectDrawable(dp(13), GREEN));
+        submit.setOnClickListener(v -> findMusic());
+        searchBar.addView(search, LayoutHelper.createLinear(0, 46, 1f));
+        searchBar.addView(submit, LayoutHelper.createLinear(82, 46, 8, 0, 0, 0));
+        head.addView(searchBar, LayoutHelper.createLinear(MATCH, WRAP));
+        return head;
+    }
+
+    private LinearLayout browse(Context context) {
+        LinearLayout head = column(context);
+        head.setPadding(dp(16), dp(8), dp(16), dp(4));
         local = column(context);
         head.addView(local, LayoutHelper.createLinear(MATCH, WRAP));
         TextView mixes = text(context, 19, Color.WHITE, true);
@@ -163,50 +225,7 @@ public final class MusicFolderActivity extends BaseFragment {
         local.addView(hint, LayoutHelper.createLinear(MATCH, WRAP, 0, 8, 0, 12));
 
         networkHint = text(context, 14, INK, false);
-        networkHint.setText(getString(R.string.ModMusicOnlineHint));
         head.addView(networkHint, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 12));
-        LinearLayout searchBar = new LinearLayout(context);
-        search = new EditText(context);
-        search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
-        search.setSingleLine(true);
-        search.setSaveEnabled(false);
-        search.setTextColor(Color.WHITE);
-        search.setTextSize(15);
-        search.setHint(getString(R.string.ModMusicSearch));
-        search.setHintTextColor(INK);
-        search.setBackground(Theme.createRoundRectDrawable(dp(13), PANEL));
-        search.setPadding(dp(14), 0, dp(14), 0);
-        search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        if (Build.VERSION.SDK_INT >= 26) {
-            search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-            search.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        }
-        search.addTextChangedListener(new TextWatcher() {
-            @Override public void afterTextChanged(Editable s) {
-                if (online) {
-                    resetResults();
-                    submit.setEnabled(!s.toString().trim().isEmpty());
-                }
-                refresh();
-            }
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-        });
-        search.setOnEditorActionListener((v, actionId, event) -> {
-            if (online && actionId == EditorInfo.IME_ACTION_SEARCH) {
-                findMusic();
-                return true;
-            }
-            return false;
-        });
-        submit = text(context, 14, BG, true);
-        submit.setText(getString(R.string.ModMusicSubmit));
-        submit.setGravity(Gravity.CENTER);
-        submit.setBackground(Theme.createRoundRectDrawable(dp(13), GREEN));
-        submit.setOnClickListener(v -> findMusic());
-        searchBar.addView(search, LayoutHelper.createLinear(0, 46, 1f));
-        searchBar.addView(submit, LayoutHelper.createLinear(82, 46, 8, 0, 0, 0));
-        head.addView(searchBar, LayoutHelper.createLinear(MATCH, WRAP));
         HorizontalScrollView scroll = new HorizontalScrollView(context);
         localFilters = scroll;
         scroll.setHorizontalScrollBarEnabled(false);
@@ -229,18 +248,17 @@ public final class MusicFolderActivity extends BaseFragment {
         return head;
     }
 
-    private TextView mode(Context context, int label, boolean cloud) {
-        TextView button = text(context, 15, INK, true);
+    private TextView mode(Context context, int label, Shelf target) {
+        TextView button = single(context, 14, INK);
+        button.setTypeface(AndroidUtilities.bold());
         button.setGravity(Gravity.CENTER);
         button.setText(getString(label));
         button.setOnClickListener(v -> {
-            if (online == cloud) return;
-            online = cloud;
-            if (player.current() instanceof AppleMusicSearch.Song) player.close();
+            if (mode == target) return;
+            mode = target;
             resetResults();
-            search.setText("");
-            search.clearFocus();
-            AndroidUtilities.hideKeyboard(search);
+            if (mode == Shelf.ALL && !query.trim().isEmpty()) shelf = Shelf.ALL;
+            list.setSelection(0);
             showMode();
             refresh();
         });
@@ -250,40 +268,46 @@ public final class MusicFolderActivity extends BaseFragment {
     private void resetResults() {
         catalog.clear();
         results = new ArrayList<>();
-        submitted = searching = false;
+        submitted = searching = failed = false;
     }
 
     private void showMode() {
-        for (TextView tab : new TextView[]{myMusic, apple}) {
-            boolean active = (tab == apple) == online;
+        boolean online = mode != Shelf.ALL;
+        for (TextView tab : new TextView[]{myMusic, audius, apple}) {
+            boolean active = tab == (online ? (mode == Shelf.AUDIUS ? audius : apple) : myMusic);
             tab.setTextColor(active ? BG : INK);
             tab.setSelected(active);
             tab.setBackground(Theme.createRoundRectDrawable(dp(13), active ? GREEN : Color.TRANSPARENT));
         }
-        local.setVisibility(online ? View.GONE : View.VISIBLE);
+        networkHint.setText(getString(mode == Shelf.AUDIUS ? R.string.ModAudiusHint : R.string.ModMusicOnlineHint));
+        local.setVisibility(online || !query.trim().isEmpty() ? View.GONE : View.VISIBLE);
         localFilters.setVisibility(online ? View.GONE : View.VISIBLE);
         networkHint.setVisibility(online ? View.VISIBLE : View.GONE);
         submit.setVisibility(online ? View.VISIBLE : View.GONE);
-        submit.setEnabled(!search.getText().toString().trim().isEmpty());
+        enableSearch();
         search.setHint(getString(online ? R.string.ModMusicFind : R.string.ModMusicSearch));
-        search.setImeOptions((online ? EditorInfo.IME_ACTION_SEARCH : EditorInfo.IME_ACTION_DONE)
-                | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+    }
+
+    private void enableSearch() {
+        submit.setEnabled(!searching && !query.trim().isEmpty());
+        submit.setAlpha(submit.isEnabled() ? 1f : .45f);
     }
 
     private void findMusic() {
-        String query = search.getText().toString();
-        if (searching || !available() || !online || MusicLinks.search(query) == null) return;
+        if (searching || !available() || mode == Shelf.ALL || query.trim().isEmpty()) return;
+        resetResults();
+        list.setSelection(0);
         AndroidUtilities.hideKeyboard(search);
         searching = submitted = true;
-        submit.setEnabled(false);
+        enableSearch();
         refresh();
-        catalog.search(query, found -> {
-            if (!available() || !online) return;
+        catalog.search(mode, query, found -> {
+            if (!available() || mode == Shelf.ALL) return;
             searching = false;
-            submit.setEnabled(true);
+            enableSearch();
             if (found == null) {
-                submitted = false;
-                toast(R.string.ModMusicNetworkError);
+                failed = true;
             } else results = found;
             refresh();
         });
@@ -345,21 +369,24 @@ public final class MusicFolderActivity extends BaseFragment {
             case BOTS -> R.string.ModMusicBots;
             case FOCUS -> R.string.ModMusicFocus;
             case ENERGY -> R.string.ModMusicEnergy;
+            case AUDIUS -> R.string.ModAudius;
             case APPLE -> R.string.ModMusicOnline;
         });
     }
 
     private void refresh() {
         if (adapter == null || destroyed) return;
-        if (online) {
+        if (mode != Shelf.ALL) {
             tracks = results;
-            heading.setText(searching ? getString(R.string.Loading) : !submitted ? getString(R.string.ModMusicBrowse)
+            heading.setText(searching ? getString(R.string.Loading) : failed ? getString(R.string.ModMusicNetworkError)
+                    : !submitted ? getString(mode == Shelf.AUDIUS ? R.string.ModAudiusBrowse : R.string.ModMusicBrowse)
                     : tracks.isEmpty() ? getString(R.string.ModMusicNone)
-                    : label(Shelf.APPLE) + "  ·  " + tracks.size());
+                    : label(mode) + "  ·  " + tracks.size());
             adapter.notifyDataSetChanged();
             return;
         }
-        tracks = MusicCatalog.filter(library.tracks, library.likes, shelf, search.getText().toString());
+        local.setVisibility(query.trim().isEmpty() ? View.VISIBLE : View.GONE);
+        tracks = MusicCatalog.filter(library.tracks, library.likes, shelf, query);
         for (Shelf key : chips.keySet()) {
             TextView chip = chips.get(key);
             chip.setSelected(key == shelf);
@@ -393,7 +420,7 @@ public final class MusicFolderActivity extends BaseFragment {
             library.tracks.add(new Track("neon", "Neon Steps", label(Shelf.ENERGY), 67000, Shelf.ENERGY, R.raw.mod_neon_steps));
             library.tracks.add(new Track("orbit", "Low Orbit", label(Shelf.ENERGY), 74000, Shelf.ENERGY, R.raw.mod_low_orbit));
             if (imported) {
-                if (!online) select(Shelf.ALL);
+                if (mode == Shelf.ALL) select(Shelf.ALL);
                 toast(result.duplicate ? R.string.ModMusicDuplicate : R.string.ModMusicAdded);
             }
         } else {
@@ -480,14 +507,14 @@ public final class MusicFolderActivity extends BaseFragment {
             });
             addView(like, LayoutHelper.createLinear(46, 46));
             delete = icon(context, R.drawable.msg_delete, R.string.ModMusicRemove, v -> {
-                if (item instanceof AppleMusicSearch.Song song) Browser.openUrl(getContext(), song.page);
+                if (item instanceof OnlineMusicSearch.Song song) Browser.openUrl(getContext(), song.page);
                 else remove(item);
             });
             addView(delete, LayoutHelper.createLinear(46, 46));
             setOnClickListener(v -> {
                 if (!available() || isPaused()) return;
-                if (item instanceof AppleMusicSearch.Song song) {
-                    if (song.preview == null) Browser.openUrl(getContext(), song.page);
+                if (item instanceof OnlineMusicSearch.Song song && song.source == Shelf.APPLE) {
+                    if (song.stream == null) Browser.openUrl(getContext(), song.page);
                     else player.select(java.util.Collections.singletonList(item), 0);
                 } else player.select(tracks, tracks.indexOf(item));
             });
@@ -511,15 +538,17 @@ public final class MusicFolderActivity extends BaseFragment {
             like.setImageResource(liked ? R.drawable.photo_star_fill : R.drawable.photo_star);
             like.setColorFilter(liked ? GREEN : INK);
             like.setSelected(liked);
-            boolean web = item instanceof AppleMusicSearch.Song;
+            boolean web = item instanceof OnlineMusicSearch.Song;
             like.setVisibility(web ? GONE : VISIBLE);
-            delete.setVisibility(item.resource == 0 ? VISIBLE : GONE);
+            delete.setVisibility(item.resource == 0 && (!(item instanceof OnlineMusicSearch.Song song)
+                    || song.page != null) ? VISIBLE : GONE);
             delete.setImageResource(web ? R.drawable.msg_share : R.drawable.msg_delete);
-            delete.setContentDescription(getString(web ? R.string.ModMusicOpen : R.string.ModMusicRemove));
-            disc.setScaleType(web ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.CENTER);
+            delete.setContentDescription(getString(item.source == Shelf.AUDIUS ? R.string.ModAudiusOpen
+                    : web ? R.string.ModMusicOpen : R.string.ModMusicRemove));
+            disc.setScaleType(item.source == Shelf.APPLE ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.CENTER);
             disc.setClipToOutline(true);
-            if (item instanceof AppleMusicSearch.Song song) {
-                detail.setText(song.artist + "  ·  " + getString(song.preview == null
+            if (item instanceof OnlineMusicSearch.Song song && song.source == Shelf.APPLE) {
+                detail.setText(song.artist + "  ·  " + getString(song.stream == null
                         ? R.string.ModMusicNoPreview : R.string.ModMusicPreview));
                 disc.clearColorFilter();
                 catalog.showCover(song, disc, adapter::notifyDataSetChanged);
@@ -581,7 +610,7 @@ public final class MusicFolderActivity extends BaseFragment {
         Track track = player.current();
         controls.setVisibility(track == null ? View.GONE : View.VISIBLE);
         if (track != null) {
-            boolean preview = track instanceof AppleMusicSearch.Song;
+            boolean preview = track.source == Shelf.APPLE;
             previous.setVisibility(preview ? View.GONE : View.VISIBLE);
             forward.setVisibility(preview ? View.GONE : View.VISIBLE);
             now.setText(preview ? getString(R.string.ModMusicPreview) + " · " + track.title : track.title);

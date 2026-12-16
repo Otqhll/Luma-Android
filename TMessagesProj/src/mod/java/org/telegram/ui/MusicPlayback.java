@@ -18,7 +18,7 @@ import java.io.FileInputStream;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Local tracks stay on device. Catalog previews stream individually without joining the library. */
+/** Local tracks stay on device. Remote tracks stream without joining the local library. */
 final class MusicPlayback {
     private final Context context = ApplicationLoader.applicationContext;
     private final AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
@@ -100,10 +100,15 @@ final class MusicPlayback {
             player = new MediaPlayer();
             player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
-            if (track instanceof AppleMusicSearch.Song song) {
-                if (song.preview == null) throw new IllegalArgumentException();
-                player.setDataSource(context, android.net.Uri.parse(song.preview),
-                        java.util.Collections.singletonMap("android-allow-cross-domain-redirect", "0"));
+            if (track instanceof OnlineMusicSearch.Song song) {
+                if (song.stream == null) throw new IllegalArgumentException();
+                if (song.source == org.telegram.messenger.forkgram.MusicCatalog.Shelf.AUDIUS) {
+                    // Audius routes each request to a signed CDN URL, which can expire.
+                    player.setDataSource(song.stream);
+                } else {
+                    player.setDataSource(context, android.net.Uri.parse(song.stream),
+                            java.util.Collections.singletonMap("android-allow-cross-domain-redirect", "0"));
+                }
             } else if (track.resource != 0) {
                 try (AssetFileDescriptor afd = context.getResources().openRawResourceFd(track.resource)) {
                     player.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());

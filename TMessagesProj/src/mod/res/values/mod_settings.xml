@@ -45,9 +45,12 @@
     <string name="ModGiftUnavailable">NFT not found. Check the link.</string>
     <string name="ModChannelWallpaper">Wallpaper in channels</string>
     <string name="ModChannelWallpaperHint">Use your home wallpaper behind channel posts on this device.</string>
-    <string name="ModLocalLogin">Local login setup</string>
-    <string name="ModLocalLoginInfo">Enter your Telegram API hash for this app. It stays encrypted on this device and is used only for sign-in. Do not enter the archive password or a Telegram login code.</string>
-    <string name="ModLocalLoginInvalid">Enter the 32 hexadecimal characters of your API hash.</string>
-    <string name="ModLocalLoginError">Android Keystore could not protect the value. Sign-in was stopped.</string>
-    <string name="ModLocalLoginRejected">The app ID and API hash do not match. Check the API hash and try again.</string>
+    <string name="ModLocalLogin">Sign-in failed</string>
+    <string name="ModLocalLoginRejected">Sign-in is unavailable. Install a build with a matching APP_ID and APP_HASH.</string>
+    <string name="ModGhost">Ghost mode</string>
+    <string name="ModGhostHint">On this device for all accounts. Hides typing and stops online updates and automatic chat reads outside secret chats. Replies, media and other devices can still reveal activity.</string>
+    <string name="ModReviewBots">Remove bot chats</string>
+    <string name="ModReviewBotsHint">Deleted bots appear first. Choose a chat manually. Telegram does not report whether a bot responds.</string>
+    <string name="ModDeletedBot">Deleted bot</string>
+    <string name="ModBotDeleteConfirm">This removes the chat and its history from your account on all devices. The bot will stay unblocked.</string>
 </resources>

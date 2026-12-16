@@ -28,6 +28,13 @@ public class MusicCatalogTest {
         assertTrue(MusicCatalog.filter(tracks, Set.of(), Shelf.ENERGY, "").isEmpty());
     }
 
+    @Test public void wordsMatchAcrossArtistAndTitleInEitherOrder() {
+        assertEquals(List.of(file), MusicCatalog.filter(tracks, Set.of(), Shelf.ALL, "  Город —  зим "));
+        assertEquals(List.of(mix), MusicCatalog.filter(tracks, Set.of(), Shelf.ALL, "RAIN after focus"));
+        Track song = new Track("yo", "Всё", "Звёзды", 50000, Shelf.FILES, 0);
+        assertEquals(List.of(song), MusicCatalog.filter(List.of(song), Set.of(), Shelf.ALL, "звезды все"));
+    }
+
     @Test public void favoritesAreScopedToTheSuppliedLibrary() {
         assertEquals(List.of(file, mix), MusicCatalog.filter(tracks, Set.of("rain", "file"), Shelf.LIKED, ""));
         assertTrue(MusicCatalog.filter(tracks, Set.of("bot"), Shelf.LIKED, "rain").isEmpty());

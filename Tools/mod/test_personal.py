@@ -17,26 +17,30 @@ class PersonalBuildTest(unittest.TestCase):
     def test_bad_input_rejected(self):
         for identifier in ["", "0", "2147483648", "-123", "23\n"]:
             with self.assertRaises(ValueError):
-                client_source(identifier)
+                client_source(identifier, "a" * 32)
 
-    def test_no_hash_in_login_library(self):
-        source = client_source("237").decode()
-        self.assertNotIn("HASH_SHARES", source)
-        self.assertNotIn("ModClientApi_hash", source)
-        self.assertNotIn("APP_HASH", Path(__file__).with_name("native_api.py").read_text())
+    def test_hash_validation_and_masking(self):
+        for invalid in ("", "b" * 31, "?", "g" * 32, "a" * 32 + "\n"):
+            with self.assertRaises(ValueError):
+                client_source("237", invalid)
+        sample = secrets.token_hex(16)
+        source = client_source("237", sample)
+        self.assertNotIn(sample.encode(), source)
+        self.assertNotIn(b"HASH_SHARES", source)
+        self.assertNotEqual(source, client_source("237", sample))
 
     def test_jni_round_trip(self):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             include = Path(os.environ["JAVA_HOME"]) / "include"
             compile_client("g++", [f"-I{include}", f"-I{include}/linux"], work / "libpersonal_client.so",
-                           "237")
+                           "237", "aB" * 16)
             bridge = Path(__file__).resolve().parents[2] / "TMessagesProj/src/mod/java/org/telegram/messenger/ModClientApi.java"
             (work / "Check.java").write_text("""
                 package org.telegram.messenger;
                 class Check {
                     public static void main(String[] args) throws Exception {
-                        if (ModClientApi.id() != 237 || !ModClientApi.hash().isEmpty()) {
+                        if (ModClientApi.id() != 237 || !"ab".repeat(16).equals(ModClientApi.hash())) {
                             throw new AssertionError();
                         }
                     }

@@ -8,6 +8,7 @@ import java.util.function.Predicate;
 
 /** Explicit groups keep accounts, privacy, saved profiles and imported files outside a reset. */
 public enum ModResetGroup {
+    GHOST(P_GHOST),
     SPONSORED(P_HIDE_SPONSORED),
     NOTIFICATIONS(P_FAST_NOTIFICATIONS),
     GIFTS(P_GIFT_ANIMATIONS, "personal_gift_animations"),

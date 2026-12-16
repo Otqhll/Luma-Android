@@ -38,4 +38,8 @@
     <string name="ModMusicSound">Включить подборку</string>
     <string name="ModMusicNone">Ничего не найдено. Попробуйте другое название или исполнителя.</string>
     <string name="ModMusicFind">Исполнитель или песня</string>
+    <string name="ModAudius">Audius</string>
+    <string name="ModAudiusBrowse">Поиск полных треков</string>
+    <string name="ModAudiusHint">Нажмите «Найти», чтобы отправить запрос в Audius. Здесь доступны полные треки, которые авторы открыли для прослушивания.</string>
+    <string name="ModAudiusOpen">Открыть в Audius</string>
 </resources>

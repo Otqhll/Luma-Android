@@ -45,9 +45,12 @@
     <string name="ModGiftUnavailable">Не удалось найти NFT. Проверьте ссылку.</string>
     <string name="ModChannelWallpaper">Обои в каналах</string>
     <string name="ModChannelWallpaperHint">Показывать фон главного экрана за публикациями каналов на этом устройстве.</string>
-    <string name="ModLocalLogin">Настройка входа на устройстве</string>
-    <string name="ModLocalLoginInfo">Введите API hash своего приложения Telegram. Он хранится на этом устройстве в зашифрованном виде и используется только для входа. Не вводите пароль архива или код из Telegram.</string>
-    <string name="ModLocalLoginInvalid">Нужны 32 шестнадцатеричных символа API hash.</string>
-    <string name="ModLocalLoginError">Android Keystore не смог защитить значение. Вход остановлен.</string>
-    <string name="ModLocalLoginRejected">API ID и API hash не подходят друг другу. Проверьте API hash и повторите вход.</string>
+    <string name="ModLocalLogin">Не удалось войти</string>
+    <string name="ModLocalLoginRejected">Параметры приложения не подходят для входа. Установите сборку с корректной парой APP_ID и APP_HASH.</string>
+    <string name="ModGhost">Режим призрака</string>
+    <string name="ModGhostHint">Для всех аккаунтов на устройстве. Скрывает набор текста, отключает обновления «в сети» и автопрочтение обычных чатов. Ответы, медиа и другие устройства могут выдать активность.</string>
+    <string name="ModReviewBots">Удалить чаты с ботами</string>
+    <string name="ModReviewBotsHint">Удалённые боты показаны первыми. Выберите чат вручную. Telegram не сообщает, работает ли бот.</string>
+    <string name="ModDeletedBot">Удалённый бот</string>
+    <string name="ModBotDeleteConfirm">Чат и его история будут удалены из вашего аккаунта на всех устройствах. Бот не будет заблокирован.</string>
 </resources>
