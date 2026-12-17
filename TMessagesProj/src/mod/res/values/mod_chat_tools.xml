@@ -48,6 +48,7 @@
     <string name="ModDraftToRu">Fix layout EN → RU</string>
     <string name="ModDraftToEn">Fix layout RU → EN</string>
     <string name="ModDraftSpaces">Remove extra spaces</string>
+    <string name="ModDraftJoinLines">Join wrapped lines</string>
     <string name="ModDraftPreview">Draft preview</string>
     <string name="ModDraftChanged">Draft changed. Open draft tools again.</string>
 </resources>

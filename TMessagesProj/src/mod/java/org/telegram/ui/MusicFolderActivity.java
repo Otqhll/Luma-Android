@@ -78,6 +78,7 @@ public final class MusicFolderActivity extends BaseFragment {
     private Shelf shelf = Shelf.ALL;
     private List<Track> tracks = new ArrayList<>();
     private TrackAdapter adapter;
+    private QueueAdapter visibleQueue;
     private EditText search;
     private TextView fromFile, fromBot, heading, now, time;
     private View controls;
@@ -132,6 +133,21 @@ public final class MusicFolderActivity extends BaseFragment {
         return root;
     }
 
+    private static EditText searchField(Context context) {
+        EditText field = new EditText(context);
+        field.setFocusableInTouchMode(true);
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
+        field.setSingleLine(true);
+        field.setSaveEnabled(false);
+        field.setTextSize(15);
+        field.setHint(getString(R.string.ModMusicSearch));
+        field.setPadding(dp(14), 0, dp(14), 0);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        if (Build.VERSION.SDK_INT >= 26) field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        return field;
+    }
+
     private LinearLayout header(Context context) {
         LinearLayout head = column(context);
         head.setFocusableInTouchMode(true);
@@ -148,22 +164,10 @@ public final class MusicFolderActivity extends BaseFragment {
         head.addView(modes, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 12));
 
         LinearLayout searchBar = new LinearLayout(context);
-        search = new EditText(context);
-        search.setFocusableInTouchMode(true);
-        search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
-        search.setSingleLine(true);
-        search.setSaveEnabled(false);
+        search = searchField(context);
         search.setTextColor(Color.WHITE);
-        search.setTextSize(15);
-        search.setHint(getString(R.string.ModMusicSearch));
         search.setHintTextColor(INK);
         search.setBackground(Theme.createRoundRectDrawable(dp(13), PANEL));
-        search.setPadding(dp(14), 0, dp(14), 0);
-        search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        if (Build.VERSION.SDK_INT >= 26) {
-            search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-            search.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        }
         search.setText(query);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void afterTextChanged(Editable s) {
@@ -718,44 +722,126 @@ public final class MusicFolderActivity extends BaseFragment {
                 });
     }
 
+    private final class QueueAdapter extends BaseAdapter {
+        private final List<Track> queue;
+        private List<Integer> positions;
+        private Track current = player.current();
+
+        QueueAdapter(List<Track> queue) {
+            this.queue = queue;
+            positions = MusicCatalog.queuePositions(queue, "");
+        }
+
+        void filter(String query, ListView rows) {
+            positions = MusicCatalog.queuePositions(queue, query);
+            notifyDataSetChanged();
+            if (!positions.isEmpty()) rows.setSelection(query.trim().isEmpty() ? startPosition() : 0);
+        }
+
+        void updateCurrent(Track track) {
+            if (current == track) return;
+            current = track;
+            notifyDataSetChanged();
+        }
+
+        int startPosition() {
+            if (current == null) return 0;
+            for (int i = 0; i < queue.size(); i++) {
+                if (current.key.equals(queue.get(i).key)) return Math.max(0, i - 1);
+            }
+            return 0;
+        }
+
+        @Override public int getCount() { return positions.size(); }
+        @Override public Track getItem(int i) { return queue.get(positions.get(i)); }
+        @Override public long getItemId(int i) { return positions.get(i); }
+        @Override public boolean hasStableIds() { return true; }
+        @Override public View getView(int i, View convert, ViewGroup parent) {
+            TextView row = convert instanceof TextView text ? text : single(parent.getContext(), 16, INK);
+            Track track = getItem(i);
+            boolean active = current != null && current.key.equals(track.key);
+            row.setTextColor(getThemedColor(active ? Theme.key_dialogTextBlue : Theme.key_dialogTextBlack));
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(24), 0, dp(24), 0);
+            row.setHeight(dp(50));
+            String label = track.title + (track.artist.isEmpty() ? "" : " · " + track.artist);
+            row.setText((active ? "▶  " : (getItemId(i) + 1) + "   ") + label);
+            row.setContentDescription(active ? getString(R.string.ModMusicQueueCurrent) + ": " + label : null);
+            row.setTag(track);
+            return row;
+        }
+    }
+
+    private LinearLayout queueSearch(Context context, QueueAdapter queue, ListView rows) {
+        LinearLayout bar = new LinearLayout(context);
+        bar.setBackground(Theme.createRoundRectDrawable(dp(13), getThemedColor(Theme.key_dialogSearchBackground)));
+        EditText field = searchField(context);
+        field.setBackground(null);
+        field.setTextColor(getThemedColor(Theme.key_dialogSearchText));
+        field.setHintTextColor(getThemedColor(Theme.key_dialogSearchHint));
+        field.setImeOptions(field.getImeOptions() | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        field.setOnEditorActionListener((v, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_DONE) return false;
+            AndroidUtilities.hideKeyboard(field);
+            return true;
+        });
+        ImageView clear = icon(context, R.drawable.msg_clear_input, R.string.ClearButton, v -> field.setText(""));
+        clear.setColorFilter(getThemedColor(Theme.key_dialogSearchIcon));
+        clear.setVisibility(View.GONE);
+        bar.addView(field, LayoutHelper.createLinear(0, MATCH, 1f));
+        bar.addView(clear, LayoutHelper.createLinear(48, MATCH));
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void afterTextChanged(Editable s) {
+                clear.setVisibility(s.length() == 0 ? View.GONE : View.VISIBLE);
+                queue.filter(s.toString(), rows);
+            }
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+        });
+        return bar;
+    }
+
     private void showQueue() {
         List<Track> queue = player.queue();
         if (queue.isEmpty() || !available()) return;
-        ListView rows = new ListView(getParentActivity());
+        Context context = getParentActivity();
+        LinearLayout content = column(context);
+        content.setFocusableInTouchMode(true);
+        QueueAdapter items = new QueueAdapter(queue);
+        ListView rows = new ListView(context);
         rows.setDivider(null);
-        rows.setAdapter(new BaseAdapter() {
-            @Override public int getCount() { return queue.size(); }
-            @Override public Track getItem(int i) { return queue.get(i); }
-            @Override public long getItemId(int i) { return i; }
-            @Override public View getView(int i, View convert, ViewGroup parent) {
-                TextView row = convert instanceof TextView text ? text : single(parent.getContext(), 16, INK);
-                Track track = getItem(i);
-                boolean current = player.current() != null && player.current().key.equals(track.key);
-                row.setTextColor(getThemedColor(current ? Theme.key_dialogTextBlue : Theme.key_dialogTextBlack));
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(24), 0, dp(24), 0);
-                row.setHeight(dp(50));
-                row.setText((current ? "▶  " : (i + 1) + "   ") + track.title
-                        + (track.artist.isEmpty() ? "" : " · " + track.artist));
-                return row;
-            }
-        });
-        AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+        rows.setNestedScrollingEnabled(true);
+        rows.setAdapter(items);
+        int height = Math.min(250, 50 * queue.size());
+        if (queue.size() > 1) {
+            content.addView(queueSearch(context, items, rows), LayoutHelper.createLinear(MATCH, 48, 16, 0, 16, 4));
+            TextView empty = text(context, 15, getThemedColor(Theme.key_dialogTextGray), false);
+            empty.setText(getString(R.string.ModMusicQueueEmpty));
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(16), 0, dp(16), 0);
+            empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            content.addView(empty, LayoutHelper.createLinear(MATCH, height));
+            rows.setEmptyView(empty);
+        }
+        content.addView(rows, LayoutHelper.createLinear(MATCH, height));
+        AlertDialog dialog = new AlertDialog.Builder(context, getResourceProvider())
                 .setTitle(getString(R.string.ModMusicQueue))
-                .setView(rows, Math.min(300, 50 * queue.size()))
+                .setView(content)
                 .setNegativeButton(getString(R.string.Close), null).create();
         rows.setOnItemClickListener((parent, v, i, id) -> {
             dialog.dismiss();
-            if (available() && !isPaused()) player.playQueued(queue.get(i).key);
+            if (available() && !isPaused() && v.getTag() instanceof Track track) player.playQueued(track.key);
         });
         rows.setOnItemLongClickListener((parent, v, i, id) -> {
             dialog.dismiss();
-            if (available() && !isPaused()) queueActions(queue.get(i));
+            if (available() && !isPaused() && v.getTag() instanceof Track track) queueActions(track);
             return true;
         });
-        rows.setSelection(Math.max(0, queue.indexOf(player.current()) - 1));
+        rows.setSelection(items.startPosition());
         DialogCapturePolicy.inherit(dialog, getParentActivity());
-        showDialog(dialog);
+        if (showDialog(dialog, d -> {
+            if (visibleQueue == items) visibleQueue = null;
+        }) != null) visibleQueue = items;
     }
 
     private final Runnable tick = this::updateProgress;
@@ -777,6 +863,7 @@ public final class MusicFolderActivity extends BaseFragment {
     private void refreshPlayer() {
         if (controls == null || destroyed) return;
         Track track = player.current();
+        if (visibleQueue != null) visibleQueue.updateCurrent(track);
         controls.setVisibility(track == null ? View.GONE : View.VISIBLE);
         if (track != null) {
             boolean preview = track.source == Shelf.APPLE;
@@ -825,6 +912,7 @@ public final class MusicFolderActivity extends BaseFragment {
 
     @Override public void onFragmentDestroy() {
         destroyed = true;
+        visibleQueue = null;
         catalog.close();
         AndroidUtilities.cancelRunOnUIThread(tick);
         if (bot != null) bot.close();

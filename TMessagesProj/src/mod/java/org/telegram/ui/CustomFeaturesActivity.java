@@ -6,10 +6,13 @@ import static org.telegram.messenger.LocaleController.getString;
 import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -29,6 +32,7 @@ import org.telegram.messenger.forkgram.ModTabs;
 import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.forkgram.SmartChatSorter;
 import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AppearanceRow;
@@ -46,6 +50,9 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 
 public class CustomFeaturesActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
+    private static final int MENU_SEARCH = 1;
+    private static final int[] SECTION_TITLES = {R.string.ModPriorityImportant,
+            R.string.CustomStudioSectionTitle, R.string.ModPriorityMore};
     private final ArrayList<AppearanceRow> rows = new ArrayList<>();
     private final ArrayList<TextView> shortcuts = new ArrayList<>();
     private final ArrayList<LinearLayout> cards = new ArrayList<>();
@@ -56,11 +63,16 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private AppearanceRow studio, background, wallpaper, glass, sorter;
     private Switch carousel, autoHide, hideDock;
     private final EnumMap<PersonalOption, Switch> optionSwitches = new EnumMap<>(PersonalOption.class);
-    private final LinearLayout[] pages = new LinearLayout[3];
+    private final LinearLayout[] pages = new LinearLayout[SECTION_TITLES.length];
     private OptionSelector sections;
     private ScrollView scroll;
     private AppearanceRow quickControls, profileGallery;
     private int currentSection;
+
+    @Override
+    public boolean canBeginSlide() {
+        return actionBar == null || !actionBar.isSearchFieldVisible();
+    }
 
     @Override
     public boolean onFragmentCreate() {
@@ -142,8 +154,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-        sections = new OptionSelector(context, this::selectSection, R.string.ModPriorityImportant,
-                R.string.CustomStudioSectionTitle, R.string.ModPriorityMore);
+        sections = new OptionSelector(context, this::selectSection, SECTION_TITLES);
         root.addView(sections, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 12, 8, 12, 0));
         scroll = new ScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
@@ -255,12 +266,97 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         note(pages[2], R.string.ModResetHint);
 
         fragmentView = root;
+        setupSearch(root, content);
         selectSection(currentSection);
         refreshAppearance();
         refreshBackground(false);
         refreshGlass();
         refreshSorter();
         return root;
+    }
+
+    private void setupSearch(LinearLayout root, LinearLayout content) {
+        ActionBarMenuItem search = actionBar.createMenu().addItem(MENU_SEARCH, R.drawable.outline_header_search)
+                .setIsSearchField(true);
+        String hint = getString(R.string.ModSettingsSearch);
+        search.setContentDescription(hint);
+        search.setSearchFieldHint(hint);
+        search.setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
+            private StudioSearchList results;
+
+            @Override
+            public void onSearchExpand() {
+                SettingsSearchIndex index = new SettingsSearchIndex();
+                for (int i = 0; i < pages.length; i++) indexSection(index, i, content);
+                int accent = CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton));
+                results = new StudioSearchList(root.getContext(), accent, index);
+                sections.setVisibility(View.GONE);
+                scroll.setVisibility(View.GONE);
+                root.addView(results, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
+            }
+
+            @Override
+            public void onTextChanged(EditText editText) {
+                if (results != null) results.search(editText.getText().toString());
+            }
+
+            @Override
+            public void onSearchPressed(EditText editText) {
+                if (results != null) results.submit();
+            }
+
+            @Override
+            public void onSearchCollapse() {
+                if (results != null) root.removeView(results);
+                results = null;
+                sections.setVisibility(View.VISIBLE);
+                scroll.setVisibility(View.VISIBLE);
+            }
+        });
+    }
+
+    private void indexSection(SettingsSearchIndex index, int page, LinearLayout content) {
+        String tab = getString(SECTION_TITLES[page]);
+        for (LinearLayout card : cards) {
+            if (card.getParent() != pages[page] || card.getVisibility() != View.VISIBLE) continue;
+            String group = ((TextView) card.getChildAt(0)).getText().toString();
+            for (int i = 1; i < card.getChildCount(); i++) {
+                View item = card.getChildAt(i);
+                if (item.getVisibility() != View.VISIBLE) continue;
+                if (item instanceof AppearanceRow) {
+                    index.addSetting(((AppearanceRow) item).getSearchTitle(), tab, group,
+                            () -> revealSetting(page, content, item));
+                } else if (item == modes) {
+                    index.addSetting(getString(R.string.CustomStudioModeRow), tab, group,
+                            () -> revealSetting(page, content, modes.getChildAt(CustomUiConfig.getInterfaceMode())));
+                } else if (item == categories) {
+                    for (TextView shortcut : shortcuts) {
+                        if (shortcut.getVisibility() != View.VISIBLE) continue;
+                        index.addSetting(shortcut.getText().toString(), tab, group,
+                                () -> revealSetting(page, content, shortcut));
+                    }
+                }
+            }
+        }
+    }
+
+    // Reveal the original control. A search result must never change a setting or run an action.
+    private void revealSetting(int page, LinearLayout content, View target) {
+        actionBar.closeSearchField();
+        selectSection(page);
+        AndroidUtilities.doOnPreDraw(content, () -> {
+            if (currentSection != page || target == null || !target.isShown()) return;
+            Rect bounds = new Rect();
+            target.getDrawingRect(bounds);
+            content.offsetDescendantRectToMyCoords(target, bounds);
+            scroll.scrollTo(0, Math.max(0, bounds.top - dp(12)));
+            if (AndroidUtilities.isAccessibilityScreenReaderEnabled()) {
+                target.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+            } else if (!target.isInTouchMode()) {
+                target.requestFocus();
+            }
+            CustomInterfaceStudioActivity.highlightResult(target);
+        });
     }
 
     private void selectSection(int index) {
@@ -348,6 +444,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         view.setText(getString(title));
         view.setGravity(Gravity.CENTER);
         view.setMinHeight(dp(48));
+        view.setFocusable(true);
         view.setTypeface(AndroidUtilities.bold());
         view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         view.setPadding(dp(6), dp(6), dp(6), dp(6));

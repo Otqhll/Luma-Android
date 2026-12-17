@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ModSettingsTitle">Настройки мода</string>
+    <string name="ModSettingsSearch">Поиск по настройкам мода</string>
     <string name="ModSettingsSubtitle">Приватность, уведомления, оформление и инструменты</string>
     <string name="ModQuickAccess">Быстрый доступ</string>
     <string name="ModResetTitle">Сброс по разделам</string>

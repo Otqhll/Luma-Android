@@ -46,10 +46,11 @@ final class DraftTools {
         String source = draft(host);
         if (source == null) return;
         String[] labels = {getString(R.string.ModDraftToRu), getString(R.string.ModDraftToEn),
-                getString(R.string.ModDraftUpper), getString(R.string.ModDraftLower), getString(R.string.ModDraftSpaces)};
+                getString(R.string.ModDraftUpper), getString(R.string.ModDraftLower), getString(R.string.ModDraftSpaces),
+                getString(R.string.ModDraftJoinLines)};
         String[] results = {MessageTextTools.keyboard(source, true), MessageTextTools.keyboard(source, false),
                 source.toUpperCase(Locale.getDefault()), source.toLowerCase(Locale.getDefault()),
-                MessageTextTools.cleanSpaces(source)};
+                MessageTextTools.cleanSpaces(source), MessageTextTools.joinWrappedLines(source)};
         for (int i = 0; i < labels.length; i++) {
             if (results[i].isEmpty() || source.equals(results[i])) labels[i] = null;
         }

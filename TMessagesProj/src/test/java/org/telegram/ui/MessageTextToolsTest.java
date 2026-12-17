@@ -31,6 +31,24 @@ public class MessageTextToolsTest {
     }
 
     @Test
+    public void joinsSingleBreaksIncludingWindowsAndPastedLineSeparators() {
+        assertEquals("Привет 🚀 мир! A B",
+                MessageTextTools.joinWrappedLines("Привет \t\r\n  🚀\nмир!\rA\u2028B"));
+        assertEquals("a b c d", MessageTextTools.joinWrappedLines("a\nb\nc\nd"));
+        assertEquals("42\u00a0км дальше", MessageTextTools.joinWrappedLines("42\u00a0км\u00a0\n\u2003дальше"));
+    }
+
+    @Test
+    public void joiningLeavesParagraphsAndUnrelatedSpacingIntact() {
+        String text = "\n  A  B\nC\r\n \t\r\n  D\nE\u2029F\n\nG\n";
+        String expected = "\n  A  B C\r\n \t\r\n  D E\u2029F\n\nG\n";
+        assertEquals(expected, MessageTextTools.joinWrappedLines(text));
+        assertEquals(expected, MessageTextTools.joinWrappedLines(expected));
+        assertEquals("", MessageTextTools.joinWrappedLines(""));
+        assertEquals("  \n\t \r\n", MessageTextTools.joinWrappedLines("  \n\t \r\n"));
+    }
+
+    @Test
     public void acceptsOnlyPositiveServerIds() {
         assertEquals(7, MessageTextTools.messageId("0007"));
         assertEquals(123, MessageTextTools.messageId("١٢٣"));

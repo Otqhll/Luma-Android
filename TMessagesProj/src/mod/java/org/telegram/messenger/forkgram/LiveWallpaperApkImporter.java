@@ -33,7 +33,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.Enumeration;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -149,27 +148,11 @@ public class LiveWallpaperApkImporter {
                 }
 
                 // 2. Scan APK ZIP ONLY for genuine embedded video loops (no fake hardcoded planet substitution!)
-                ZipEntry bestVideo = null;
-                long bestVideoSize = 0L;
                 try (ZipFile zip = new ZipFile(apkTarget)) {
-                    Enumeration<? extends ZipEntry> entries = zip.entries();
-                    while (entries.hasMoreElements()) {
-                        ZipEntry e = entries.nextElement();
-                        if (e.isDirectory()) {
-                            continue;
-                        }
-                        String name = e.getName().toLowerCase(Locale.US);
-                        long sz = e.getSize();
-                        if ((name.endsWith(".mp4") || name.endsWith(".webm") || name.endsWith(".mkv") || name.endsWith(".m4v") || name.endsWith(".mov"))
-                                && sz > 60_000L && sz > bestVideoSize) {
-                            bestVideo = e;
-                            bestVideoSize = sz;
-                        }
-                    }
-
+                    ZipEntry bestVideo = WallpaperVideoImport.select(zip.entries());
                     if (bestVideo != null) {
                         File videoDraft = MainScreenBackground.getDraftLiveVideoFile();
-                        extractZipEntry(zip, bestVideo, videoDraft);
+                        WallpaperVideoImport.extract(zip, bestVideo, videoDraft);
                         Bitmap thumb = MainScreenBackground.extractVideoFirstFrame(videoDraft);
                         if (thumb == null) {
                             thumb = MainScreenBackground.createNeutralStyleSampleBitmap(360, 640);
@@ -301,26 +284,6 @@ public class LiveWallpaperApkImporter {
         }
         String last = uri.getLastPathSegment();
         return last != null ? last : "";
-    }
-
-    private static void extractZipEntry(ZipFile zip, ZipEntry entry, File outFile) throws Exception {
-        File tmp = new File(outFile.getParentFile(), outFile.getName() + ".part");
-        try (InputStream in = zip.getInputStream(entry);
-             OutputStream out = new FileOutputStream(tmp)) {
-            byte[] buf = new byte[32768];
-            int len;
-            while ((len = in.read(buf)) > 0) {
-                out.write(buf, 0, len);
-            }
-            out.flush();
-        }
-        if (outFile.exists()) {
-            outFile.delete();
-        }
-        if (!tmp.renameTo(outFile)) {
-            copyFile(tmp, outFile);
-            tmp.delete();
-        }
     }
 
     private static void copyFile(File src, File dst) throws Exception {

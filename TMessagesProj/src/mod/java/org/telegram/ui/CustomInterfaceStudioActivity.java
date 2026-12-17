@@ -561,7 +561,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         });
     }
 
-    private static void highlightResult(View target) {
+    static void highlightResult(View target) {
         if (!SharedConfig.animationsEnabled()) return;
         GradientDrawable mark = new GradientDrawable();
         mark.setCornerRadius(dp(12));

@@ -19,18 +19,27 @@ import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CustomUiDrawHelper;
 
-import java.util.ArrayList;
-import java.util.Collections;
-
-/** Results use localized labels only. The editors and any saved values stay out of the index. */
+/** Shared by the appearance studio and mod settings. Choosing a result only navigates. */
 final class StudioSearchList extends FrameLayout {
     private final ListView list;
     private final Results adapter;
-    private final Utilities.Callback<StudioEntry> select;
+    private final SettingsSearchIndex index;
 
     StudioSearchList(Context context, int accent, Utilities.Callback<StudioEntry> select) {
+        this(context, accent, studioIndex(select));
+    }
+
+    private static SettingsSearchIndex studioIndex(Utilities.Callback<StudioEntry> select) {
+        SettingsSearchIndex index = new SettingsSearchIndex();
+        for (StudioEntry entry : StudioEntry.values()) {
+            index.add(entry.title(), entry.path(), entry.section == null, () -> select.run(entry));
+        }
+        return index;
+    }
+
+    StudioSearchList(Context context, int accent, SettingsSearchIndex index) {
         super(context);
-        this.select = select;
+        this.index = index;
         int surface = Theme.getColor(Theme.key_windowBackgroundWhite);
         setBackgroundColor(surface);
         TextView empty = new TextView(context);
@@ -45,60 +54,40 @@ final class StudioSearchList extends FrameLayout {
         list.setDivider(null);
         list.setSelector(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
         list.setEmptyView(empty);
-        adapter = new Results(CustomUiDrawHelper.readableText(accent, surface));
-        list.setOnItemClickListener((parent, view, position, id) -> select.run(adapter.getItem(position)));
+        adapter = new Results(index, CustomUiDrawHelper.readableText(accent, surface));
+        list.setOnItemClickListener((parent, view, position, id) -> adapter.getItem(position).reveal.run());
         list.setAdapter(adapter);
         addView(list);
         search("");
     }
 
     void search(String text) {
-        StudioSearchQuery query = new StudioSearchQuery(text);
-        adapter.results.clear();
-        for (Result result : adapter.index) {
-            result.rank = query.rank(result.title, result.path, result.entry.section == null);
-            if (result.rank >= 0) adapter.results.add(result);
-        }
-        Collections.sort(adapter.results, (left, right) -> Integer.compare(left.rank, right.rank));
+        index.search(text);
         adapter.notifyDataSetChanged();
         list.setSelection(0);
     }
 
     void submit() {
-        if (adapter.getCount() == 1) select.run(adapter.getItem(0));
-    }
-
-    private static final class Result {
-        final StudioEntry entry;
-        final String title;
-        final String path;
-        int rank;
-
-        Result(StudioEntry entry) {
-            this.entry = entry;
-            title = entry.title();
-            path = entry.path();
-        }
+        index.submit();
     }
 
     private static final class Results extends BaseAdapter {
-        final ArrayList<Result> index = new ArrayList<>();
-        final ArrayList<Result> results = new ArrayList<>();
+        private final SettingsSearchIndex index;
         private final int pathColor;
 
-        Results(int pathColor) {
+        Results(SettingsSearchIndex index, int pathColor) {
+            this.index = index;
             this.pathColor = pathColor;
-            for (StudioEntry entry : StudioEntry.values()) index.add(new Result(entry));
         }
 
-        @Override public int getCount() { return results.size(); }
-        @Override public StudioEntry getItem(int position) { return results.get(position).entry; }
-        @Override public long getItemId(int position) { return getItem(position).ordinal(); }
+        @Override public int getCount() { return index.size(); }
+        @Override public SettingsSearchIndex.Result getItem(int position) { return index.get(position); }
+        @Override public long getItemId(int position) { return position; }
 
         @Override
         public View getView(int position, View recycled, ViewGroup parent) {
             Row row = recycled == null ? new Row(parent.getContext(), pathColor) : (Row) recycled;
-            Result result = results.get(position);
+            SettingsSearchIndex.Result result = getItem(position);
             row.title.setText(result.title);
             row.path.setText(result.path);
             row.path.setVisibility(result.path.equalsIgnoreCase(result.title) ? GONE : VISIBLE);

@@ -48,6 +48,7 @@
     <string name="ModDraftToRu">Исправить раскладку EN → RU</string>
     <string name="ModDraftToEn">Исправить раскладку RU → EN</string>
     <string name="ModDraftSpaces">Убрать лишние пробелы</string>
+    <string name="ModDraftJoinLines">Склеить строки абзаца</string>
     <string name="ModDraftPreview">Предпросмотр черновика</string>
     <string name="ModDraftChanged">Черновик изменился. Откройте правку заново.</string>
 </resources>

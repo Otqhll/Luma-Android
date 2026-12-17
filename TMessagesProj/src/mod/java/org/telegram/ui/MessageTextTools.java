@@ -25,6 +25,13 @@ final class MessageTextTools {
         return text.replaceAll("[ \t]+", " ").replaceAll("(?m)^ | $", "");
     }
 
+    static String joinWrappedLines(String text) {
+        // Join only a single break between two non-blank lines. Leave paragraph
+        // separators, blank lines, indentation at paragraph starts and inline spacing intact.
+        return text.replaceAll("([^\\s\\p{Z}])[\\p{Zs}\\t]*+(?:\\r\\n?|[\\n\\u2028])"
+                + "[\\p{Zs}\\t]*+(?=[^\\s\\p{Z}])", "$1 ");
+    }
+
     static int messageId(CharSequence input) {
         if (input == null || input.length() == 0 || input.length() > 10) return 0;
         long value = 0;

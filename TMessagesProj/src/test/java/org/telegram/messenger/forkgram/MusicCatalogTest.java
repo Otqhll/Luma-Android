@@ -55,6 +55,27 @@ public class MusicCatalogTest {
         assertEquals(List.of(song), MusicCatalog.filter(List.of(song), Set.of(), Shelf.ALL, "звезды все"));
     }
 
+    @Test public void queueSearchKeepsPlaybackPositionsAndDistinctTracksWithIdenticalLabels() {
+        Track other = new Track("other", "City", "Город", 12000, Shelf.FILES, 0);
+        List<Track> shuffled = List.of(mix, bot, file, other);
+        List<Integer> hits = MusicCatalog.queuePositions(shuffled, "  ГоРод — city  ");
+        assertEquals(List.of(1, 3), hits);
+        assertSame(bot, shuffled.get(hits.get(0)));
+        assertSame(other, shuffled.get(hits.get(1)));
+        assertEquals(List.of(0, 1, 2, 3), MusicCatalog.queuePositions(shuffled, ""));
+        assertEquals(List.of(mix, bot, file, other), shuffled);
+    }
+
+    @Test public void queueSearchUsesLibraryRulesAndCanBeClearedAfterNoMatches() {
+        Track song = new Track("yo", "Всё", "Звёзды", 50000, Shelf.FILES, 0);
+        List<Track> queue = List.of(bot, song, mix);
+        assertTrue(MusicCatalog.queuePositions(queue, "город rain").isEmpty());
+        assertEquals(List.of(0, 1, 2), MusicCatalog.queuePositions(queue, "  "));
+        assertEquals(List.of(1), MusicCatalog.queuePositions(queue, "звезды-все"));
+        assertEquals(List.of(2), MusicCatalog.queuePositions(queue, "FOCUS after rain"));
+        assertTrue(MusicCatalog.queuePositions(List.of(), "").isEmpty());
+    }
+
     @Test public void favoritesAreScopedToTheSuppliedLibrary() {
         assertEquals(List.of(file, mix), MusicCatalog.filter(tracks, Set.of("rain", "file"), Shelf.LIKED, ""));
         assertTrue(MusicCatalog.filter(tracks, Set.of("bot"), Shelf.LIKED, "rain").isEmpty());

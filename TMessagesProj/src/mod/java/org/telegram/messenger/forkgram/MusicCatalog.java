@@ -39,19 +39,33 @@ public final class MusicCatalog {
         return text.toLowerCase(Locale.ROOT).replace('ё', 'е').trim();
     }
 
+    private static String[] queryWords(String query) {
+        return normalize(query).split("[\\s–—-]+");
+    }
+
+    private static boolean matches(Track track, String[] words) {
+        for (String word : words) {
+            if (!track.keywords.contains(word)) return false;
+        }
+        return true;
+    }
+
+    /** Keep the original playback indices, including when the queue is shuffled. */
+    public static List<Integer> queuePositions(List<Track> queue, String query) {
+        String[] words = queryWords(query);
+        ArrayList<Integer> positions = new ArrayList<>();
+        for (int i = 0; i < queue.size(); i++) {
+            if (matches(queue.get(i), words)) positions.add(i);
+        }
+        return positions;
+    }
+
     public static List<Track> filter(List<Track> tracks, Set<String> likes, Shelf shelf, String query) {
-        String[] words = normalize(query).split("[\\s–—-]+");
+        String[] words = queryWords(query);
         ArrayList<Track> result = new ArrayList<>();
         for (Track track : tracks) {
             if (shelf == Shelf.LIKED ? !likes.contains(track.key) : shelf != Shelf.ALL && track.source != shelf) continue;
-            boolean match = true;
-            for (String word : words) {
-                if (!track.keywords.contains(word)) {
-                    match = false;
-                    break;
-                }
-            }
-            if (match) result.add(track);
+            if (matches(track, words)) result.add(track);
         }
         return result;
     }

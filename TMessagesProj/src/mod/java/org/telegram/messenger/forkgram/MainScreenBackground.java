@@ -79,7 +79,7 @@ public class MainScreenBackground {
     private static final String DRAFT_LIVE_VIDEO_FILE_NAME = "fork_main_live_bg_draft.mp4";
     private static final String APK_ART_FILE_NAME = "fork_main_apk_art.png";
     private static final String DRAFT_APK_ART_FILE_NAME = "fork_main_apk_art_draft.png";
-    private static final long MAX_VIDEO_IMPORT_BYTES = 120L * 1024L * 1024L;
+    private static final long MAX_VIDEO_IMPORT_BYTES = WallpaperVideoImport.MAX_BYTES;
 
     private static final int[] SURFACE_ALPHAS_DARK = {244, 214, 186, 160, 136, 114};
     private static final int[] SURFACE_ALPHAS_LIGHT = {248, 226, 204, 184, 166, 148};

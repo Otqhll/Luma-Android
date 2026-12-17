@@ -45,6 +45,8 @@
     <string name="ModMusicPlayer">Playback controls</string>
     <string name="ModMusicSpeed">Playback speed</string>
     <string name="ModMusicQueue">Play queue</string>
+    <string name="ModMusicQueueEmpty">No matches in this queue</string>
+    <string name="ModMusicQueueCurrent">Current track</string>
     <string name="ModMusicTimer">Sleep timer</string>
     <string name="ModMusicTimerOff">Off</string>
     <string name="ModMusicTrackEnd">End of track</string>

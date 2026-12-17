@@ -70,6 +70,10 @@ public final class AppearanceRow extends LinearLayout {
         }
     }
 
+    public String getSearchTitle() {
+        return title.getText().toString();
+    }
+
     public void setDetail(CharSequence value) {
         if (TextUtils.equals(detail.getText(), value)) return;
         detail.setText(value);

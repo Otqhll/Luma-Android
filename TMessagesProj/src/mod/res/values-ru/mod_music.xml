@@ -45,6 +45,8 @@
     <string name="ModMusicPlayer">Управление плеером</string>
     <string name="ModMusicSpeed">Скорость воспроизведения</string>
     <string name="ModMusicQueue">Очередь</string>
+    <string name="ModMusicQueueEmpty">В очереди нет совпадений</string>
+    <string name="ModMusicQueueCurrent">Текущий трек</string>
     <string name="ModMusicTimer">Таймер сна</string>
     <string name="ModMusicTimerOff">Без таймера</string>
     <string name="ModMusicTrackEnd">В конце трека</string>

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ModSettingsTitle">Mod settings</string>
+    <string name="ModSettingsSearch">Search mod settings</string>
     <string name="ModSettingsSubtitle">Privacy, notifications, appearance and tools</string>
     <string name="ModQuickAccess">Quick access</string>
     <string name="ModResetTitle">Reset by category</string>
