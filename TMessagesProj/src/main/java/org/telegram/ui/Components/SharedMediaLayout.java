@@ -4187,8 +4187,17 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         return color;
     }
 
+    protected boolean permitsLumaNavigationInk() {
+        return true;
+    }
+
     private ScrollSlidingTextTabStripInner createScrollingTextTabStrip(Context context) {
         ScrollSlidingTextTabStripInner scrollSlidingTextTabStrip = new ScrollSlidingTextTabStripInner(context, resourcesProvider) {
+            @Override
+            protected boolean permitsLumaNavigationInk() {
+                return SharedMediaLayout.this.permitsLumaNavigationInk();
+            }
+
             @Override
             protected int processColor(int color) {
                 return SharedMediaLayout.this.processColor(color);
@@ -4199,6 +4208,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             initialTab = -1;
         }
         scrollSlidingTextTabStrip.animationDuration = 320;
+        scrollSlidingTextTabStrip.useLumaNavigationSurface(Theme.key_windowBackgroundWhite);
         scrollSlidingTextTabStrip.setColors(Theme.key_profile_tabSelectedLine, Theme.key_profile_tabSelectedText, Theme.key_profile_tabText, Theme.key_profile_tabSelector);
         scrollSlidingTextTabStrip.setUseMinimalWidth(true);
         scrollSlidingTextTabStrip.setDelegate(new ScrollSlidingTextTabStrip.ScrollSlidingTabStripDelegate() {

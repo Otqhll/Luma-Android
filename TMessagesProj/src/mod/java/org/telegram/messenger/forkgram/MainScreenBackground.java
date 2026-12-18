@@ -99,7 +99,7 @@ public class MainScreenBackground {
     }
 
     public static String getCustomClientTitleRaw() {
-        return prefs().getString(PREF_CLIENT_TITLE, "");
+        return optionalHomeString(PREF_CLIENT_TITLE);
     }
 
     public static void setClientTitle(String title) {
@@ -254,7 +254,7 @@ public class MainScreenBackground {
     }
 
     public static File getImportedApkFile() {
-        String path = prefs().getString("fork_main_apk_path", "");
+        String path = optionalHomeString("fork_main_apk_path");
         if (!TextUtils.isEmpty(path)) {
             File f = new File(path);
             if (f.exists()) {
@@ -274,15 +274,15 @@ public class MainScreenBackground {
     }
 
     public static String getApkLabel() {
-        return prefs().getString(PREF_APK_LABEL, "");
+        return optionalHomeString(PREF_APK_LABEL);
     }
 
     public static String getApkPackage() {
-        return prefs().getString(PREF_APK_PACKAGE, "");
+        return optionalHomeString(PREF_APK_PACKAGE);
     }
 
     public static String getApkService() {
-        return prefs().getString(PREF_APK_SERVICE, "");
+        return optionalHomeString(PREF_APK_SERVICE);
     }
 
     public static boolean isLiveWallpaper() {
@@ -332,7 +332,17 @@ public class MainScreenBackground {
     }
 
     public static int getSource() {
-        int s = resolveSource(prefs().getInt(PREF_SOURCE, SOURCE_NONE));
+        int s = resolveSource(optionalHomeInt(PREF_SOURCE, SOURCE_NONE));
+        switch (s) {
+            case SOURCE_CUSTOM_PHOTO: case SOURCE_PRESET_MOUNTAINS: case SOURCE_LIVE_VIDEO:
+            case SOURCE_LIVE_SUPER_SATURN: case SOURCE_LIVE_SUPER_MARS: case SOURCE_LIVE_APK_ART:
+            case SOURCE_SYSTEM_LIVE: case SOURCE_LIVE_BLACK_HOLE:
+                break;
+            default:
+                // A wallpaper from a newer client must not expose a blank or transparent screen.
+                // Keep the stored source and imported wallpaper for a future compatible version.
+                return SOURCE_NONE;
+        }
         if (s == SOURCE_CUSTOM_PHOTO && !hasCustomPhotoFile()) {
             return SOURCE_NONE;
         }
@@ -350,20 +360,32 @@ public class MainScreenBackground {
     }
 
     public static int getBlurStep() {
-        return clampStep(prefs().getInt(PREF_BLUR, 0));
+        return clampStep(optionalHomeInt(PREF_BLUR, 0));
     }
 
     public static int getTransparencyStep() {
-        return clampStep(prefs().getInt(PREF_TRANSPARENCY, 3));
+        return clampStep(optionalHomeInt(PREF_TRANSPARENCY, 3));
     }
 
     public static int getStyle() {
-        int style = prefs().getInt(PREF_STYLE, STYLE_NORMAL);
+        int style = optionalHomeInt(PREF_STYLE, STYLE_NORMAL);
         return Math.max(STYLE_NORMAL, Math.min(STYLE_LIQUID, style));
     }
 
     public static boolean isZoom() {
-        return prefs().getBoolean(PREF_ZOOM, false);
+        return optionalHomeSwitch(PREF_ZOOM);
+    }
+
+    private static int optionalHomeInt(String key, int fallback) {
+        try { return prefs().getInt(key, fallback); }
+        catch (ClassCastException oldType) { return fallback; }
+    }
+
+    private static String optionalHomeString(String key) {
+        try {
+            String result = prefs().getString(key, "");
+            return result == null ? "" : result;
+        } catch (ClassCastException oldType) { return ""; }
     }
 
     private static boolean optionalHomeSwitch(String key) {
@@ -460,7 +482,8 @@ public class MainScreenBackground {
     }
 
     public static long getVersion() {
-        return prefs().getLong(PREF_VERSION, 0L);
+        try { return prefs().getLong(PREF_VERSION, 0L); }
+        catch (ClassCastException oldType) { return 0L; }
     }
 
     public static int getSurfaceAlpha() {

@@ -47,6 +47,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.forkgram.MusicCatalog;
 import org.telegram.messenger.forkgram.MusicCatalog.Shelf;
@@ -55,6 +56,7 @@ import org.telegram.messenger.forkgram.MusicCatalog.Track;
 import org.telegram.messenger.forkgram.MusicPlaylist;
 import org.telegram.messenger.forkgram.MusicStore;
 import org.telegram.messenger.forkgram.MusicTrackSelection;
+import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -92,6 +94,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     private TextView myMusic, audius, apple, submit, networkHint;
     private MusicStore store;
     private MusicPlayback player;
+    private MusicTitleSwipe titleGesture;
     private MusicBotImport bot;
     private MusicStore.Library library = new MusicStore.Library();
     private Shelf shelf = Shelf.ALL;
@@ -1050,6 +1053,13 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         });
     }
 
+    private Object titleSwipeTrack(View title) {
+        if (!PersonalOption.MUSIC_TITLE_SWIPE.enabled() || now != title || !acceptsPlayerInput(title)
+                || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
+                || !title.hasWindowFocus() || !title.isShown() || !player.canSwipeTracks()) return null;
+        return player.current(); // Media item's stable tag, not a rendered or translated title.
+    }
+
     private boolean skipSeconds(View control, int seconds) {
         if (!acceptsPlayerInput(control)) return false;
         player.skipSeconds(seconds);
@@ -1074,6 +1084,9 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         now.setOnClickListener(v -> {
             if (acceptsPlayerInput(v)) showPlayerMenu();
         });
+        // A gesture belongs to the title only: leave the seek bar, controls, and native
+        // click/keyboard/accessibility menu completely independent.
+        now.setOnTouchListener(titleGesture = new MusicTitleSwipe(this::titleSwipeTrack, player::skipFromTitle));
         ModActionKeys.bind(options);
         ModActionKeys.bind(now);
         details.addView(info, LayoutHelper.createLinear(MATCH, WRAP));
@@ -2264,6 +2277,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         interruptedChange = catalogChange;
         appendRequest++;
         cancelSubmitInput();
+        if (titleGesture != null) titleGesture.interrupt();
         // Drop posted taps even if the same screen is resumed before the callback runs.
         if (controls != null) controls.cancelPendingInputEvents();
         if (list != null) list.cancelPendingInputEvents();

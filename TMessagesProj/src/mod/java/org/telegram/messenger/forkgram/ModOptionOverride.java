@@ -8,7 +8,8 @@ import java.util.Objects;
  */
 public final class ModOptionOverride {
     interface Store {
-        Boolean read(); // null means no explicit override
+        Boolean read(); // null if absent or not a recognized Boolean
+        default boolean hasValue() { return read() != null; }
         void write(Boolean value);
     }
 
@@ -56,7 +57,7 @@ public final class ModOptionOverride {
 
         public boolean restore() {
             synchronized (ModOptionOverride.this) {
-                if (when != revision || store.read() != null) return false;
+                if (when != revision || store.hasValue()) return false;
                 revision++;
                 store.write(original);
                 return true;

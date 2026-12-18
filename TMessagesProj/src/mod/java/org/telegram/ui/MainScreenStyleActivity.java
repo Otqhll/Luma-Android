@@ -55,6 +55,7 @@ import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.DialogCapturePolicy;
 import org.telegram.ui.Components.GlassBlurHelper;
@@ -80,6 +81,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     private static final int MENU_PREVIEW = 2;
 
     private WallpaperLayout wallpaperLayout;
+    private LumaScreenPalette.Bindings skin;
     private ActionBarMenuItem previewToggle;
 
     private boolean openPickerWhenVisible;
@@ -129,7 +131,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         if (draft == null || !draft.hasChanges()) return true;
         if (invoked && !applying && isWallpaperEditorActive() && getVisibleDialog() == null) {
             Activity owner = getParentActivity();
-            AlertDialog prompt = new AlertDialog.Builder(owner)
+            AlertDialog prompt = new AlertDialog.Builder(owner, Theme.getWindowsProvider(getResourceProvider()))
                     .setTitle(LocaleController.getString(R.string.MainBgApplyPrompt))
                     .setMessage(LocaleController.getString(R.string.MainBgDiscardHint))
                     .setPositiveButton(LocaleController.getString(R.string.MainBgApply), (dialog, which) -> {
@@ -208,6 +210,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     @Override
     public void onResume() {
         super.onResume();
+        refreshSkin();
         MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), false, 0);
         if (previewCard != null) {
             previewCard.setPlaybackActive(true);
@@ -251,6 +254,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id != NotificationCenter.mainScreenBgChangedFork || applying) return;
+        refreshSkin();
         if (sliderInteracting) {
             refreshPending = true;
         } else {
@@ -293,6 +297,20 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         }
     }
 
+    private void refreshSkin() {
+        if (skin != null) skin.use(LumaScreenPalette.from(getResourceProvider()));
+        if (previewCard != null) previewCard.invalidate();
+    }
+
+    @Override public void onThemeColorsChanged() {
+        super.onThemeColorsChanged();
+        refreshSkin();
+    }
+
+    private static void styleSlider(GlassBlurHelper.GlassSteppedSlider v, LumaScreenPalette p) {
+        v.setSurfaceColors(p.surfaceAccent(), p.surface(), p.surfaceSecondary(), ColorUtils.calculateLuminance(p.surface()) > .5);
+    }
+
     private static String percent(int step) {
         return Math.round(100f * step / MainScreenBackground.MAX_STEP) + "%";
     }
@@ -301,14 +319,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     public View createView(Context context) {
         boolean restoreExpanded = isExpanded();
         int restoreScroll = wallpaperLayout == null ? 0 : wallpaperLayout.controlsScrollY();
-        int accent = CustomUiDrawHelper.readableText(CustomUiConfig.getEffectiveAccent(
-                Theme.getColor(Theme.key_featuredStickers_addButton)), Theme.getColor(Theme.key_windowBackgroundWhite));
-        int textPrimary = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
-        int textSecondary = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2);
-        int bgGray = Theme.getColor(Theme.key_windowBackgroundGray);
-        int bgWhite = Theme.getColor(Theme.key_windowBackgroundWhite);
-        int dividerColor = Theme.getColor(Theme.key_divider);
-        boolean lightMode = !Theme.isCurrentThemeDark();
+        skin = new LumaScreenPalette.Bindings(LumaScreenPalette.from(getResourceProvider()));
 
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
@@ -330,7 +341,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         });
 
         WallpaperLayout root = wallpaperLayout = new WallpaperLayout(context);
-        root.setBackgroundColor(bgGray);
+        skin.bind(root, (v, p) -> v.setBackgroundColor(p.page()));
 
         // Phone preview area
         FrameLayout previewHost = new FrameLayout(context);
@@ -349,9 +360,9 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         ScrollView controlsScroll = new ScrollView(context);
         controlsScroll.setVerticalScrollBarEnabled(false);
         GradientDrawable panelBg = new GradientDrawable();
-        panelBg.setColor(bgWhite);
         panelBg.setCornerRadii(new float[]{dp(18), dp(18), dp(18), dp(18), 0, 0, 0, 0});
         controlsScroll.setBackground(panelBg);
+        skin.bind(controlsScroll, (v, p) -> ((GradientDrawable) v.getBackground()).setColor(p.surface()));
 
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -360,15 +371,16 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         TextView choose = new TextView(context);
         choose.setFocusable(true);
         choose.setText(LocaleController.getString(R.string.MainBgChooseTitle));
-        choose.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        choose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         choose.setTypeface(AndroidUtilities.bold());
         choose.setGravity(Gravity.CENTER);
         choose.setMinHeight(dp(48));
         choose.setPadding(dp(12), dp(8), dp(12), dp(8));
-        int fill = ColorUtils.blendARGB(bgWhite, accent, 0.13f);
-        choose.setTextColor(CustomUiDrawHelper.readableText(accent, fill));
-        choose.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14), fill,
-                Theme.getColor(Theme.key_listSelector), Color.WHITE));
+        skin.bind(choose, (v, p) -> {
+            int fill = ColorUtils.blendARGB(p.surface(), p.rawAccent(), .13f);
+            v.setTextColor(CustomUiDrawHelper.readableText(p.rawAccent(), fill));
+            v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14), fill, p.selector(), Color.WHITE));
+        });
         choose.setOnClickListener(v -> showBackgroundSourcePicker());
         panel.addView(choose, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14));
 
@@ -378,14 +390,14 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         blurHeader.setOrientation(LinearLayout.HORIZONTAL);
         TextView blurLabel = new TextView(context);
         blurLabel.setText(LocaleController.getString(R.string.MainBgBlur));
-        blurLabel.setTextColor(textPrimary);
-        blurLabel.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
+        skin.bind(blurLabel, (v, p) -> v.setTextColor(p.surfaceText()));
+        blurLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         blurHeader.addView(blurLabel, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
 
         blurPercentText = new TextView(context);
         blurPercentText.setText(percent(draft.blur));
-        blurPercentText.setTextColor(accent);
-        blurPercentText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
+        skin.bind(blurPercentText, (v, p) -> v.setTextColor(p.surfaceAccent()));
+        blurPercentText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         blurPercentText.setTypeface(AndroidUtilities.bold());
         blurHeader.addView(blurPercentText);
         panel.addView(blurHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 6));
@@ -400,15 +412,14 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             }
         });
         blurSlider.setContentDescription(blurLabel.getText());
-        blurSlider.setAccentColor(accent);
-        blurSlider.setLightMode(lightMode);
+        skin.bind(blurSlider, MainScreenStyleActivity::styleSlider);
         blurSlider.setOnTouchStateListener(this::setSliderInteracting);
         panel.addView(blurSlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 4));
 
         blurNoteText = new TextView(context);
         blurNoteText.setText(LocaleController.getString(R.string.MainBgSystemBlurFallbackHint));
-        blurNoteText.setTextColor(textSecondary);
-        blurNoteText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f);
+        skin.bind(blurNoteText, (v, p) -> v.setTextColor(p.surfaceSecondary()));
+        blurNoteText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         blurNoteText.setVisibility(View.GONE);
         panel.addView(blurNoteText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8));
 
@@ -418,14 +429,14 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         transHeader.setOrientation(LinearLayout.HORIZONTAL);
         TextView transLabel = new TextView(context);
         transLabel.setText(LocaleController.getString(R.string.MainBgTransparency));
-        transLabel.setTextColor(textPrimary);
-        transLabel.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
+        skin.bind(transLabel, (v, p) -> v.setTextColor(p.surfaceText()));
+        transLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         transHeader.addView(transLabel, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
 
         transparencyPercentText = new TextView(context);
         transparencyPercentText.setText(percent(draft.transparency));
-        transparencyPercentText.setTextColor(accent);
-        transparencyPercentText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
+        skin.bind(transparencyPercentText, (v, p) -> v.setTextColor(p.surfaceAccent()));
+        transparencyPercentText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         transparencyPercentText.setTypeface(AndroidUtilities.bold());
         transHeader.addView(transparencyPercentText);
         panel.addView(transHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 6));
@@ -438,17 +449,16 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             }
         });
         transparencySlider.setContentDescription(transLabel.getText());
-        transparencySlider.setAccentColor(accent);
-        transparencySlider.setLightMode(lightMode);
+        skin.bind(transparencySlider, MainScreenStyleActivity::styleSlider);
         transparencySlider.setOnTouchStateListener(this::setSliderInteracting);
         panel.addView(transparencySlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 8));
 
         TextView styleLabel = new TextView(context);
         styleLabel.setText(LocaleController.getString(R.string.MainBgStyleHeader));
-        styleLabel.setTextColor(textPrimary);
-        styleLabel.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
+        skin.bind(styleLabel, (v, p) -> v.setTextColor(p.surfaceText()));
+        styleLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         panel.addView(styleLabel, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 6));
-        stylePicker = new GlassStylePicker(context, draft.style, accent, bgWhite, style -> {
+        stylePicker = new GlassStylePicker(context, draft.style, skin.colors().rawAccent(), skin.colors().surface(), style -> {
             draft.style = style;
             if (MainScreenBackground.isProceduralLive(draft.source) || MainScreenBackground.isLiveVideo(draft.source)) {
                 previewCard.invalidate();
@@ -456,10 +466,12 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 requestPreviewRender();
             }
         });
+        skin.bind(stylePicker, (v, p) -> v.updateColors(p.rawAccent(), p.surface(), p.surfaceText(),
+                p.surfaceSecondary(), p.page()));
         panel.addView(stylePicker, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
 
         View div = new View(context);
-        div.setBackgroundColor(dividerColor);
+        ThemeBind.backgroundColor(div, Theme.key_divider, getResourceProvider());
         panel.addView(div, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 0, 2, 0, 4));
 
         // Native Switches
@@ -584,14 +596,14 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(2), dp(10), dp(2), dp(10));
-        row.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
+        skin.bind(row, (v, p) -> v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL)));
 
         TextView tv = new TextView(context);
         tv.setText(label);
         tv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.setContentDescription(label);
-        tv.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f);
+        skin.bind(tv, (v, p) -> v.setTextColor(p.surfaceText()));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         row.addView(tv, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
         sw.setClickable(false);
         sw.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -772,7 +784,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     }
 
     private void showApkInstallDialog(Activity activity, LiveWallpaperApkImporter.ImportResult res) {
-        AlertDialog.Builder b = new AlertDialog.Builder(activity);
+        AlertDialog.Builder b = new AlertDialog.Builder(activity, Theme.getWindowsProvider(getResourceProvider()));
         b.setTitle(res.appLabel);
         String msg = !TextUtils.isEmpty(res.packageName)
                 ? LocaleController.formatString(R.string.MainBgApkInstallDialogMsg, res.packageName)
@@ -898,17 +910,17 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         }
 
         BackgroundSourcePickerSheet(Context context) {
-            super(context, false);
+            super(context, false, Theme.getWindowsProvider(MainScreenStyleActivity.this.getResourceProvider()));
             fixNavigationBar();
             DialogCapturePolicy.inherit(this, context);
 
-            int textPrimary = Theme.getColor(Theme.key_dialogTextBlack);
-            int surface = Theme.getColor(Theme.key_dialogBackground);
-            int textSecondary = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray3), surface);
+            int textPrimary = getThemedColor(Theme.key_dialogTextBlack);
+            int surface = getThemedColor(Theme.key_dialogBackground);
+            int textSecondary = CustomUiDrawHelper.readableText(getThemedColor(Theme.key_dialogTextGray3), surface);
             int accent = CustomUiDrawHelper.readableText(CustomUiConfig.getEffectiveAccent(
-                    Theme.getColor(Theme.key_featuredStickers_addButton)), surface);
-            int iconColor = Theme.getColor(Theme.key_dialogIcon);
-            int dividerColor = Theme.getColor(Theme.key_divider);
+                    getThemedColor(Theme.key_featuredStickers_addButton)), surface);
+            int iconColor = getThemedColor(Theme.key_dialogIcon);
+            int dividerColor = getThemedColor(Theme.key_divider);
 
             setCanDismissWithSwipe(false);
             NestedScrollView scroll = new NestedScrollView(context);
@@ -922,7 +934,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             TextView title = new TextView(context);
             title.setText(LocaleController.getString(R.string.MainBgChooseTitle));
             title.setTextColor(textPrimary);
-            title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 19);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
             title.setTypeface(AndroidUtilities.bold());
             root.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
 
@@ -960,53 +972,47 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             root.addView(createDivider(context, dividerColor));
 
             // 4. System Live Wallpaper + Chooser button
-            LinearLayout sysRow = new LinearLayout(context);
-            sysRow.setOrientation(LinearLayout.HORIZONTAL);
-            sysRow.setFocusable(true);
-            sysRow.setSelected(draft.source == MainScreenBackground.SOURCE_SYSTEM_LIVE);
-            sysRow.setGravity(Gravity.CENTER_VERTICAL);
-            sysRow.setPadding(dp(2), dp(11), dp(2), dp(11));
-            sysRow.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
-
             ImageView sysIcon = new ImageView(context);
             sysIcon.setImageResource(R.drawable.msg_theme);
             sysIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
-            sysRow.addView(sysIcon, iconLayout());
 
             LinearLayout sysTexts = new LinearLayout(context);
             sysTexts.setOrientation(LinearLayout.VERTICAL);
             TextView sysTitle = new TextView(context);
             sysTitle.setText(LocaleController.getString(R.string.MainBgSystemLiveTitle));
             sysTitle.setTextColor(draft.source == MainScreenBackground.SOURCE_SYSTEM_LIVE ? accent : textPrimary);
-            sysTitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f);
+            sysTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
             sysTexts.addView(sysTitle);
 
             TextView sysSub = new TextView(context);
             sysSub.setText(LocaleController.getString(R.string.MainBgSystemLiveSub));
             sysSub.setTextColor(textSecondary);
-            sysSub.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
+            sysSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             sysTexts.addView(sysSub);
-            sysRow.addView(sysTexts, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
 
             TextView pickSysBtn = new TextView(context);
             pickSysBtn.setText(LocaleController.getString(R.string.MainBgSystemLiveChooseBtn));
             pickSysBtn.setTextColor(accent);
-            pickSysBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
+            pickSysBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
             pickSysBtn.setTypeface(AndroidUtilities.bold());
             pickSysBtn.setFocusable(true);
             pickSysBtn.setMinHeight(dp(48));
             pickSysBtn.setGravity(Gravity.CENTER);
             pickSysBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
-            pickSysBtn.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ROUNDRECT_6DP));
+            pickSysBtn.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ROUNDRECT_6DP));
             pickSysBtn.setOnClickListener(v -> {
                 if (!acceptsSelection()) return;
                 selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
                 dismiss();
                 LiveWallpaperApkImporter.openSystemLiveWallpaperChooser(getParentActivity());
             });
-            LinearLayout.LayoutParams buttonLayout = LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT);
-            buttonLayout.setMarginStart(dp(8));
-            sysRow.addView(pickSysBtn, buttonLayout);
+            sysTitle.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
+            sysSub.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
+            LumaSourceActionRow sysRow = new LumaSourceActionRow(context, sysIcon, sysTexts, sysTitle, pickSysBtn);
+            sysRow.setSelected(draft.source == MainScreenBackground.SOURCE_SYSTEM_LIVE);
+            sysRow.setPadding(dp(2), dp(11), dp(2), dp(11));
+            sysRow.setContentDescription(sysTitle.getText() + ". " + sysSub.getText());
+            sysRow.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
 
             sysRow.setOnClickListener(v -> {
                 if (!acceptsSelection()) return;
@@ -1016,8 +1022,8 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             root.addView(sysRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             root.addView(createDivider(context, dividerColor));
 
-            root.addView(createActionRow(context, R.drawable.msg_delete, Theme.getColor(Theme.key_text_RedRegular),
-                    Theme.getColor(Theme.key_text_RedRegular), textSecondary,
+            root.addView(createActionRow(context, R.drawable.msg_delete, getThemedColor(Theme.key_text_RedRegular),
+                    getThemedColor(Theme.key_text_RedRegular), textSecondary,
                     LocaleController.getString(R.string.MainBgReset), null, () -> {
                         selectSource(MainScreenBackground.SOURCE_NONE);
                         dismiss();
@@ -1049,7 +1055,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             row.setFocusable(true);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(2), dp(12), dp(2), dp(12));
-            row.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
+            row.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
 
             ImageView iv = new ImageView(context);
             iv.setImageResource(iconRes);
@@ -1061,14 +1067,15 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             TextView tv = new TextView(context);
             tv.setText(title);
             tv.setTextColor(titleColor);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
             col.addView(tv);
             if (!TextUtils.isEmpty(sub)) {
                 TextView stv = new TextView(context);
                 stv.setText(sub);
                 stv.setTextColor(subColor);
-                stv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
-                stv.setSingleLine(true);
+                stv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                // Long source names and Russian hints remain useful at larger font scales.
+                stv.setMaxLines(3);
                 stv.setEllipsize(TextUtils.TruncateAt.END);
                 col.addView(stv);
             }
@@ -1128,7 +1135,6 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
 
             borderPaint.setStyle(Paint.Style.STROKE);
             borderPaint.setStrokeWidth(dpf2(1f));
-            borderPaint.setColor(Theme.getColor(Theme.key_divider));
         }
 
         void syncLiveSource() {
@@ -1327,7 +1333,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 return;
             }
 
-            int themeBg = Theme.getColor(Theme.key_windowBackgroundWhite);
+            int themeBg = skin.colors().surface();
 
             if (draft.source != MainScreenBackground.SOURCE_NONE) {
                 if (liveVideoView.getVisibility() == VISIBLE || liveProceduralView.getVisibility() == VISIBLE) {
@@ -1364,9 +1370,9 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 canvas.drawColor(themeBg);
             }
 
-            int textPrimary = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
-            int textSecondary = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2);
-            int accent = CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton));
+            int textPrimary = skin.colors().surfaceText();
+            int textSecondary = skin.colors().surfaceSecondary();
+            int accent = skin.colors().surfaceAccent();
             float uiAlpha = draft.source == MainScreenBackground.SOURCE_NONE
                     ? 1f
                     : MainScreenBackground.getUiAlpha(draft.transparency);
@@ -1449,6 +1455,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
 
             canvas.restoreToCount(layer);
 
+            borderPaint.setColor(getThemedColor(Theme.key_divider));
             float hs = borderPaint.getStrokeWidth() * 0.5f;
             tmpRect.set(hs, hs, w - hs, h - hs);
             canvas.drawRoundRect(tmpRect, dp(22) - hs, dp(22) - hs, borderPaint);

@@ -46,6 +46,12 @@ public final class GlassStylePicker extends HorizontalScrollView {
     private final LinearLayout row;
     private final LinearLayout[] tiles = new LinearLayout[LABELS.length];
     private final int[] widths = new int[LABELS.length];
+    private final ImageView[] marks = new ImageView[LABELS.length];
+    private final GradientDrawable[] sampleFills = new GradientDrawable[LABELS.length];
+    private final GradientDrawable[] markFills = new GradientDrawable[LABELS.length];
+    private final GradientDrawable[] focusRings = new GradientDrawable[LABELS.length];
+    private int ring, active, idle, focus, placeholder;
+    private boolean colored;
     private int selected;
 
     public static String styleName(int style) {
@@ -63,10 +69,6 @@ public final class GlassStylePicker extends HorizontalScrollView {
         row.setGravity(Gravity.CENTER_HORIZONTAL);
         addView(row);
         selected = Math.max(0, Math.min(initial, LABELS.length - 1));
-        int ring = CustomUiDrawHelper.ensureContrast(accent, surface, 3);
-        int active = CustomUiDrawHelper.readableText(accent, surface);
-        int focus = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText), surface);
-        int idle = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText), surface);
         for (int i = 0; i < LABELS.length; i++) {
             final int index = i;
             FrameLayout frame = new FrameLayout(context);
@@ -76,15 +78,14 @@ public final class GlassStylePicker extends HorizontalScrollView {
             frame.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             frame.setPadding(dp(4), dp(4), dp(4), dp(4));
             ImageView image = thumbnails[i] = new ImageView(context);
-            image.setBackground(Theme.createRoundRectDrawable(dp(11), Theme.getColor(Theme.key_windowBackgroundGray)));
+            image.setBackground(sampleFills[i] = roundFill(11));
             image.setClipToOutline(true);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             frame.addView(image, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-            ImageView check = new ImageView(context);
+            ImageView check = marks[i] = new ImageView(context);
+            check.setBackground(markFills[i] = roundFill(10));
             check.setImageResource(R.drawable.msg_check_s);
             check.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            check.setColorFilter(CustomUiDrawHelper.contrastText(ring), PorterDuff.Mode.SRC_IN);
-            check.setBackground(Theme.createRoundRectDrawable(dp(10), ring));
             frame.addView(check, LayoutHelper.createFrame(20, 20, Gravity.TOP | LayoutHelper.getAbsoluteGravityEnd(), 3, 3, 3, 0));
 
             TextView label = new TextView(context);
@@ -126,9 +127,8 @@ public final class GlassStylePicker extends HorizontalScrollView {
                 tile.setAccessibilityTraversalAfter(tiles[i - 1].getId());
             }
             tile.setPadding(dp(4), dp(4), dp(4), dp(4));
-            GradientDrawable outline = new GradientDrawable();
+            GradientDrawable outline = focusRings[i] = new GradientDrawable();
             outline.setCornerRadius(dp(17));
-            outline.setStroke(dp(2), focus);
             StateListDrawable states = new StateListDrawable();
             states.addState(new int[]{android.R.attr.state_focused}, new InsetDrawable(outline, dp(1)));
             tile.setForeground(states);
@@ -147,6 +147,37 @@ public final class GlassStylePicker extends HorizontalScrollView {
             });
             row.addView(tile, LocaleController.isRTL ? 0 : row.getChildCount(),
                     LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+        }
+        updateColors(accent, surface, Theme.getColor(Theme.key_windowBackgroundWhiteBlackText),
+                Theme.getColor(Theme.key_windowBackgroundWhiteGrayText), Theme.getColor(Theme.key_windowBackgroundGray));
+    }
+
+    private static GradientDrawable roundFill(int radius) {
+        GradientDrawable fill = new GradientDrawable();
+        fill.setCornerRadius(dp(radius));
+        return fill;
+    }
+
+    /** In-place theme switch: retain the selected texture, focus, scroll and pending thumbnail render. */
+    public void updateColors(int accent, int surface, int primary, int secondary, int sampleBackground) {
+        int stroke = CustomUiDrawHelper.ensureContrast(accent, surface, 3);
+        int selectedText = CustomUiDrawHelper.readableText(accent, surface);
+        int plainText = CustomUiDrawHelper.readableText(secondary, surface);
+        int outline = CustomUiDrawHelper.readableText(primary, surface);
+        if (colored && stroke == ring && selectedText == active && plainText == idle
+                && outline == focus && sampleBackground == placeholder) return;
+        ring = stroke;
+        active = selectedText;
+        idle = plainText;
+        focus = outline;
+        placeholder = sampleBackground;
+        colored = true;
+        for (int i = 0; i < tiles.length; i++) {
+            marks[i].setColorFilter(CustomUiDrawHelper.contrastText(ring), PorterDuff.Mode.SRC_IN);
+            markFills[i].setColor(ring);
+            sampleFills[i].setColor(placeholder);
+            focusRings[i].setStroke(dp(2), focus);
+            tiles[i].setSelected(i == selected);
         }
     }
 

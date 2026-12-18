@@ -355,6 +355,22 @@ public class CustomUiConfig {
         return Math.max(min, Math.min(max, v));
     }
 
+    /** A preference from an old or interrupted import may have the wrong primitive type.
+     * Ignore just that value. Do not clear the user's profile or native Telegram settings. */
+    private static final class StyleInput {
+        private final SharedPreferences values;
+        StyleInput(SharedPreferences values) { this.values = values; }
+        boolean contains(String key) { return values.contains(key); }
+        int getInt(String key, int fallback) {
+            try { return values.getInt(key, fallback); }
+            catch (ClassCastException oldType) { return fallback; }
+        }
+        boolean getBoolean(String key, boolean fallback) {
+            try { return values.getBoolean(key, fallback); }
+            catch (ClassCastException oldType) { return fallback; }
+        }
+    }
+
     private static void ensureInit() {
         if (initialized) {
             return;
@@ -363,12 +379,15 @@ public class CustomUiConfig {
             if (initialized) {
                 return;
             }
-            SharedPreferences p = prefs();
+            SharedPreferences source = prefs();
+            StyleInput p = new StyleInput(source);
             // Older versions defaulted to custom and did not store MODE when the user
             // merely edited an active preset. Retain that explicit pre-upgrade customization.
-            if (!p.contains(P_MODE) && !p.contains(P_MODE_RESET)
-                    && p.contains(P_PRESET) && p.contains(P_BASIC_BUBBLE_RAD)) {
-                p.edit().putInt(P_MODE, MODE_CUSTOM).apply();
+            int legacyPreset = p.getInt(P_PRESET, -1);
+            int nativeRadius = p.getInt(P_BASIC_BUBBLE_RAD, -1);
+            if (!p.contains(P_MODE) && !p.contains(P_MODE_RESET) && legacyPreset >= PRESET_LIQUID_GLASS
+                    && legacyPreset <= PRESET_MANUAL && nativeRadius >= 1 && nativeRadius <= 26) {
+                source.edit().putInt(P_MODE, MODE_CUSTOM).apply();
             }
             interfaceMode = clamp(p.getInt(P_MODE, MODE_BASIC), MODE_BASIC, MODE_CUSTOM);
             activePreset = clamp(p.getInt(P_PRESET, PRESET_MANUAL), PRESET_LIQUID_GLASS, PRESET_MANUAL);
@@ -505,7 +524,7 @@ public class CustomUiConfig {
         }
         int target = interfaceMode == MODE_CUSTOM
                 ? clamp(Math.round(bubbleRadiusDp * (cornerScalePct / 100f)), 4, 26)
-                : clamp(p.getInt(P_BASIC_BUBBLE_RAD, 17), 1, 26);
+                : clamp(new StyleInput(p).getInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius), 1, 26);
         if (SharedConfig.bubbleRadius != target) {
             SharedConfig.bubbleRadius = target;
             p.edit().putInt("bubbleRadius", target).apply();
@@ -1221,7 +1240,7 @@ public class CustomUiConfig {
         if (groups.contains(ModResetGroup.MODE)) {
             // A retained manual preset must not reactivate custom mode after a selective reset.
             editor.putBoolean(P_MODE_RESET, true);
-            if (prefs().getInt(P_MODE, MODE_BASIC) == MODE_BASIC) {
+            if (isBasicMode()) {
                 editor.putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius);
             }
         }

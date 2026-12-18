@@ -18,4 +18,9 @@
     <string name="LumaMenuChanged">The list changed in another window. Review it before restoring.</string>
     <string name="LumaMenuModEntriesHidden">Luma entries hidden</string>
     <string name="LumaMenuSearch">Find a setting, even if hidden</string>
+    <string name="LumaMenuWhenSectionShown">Will appear when the section is shown</string>
+    <string name="LumaMenuRestoreSection">Show all entries in this section</string>
+    <string name="LumaMenuRestoreSectionConfirm">Show the “%1$s” section and all its entries? Other sections and feature settings will not change.</string>
+    <string name="LumaMenuSectionRestored">All entries in this section are visible again.</string>
+    <string name="LumaMenuEmptyTab">All entries on this tab are hidden. Use Settings visibility above to bring them back.</string>
 </resources>

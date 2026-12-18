@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModContactPhoneShareUnchecked">Leave “Share my phone number” unchecked</string>
+    <string name="ModContactPhoneShareUncheckedInfo">When Telegram offers to share your number with a new contact, leave the box unchecked at first. You can still check it. Your existing phone privacy settings do not change.</string>
+</resources>

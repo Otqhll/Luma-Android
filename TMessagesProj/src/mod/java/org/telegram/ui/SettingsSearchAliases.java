@@ -6,6 +6,11 @@ import org.telegram.messenger.R;
 /** Extra, curated synonyms for localized labels. Never reads the current values of settings. */
 final class SettingsSearchAliases {
     private static final int[] TITLE_AND_ALIASES = {
+            R.string.ModContactPhoneShareUnchecked, R.string.LumaSearchAddContactPhone,
+            R.string.ModHideHomeStories, R.string.LumaSearchStoryStrip,
+            R.string.ModCompactChatStickers, R.string.LumaSearchSmallStickers,
+            R.string.ModGiftAlertsTitle, R.string.LumaSearchGiftStock,
+            R.string.ModHomeDownloadsShortcut, R.string.LumaSearchDownloads,
             R.string.ModMusicTitle, R.string.ModSearchMusicKeywords,
             R.string.ModChatShortcuts, R.string.ModSearchChatToolsKeywords,
             R.string.ModMessageDetails, R.string.ModSearchReaderKeywords,

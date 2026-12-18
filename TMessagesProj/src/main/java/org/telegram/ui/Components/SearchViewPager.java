@@ -1379,6 +1379,13 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     }
 
 
+    @Override
+    public TabsView createTabsView(boolean hasStableIds, int selectorType) {
+        final TabsView result = super.createTabsView(hasStableIds, selectorType);
+        result.useLumaSearchNavigation(parent == null ? null : parent.getResourceProvider());
+        return result;
+    }
+
     public TabsView getTabsView() {
         return tabsView;
     }

@@ -396,6 +396,7 @@ public class NotificationCenter {
     public static final int mainScreenBgChangedFork = totalEvents++;
     public static final int chatGlassStyleChangedFork = totalEvents++;
     public static final int customUiStyleChangedFork = totalEvents++;
+    public static final int lumaGiftReleaseStatusChanged = totalEvents++; // per account, session-only
 
     public static boolean alreadyLogged;
 

@@ -81,6 +81,25 @@ public class GiftReleaseLedgerTest {
             assertEquals(0L,GiftReleaseLedger.waitMillis(e));
     }
 
+    @Test public void delayedCallbackRequiresSameSlotSameOwnerAndSameOptIn() {
+        for (int slot = 0; slot < 4; slot++) for (int owner = 0; owner <= 2; owner++) for (int epoch = 0; epoch < 3; epoch++) {
+            boolean expected = slot == 1 && owner == 2 && epoch == 1;
+            assertEquals(expected, GiftReleaseLedger.sameConsent(1,2L,1,slot,(long) owner,epoch));
+        }
+        assertFalse(GiftReleaseLedger.sameConsent(0,0,1,0,0,1));
+    }
+
+    @Test public void aGiftFirstSeenLockedIsNotMistakenForANewReleaseWhenUnlocked() {
+        GiftReleaseLedger s = new GiftReleaseLedger(set("1"));
+        s.offer(5,true,GiftReleaseLedger.available(false,false,false,0,false,0,false,false,120,100,10));
+        assertEquals(0,s.newCount);
+        s = new GiftReleaseLedger(s.history);
+        s.offer(5,true,GiftReleaseLedger.available(false,false,false,0,false,0,false,false,120,121,10));
+        s.offer(6,true,true);
+        assertEquals(1,s.newCount);
+        assertTrue(s.history.contains("6"));
+    }
+
     private static Set<String> set(String... ids) {
         return new HashSet<>(java.util.Arrays.asList(ids));
     }

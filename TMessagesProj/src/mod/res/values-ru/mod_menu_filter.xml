@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaMenuHiddenOnly">Только скрытые</string>
+    <string name="LumaMenuHiddenOnlyHint">Оставить в списке только разделы со скрытыми пунктами Luma. Поиск по-прежнему проверяет все пункты.</string>
+    <string name="LumaMenuNothingHidden">Скрытых пунктов нет. Отключите фильтр, чтобы увидеть все разделы.</string>
+</resources>

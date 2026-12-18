@@ -65,9 +65,11 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private InterfaceModeSelector modes;
     private LinearLayout categories;
     private TextView basicHint;
+    private TextView emptyTab;
     private AppearanceRow studio, background, wallpaper, glass, sorter;
     private Switch carousel, autoHide, hideDock;
     private final EnumMap<PersonalOption, Switch> optionSwitches = new EnumMap<>(PersonalOption.class);
+    private final EnumMap<PersonalOption, LumaOptionResetAction> resetActions = new EnumMap<>(PersonalOption.class);
     private final LinearLayout[] pages = new LinearLayout[SECTION_TITLES.length];
     private OptionSelector sections;
     private ScrollView scroll;
@@ -101,6 +103,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         center.addObserver(this, NotificationCenter.mainScreenBgChangedFork);
         center.addObserver(this, NotificationCenter.chatGlassStyleChangedFork);
         center.addObserver(this, NotificationCenter.customUiStyleChangedFork);
+        getNotificationCenter().addObserver(this, NotificationCenter.lumaGiftReleaseStatusChanged);
         return super.onFragmentCreate();
     }
 
@@ -110,6 +113,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         center.removeObserver(this, NotificationCenter.mainScreenBgChangedFork);
         center.removeObserver(this, NotificationCenter.chatGlassStyleChangedFork);
         center.removeObserver(this, NotificationCenter.customUiStyleChangedFork);
+        getNotificationCenter().removeObserver(this, NotificationCenter.lumaGiftReleaseStatusChanged);
         super.onFragmentDestroy();
     }
 
@@ -122,6 +126,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         refreshBackground(false);
         refreshGlass();
         refreshSorter();
+        refreshResetActions();
     }
 
     @Override
@@ -129,7 +134,10 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         super.onDialogDismiss(dialog);
         if (fragmentView == null) return;
         if (dialog instanceof ChatSorterBottomSheet) refreshSorter();
-        if (dialog instanceof QuickControlCenterSheet) refreshOptions();
+        if (dialog instanceof QuickControlCenterSheet) {
+            refreshOptions();
+            refreshResetActions();
+        }
     }
 
     private void refreshSorter() {
@@ -140,12 +148,15 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (fragmentView == null || isPaused()) return;
-        if (id == NotificationCenter.mainScreenBgChangedFork) {
+        if (id == NotificationCenter.lumaGiftReleaseStatusChanged) {
+            if (account == currentAccount) refreshGiftAlerts();
+        } else if (id == NotificationCenter.mainScreenBgChangedFork) {
             refreshBackground(SharedConfig.animationsEnabled());
         } else if (id == NotificationCenter.chatGlassStyleChangedFork) {
             refreshGlass();
         } else if (id == NotificationCenter.customUiStyleChangedFork) {
             refreshAppearance();
+            refreshResetActions();
         }
     }
 
@@ -175,6 +186,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         cards.clear();
         notes.clear();
         optionSwitches.clear();
+        resetActions.clear();
         visibility.clear();
         LinearLayout root = new LinearLayout(context) {
             @Override
@@ -213,6 +225,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         }
 
         LinearLayout important = section(pages[0], R.string.ModPriorityPrivacy);
+        option(important, PersonalOption.CONTACT_PHONE_SHARE_UNCHECKED, R.drawable.msg_contact_add, R.string.ModContactPhoneShareUnchecked)
+                .setDetail(getString(R.string.ModContactPhoneShareUncheckedInfo));
         quickControls = row(important, R.drawable.msg_secret, R.string.ControlCenterTitle, null, () -> {
             if (getParentActivity() != null) showDialog(new QuickControlCenterSheet(this));
         });
@@ -242,17 +256,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 .setDetail(getString(R.string.ModFastNotificationsHint));
         giftAlerts = new Switch(context);
         giftAlertsRow = row(alerts, R.drawable.msg_notifications, R.string.ModGiftAlertsTitle, giftAlerts, () -> {
-            if (!ModDialogChoices.isCurrentOwner(this, getParentActivity(), currentAccount)) return;
-            if (GiftReleaseAlerts.enabled(currentAccount)) {
-                GiftReleaseAlerts.reset(currentAccount);
-            } else if (!GiftReleaseAlerts.enable(currentAccount)) {
-                showDialog(new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity(), getResourceProvider())
-                        .setTitle(getString(R.string.ModGiftAlertsTitle))
-                        .setMessage(getString(GiftReleaseAlerts.storeAvailable(currentAccount)
-                                ? R.string.ModGiftAlertsBlocked : R.string.ModGiftAlertsStoreUnavailable))
-                        .setPositiveButton(getString(R.string.OK), null).create());
-            }
-            refreshOptions();
+            GiftReleaseSettings.toggle(this);
+            refreshGiftAlerts();
         });
         row(alerts, R.drawable.msg_unmute, R.string.NotificationsAndSounds, null,
                 () -> presentFragment(new NotificationsSettingsActivity()));
@@ -337,10 +342,14 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 .setDetail(getString(R.string.ModConfirmPanelHint));
         option(messages, PersonalOption.CONFIRM_GIF, R.drawable.msg_gif, R.string.ModConfirmGif)
                 .setDetail(getString(R.string.ModConfirmPanelHint));
+        option(messages, PersonalOption.REMOVE_ONE_RECENT_EMOJI, R.drawable.msg_reactions, R.string.ModRemoveOneRecentEmoji)
+                .setDetail(getString(R.string.ModRemoveOneRecentEmojiInfo));
 
         LinearLayout tools = section(pages[2], R.string.ModSectionTools);
         row(tools, R.drawable.msg_filled_data_music, R.string.ModMusicTitle, null,
                 () -> presentFragment(new MusicFolderActivity(currentAccount))).setDetail(getString(R.string.ModMusicLibraryHint));
+        option(tools, PersonalOption.MUSIC_TITLE_SWIPE, R.drawable.msg_filled_data_music, R.string.ModMusicTitleSwipe)
+                .setDetail(getString(R.string.ModMusicTitleSwipeInfo));
         sorter = row(tools, R.drawable.msg_viewchats, R.string.ChatSorterTitle, null, () -> {
             if (getParentActivity() != null) showDialog(new ChatSorterBottomSheet(this));
         });
@@ -349,11 +358,15 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 .setDetail(getString(R.string.ModReviewBotsHint));
         row(reset, R.drawable.msg_reset, R.string.ModResetTitle, null, () -> ModResetDialog.show(this));
         visibility.footnote(reset, note(pages[2], R.string.ModResetHint));
+        emptyTab = note(content, R.string.LumaMenuEmptyTab);
+        emptyTab.setVisibility(View.GONE);
+        emptyTab.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
         fragmentView = root;
         setupSearch(root, content);
         LumaVisibilityRows.observe(root, () -> {
             if (fragmentView != root) return;
+            visibility.invalidateSelection();
             refreshVisibility(CustomUiConfig.isCustomMode());
             if (refreshFilteredSearch != null) refreshFilteredSearch.run();
         });
@@ -383,7 +396,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 searchSession++;
                 SettingsSearchIndex index = new SettingsSearchIndex(recents);
                 indexVisibleSettings(index, content);
-                searchResults = new StudioSearchList(root.getContext(), accentColor(), index);
+                searchResults = new StudioSearchList(root.getContext(), accentColor(), index, getResourceProvider());
                 searchResults.bindInput(input, findShortcut);
                 refreshFilteredSearch = () -> {
                     index.clearEntries();
@@ -512,6 +525,18 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         }
         scroll.scrollTo(0, 0);
         refreshSections();
+        refreshEmptyTab();
+    }
+
+    private void refreshEmptyTab() {
+        if (emptyTab == null) return;
+        for (LinearLayout card : cards) {
+            if (card.getParent() == pages[currentSection] && card.getVisibility() == View.VISIBLE) {
+                emptyTab.setVisibility(View.GONE);
+                return;
+            }
+        }
+        emptyTab.setVisibility(View.VISIBLE);
     }
 
     private void refreshSections() {
@@ -522,14 +547,21 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private AppearanceRow option(LinearLayout group, PersonalOption option, int icon, int label) {
         Switch toggle = new Switch(group.getContext());
         optionSwitches.put(option, toggle);
-        return row(group, icon, label, toggle, () -> {
+        AppearanceRow result = row(group, icon, label, toggle, () -> {
             boolean enabled = !option.enabled();
             option.setEnabled(enabled);
             if (option == PersonalOption.CHANNEL_WALLPAPER) {
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
             }
             toggle.setChecked(enabled, SharedConfig.animationsEnabled());
+            resetActions.get(option).refresh();
         });
+        resetActions.put(option, new LumaOptionResetAction(this, result, option));
+        return result;
+    }
+
+    private void refreshResetActions() {
+        for (LumaOptionResetAction reset : resetActions.values()) reset.refresh();
     }
 
     private void refreshOptions() {
@@ -541,11 +573,14 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         quickControls.setDetail(getString(ModPrivacy.isLocked() ? R.string.ModPrivacyLocked
                 : ModPrivacy.hideSensitiveData() ? R.string.ModPrivacyActive : R.string.ModPrivacyControls));
         hideDock.setChecked(ModTabs.isHidden(currentAccount), false);
-        boolean watching = GiftReleaseAlerts.enabled(currentAccount);
+        refreshGiftAlerts();
+    }
+
+    private void refreshGiftAlerts() {
+        if (giftAlerts == null || giftAlertsRow == null) return;
+        boolean watching = GiftReleaseSettings.watching(currentAccount);
         giftAlerts.setChecked(watching, false);
-        giftAlertsRow.setDetail(getString(watching && !GiftReleaseAlerts.storeAvailable(currentAccount)
-                ? R.string.ModGiftAlertsStoreUnavailable : watching && !GiftReleaseAlerts.canNotify(false)
-                ? R.string.ModGiftAlertsBlocked : R.string.ModGiftAlertsHint));
+        giftAlertsRow.setDetail(GiftReleaseSettings.detail(currentAccount, watching));
     }
 
     private LinearLayout section(LinearLayout content, int title) {
@@ -703,9 +738,10 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             anyShortcut |= first || second;
         }
         categories.setVisibility(custom && anyShortcut ? View.VISIBLE : View.GONE);
-        for (TextView note : notes) note.setVisibility(View.VISIBLE);
+        for (TextView note : notes) if (note != emptyTab) note.setVisibility(View.VISIBLE);
         basicHint.setVisibility(!custom && modes.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE);
         visibility.trimEmptyCards();
+        refreshEmptyTab();
     }
 
     private void refreshBackground(boolean animated) {

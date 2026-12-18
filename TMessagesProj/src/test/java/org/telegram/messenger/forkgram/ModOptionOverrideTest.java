@@ -43,6 +43,18 @@ public class ModOptionOverrideTest {
         ModOptionOverride.Undo second = opt.saved().reset();
         opt.invalidate();assertFalse(second.restore());assertNull(mem.value);
     }
+    @Test public void undoDoesNotReplaceNewUnrecognizedData() {
+        final boolean[] unknown = {false};
+        ModOptionOverride opt = new ModOptionOverride(new ModOptionOverride.Store() {
+            Boolean value = true;
+            public Boolean read() { return value; }
+            public boolean hasValue() { return unknown[0] || value != null; }
+            public void write(Boolean v) { value = v; }
+        });
+        ModOptionOverride.Undo undo = opt.saved().reset();
+        unknown[0] = true;
+        assertFalse(undo.restore());
+    }
     @Test public void directChangesAreNotOverwritten() {
         Memory mem = new Memory(); ModOptionOverride opt = new ModOptionOverride(mem);
         opt.set(true);ModOptionOverride.Saved saved = opt.saved();

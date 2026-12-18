@@ -62,19 +62,42 @@ public final class ModSettingsVisibility {
         editor.apply();
     }
 
+    /**
+     * Restore the explicitly listed catalogue section and its rows only if that part of the layout
+     * still looks like the confirmation. IDs not in the caller's known section are never touched.
+     * An independently hidden row in another section is preserved, including newly added IDs.
+     */
+    public static synchronized boolean showGroupIfUnchanged(Set<String> scope, Set<String> expectedHidden) {
+        return restoreKnown(scope, expectedHidden, true);
+    }
+
+    /** Capture one immutable layout selection, even if an old screen is open in another window. */
+    public static synchronized Set<String> hiddenWithin(Set<String> scope) {
+        return ModVisibilityRestore.snapshot(hidden(prefs()), scope);
+    }
+
+    /** Whole catalogue (all currently known sections). IDs from a newer client are not in scope. */
+    public static synchronized boolean showKnownIfUnchanged(Set<String> scope, Set<String> expectedHidden) {
+        return restoreKnown(scope, expectedHidden, false);
+    }
+
+    private static boolean restoreKnown(Set<String> scope, Set<String> expectedHidden, boolean singleSection) {
+        SharedPreferences prefs = prefs();
+        Set<String> updated = ModVisibilityRestore.remaining(hidden(prefs), scope, expectedHidden, singleSection);
+        if (updated == null) return false;
+        SharedPreferences.Editor editor = prefs.edit();
+        if (updated.isEmpty()) editor.remove(HIDDEN);
+        else editor.putStringSet(HIDDEN, updated);
+        editor.apply();
+        return true;
+    }
+
     /** Does not clear settings, account data or Telegram preferences. */
     public static synchronized void clearHidden() {
         prefs().edit().remove(HIDDEN).apply();
     }
 
     private static boolean valid(String id) {
-        if (id == null || id.length() > 128) return false;
-        int offset = id.startsWith("item.") ? 5 : id.startsWith("section.") ? 8 : -1;
-        if (offset < 0 || offset == id.length()) return false;
-        for (int i = offset; i < id.length(); i++) {
-            char c = id.charAt(i);
-            if (!(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_')) return false;
-        }
-        return true;
+        return ModVisibilityRestore.valid(id);
     }
 }

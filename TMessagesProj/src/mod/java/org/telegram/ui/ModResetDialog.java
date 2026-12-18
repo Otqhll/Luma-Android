@@ -34,6 +34,7 @@ final class ModResetDialog {
         return getString(switch (group) {
             case CHAT_TOOLS -> R.string.ModChatTools;
             case MESSAGES -> R.string.ModMessageTools;
+            case MUSIC -> R.string.ModMusicTitle;
             case PROFILES -> R.string.ModResetProfiles;
             case NOTIFICATIONS -> R.string.ModFastNotifications;
             case GIFTS -> R.string.ModGiftAnimations;
@@ -60,7 +61,7 @@ final class ModResetDialog {
         if (!isCurrentOwner(host, context, account)) return;
         EnumSet<ModResetGroup> available = CustomUiConfig.savedGroups();
         boolean hasDock = ModTabs.isHidden(account);
-        boolean hasGiftAlerts = GiftReleaseAlerts.enabled(account);
+        boolean hasGiftAlerts = GiftReleaseSettings.watching(account);
         long giftConsent = GiftReleaseAlerts.consentVersion(account);
         ModResetSelection selected = new ModResetSelection();
         CustomUiConfig.SavedStyle[] shown = new CustomUiConfig.SavedStyle[ModResetSelection.SLOT_COUNT];
@@ -197,7 +198,7 @@ final class ModResetDialog {
                     if (!acceptsClick(host, context, account, d)) return;
                     if (!selectionMatches(context, selected, shown, masking, title)) return;
                     if (selected.giftAlerts) {
-                        if (!GiftReleaseAlerts.enabled(account) || GiftReleaseAlerts.consentVersion(account) != giftConsent) {
+                        if (!GiftReleaseSettings.watching(account) || GiftReleaseAlerts.consentVersion(account) != giftConsent) {
                             Toast.makeText(context, getString(R.string.ModGiftAlertsResetChanged), Toast.LENGTH_LONG).show();
                             return;
                         }

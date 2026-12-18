@@ -20,6 +20,7 @@ import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.SharedPreferences;
@@ -61,6 +62,7 @@ import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewOutlineProvider;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.OvershootInterpolator;
@@ -92,6 +94,7 @@ import androidx.viewpager.widget.ViewPager;
 
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.CompoundEmoji;
 import org.telegram.messenger.DocumentObject;
@@ -115,6 +118,8 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
+import org.telegram.messenger.forkgram.ModPrivacy;
+import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.messenger.utils.ViewOutlineProviderImpl;
 import org.telegram.tgnet.ConnectionsManager;
@@ -480,6 +485,9 @@ public class EmojiView extends FrameLayout implements
         default void onTabOpened(int type) {
 
         }
+
+        // Editors, polls, attachments and other emoji surfaces keep their original long press.
+        default boolean allowsSingleRecentChoice() { return false; }
 
         default void onClearEmojiRecent() {
 
@@ -1511,6 +1519,26 @@ public class EmojiView extends FrameLayout implements
         public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(info);
             info.setClassName("android.view.View");
+            EmojiView owner = singleRecentParent();
+            if (owner != null && owner.fragment instanceof ChatActivity && owner.delegate != null && owner.delegate.allowsSingleRecentChoice()) {
+                info.setLongClickable(true);
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK,
+                        getString(R.string.ModRemoveOneRecentEmoji)));
+            }
+        }
+
+        private EmojiView singleRecentParent() {
+            if (!isRecent || span != null || !(getTag() instanceof String) || !PersonalOption.REMOVE_ONE_RECENT_EMOJI.enabled()) return null;
+            for (ViewParent p = getParent(); p != null; p = p.getParent()) if (p instanceof EmojiView owner) return owner;
+            return null;
+        }
+
+        @Override public boolean performAccessibilityAction(int action, Bundle args) {
+            if (action == AccessibilityNodeInfo.ACTION_LONG_CLICK) {
+                EmojiView owner = singleRecentParent();
+                if (owner != null && owner.showSingleRecentChoice(this)) return true;
+            }
+            return super.performAccessibilityAction(action, args);
         }
 
         @Override
@@ -1677,6 +1705,10 @@ public class EmojiView extends FrameLayout implements
                 ImageViewEmoji viewEmoji = (ImageViewEmoji) view;
 
                 if (viewEmoji.isRecent) {
+                    if (showSingleRecentChoice(viewEmoji)) {
+                        emojiGridView.clearTouchesFor(view);
+                        return true;
+                    }
                     RecyclerListView.ViewHolder holder = emojiGridView.findContainingViewHolder(view);
                     if (holder != null && holder.getAdapterPosition() <= getRecentEmoji().size()) {
                         delegate.onClearEmojiRecent();
@@ -5587,6 +5619,65 @@ public class EmojiView extends FrameLayout implements
             currentPage = newPage;
             MessagesController.getGlobalEmojiSettings().edit().putInt("selected_page", newPage).commit();
         }
+    }
+
+    private boolean recentChoiceOwner(BaseFragment host, Activity activity, int account, long uid) {
+        return fragment == host && host.getCurrentAccount() == account && currentAccount == account
+                && account == UserConfig.selectedAccount && ModPrivacy.isVisibleActivatedAccount(account)
+                && uid != 0 && UserConfig.getInstance(account).getClientUserId() == uid
+                && activity != null && host.getParentActivity() == activity && !activity.isFinishing() && !activity.isDestroyed()
+                && !host.isFinished && !host.isPaused() && !host.isRemovingFromStack()
+                && isAttachedToWindow() && !ApplicationLoader.mainInterfacePaused
+                && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter
+                && (SharedConfig.passcodeHash.isEmpty() || !AndroidUtilities.needShowPasscode())
+                && PersonalOption.REMOVE_ONE_RECENT_EMOJI.enabled();
+    }
+
+    /** Return false for the unmodified stock action (off, another host, a custom or non-recent emoji). */
+    private boolean showSingleRecentChoice(ImageViewEmoji cell) {
+        if (!cell.isRecent || cell.getSpan() != null || !(cell.getTag() instanceof String code)
+                || !(fragment instanceof ChatActivity) || delegate == null || !delegate.allowsSingleRecentChoice()
+                || !PersonalOption.REMOVE_ONE_RECENT_EMOJI.enabled()) return false;
+        BaseFragment host = fragment;
+        Activity owner = host.getParentActivity();
+        final int slot = currentAccount;
+        if (!UserConfig.isValidAccount(slot)) return true;
+        final long uid = UserConfig.getInstance(slot).getClientUserId();
+        if (!recentChoiceOwner(host, owner, slot, uid) || host.getVisibleDialog() != null
+                || !isShown() || !cell.isShown() || !cell.isAttachedToWindow() || !Emoji.isValidEmoji(code)) return true;
+        Integer useCount = Emoji.emojiUseHistory.get(code);
+        if (useCount == null || useCount <= 0 || !Emoji.recentEmoji.contains(code)) return true;
+        final long revision = Emoji.recentChoiceRevision();
+        final View hostView = host.getFragmentView();
+        final android.os.IBinder token = getWindowToken();
+        if (hostView == null || token == null) return true;
+        EmojiViewDelegate origin = delegate;
+        AlertDialog confirm = new AlertDialog.Builder(owner, resourcesProvider)
+                .setTitle(getString(R.string.RecentlyUsed))
+                .setMessage(LocaleController.formatString(R.string.ModRemoveOneRecentEmojiScope, code))
+                .setItems(new CharSequence[] {
+                        LocaleController.formatString(R.string.ModRemoveOneRecentEmojiAction, code),
+                        getString(R.string.ModRemoveOneRecentEmojiClearAll)
+                }, (dialog, index) -> {
+                    if (!(dialog instanceof AlertDialog current) || !current.isShowing() || current.isDismissed()
+                            || host.getVisibleDialog() != current || host.getFragmentView() != hostView || getWindowToken() != token
+                            || origin != delegate || !recentChoiceOwner(host, owner, slot, uid)) return;
+                    if (index == 0) {
+                        if (Emoji.removeOneLocalRecent(code, useCount, revision)) {
+                            lastRecentCount = -1;
+                            if (emojiAdapter != null) emojiAdapter.notifyDataSetChanged();
+                            if (emojiSearchAdapter != null) emojiSearchAdapter.notifyDataSetChanged();
+                        } else {
+                            BulletinFactory.of(host).createErrorBulletin(getString(R.string.ModRemoveOneRecentEmojiChanged)).show();
+                        }
+                    } else if (index == 1) {
+                        // Opens Telegram's own confirmation. This choice never directly clears history.
+                        origin.onClearEmojiRecent();
+                    }
+                }).setNegativeButton(getString(R.string.Cancel), null).create();
+        DialogCapturePolicy.inherit(confirm, owner, DialogCapturePolicy.protectedSource(this));
+        host.showDialog(confirm);
+        return true;
     }
 
     public void clearRecentEmoji() {

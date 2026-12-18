@@ -31,6 +31,7 @@ final class LumaVisibilityRows {
     }
 
     private static String itemName(int label) {
+        if (label == R.string.ModContactPhoneShareUnchecked) return "ModContactPhoneShareUnchecked";
         if (label == R.string.ControlCenterTitle) return "ControlCenterTitle";
         if (label == R.string.AccountGalleryMenuItem) return "AccountGalleryMenuItem";
         if (label == R.string.ModTryTitle) return "ModTryTitle";
@@ -61,7 +62,9 @@ final class LumaVisibilityRows {
         if (label == R.string.ModNoPreviews) return "ModNoPreviews";
         if (label == R.string.ModConfirmSticker) return "ModConfirmSticker";
         if (label == R.string.ModConfirmGif) return "ModConfirmGif";
+        if (label == R.string.ModRemoveOneRecentEmoji) return "ModRemoveOneRecentEmoji";
         if (label == R.string.ModMusicTitle) return "ModMusicTitle";
+        if (label == R.string.ModMusicTitleSwipe) return "ModMusicTitleSwipe";
         if (label == R.string.ChatSorterTitle) return "ChatSorterTitle";
         if (label == R.string.ModReviewBots) return "ModReviewBots";
         if (label == R.string.ModResetTitle) return "ModResetTitle";
@@ -98,6 +101,7 @@ final class LumaVisibilityRows {
     }
 
     private final LinkedHashMap<LinearLayout, Binding> cards = new LinkedHashMap<>();
+    private boolean dirty = true;
 
     // SharedPreferences listeners are weak; the view owns this subscription exactly while attached.
     static void observe(View root, Runnable changed) {
@@ -115,7 +119,9 @@ final class LumaVisibilityRows {
         });
     }
 
-    void clear() { cards.clear(); }
+    void clear() { cards.clear(); dirty = true; }
+
+    void invalidateSelection() { dirty = true; }
 
     void section(LinearLayout card, int label) {
         String name = sectionName(label);
@@ -149,6 +155,10 @@ final class LumaVisibilityRows {
     }
 
     void apply() {
+        // Theme interpolation can repaint this screen on every frame; only a preference
+        // change or new view tree requires reading the visibility settings again.
+        if (!dirty) return;
+        dirty = false;
         for (Binding b : cards.values()) {
             boolean sectionVisible = !ModSettingsVisibility.isHidden(b.group.section.key);
             for (int i = 0; i < b.controls.size(); i++) {

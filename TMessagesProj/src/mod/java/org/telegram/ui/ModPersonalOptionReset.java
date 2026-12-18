@@ -7,6 +7,10 @@ import android.widget.Toast;
 
 import java.util.ArrayList;
 
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -29,12 +33,14 @@ final class ModPersonalOptionReset {
 
     private static int label(PersonalOption option) {
         return switch (option) {
+            case MUSIC_TITLE_SWIPE -> R.string.ModMusicTitleSwipe;
             case HOME_DOWNLOADS_SHORTCUT -> R.string.ModHomeDownloadsShortcut;
             case HIDE_HOME_STORIES -> R.string.ModHideHomeStories;
             case COMPACT_CHAT_STICKERS -> R.string.ModCompactChatStickers;
             case FIRST_MESSAGE -> R.string.ModFirstMessage;
             case COPY_PEER_ID -> R.string.ModCopyPeerId;
             case MESSAGE_SECONDS -> R.string.ModMessageSeconds;
+            case CONTACT_PHONE_SHARE_UNCHECKED -> R.string.ModContactPhoneShareUnchecked;
             case CONFIRM_CALLS -> R.string.ModConfirmCalls;
             case BLOCK_DOUBLE_TAP -> R.string.ModBlockDoubleTap;
             case BLOCK_NEXT_SWIPE -> R.string.ModBlockNextSwipe;
@@ -43,6 +49,7 @@ final class ModPersonalOptionReset {
             case HIDE_KEYBOARD_SCROLL -> R.string.ModScrollKeyboard;
             case KEEP_CHAT_AWAKE -> R.string.ModKeepChatAwake;
             case NO_LINK_PREVIEWS -> R.string.ModNoPreviews;
+            case REMOVE_ONE_RECENT_EMOJI -> R.string.ModRemoveOneRecentEmoji;
             case CONFIRM_STICKER -> R.string.ModConfirmSticker;
             case CONFIRM_GIF -> R.string.ModConfirmGif;
             case PROFILE_CARDS -> R.string.ModProfilesCards;
@@ -57,7 +64,10 @@ final class ModPersonalOptionReset {
     }
 
     private static boolean current(BaseFragment host, Activity owner, int account, long uid) {
-        return uid != 0 && uid == user(account) && ModDialogChoices.isCurrentOwner(host, owner, account);
+        return uid != 0 && uid == user(account) && ModDialogChoices.isCurrentOwner(host, owner, account)
+                && ModPrivacy.isVisibleActivatedAccount(account) && !ApplicationLoader.mainInterfacePaused
+                && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter
+                && (SharedConfig.passcodeHash.isEmpty() || !AndroidUtilities.needShowPasscode());
     }
 
     static void show(BaseFragment host, Activity owner, int account) {
@@ -71,7 +81,8 @@ final class ModPersonalOptionReset {
             if (override == null) continue;
             options.add(option);
             saved.add(override);
-            labels.add(getString(label(option)));
+            labels.add(LocaleController.formatString(R.string.LumaResetPickState,
+                    getString(override.value ? R.string.NotificationsOn : R.string.NotificationsOff), getString(label(option))));
         }
         if (options.isEmpty()) {
             Toast.makeText(owner, getString(R.string.ModResetEmpty), Toast.LENGTH_SHORT).show();
@@ -89,12 +100,24 @@ final class ModPersonalOptionReset {
         host.showDialog(picker);
     }
 
-    private static void confirm(BaseFragment host, Activity owner, int account, long uid,
+    /** Direct action on a current, visible optional switch; does not change anything until confirmed. */
+    static boolean showFor(BaseFragment host, PersonalOption option) {
+        if (host == null || option == null || !host.isLastFragment()) return false;
+        Activity owner = host.getParentActivity();
+        int account = host.getCurrentAccount();
+        long uid = user(account);
+        if (!current(host, owner, account, uid)
+                || host.getVisibleDialog() != null && host.getVisibleDialog().isShowing()) return false;
+        ModOptionOverride.Saved saved = option.savedOverride();
+        return saved != null && confirm(host, owner, account, uid, option, saved);
+    }
+
+    private static boolean confirm(BaseFragment host, Activity owner, int account, long uid,
                                 PersonalOption option, ModOptionOverride.Saved saved) {
         String name = getString(label(option));
         AlertDialog confirm = new AlertDialog.Builder(owner, host.getResourceProvider())
                 .setTitle(name)
-                .setMessage(getString(R.string.LumaResetOneConfirm))
+                .setMessage(getString(saved.value ? R.string.LumaResetOneConfirm : R.string.LumaResetOneAlreadyOff))
                 .setNegativeButton(getString(R.string.Cancel), null)
                 .setPositiveButton(getString(R.string.Reset), (dialog, which) -> {
                     if (host.getVisibleDialog() != dialog || !current(host, owner, account, uid)
@@ -109,7 +132,9 @@ final class ModPersonalOptionReset {
                             }, null).show();
                 }).create();
         DialogCapturePolicy.inherit(confirm, owner);
-        if (host.showDialog(confirm) != null) confirm.redPositive();
+        if (host.showDialog(confirm) == null) return false;
+        confirm.redPositive();
+        return true;
     }
 
     private static void changed(Activity owner) {

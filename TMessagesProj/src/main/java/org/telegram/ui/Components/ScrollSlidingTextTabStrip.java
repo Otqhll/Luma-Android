@@ -98,6 +98,47 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
 
     private GradientDrawable selectorDrawable;
 
+    // Only explicitly opted-in, ordinary navigation strips receive Studio accents.
+    private int navigationSurfaceKey = -1;
+    private LumaNavigationInk navigationInk;
+    private int lastAccent, lastSurface;
+    private TextView blendFrom, blendTo;
+    private float blendFraction;
+
+    private int tabText(int key) {
+        if (navigationInk != null && key == activeTextColorKey) return navigationInk.text;
+        return processColor(Theme.getColor(key, resourcesProvider));
+    }
+
+    public void useLumaNavigationSurface(int surfaceKey) {
+        if (navigationSurfaceKey < 0) {
+            LumaNavigationInk.listen(this, () -> {
+                if (updateNavigationInk()) updateColors();
+            }, this::updateColors);
+        }
+        navigationSurfaceKey = surfaceKey;
+        updateColors();
+    }
+
+    /** Photo and peer backdrops own their adaptive foreground and may opt out while visible. */
+    protected boolean permitsLumaNavigationInk() {
+        return true;
+    }
+
+    private boolean updateNavigationInk() {
+        if (navigationSurfaceKey < 0) return false;
+        int accent = permitsLumaNavigationInk() ? org.telegram.messenger.forkgram.CustomUiConfig.getEffectiveAccent(0) : 0;
+        if (accent != 0) accent = processColor(accent);
+        final int surface = accent == 0 ? 0 : processColor(Theme.getColor(navigationSurfaceKey, resourcesProvider));
+        if (accent != lastAccent || surface != lastSurface) {
+            lastAccent = accent;
+            lastSurface = surface;
+            navigationInk = LumaNavigationInk.resolve(accent, surface);
+            return true;
+        }
+        return false;
+    }
+
     private int tabLineColorKey = Theme.key_actionBarTabLine;
     private int activeTextColorKey = Theme.key_actionBarTabActiveText;
     private int unactiveTextColorKey = Theme.key_actionBarTabUnactiveText;
@@ -354,8 +395,21 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         if (newTab == null || prevTab == null) {
             return;
         }
-        int newColor = processColor(Theme.getColor(activeTextColorKey, resourcesProvider));
-        int prevColor = processColor(Theme.getColor(unactiveTextColorKey, resourcesProvider));
+        if (navigationSurfaceKey >= 0) {
+            blendFrom = prevTab;
+            blendTo = newTab;
+            blendFraction = value;
+        }
+        paintBlend(newTab, prevTab, value);
+
+        indicatorX = (int) (animateIndicatorStartX + (animateIndicatorToX - animateIndicatorStartX) * value);
+        indicatorWidth = (int) (animateIndicatorStartWidth + (animateIndicatorToWidth - animateIndicatorStartWidth) * value);
+        invalidate();
+    }
+
+    private void paintBlend(TextView newTab, TextView prevTab, float value) {
+        int newColor = tabText(activeTextColorKey);
+        int prevColor = tabText(unactiveTextColorKey);
 
         int r1 = Color.red(newColor);
         int g1 = Color.green(newColor);
@@ -368,10 +422,6 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
 
         prevTab.setTextColor(Color.argb((int) (a1 + (a2 - a1) * value), (int) (r1 + (r2 - r1) * value), (int) (g1 + (g2 - g1) * value), (int) (b1 + (b2 - b1) * value)));
         newTab.setTextColor(Color.argb((int) (a2 + (a1 - a2) * value), (int) (r2 + (r1 - r2) * value), (int) (g2 + (g1 - g2) * value), (int) (b2 + (b1 - b2) * value)));
-
-        indicatorX = (int) (animateIndicatorStartX + (animateIndicatorToX - animateIndicatorStartX) * value);
-        indicatorWidth = (int) (animateIndicatorStartWidth + (animateIndicatorToWidth - animateIndicatorStartWidth) * value);
-        invalidate();
     }
 
     @Keep
@@ -429,6 +479,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
     }
 
     public SparseArray<View> removeTabs() {
+        blendFrom = blendTo = null;
         SparseArray<View> views = new SparseArray<>();
         for (int i = 0; i < tabsContainer.getChildCount(); i++) {
             View child = tabsContainer.getChildAt(i);
@@ -620,7 +671,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         for (int a = 0; a < count; a++) {
             TextView tab = (TextView) tabsContainer.getChildAt(a);
             tab.setTag(currentPosition == a ? activeTextColorKey : unactiveTextColorKey);
-            tab.setTextColor(processColor(Theme.getColor(currentPosition == a ? activeTextColorKey : unactiveTextColorKey, resourcesProvider)));
+            tab.setTextColor(tabText(currentPosition == a ? activeTextColorKey : unactiveTextColorKey));
             if (useMinimalWidth) {
                 if (
                     prevPositionToWidth.size() != positionToWidth.size() ||
@@ -651,20 +702,27 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
 
     @Override
     public void updateColors() {
+        updateNavigationInk();
+        final int highlight = navigationInk != null ? navigationInk.highlight
+            : Theme.multAlpha(processColor(Theme.getColor(activeTextColorKey, resourcesProvider)), .15f);
         int count = tabsContainer.getChildCount();
         for (int a = 0; a < count; a++) {
             TextView tab = (TextView) tabsContainer.getChildAt(a);
-            tab.setTextColor(processColor(Theme.getColor(currentPosition == a ? activeTextColorKey : unactiveTextColorKey, resourcesProvider)));
+            tab.setTextColor(tabText(currentPosition == a ? activeTextColorKey : unactiveTextColorKey));
 //            tab.setBackground(Theme.createSelectorDrawable(Theme.multAlpha(processColor(Theme.getColor(activeTextColorKey, resourcesProvider)), .15f), 3));
             tab.setBackground(
                 new InsetDrawable(
-                    Theme.createSelectorDrawable(Theme.multAlpha(processColor(Theme.getColor(activeTextColorKey, resourcesProvider)), .15f), Theme.RIPPLE_MASK_ROUNDRECT_6DP, dp(14)),
+                    Theme.createSelectorDrawable(highlight, Theme.RIPPLE_MASK_ROUNDRECT_6DP, dp(14)),
                     dp(4), dp(4), dp(4), dp(4)
                 )
             );
         }
 //        selectorDrawable.setColor(processColor(Theme.getColor(tabLineColorKey, resourcesProvider)));
-        selectorDrawable.setColor(Theme.multAlpha(processColor(Theme.getColor(activeTextColorKey, resourcesProvider)), .15f));
+        selectorDrawable.setColor(highlight);
+        if (blendFraction > 0 && blendFraction < 1 && blendFrom != null && blendTo != null
+            && blendFrom.getParent() == tabsContainer && blendTo.getParent() == tabsContainer) {
+            paintBlend(blendTo, blendFrom, blendFraction);
+        }
         if (backgroundDrawable != null) {
             // glass background is drawn manually (not the view background), so the theme dispatcher does not reach it
             backgroundDrawable.updateColors();
@@ -674,6 +732,8 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
     @Override
     public void addColorKeys(HashSet<Integer> colors) {
         colors.add(activeTextColorKey);
+        colors.add(unactiveTextColorKey);
+        if (navigationSurfaceKey >= 0) colors.add(navigationSurfaceKey);
     }
 
     public int getCurrentTabId() {
@@ -682,6 +742,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
 
     private boolean setInitialTab;
     public void setInitialTabId(int id) {
+        blendFrom = blendTo = null;
         setInitialTab = true;
         selectedTabId = id;
         int pos = idToPosition.get(id);
@@ -745,7 +806,9 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         if (child == tabsContainer) {
-            final boolean result = super.drawChild(canvas, child, drawingTime);
+            // The native chip is drawn over its label. An opt-in contrast-corrected label
+            // must instead be painted last, or the tint would blend its ink away.
+            final boolean result = navigationInk == null && super.drawChild(canvas, child, drawingTime);
 
             final int height = getMeasuredHeight();
             float l = indicatorX + indicatorXAnimationDx;
@@ -773,7 +836,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
             selectorDrawable.draw(canvas);
             selectorDrawable.setAlpha(wasAlpha);
 
-            return result;
+            return navigationInk == null ? result : super.drawChild(canvas, child, drawingTime);
         }
         return super.drawChild(canvas, child, drawingTime);
     }
@@ -868,6 +931,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
             if (animatingIndicator) {
                 AndroidUtilities.cancelRunOnUIThread(animationRunnable);
                 animatingIndicator = false;
+                blendFrom = blendTo = null;
                 setEnabled(true);
                 if (delegate != null) {
                     delegate.onPageScrolled(1.0f);
@@ -963,6 +1027,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         if (currentPosition == position) {
             return;
         }
+        blendFrom = blendTo = null;
         currentPosition = position;
         if (position >= tabsContainer.getChildCount()) {
             return;

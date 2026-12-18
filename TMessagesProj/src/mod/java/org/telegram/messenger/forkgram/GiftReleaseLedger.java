@@ -29,6 +29,8 @@ final class GiftReleaseLedger {
         if (!baseline && markedNew && purchasable) newCount++;
     }
 
+    boolean hasCatalogType() { return hasCatalogType; }
+
     boolean shouldSave() { return hasCatalogType && changed; }
 
     /** Only Telegram's explicit wait codes; do not extract arbitrary numbers from RPC failures. */
@@ -43,6 +45,11 @@ final class GiftReleaseLedger {
             seconds = Math.min(Integer.MAX_VALUE, seconds * 10 + c - '0');
         }
         return seconds * 1000L;
+    }
+
+    /** Slot identity is necessary even if two independently configured slots use the same numeric user id. */
+    static boolean sameConsent(int requestSlot, long requestUser, int requestEpoch, int slot, long user, int epoch) {
+        return requestSlot == slot && requestUser != 0 && requestUser == user && requestEpoch == epoch;
     }
 
     static boolean available(boolean auction, boolean soldOut, boolean limited, int remains,

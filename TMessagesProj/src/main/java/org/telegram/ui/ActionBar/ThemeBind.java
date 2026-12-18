@@ -177,7 +177,15 @@ public final class ThemeBind {
             case OP_LUMA_SETTING_ACCENT: {
                 final int picked = org.telegram.messenger.forkgram.CustomUiConfig.getEffectiveAccent(0);
                 if (picked == 0) return color; // exact Telegram provider color in Basic mode
-                return org.telegram.ui.Components.CustomUiDrawHelper.readableText(picked, Theme.getColor(key2, resourcesProvider));
+                final int surface = Theme.getColor(key2, resourcesProvider);
+                if ((surface >>> 24) != 255) return color; // the pixels underneath belong to the host
+                if (resourcesProvider != null) {
+                    final Theme.ResourcesProvider window = resourcesProvider.getWindowsProvider();
+                    // E.g. a profile over a peer photo: it deliberately resolves the same
+                    // text key differently from sheets/windows. Its adaptive foreground wins.
+                    if (window != resourcesProvider && Theme.getColor(key, window) != color) return color;
+                }
+                return org.telegram.ui.Components.CustomUiDrawHelper.readableText(picked, surface);
             }
             case OP_ALPHA: return ColorUtils.setAlphaComponent(color, (int) value);
             case OP_MULT_ALPHA: return Theme.multAlpha(color, value);

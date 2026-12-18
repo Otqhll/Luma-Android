@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModRemoveOneRecentEmoji">Убирать эмодзи из недавних по одному</string>
+    <string name="ModRemoveOneRecentEmojiInfo">В чате удерживайте обычный эмодзи в разделе «Недавние», чтобы выбрать, что убрать. Список общий для всех аккаунтов на этом устройстве.</string>
+    <string name="ModRemoveOneRecentEmojiScope">Вы выбрали %1$s. Список недавних эмодзи общий для всех аккаунтов на этом устройстве. Ваши сообщения не изменятся.</string>
+    <string name="ModRemoveOneRecentEmojiAction">Убрать только %1$s</string>
+    <string name="ModRemoveOneRecentEmojiClearAll">Очистить все недавние эмодзи…</string>
+    <string name="ModRemoveOneRecentEmojiChanged">Список недавних эмодзи изменился. Ничего не удалено. Выберите эмодзи ещё раз.</string>
+</resources>

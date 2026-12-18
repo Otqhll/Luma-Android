@@ -157,6 +157,31 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
     private TextView[] categoryTabs;
     private int headerAccent;
     private boolean headerCustom;
+    private LumaScreenPalette.Bindings chrome;
+
+    /** Update paint in place; rebuilding here would discard keyboard focus or an active slider. */
+    private boolean refreshStudioChrome(boolean forcedHeader) {
+        if (chrome == null) return false;
+        final LumaScreenPalette palette = LumaScreenPalette.from(getResourceProvider());
+        final boolean changed = !palette.equals(chrome.colors());
+        if (changed) chrome.use(palette);
+        if (!changed && !forcedHeader) return false;
+        refreshHeader();
+        return true;
+    }
+
+    private static void paintStudioChip(TextView chip, LumaScreenPalette palette) {
+        final boolean active = chip.isSelected();
+        final boolean dark = ColorUtils.calculateLuminance(palette.surface()) < .5;
+        final int fill = active ? ColorUtils.blendARGB(palette.surface(), palette.rawAccent(), dark ? .20f : .13f) : palette.page();
+        final GradientDrawable bg = chip.getBackground() instanceof GradientDrawable
+            ? (GradientDrawable) chip.getBackground() : new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        bg.setColor(fill);
+        bg.setStroke(active ? dp(1) : 0, active ? CustomUiDrawHelper.ensureContrast(palette.rawAccent(), fill, 3) : Color.TRANSPARENT);
+        chip.setTextColor(active ? CustomUiDrawHelper.readableText(palette.rawAccent(), fill) : palette.text());
+        if (chip.getBackground() != bg) chip.setBackground(bg);
+    }
     private LinearLayout controlsContainer;
     private ScrollView controlsScroll;
 
@@ -188,6 +213,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
     @Override
     public void onResume() {
         super.onResume();
+        refreshStudioChrome(false);
         if (controlsContainer != null) {
             Context context = controlsContainer.getContext();
             if (!syncCurrentProfile(context) && returningFromWallpaper) rebuildControls(context);
@@ -230,7 +256,10 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                     if (sliderInteracting) pendingSliderChange = true;
                     else recordStyleChange();
                 }
-                if (headerAccent != accentColor() || headerCustom != CustomUiConfig.isCustomMode()) refreshHeader();
+                int requestedAccent = CustomUiConfig.getEffectiveAccent(getThemedColor(Theme.key_featuredStickers_addButton));
+                if (headerAccent != ColorUtils.setAlphaComponent(requestedAccent, 255) || headerCustom != CustomUiConfig.isCustomMode()) {
+                    refreshStudioChrome(true);
+                }
                 if (clearPresetSelection != null && CustomUiConfig.getActivePreset() == CustomUiConfig.PRESET_MANUAL) {
                     clearPresetSelection.run();
                     clearPresetSelection = null;
@@ -242,11 +271,12 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
     @Override
     public void onThemeColorsChanged() {
         super.onThemeColorsChanged();
-        if (searchResults != null) searchResults.refreshColors(accentColor());
+        if (!refreshStudioChrome(false) && searchResults != null) searchResults.refreshColors(headerAccent);
     }
 
     @Override
     public View createView(Context context) {
+        chrome = new LumaScreenPalette.Bindings(LumaScreenPalette.from(getResourceProvider()));
         searchResults = null;
         searchSession++;
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
@@ -380,7 +410,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             }
         };
         root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-        root.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
+        chrome.bind(root, (v, palette) -> v.setBackgroundColor(palette.page()));
         StudioLayout studio = new StudioLayout(context, previewPane, editor);
         root.addView(studio);
         fragmentView = root;
@@ -389,7 +419,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             @Override
             public void onSearchExpand() {
                 int session = ++searchSession;
-                searchResults = new StudioSearchList(context, accentColor(), entry -> {
+                searchResults = new StudioSearchList(context, chrome.colors().rawAccent(), getResourceProvider(), entry -> {
                     if (session != searchSession || searchResults == null) return;
                     actionBar.closeSearchField();
                     selectCategory(entry.category, entry);
@@ -729,17 +759,16 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
 
     private void updatePreviewTabs() {
         if (previewTabs == null || compareButton == null) return;
-        int base = Theme.getColor(Theme.key_windowBackgroundGray);
-        int surface = surfaceColor();
-        int accent = accentColor();
-        int normal = secondaryText(base);
-        int selected = CustomUiDrawHelper.readableText(accent, surface);
+        LumaScreenPalette palette = chrome.colors();
+        int surface = palette.surface();
+        int normal = palette.secondary();
+        int selected = palette.surfaceAccent();
         for (int i = 0; i < previewTabs.length; i++) {
             TextView tab = previewTabs[i];
             boolean active = previewMode == i;
             tab.setSelected(active);
             tab.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(13),
-                    active ? surface : Color.TRANSPARENT, Theme.getColor(Theme.key_listSelector), Color.WHITE));
+                    active ? surface : Color.TRANSPARENT, palette.selector(), Color.WHITE));
             tab.setTextColor(active ? selected : normal);
         }
         compareButton.setVisibility(CustomUiConfig.isCustomMode() ? View.VISIBLE : View.GONE);
@@ -748,26 +777,25 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 ? R.string.CustomStudioCompareEnd : R.string.CustomStudioCompare));
         compareButton.setContentDescription(LocaleController.getString(previewCompareBasic
                 ? R.string.CustomStudioCompareEnd : R.string.CustomStudioHoldCompare));
-        compareButton.setTextColor(CustomUiDrawHelper.readableText(accent, base));
+        compareButton.setTextColor(palette.accent());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             compareButton.setTooltipText(compareButton.getContentDescription());
         }
     }
 
     private void refreshHeader() {
-        headerAccent = accentColor();
+        headerAccent = chrome.colors().rawAccent();
         if (searchResults != null) searchResults.refreshColors(headerAccent);
         headerCustom = CustomUiConfig.isCustomMode();
-        if (modeBar != null) modeBar.refresh(headerAccent, surfaceColor());
+        if (modeBar != null) modeBar.refresh(headerAccent, chrome.colors().surface());
         updateCategoryTabsVisual();
         updatePreviewTabs();
     }
 
     private void updateCategoryTabsVisual() {
         if (categoryTabs == null) return;
-        int base = Theme.getColor(Theme.key_windowBackgroundGray);
-        int active = CustomUiDrawHelper.readableText(accentColor(), base);
-        int idle = secondaryText(base);
+        int active = chrome.colors().accent();
+        int idle = chrome.colors().secondary();
         for (int i = 0; i < categoryTabs.length; i++) {
             boolean selected = i == activeCategory;
             categoryTabs[i].setSelected(selected);
@@ -813,7 +841,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             TextView body = new TextView(context);
             body.setText(LocaleController.getString(pendingDestination != null
                     ? R.string.CustomStudioSearchCustomHint : R.string.CustomStudioBasicNoticeBody));
-            body.setTextColor(secondaryText(surfaceColor()));
+            chrome.bind(body, (v, palette) -> v.setTextColor(palette.surfaceSecondary()));
             body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
             noticeCard.addView(body, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 12));
 
@@ -900,10 +928,11 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         button.setImageResource(redo ? R.drawable.iv_redo : R.drawable.iv_undo);
         button.setScaleType(ImageView.ScaleType.CENTER);
         if (LocaleController.isRTL) button.setScaleX(-1);
-        int fill = Theme.getColor(Theme.key_windowBackgroundGray);
-        button.setColorFilter(CustomUiDrawHelper.readableText(accentColor(), fill), PorterDuff.Mode.SRC_IN);
-        button.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14), fill,
-                Theme.getColor(Theme.key_listSelector), Color.WHITE));
+        chrome.bind(button, (v, palette) -> {
+            v.setColorFilter(palette.accent(), PorterDuff.Mode.SRC_IN);
+            v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14), palette.page(), palette.selector(), Color.WHITE));
+            stylePresetFocus(v, CustomUiDrawHelper.contrastText(palette.page()));
+        });
         button.setContentDescription(LocaleController.getString(redo
                 ? R.string.CustomStudioRedoStyle : R.string.CustomStudioUndoStyle));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) button.setTooltipText(button.getContentDescription());
@@ -911,7 +940,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             CustomUiDrawHelper.performHaptic(v, false);
             moveInHistory(context, redo);
         });
-        stylePresetFocus(button, CustomUiDrawHelper.contrastText(fill));
         ModActionKeys.bind(button);
         return button;
     }
@@ -1164,7 +1192,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         FrameLayout box = new FrameLayout(context);
         box.setPadding(dp(20), dp(8), dp(20), dp(4));
         box.addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        showStudioDialog(new AlertDialog.Builder(context)
+        showStudioDialog(new AlertDialog.Builder(context, Theme.getWindowsProvider(getResourceProvider()))
                 .setTitle(LocaleController.getString(saved == null ? R.string.CustomStudioSlotSave : R.string.Rename))
                 .setView(box)
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
@@ -1195,7 +1223,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 LocaleController.getString(R.string.CustomStudioSlotReplace),
                 LocaleController.getString(R.string.CustomStudioSlotClear)
         };
-        showStudioDialog(new AlertDialog.Builder(context)
+        showStudioDialog(new AlertDialog.Builder(context, Theme.getWindowsProvider(getResourceProvider()))
                 .setTitle(title)
                 .setItems(items, (dialog, which) -> {
                     if (!isStudioDialogActive(dialog) || !matchesStudioSlot(context, index, saved)) return;
@@ -1211,7 +1239,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                         editSlotName(context, index, saved);
                     } else {
                         boolean clear = which == 3;
-                        showStudioDialog(new AlertDialog.Builder(context)
+                        showStudioDialog(new AlertDialog.Builder(context, Theme.getWindowsProvider(getResourceProvider()))
                                 .setTitle(items[which])
                                 .setMessage(LocaleController.formatString(clear ? R.string.CustomStudioSlotDeletePrompt
                                         : R.string.CustomStudioSlotReplacePrompt, title))
@@ -1241,7 +1269,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         box.setPadding(dp(20), dp(8), dp(20), dp(4));
         box.addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
-        showStudioDialog(new AlertDialog.Builder(context)
+        showStudioDialog(new AlertDialog.Builder(context, Theme.getWindowsProvider(getResourceProvider()))
                 .setTitle(LocaleController.getString(R.string.CustomStudioClientTitle))
                 .setView(box)
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
@@ -1272,6 +1300,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         wpSourceCard.addView(createSubLabel(context, StudioEntry.QUICK_LIVE_PICK));
         wallpaperGallery = new WallpaperGallery(context, MainScreenBackground.getSource(), accentColor(),
                 MainScreenBackground::setPreset);
+        chrome.bind(wallpaperGallery, (v, palette) -> v.updateAccent(palette.rawAccent()));
         wpSourceCard.addView(wallpaperGallery);
 
         int percentPerStep = 100 / MainScreenBackground.MAX_STEP;
@@ -1285,6 +1314,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         wpSourceCard.addView(createSubLabel(context, StudioEntry.MAIN_BG_STYLE_HEADER));
         GlassStylePicker textures = new GlassStylePicker(context, MainScreenBackground.getStyle(), accentColor(),
                 surfaceColor(), MainScreenBackground::setStyle);
+        chrome.bind(textures, (v, palette) -> v.updateColors(palette.rawAccent(), palette.surface(), palette.surfaceText(), palette.surfaceSecondary(), palette.page()));
         textures.renderSamples(null);
         wpSourceCard.addView(textures);
         controlsContainer.addView(wpSourceCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
@@ -1499,12 +1529,12 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         TextView titleLbl = new TextView(context);
         titleRow.setTag(StudioEntry.CLIENT_TITLE);
         titleLbl.setText(StudioEntry.CLIENT_TITLE.title());
-        titleLbl.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        titleLbl.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
+        chrome.bind(titleLbl, (v, palette) -> v.setTextColor(palette.surfaceText()));
+        titleLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         titleRow.addView(titleLbl);
         TextView titleVal = new TextView(context);
         titleVal.setText(MainScreenBackground.getClientTitle());
-        titleVal.setTextColor(CustomUiDrawHelper.readableText(accentColor(), surfaceColor()));
+        chrome.bind(titleVal, (v, palette) -> v.setTextColor(palette.surfaceAccent()));
         titleVal.setMaxLines(1);
         titleVal.setEllipsize(TextUtils.TruncateAt.END);
         titleVal.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
@@ -1756,13 +1786,13 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(14), dp(14), dp(14));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         bg.setCornerRadius(dp(18));
         card.setBackground(bg);
+        chrome.bind(card, (v, palette) -> ((GradientDrawable) v.getBackground()).setColor(palette.surface()));
 
         TextView header = new TextView(context);
         header.setText(title);
-        header.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        chrome.bind(header, (v, palette) -> v.setTextColor(palette.surfaceText()));
         header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         header.setGravity(LayoutHelper.getAbsoluteGravityStart());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) header.setAccessibilityHeading(true);
@@ -1775,7 +1805,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         TextView tv = new TextView(context);
         tv.setTag(entry);
         tv.setText(entry.title());
-        tv.setTextColor(secondaryText(surfaceColor()));
+        chrome.bind(tv, (v, palette) -> v.setTextColor(palette.surfaceSecondary()));
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         tv.setGravity(LayoutHelper.getAbsoluteGravityStart());
         tv.setPadding(0, dp(8), 0, dp(4));
@@ -1791,16 +1821,16 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
     private TextView createPrimaryActionButton(Context context, String text) {
         TextView btn = new TextView(context);
         btn.setText(text);
-        int fill = CustomUiDrawHelper.actionColor(accentColor(), surfaceColor());
-        int textColor = CustomUiDrawHelper.contrastText(fill);
-        btn.setTextColor(textColor);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
+        chrome.bind(btn, (v, palette) -> {
+            v.setTextColor(palette.onAccent());
+            v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14),
+                    palette.accentFill(), ColorUtils.setAlphaComponent(palette.onAccent(), 36), Color.WHITE));
+        });
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         btn.setTypeface(AndroidUtilities.bold());
         btn.setGravity(Gravity.CENTER);
         btn.setMinHeight(dp(48));
         btn.setPadding(dp(10), dp(8), dp(10), dp(8));
-        btn.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14),
-                fill, ColorUtils.setAlphaComponent(textColor, 36), Color.WHITE));
         return btn;
     }
 
@@ -1853,24 +1883,11 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             if (caption != null) {
                 caption.setLabelFor(cur[0] >= 0 && cur[0] < chips.length ? chips[cur[0]].getId() : View.NO_ID);
             }
-            int accent = accentColor();
-            int fill = ColorUtils.blendARGB(surfaceColor(), accent, Theme.isCurrentThemeDark() ? 0.20f : 0.13f);
-            int idleBg = Theme.getColor(Theme.key_windowBackgroundGray);
-            int idleTxt = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
             for (int i = 0; i < chips.length; i++) {
                 boolean active = i == cur[0];
-                GradientDrawable bg = new GradientDrawable();
-                bg.setCornerRadius(dp(12));
+                if (chips[i].isSelected() == active) continue;
                 chips[i].setSelected(active);
-                if (active) {
-                    bg.setColor(fill);
-                    bg.setStroke(dp(1), CustomUiDrawHelper.ensureContrast(accent, fill, 3));
-                    chips[i].setTextColor(CustomUiDrawHelper.readableText(accent, fill));
-                } else {
-                    bg.setColor(idleBg);
-                    chips[i].setTextColor(idleTxt);
-                }
-                chips[i].setBackground(bg);
+                chrome.update(chips[i]);
             }
         };
 
@@ -1931,7 +1948,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                     previewView.refreshContent();
                 }
             });
-            chips[i] = chip;
+            chips[i] = chrome.bind(chip, CustomInterfaceStudioActivity::paintStudioChip);
             LinearLayout.LayoutParams lp = LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 4);
             if (i > 0) {
                 if (rtl) lp.rightMargin = dp(6);
@@ -2068,7 +2085,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         TextView status = new TextView(context);
         status.setText(curOverride == 0 ? LocaleController.getString(R.string.CustomStudioThemeAccent)
                 : CustomUiConfig.formatAccentHex(curOverride));
-        status.setTextColor(secondaryText(surfaceColor()));
+        chrome.bind(status, (v, palette) -> v.setTextColor(palette.surfaceSecondary()));
         status.setGravity(LayoutHelper.getAbsoluteGravityStart());
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         // The active swatch already announces this value.
@@ -2186,7 +2203,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         box.addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         input.selectAll();
-        AlertDialog dialog = new AlertDialog.Builder(context)
+        AlertDialog dialog = new AlertDialog.Builder(context, Theme.getWindowsProvider(getResourceProvider()))
                 .setTitle(LocaleController.getString(R.string.CustomStudioHexAccentTitle))
                 .setView(box)
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), (d, w) -> d.dismiss())
@@ -2517,13 +2534,13 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
 
         TextView lbl = new TextView(context);
         lbl.setText(label);
-        lbl.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        chrome.bind(lbl, (v, palette) -> v.setTextColor(palette.surfaceText()));
         lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         lbl.setGravity(LayoutHelper.getAbsoluteGravityStart() | Gravity.CENTER_VERTICAL);
 
         TextView valText = new TextView(context);
         valText.setText(current + unit);
-        valText.setTextColor(CustomUiDrawHelper.readableText(accentColor(), surfaceColor()));
+        chrome.bind(valText, (v, palette) -> v.setTextColor(palette.surfaceAccent()));
         valText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         valText.setTypeface(AndroidUtilities.bold());
         valText.setMaxLines(1);
@@ -2593,7 +2610,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         };
         slider.setTag(entry);
         slider.setContentDescription(label);
-        slider.setAccentColor(accentColor());
+        chrome.bind(slider, (v, palette) -> v.setSurfaceColors(palette.surfaceAccent(), palette.surface(), palette.surfaceSecondary(), ColorUtils.calculateLuminance(palette.surface()) > .5));
         slider.setOnTouchStateListener(dragging -> {
             if (dragging) {
                 if (activePreviewSlider != null && activePreviewSlider != slider) {
@@ -2668,7 +2685,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         row.setContentDescription(TextUtils.isEmpty(subtitle) ? title : title + ", " + subtitle);
         TextView tv = new TextView(context);
         tv.setText(title);
-        tv.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        chrome.bind(tv, (v, palette) -> v.setTextColor(palette.surfaceText()));
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         tv.setGravity(LayoutHelper.getAbsoluteGravityStart());
 
@@ -2705,7 +2722,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         if (!TextUtils.isEmpty(subtitle)) {
             TextView sub = new TextView(context);
             sub.setText(subtitle);
-            sub.setTextColor(secondaryText(surfaceColor()));
+            chrome.bind(sub, (v, palette) -> v.setTextColor(palette.surfaceSecondary()));
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             sub.setGravity(LayoutHelper.getAbsoluteGravityStart());
             sub.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -2829,7 +2846,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         box.addView(input, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         CompactDialogHeading heading = CompactDialogHeading.create(context, getResourceProvider(), R.string.CustomStudioImport);
-        AlertDialog dialog = heading.header(new AlertDialog.Builder(context), null)
+        AlertDialog dialog = heading.header(new AlertDialog.Builder(context, Theme.getWindowsProvider(getResourceProvider())), null)
                 .setView(box)
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), (d, w) -> d.dismiss())
                 .setNeutralButton(LocaleController.getString(R.string.CustomStudioImportCheck), (d, w) -> {
@@ -2906,7 +2923,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
     }
 
     private void confirmResetDefaults(Context context) {
-        showStudioDialog(new AlertDialog.Builder(context)
+        showStudioDialog(new AlertDialog.Builder(context, Theme.getWindowsProvider(getResourceProvider()))
                 .setTitle(LocaleController.getString(R.string.CustomStudioReset))
                 .setMessage(LocaleController.getString(R.string.CustomStudioResetConfirm))
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)

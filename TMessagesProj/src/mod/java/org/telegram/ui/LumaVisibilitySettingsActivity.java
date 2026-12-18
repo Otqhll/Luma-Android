@@ -4,8 +4,10 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Rect;
+import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -17,6 +19,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
@@ -34,7 +37,9 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.Switch;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.Set;
 
 /** Local menu visibility only. Removing an entry from the list never changes the feature itself. */
 final class LumaVisibilitySettingsActivity extends BaseFragment {
@@ -45,6 +50,10 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
     private final ArrayList<LinearLayout> cards = new ArrayList<>();
     private final ArrayList<TextView> hints = new ArrayList<>();
     private LinearLayout content;
+    // This is a view filter, never a saved preference or a change to the user's menu.
+    private boolean hiddenOnly;
+    private AppearanceRow filterRow;
+    private Set<String> knownScope = Collections.emptySet(), hiddenChoices = Collections.emptySet();
     private int returnGroupLabel;
     private boolean returnGroupAccessibility;
     private ScrollView scroll;
@@ -68,8 +77,14 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
         this.group = group;
     }
 
+    private boolean acceptsRowAction(View source) {
+        Dialog top = getVisibleDialog();
+        return source != null && source.isShown() && source.isAttachedToWindow() && isLastFragment()
+                && !isPaused() && !isFinishing() && (top == null || !top.isShowing());
+    }
+
     private boolean searchAvailable() {
-        return group == null && !isPaused() && !isFinishing() && isLastFragment();
+        return group == null && acceptsRowAction(fragmentView);
     }
 
     @Override public boolean canBeginSlide() {
@@ -78,6 +93,8 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
 
     @Override public View createView(Context context) {
         rows.clear(); states.clear(); cards.clear(); hints.clear();
+        filterRow = null;
+        knownScope = scopeKeys();
         searchSession++;
         results = null;
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
@@ -104,6 +121,15 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
         if (group == null) {
             setupSearch(root);
             hint(R.string.LumaMenuVisibilityIntro);
+            Switch filter = new Switch(context);
+            filterRow = add(card(), R.drawable.msg_views, R.string.LumaMenuHiddenOnly, filter, () -> {
+                if (!acceptsRowAction(filter)) return;
+                hiddenOnly = !hiddenOnly;
+                refreshChoices();
+            });
+            filterRow.setDetail(getString(R.string.LumaMenuHiddenOnlyHint));
+            filterRow.setContentDescription(getString(R.string.LumaMenuHiddenOnly) + ", " + getString(R.string.LumaMenuHiddenOnlyHint));
+            states.add(() -> filter.setChecked(hiddenOnly, false));
             LinearLayout list = card();
             for (LumaVisibilityRows.Group g : groups) {
                 AppearanceRow row = add(list, R.drawable.msg_settings, g.section.label, null,
@@ -111,18 +137,23 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
                 states.add(() -> {
                     int available = 0;
                     for (LumaVisibilityRows.Entry item : g.items) {
-                        if (!ModSettingsVisibility.isHidden(item.key)) available++;
+                        if (!hiddenChoices.contains(item.key)) available++;
                     }
-                    String status = ModSettingsVisibility.isHidden(g.section.key)
+                    boolean sectionHidden = hiddenChoices.contains(g.section.key);
+                    row.setVisibility(!hiddenOnly || sectionHidden || available < g.items.size() ? View.VISIBLE : View.GONE);
+                    String status = sectionHidden
                             ? getString(g.containsOfficial ? R.string.LumaMenuModEntriesHidden : R.string.LumaMenuSectionHidden)
                             : LocaleController.formatString(R.string.LumaMenuCount, available, g.items.size());
                     row.setDetail(status);
                     row.setContentDescription(getString(g.section.label) + ", " + status);
                 });
             }
-            LinearLayout restoreCard = card();
-            add(restoreCard, R.drawable.msg_reset, R.string.LumaMenuRestore, null, this::confirmRestore);
-            states.add(() -> restoreCard.setVisibility(hiddenSnapshot().isEmpty() ? View.GONE : View.VISIBLE));
+            TextView empty = hint(R.string.LumaMenuNothingHidden);
+            states.add(() -> {
+                boolean noMatches = hiddenOnly && hiddenChoices.isEmpty();
+                list.setVisibility(noMatches ? View.GONE : View.VISIBLE);
+                empty.setVisibility(noMatches ? View.VISIBLE : View.GONE);
+            });
         } else {
             hint(group.containsOfficial ? R.string.LumaMenuVisibilityOfficialHint : R.string.LumaMenuVisibilitySectionHint);
             control(card(), group.section, R.string.LumaMenuShowSection, R.drawable.msg_folders);
@@ -132,10 +163,18 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
                 control(items, item, item.label, R.drawable.msg_settings);
             }
         }
+        // Restoring this section is distinct from merely showing it: the latter keeps every
+        // individually hidden row intact. Neither operation changes actual feature values.
+        Set<String> scope = knownScope;
+        LinearLayout restoreCard = card();
+        int restoreTitle = group == null ? R.string.LumaMenuRestore : R.string.LumaMenuRestoreSection;
+        add(restoreCard, R.drawable.msg_reset, restoreTitle, null, () -> confirmRestore(scope, restoreTitle));
+        states.add(() -> restoreCard.setVisibility(hiddenChoices.isEmpty() ? View.GONE : View.VISIBLE));
         LumaVisibilityRows.observe(root, () -> {
-            if (fragmentView == root) refresh();
+            if (fragmentView == root) refreshChoices();
         });
-        refresh();
+        refreshColors();
+        refreshChoices();
         return fragmentView;
     }
 
@@ -183,7 +222,7 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
     }
 
     private void openFound(LumaVisibilityRows.Group g, int label) {
-        if (results == null || isPaused() || !isLastFragment()) return;
+        if (!acceptsRowAction(results)) return;
         actionBar.closeSearchField();
         LumaVisibilitySettingsActivity child = new LumaVisibilitySettingsActivity(groups, g);
         child.revealLabel = label;
@@ -199,6 +238,7 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
 
     private void openGroup(LumaVisibilityRows.Group g) {
         AppearanceRow source = findGroup(g.section.label);
+        if (!acceptsRowAction(source)) return;
         returnGroupAccessibility = AndroidUtilities.isAccessibilityScreenReaderEnabled();
         returnGroupLabel = source != null && (returnGroupAccessibility || !source.isInTouchMode() && source.hasFocus())
                 ? g.section.label : 0;
@@ -223,12 +263,17 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
             });
         }
         if (returnGroupLabel == 0) return;
-        AppearanceRow target = findGroup(returnGroupLabel);
+        AppearanceRow original = findGroup(returnGroupLabel);
         boolean assistive = returnGroupAccessibility;
         returnGroupLabel = 0;
+        AppearanceRow target = original != null && original.isShown() ? original : hiddenOnly ? filterRow : null;
+        focusWhenReady(target, assistive);
+    }
+
+    private void focusWhenReady(AppearanceRow target, boolean assistive) {
         if (target == null) return;
         AndroidUtilities.doOnPreDraw(target, () -> {
-            if (!target.isShown() || !target.isAttachedToWindow() || isPaused() || !isLastFragment()) return;
+            if (!acceptsRowAction(target)) return;
             if (assistive && AndroidUtilities.isAccessibilityScreenReaderEnabled())
                 target.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
             else if (!target.isInTouchMode()) target.requestFocus();
@@ -238,50 +283,69 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
     private void control(LinearLayout card, LumaVisibilityRows.Entry item, int label, int icon) {
         Switch toggle = new Switch(card.getContext());
         AppearanceRow row = add(card, icon, label, toggle, () -> {
+            // A queued key or accessibility action from a covered/previous screen is not a new edit.
+            if (!acceptsRowAction(toggle)) return;
             boolean visible = !ModSettingsVisibility.isHidden(item.key);
             // Do not redo a tap against another window's newer choice.
             if (toggle.isChecked() == visible) ModSettingsVisibility.setHidden(item.key, visible);
-            refresh();
+            refreshChoices();
         });
         states.add(() -> {
-            boolean visible = !ModSettingsVisibility.isHidden(item.key);
+            boolean visible = !hiddenChoices.contains(item.key);
             toggle.setChecked(visible, false);
-            row.setDetail(getString(visible ? R.string.LumaMenuShown : R.string.LumaMenuHidden));
+            boolean heldBySection = visible && item != group.section && hiddenChoices.contains(group.section.key);
+            String state = getString(heldBySection ? R.string.LumaMenuWhenSectionShown
+                    : visible ? R.string.LumaMenuShown : R.string.LumaMenuHidden);
+            row.setDetail(state);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                row.setStateDescription(state);
+            } else {
+                row.setContentDescription(heldBySection ? getString(label) + ", " + state : getString(label));
+            }
         });
     }
 
-    private HashSet<String> hiddenSnapshot() {
+    private HashSet<String> scopeKeys() {
         HashSet<String> out = new HashSet<>();
         for (LumaVisibilityRows.Group g : groups) {
-            if (ModSettingsVisibility.isHidden(g.section.key)) out.add(g.section.key);
-            for (LumaVisibilityRows.Entry i : g.items) if (ModSettingsVisibility.isHidden(i.key)) out.add(i.key);
+            if (group != null && g != group) continue;
+            out.add(g.section.key);
+            for (LumaVisibilityRows.Entry item : g.items) out.add(item.key);
         }
         return out;
     }
 
-    private void confirmRestore() {
+    private void confirmRestore(Set<String> scope, int title) {
         Activity owner = getParentActivity();
         int account = currentAccount;
         if (!ModDialogChoices.isCurrentOwner(this, owner, account)) return;
-        HashSet<String> shown = hiddenSnapshot();
+        Set<String> shown = ModSettingsVisibility.hiddenWithin(scope);
         if (shown.isEmpty()) return;
         AlertDialog confirm = new AlertDialog.Builder(owner, getResourceProvider())
-                .setTitle(getString(R.string.LumaMenuRestore))
-                .setMessage(getString(R.string.LumaMenuRestoreConfirm))
+                .setTitle(getString(title))
+                .setMessage(group == null ? getString(R.string.LumaMenuRestoreConfirm) :
+                        LocaleController.formatString(R.string.LumaMenuRestoreSectionConfirm, getString(group.section.label)))
                 .setNegativeButton(getString(R.string.Cancel), null)
                 .setPositiveButton(getString(R.string.LumaMenuRestoreAction), (dialog, which) -> {
                     if (!ModDialogChoices.acceptsClick(this, owner, account, dialog)) return;
-                    boolean same = shown.equals(hiddenSnapshot());
-                    if (same) ModSettingsVisibility.clearHidden();
-                    refresh();
-                    if (fragmentView != null) fragmentView.announceForAccessibility(getString(
-                            same ? R.string.LumaMenuRestored : R.string.LumaMenuChanged));
+                    // Preserve unknown rows from other client versions. Compare and edit the
+                    // same preference snapshot so a concurrent window cannot lose its newer choice.
+                    boolean same = group == null
+                            ? ModSettingsVisibility.showKnownIfUnchanged(scope, shown)
+                            : ModSettingsVisibility.showGroupIfUnchanged(scope, shown);
+                    refreshChoices();
+                    if (!same) {
+                        Toast.makeText(owner, getString(R.string.LumaMenuChanged), Toast.LENGTH_LONG).show();
+                    } else if (fragmentView != null) {
+                        fragmentView.announceForAccessibility(getString(group == null
+                                ? R.string.LumaMenuRestored : R.string.LumaMenuSectionRestored));
+                    }
                 }).create();
         DialogCapturePolicy.inherit(confirm, owner);
         showDialog(confirm);
     }
 
-    private void hint(int text) {
+    private TextView hint(int text) {
         TextView hint = new TextView(content.getContext());
         hint.setGravity(LayoutHelper.getAbsoluteGravityStart() | Gravity.CENTER_VERTICAL);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -289,6 +353,7 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
         hint.setPadding(dp(6), dp(4), dp(6), dp(4));
         content.addView(hint, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 6));
         hints.add(hint);
+        return hint;
     }
 
     private LinearLayout card() {
@@ -319,10 +384,10 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
         return row;
     }
 
-    @Override public void onResume() { super.onResume(); if (content != null) refresh(); }
-    @Override public void onThemeColorsChanged() { super.onThemeColorsChanged(); if (content != null) refresh(); }
+    @Override public void onResume() { super.onResume(); if (content != null) refreshChoices(); }
+    @Override public void onThemeColorsChanged() { super.onThemeColorsChanged(); if (content != null) refreshColors(); }
 
-    private void refresh() {
+    private void refreshColors() {
         int base = getThemedColor(Theme.key_windowBackgroundGray);
         int surface = getThemedColor(Theme.key_windowBackgroundWhite);
         int primary = getThemedColor(Theme.key_windowBackgroundWhiteBlackText);
@@ -333,6 +398,23 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
         for (LinearLayout card : cards) card.setBackground(Theme.createRoundRectDrawable(dp(18), surface));
         for (TextView hint : hints) hint.setTextColor(CustomUiDrawHelper.readableText(gray, base));
         for (AppearanceRow row : rows) row.refresh(accent, surface, primary, CustomUiDrawHelper.readableText(gray, surface));
+    }
+
+    private void refreshChoices() {
+        AppearanceRow focused = null;
+        boolean assistive = false;
+        if (hiddenOnly && filterRow != null && acceptsRowAction(fragmentView) && results == null) {
+            for (AppearanceRow row : rows) {
+                if (row.isAccessibilityFocused() || row.hasFocus()) {
+                    focused = row;
+                    assistive = row.isAccessibilityFocused();
+                    if (assistive) break;
+                }
+            }
+        }
+        // Every count and filtered row in this draw is based on the same preference snapshot.
+        hiddenChoices = ModSettingsVisibility.hiddenWithin(knownScope);
         for (Runnable action : states) action.run();
+        if (focused != null && !focused.isShown()) focusWhenReady(filterRow, assistive);
     }
 }

@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="LumaResetOne">One switch</string>
+    <string name="LumaResetPickState">%1$s: %2$s</string>
+    <string name="LumaResetOneShortcut">Reset this switch</string>
     <string name="LumaResetOneTitle">Choose one switch to reset</string>
-    <string name="LumaResetOneConfirm">Remove the saved choice for this switch and return it to Off? Other settings, files, and accounts will stay as they are.</string>
+    <string name="LumaResetOneConfirm">Return this switch to Off for all accounts on this device? Other settings and files will stay as they are.</string>
+    <string name="LumaResetOneAlreadyOff">This switch is already off. Remove its saved choice for all accounts on this device? It will stay off.</string>
     <string name="LumaResetOneDone">Reset: %1$s</string>
     <string name="LumaResetOneChanged">This setting changed in another window. Nothing was overwritten.</string>
 </resources>

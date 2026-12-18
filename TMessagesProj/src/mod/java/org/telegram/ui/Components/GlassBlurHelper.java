@@ -49,6 +49,7 @@ public class GlassBlurHelper {
         private final OnStepListener listener;
         private Utilities.Callback<Boolean> touchStateListener;
         private int accentColor;
+        private int controlSurface, controlNeutral;
 
         private ValueAnimator slideAnim;
         private ValueAnimator pressAnim;
@@ -133,19 +134,25 @@ public class GlassBlurHelper {
         }
 
         public void setLightMode(boolean light) {
-            int surface = Theme.getColor(Theme.key_windowBackgroundWhite);
-            int neutral = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText4);
+            setSurfaceColors(accentColor, Theme.getColor(Theme.key_windowBackgroundWhite),
+                    Theme.getColor(Theme.key_windowBackgroundWhiteGrayText4), light);
+        }
+
+        /** Repaint the track in its actual host surface; never changes the draft value or fires a listener. */
+        public void setSurfaceColors(int accent, int surface, int neutral, boolean light) {
+            controlSurface = surface;
+            controlNeutral = neutral;
             trackBgPaint.setColor(ColorUtils.setAlphaComponent(neutral, light ? 58 : 78));
             thumbInnerPaint.setColor(surface);
-            setAccentColor(accentColor);
+            setAccentColor(accent);
         }
 
         public void setAccentColor(int color) {
             accentColor = color;
-            int fill = CustomUiDrawHelper.ensureContrast(color, Theme.getColor(Theme.key_windowBackgroundWhite), 3);
+            int fill = CustomUiDrawHelper.ensureContrast(color, controlSurface, 3);
             thumbOuterPaint.setColor(fill);
             activeFillPaint.setColor(fill);
-            focusPaint.setColor(CustomUiDrawHelper.readableText(fill, Theme.getColor(Theme.key_windowBackgroundWhite)));
+            focusPaint.setColor(CustomUiDrawHelper.readableText(fill, controlSurface));
             invalidate();
         }
 
@@ -331,7 +338,7 @@ public class GlassBlurHelper {
             canvas.drawRoundRect(fillRect, radius, radius, activeFillPaint);
 
             if (Math.abs(end - start) / maxStep >= dp(14)) {
-                int idle = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText4);
+                int idle = controlNeutral;
                 int active = CustomUiDrawHelper.contrastText(activeFillPaint.getColor());
                 for (int i = 0; i <= maxStep; i++) {
                     if (Math.abs(i - animatedStep) > 0.35f) {

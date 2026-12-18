@@ -68,6 +68,10 @@ public class Emoji {
     public final static ArrayList<String> recentEmoji = new ArrayList<>();
     public final static HashMap<String, String> emojiColor = new HashMap<>();
     private static boolean recentEmojiLoaded;
+    private static long recentChoiceRevision;
+
+    /** Process-only revision for a user confirmation; contains no emoji or account data. */
+    public static long recentChoiceRevision() { return recentChoiceRevision; }
     public final static Runnable invalidateUiRunnable = () -> NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.emojiLoaded);
     public static float emojiDrawingYOffset;
     public static boolean emojiDrawingUseAlpha = true;
@@ -891,6 +895,7 @@ public class Emoji {
     }
 
     public static void addRecentEmoji(String code) {
+        recentChoiceRevision++;
         Integer count = emojiUseHistory.get(code);
         if (count == null) {
             count = 0;
@@ -904,11 +909,28 @@ public class Emoji {
     }
 
     public static void removeRecentEmoji(String code) {
+        recentChoiceRevision++;
         emojiUseHistory.remove(code);
         recentEmoji.remove(code);
         if (emojiUseHistory.isEmpty() || recentEmoji.isEmpty()) {
             addRecentEmoji(DEFAULT_RECENT[0]);
         }
+    }
+
+    /** Only for an explicitly confirmed ordinary recent emoji; do not reseed the final removed item. */
+    public static boolean removeOneLocalRecent(String code, int expectedCount, long expectedRevision) {
+        if (recentChoiceRevision != expectedRevision || !isValidEmoji(code) || !org.telegram.messenger.forkgram.SingleRecentEmoji.remove(
+                emojiUseHistory, recentEmoji, code, expectedCount)) return false;
+        recentChoiceRevision++;
+        if (emojiUseHistory.isEmpty()) {
+            MessagesController.getGlobalEmojiSettings().edit().putBoolean("filled_default", true).apply();
+        } else if (recentEmoji.isEmpty()) {
+            // Old/imported installations may have more saved entries than the visible limit.
+            // Refill from their own frequencies; do not seed, clear or rewrite other entries.
+            sortEmoji();
+        }
+        saveRecentEmoji();
+        return true;
     }
 
     public static void sortEmoji() {
@@ -952,6 +974,7 @@ public class Emoji {
     }
 
     public static void clearRecentEmoji() {
+        recentChoiceRevision++;
         SharedPreferences preferences = MessagesController.getGlobalEmojiSettings();
         preferences.edit().putBoolean("filled_default", true).commit();
         emojiUseHistory.clear();
@@ -964,6 +987,7 @@ public class Emoji {
             return;
         }
         recentEmojiLoaded = true;
+        recentChoiceRevision++;
         SharedPreferences preferences = MessagesController.getGlobalEmojiSettings();
 
         String str;

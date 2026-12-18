@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaSearchStoryStrip">stories story hide remove collapse avatars tray row</string>
+    <string name="LumaSearchSmallStickers">sticker stickers smaller shrink size compact packs</string>
+    <string name="LumaSearchGiftStock">gift gifts stock sale new release alert alerts watch availability</string>
+    <string name="LumaSearchDownloads">downloads downloaded download files transfers manager shortcut</string>
+</resources>

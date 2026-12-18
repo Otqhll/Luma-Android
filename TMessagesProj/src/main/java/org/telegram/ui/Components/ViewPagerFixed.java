@@ -1427,9 +1427,9 @@ public class ViewPagerFixed extends FrameLayout {
                 if (selectorType == 9) {
                     textPaint.setColor(Theme.getColor(unactiveTextColorKey, resourcesProvider));
                 } else if ((animatingIndicator || manualScrollingToId != -1) && (currentTab.id == id1 || currentTab.id == id2)) {
-                    textPaint.setColor(ColorUtils.blendARGB(Theme.getColor(otherKey, resourcesProvider), Theme.getColor(key, resourcesProvider), animatingIndicatorProgress));
+                    textPaint.setColor(ColorUtils.blendARGB(tabLabelColor(otherKey), tabLabelColor(key), animatingIndicatorProgress));
                 } else {
-                    textPaint.setColor(Theme.getColor(key, resourcesProvider));
+                    textPaint.setColor(tabLabelColor(key));
                 }
 
 
@@ -1480,6 +1480,15 @@ public class ViewPagerFixed extends FrameLayout {
                             counterPaint.setColor(ColorUtils.blendARGB(color3, color1, animatingIndicatorProgress));
                         } else {
                             counterPaint.setColor(color1);
+                        }
+                    } else if (searchInk != null) {
+                        // This host uses the original tab tone as its badge fallback.
+                        // A visual navigation accent must not change the unread semantics.
+                        final int nativeColor = Theme.getColor(key, resourcesProvider);
+                        if ((animatingIndicator || manualScrollingToId != -1) && (currentTab.id == id1 || currentTab.id == id2)) {
+                            counterPaint.setColor(ColorUtils.blendARGB(Theme.getColor(otherKey, resourcesProvider), nativeColor, animatingIndicatorProgress));
+                        } else {
+                            counterPaint.setColor(nativeColor);
                         }
                     } else {
                         counterPaint.setColor(textPaint.getColor());
@@ -1569,6 +1578,45 @@ public class ViewPagerFixed extends FrameLayout {
         private int selectorColorKey = Theme.key_profile_tabSelector;
         private int backgroundColorKey = Theme.key_actionBarDefault;
 
+        // Only the ordinary global search opts in. Keep all other pager tabs (including
+        // paid/brand surfaces), unread counters and their accessibility semantics native.
+        private boolean lumaSearchTabs;
+        private Theme.ResourcesProvider searchSurfaceProvider;
+        private int lastStudioAccent, lastSearchSurface;
+        private LumaNavigationInk searchInk;
+
+        void useLumaSearchNavigation(Theme.ResourcesProvider provider) {
+            if (selectorType != SELECTOR_TYPE_BUBBLE_STYLE) return;
+            searchSurfaceProvider = provider;
+            if (!lumaSearchTabs) {
+                lumaSearchTabs = true;
+                LumaNavigationInk.listen(this, () -> {
+                    if (updateSearchInk()) updateColors();
+                }, this::updateColors);
+            }
+            updateColors();
+        }
+
+        private boolean updateSearchInk() {
+            if (!lumaSearchTabs) return false;
+            final int accent = org.telegram.messenger.forkgram.CustomUiConfig.getEffectiveAccent(0);
+            final int surface = accent == 0 ? 0 : Theme.getColor(Theme.key_glass_targetMainTopPanel, searchSurfaceProvider);
+            if (lastStudioAccent == accent && lastSearchSurface == surface) return false;
+            lastStudioAccent = accent;
+            lastSearchSurface = surface;
+            searchInk = LumaNavigationInk.resolve(accent, surface);
+            return true;
+        }
+
+        private int tabLabelColor(int key) {
+            return searchInk != null && key == activeTextColorKey ? searchInk.text : Theme.getColor(key, resourcesProvider);
+        }
+
+        private int selectionColor() {
+            return searchInk == null ? Theme.getColor(tabLineColorKey, resourcesProvider)
+                : ColorUtils.setAlphaComponent(searchInk.highlight, 255);
+        }
+
         public void setColors(
             int tabLineColorKey,
             int activeTextColorKey,
@@ -1581,7 +1629,7 @@ public class ViewPagerFixed extends FrameLayout {
             this.unactiveTextColorKey = unactiveTextColorKey;
             this.selectorColorKey = selectorColorKey;
             this.backgroundColorKey = backgroundColorKey;
-            selectorDrawable.setColor(Theme.getColor(tabLineColorKey, resourcesProvider));
+            selectorDrawable.setColor(selectionColor());
         }
 
         private int prevLayoutWidth;
@@ -1650,7 +1698,7 @@ public class ViewPagerFixed extends FrameLayout {
             deletePaint.setStrokeWidth(dp(1.5f));
 
             selectorDrawable = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, null);
-            selectorDrawable.setColor(Theme.getColor(tabLineColorKey, resourcesProvider));
+            selectorDrawable.setColor(selectionColor());
             if (tabsSelectorType == SELECTOR_TYPE_BUBBLE_STYLE) {
                 float rad = AndroidUtilities.dpf2(13);
                 selectorDrawable.setCornerRadii(new float[]{rad, rad, rad, rad, rad, rad, rad, rad});
@@ -2017,7 +2065,8 @@ public class ViewPagerFixed extends FrameLayout {
 
         @Override
         protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-            boolean result = super.drawChild(canvas, child, drawingTime);
+            final boolean paintLabelsLast = searchInk != null && child == listView;
+            final boolean result = !paintLabelsLast && super.drawChild(canvas, child, drawingTime);
             if (child == listView) {
                 final int height = getMeasuredHeight();
                 boolean invalidate = false;
@@ -2094,7 +2143,7 @@ public class ViewPagerFixed extends FrameLayout {
                                 (int) (indicatorX - dp(TAB_INTERNAL_PADDING) - add), y,
                                 (int) (indicatorX + indicatorWidth + dp(TAB_INTERNAL_PADDING) + add),
                                 y + dp(28));
-                            selectorDrawable.setAlpha(31);
+                            selectorDrawable.setAlpha(searchInk == null ? 31 : Math.round((searchInk.highlight >>> 24) * listView.getAlpha()));
                             selectorDrawable.draw(canvas);
                         } else {
                             selectorDrawable.setBounds(indicatorX, (int) (height - AndroidUtilities.dpr(4) + hideProgress * AndroidUtilities.dpr(4)), indicatorX + indicatorWidth, (int) (height + hideProgress * AndroidUtilities.dpr(4)));
@@ -2104,7 +2153,7 @@ public class ViewPagerFixed extends FrameLayout {
                 }
             }
 
-            return result;
+            return paintLabelsLast ? super.drawChild(canvas, child, drawingTime) : result;
         }
 
         @Override
@@ -2130,11 +2179,12 @@ public class ViewPagerFixed extends FrameLayout {
 
         @Override
         public void updateColors() {
+            updateSearchInk();
             if (blurredBackgroundDrawable != null) {
                 blurredBackgroundDrawable.updateColors();
             }
             if (selectorDrawable != null) {
-                selectorDrawable.setColor(Theme.getColor(tabLineColorKey, resourcesProvider));
+                selectorDrawable.setColor(selectionColor());
             }
             if (listView != null) {
                 listView.invalidateViews();

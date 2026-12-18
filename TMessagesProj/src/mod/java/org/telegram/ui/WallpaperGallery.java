@@ -8,11 +8,15 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.text.TextUtils;
 import android.util.SparseArray;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -39,7 +43,7 @@ final class WallpaperGallery extends LinearLayout {
     private static final ConcurrentHashMap<Integer, WeakReference<Bitmap>> thumbnails = new ConcurrentHashMap<>();
     private final SparseArray<Tile> tiles = new SparseArray<>();
     private final Utilities.Callback<Integer> onSelect;
-    private final int accent;
+    private int accent;
 
     WallpaperGallery(Context context, int selected, int accent, Utilities.Callback<Integer> onSelect) {
         super(context);
@@ -47,21 +51,73 @@ final class WallpaperGallery extends LinearLayout {
         this.onSelect = onSelect;
         setOrientation(VERTICAL);
         setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
-        LinearLayout row = new LinearLayout(context);
+        PreviewGrid row = new PreviewGrid(context);
         for (WallpaperPreset preset : WallpaperPreset.LIVE) {
-            LayoutParams params = new LayoutParams(0, dp(138), 1f);
-            if (row.getChildCount() != 0) params.setMarginStart(dp(6));
-            row.addView(new Tile(context, preset, true), params);
+            row.addView(new Tile(context, preset, true));
         }
         addView(row, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         addView(new Tile(context, WallpaperPreset.MOUNTAINS, false),
-                LayoutHelper.createLinear(MATCH_PARENT, 100, 0, 7, 0, 0));
+                LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, 7, 0, 0));
         select(selected);
     }
 
     void select(int source) {
         for (int i = 0; i < tiles.size(); i++) {
             tiles.valueAt(i).setSelected(tiles.keyAt(i) == source);
+        }
+    }
+
+    /** Chrome only: never replace an ImageView, schedule a thumbnail, or select a source. */
+    void updateAccent(int requested) {
+        final int resolved = CustomUiDrawHelper.ensureContrast(requested, 0xff111625, 3.0);
+        if (accent == resolved) return;
+        accent = resolved;
+        for (int i = 0; i < tiles.size(); i++) tiles.valueAt(i).updateAccent();
+    }
+
+    /** Keep the native three-across arrangement when there is room. At a large font or
+     * narrow width wrap the existing views instead of clipping labels or adding a nested scroller. */
+    private static final class PreviewGrid extends ViewGroup {
+        private int columns, tileHeight;
+
+        PreviewGrid(Context context) { super(context); }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            final int gap = dp(6);
+            final float textPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12, getResources().getDisplayMetrics());
+            final int minimum = Math.max(dp(94), Math.round(textPx * 6.8f));
+            final int count = getChildCount();
+            final int width = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED
+                ? count * minimum + Math.max(0, count - 1) * gap : MeasureSpec.getSize(widthSpec);
+            columns = Math.max(1, Math.min(count, (width + gap) / (minimum + gap)));
+            tileHeight = Math.max(dp(138), dp(66) + Math.round(2.7f * textPx));
+            final int rows = (count + columns - 1) / columns;
+            for (int i = 0; i < count; i++) {
+                int n = Math.min(columns, count - i / columns * columns);
+                int free = Math.max(0, width - gap * (n - 1));
+                int column = i % columns;
+                int tileWidth = free * (column + 1) / n - free * column / n;
+                getChildAt(i).measure(MeasureSpec.makeMeasureSpec(tileWidth, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(tileHeight, MeasureSpec.EXACTLY));
+            }
+            setMeasuredDimension(resolveSize(width, widthSpec), resolveSize(rows * tileHeight + Math.max(0, rows - 1) * gap, heightSpec));
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int offset = 0;
+            final int gap = dp(6);
+            for (int i = 0; i < getChildCount(); i++) {
+                if (i % columns == 0) offset = 0;
+                View child = getChildAt(i);
+                int top = i / columns * (tileHeight + gap);
+                int left = LocaleController.isRTL ? getWidth() - offset - child.getMeasuredWidth() : offset;
+                child.layout(left, top, left + child.getMeasuredWidth(), top + tileHeight);
+                offset += child.getMeasuredWidth() + gap;
+            }
+        }
+
+        @Override protected LayoutParams generateDefaultLayoutParams() {
+            return new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
         }
     }
 
@@ -117,7 +173,11 @@ final class WallpaperGallery extends LinearLayout {
 
     private final class Tile extends FrameLayout {
         private final ImageView check;
-        private final GradientDrawable outline = new GradientDrawable();
+        private final GradientDrawable fill = new GradientDrawable();
+        private final GradientDrawable halo = new GradientDrawable(), outline = new GradientDrawable();
+        private final TextView title;
+        private final View captionScrim;
+        private TextView credit;
 
         Tile(Context context, WallpaperPreset preset, boolean live) {
             super(context);
@@ -130,18 +190,22 @@ final class WallpaperGallery extends LinearLayout {
 
             addView(new Thumbnail(context, preset.source, live), LayoutHelper.createFrame(MATCH_PARENT, MATCH_PARENT));
 
-            TextView title = new TextView(context);
+            captionScrim = new View(context);
+            captionScrim.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            captionScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x00040a13, 0xc0040a13, 0xf0040a13}));
+            addView(captionScrim, LayoutHelper.createFrame(MATCH_PARENT, 56, Gravity.BOTTOM));
+
+            title = new TextView(context);
             title.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             title.setText(name);
             title.setTextColor(Color.WHITE);
             title.setTypeface(AndroidUtilities.bold());
-            title.setGravity(Gravity.BOTTOM | (live ? Gravity.CENTER_HORIZONTAL : Gravity.START));
+            title.setGravity(Gravity.BOTTOM | (live ? Gravity.CENTER_HORIZONTAL : (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT)));
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
-            title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, live ? 12 : 14);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, live ? 12 : 14);
             title.setPadding(dp(live ? 3 : 14), 0, dp(live ? 3 : 14), dp(10));
-            title.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0x00040a13, 0xc0040a13, 0xf0040a13}));
             addView(title, LayoutHelper.createFrame(MATCH_PARENT, 56, Gravity.BOTTOM));
 
             if (live) {
@@ -150,28 +214,31 @@ final class WallpaperGallery extends LinearLayout {
                 play.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
                 play.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
                 play.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                addView(play, LayoutHelper.createFrame(14, 14, Gravity.START | Gravity.TOP, 10, 10, 10, 0));
+                addView(play, LayoutHelper.createFrame(14, 14, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, 10, 10, 10, 0));
             } else {
-                TextView credit = new TextView(context);
+                credit = new TextView(context);
                 credit.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
                 credit.setText(CREDIT);
                 credit.setTextColor(0xe6ffffff);
-                credit.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
-                title.setPaddingRelative(dp(14), 0, dp(22) + (int) Math.ceil(credit.getPaint().measureText(CREDIT)), dp(10));
+                credit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                credit.setTextDirection(View.TEXT_DIRECTION_LTR);
                 addView(credit, LayoutHelper.createFrame(WRAP_CONTENT, WRAP_CONTENT,
-                        Gravity.BOTTOM | Gravity.END, 14, 0, 14, 11));
+                        Gravity.BOTTOM | (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT), 14, 0, 14, 11));
             }
             check = new ImageView(context);
             check.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             check.setImageResource(R.drawable.msg_check_s);
             check.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            check.setColorFilter(CustomUiDrawHelper.contrastText(accent), PorterDuff.Mode.SRC_IN);
-            check.setBackground(Theme.createRoundRectDrawable(dp(11), accent));
+            fill.setCornerRadius(dp(11));
+            check.setBackground(fill);
             check.setVisibility(INVISIBLE);
-            addView(check, LayoutHelper.createFrame(21, 21, Gravity.END | Gravity.TOP, 7, 7, 7, 0));
+            addView(check, LayoutHelper.createFrame(21, 21, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.TOP, 7, 7, 7, 0));
+            halo.setColor(Color.TRANSPARENT);
+            outline.setColor(Color.TRANSPARENT);
+            halo.setCornerRadius(dp(15));
             outline.setCornerRadius(dp(15));
-            setForeground(outline);
-            updateOutline();
+            setForeground(new LayerDrawable(new Drawable[]{halo, outline}));
+            updateAccent();
             setOnFocusChangeListener((v, focused) -> updateOutline());
 
             setOnClickListener(v -> {
@@ -190,8 +257,44 @@ final class WallpaperGallery extends LinearLayout {
             info.setSelected(false);
         }
 
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            final int width = MeasureSpec.getSize(widthSpec);
+            final int titleHeight = Math.max(dp(56), title.getLineHeight() * 2 + title.getPaddingBottom() + dp(3));
+            int creditRow = 0;
+            if (credit != null) {
+                final int space = dp(22) + (int) Math.ceil(credit.getPaint().measureText(CREDIT));
+                final boolean stack = width - space - dp(14) < Math.max(dp(104), Math.round(title.getTextSize() * 7f));
+                if (stack) {
+                    credit.measure(MeasureSpec.makeMeasureSpec(Math.max(0, width - dp(28)), MeasureSpec.AT_MOST),
+                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                    creditRow = credit.getMeasuredHeight() + dp(11);
+                }
+                int end = stack ? dp(14) : space;
+                title.setPadding(LocaleController.isRTL ? end : dp(14), 0, LocaleController.isRTL ? dp(14) : end, dp(10));
+            }
+            FrameLayout.LayoutParams textParams = (FrameLayout.LayoutParams) title.getLayoutParams();
+            textParams.height = titleHeight;
+            textParams.bottomMargin = creditRow;
+            captionScrim.getLayoutParams().height = titleHeight + creditRow;
+            if (credit != null && MeasureSpec.getMode(heightSpec) != MeasureSpec.EXACTLY) {
+                int height = resolveSize(Math.max(dp(100), dp(30) + titleHeight + creditRow), heightSpec);
+                heightSpec = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY);
+            }
+            super.onMeasure(widthSpec, heightSpec);
+        }
+
+        private void updateAccent() {
+            check.setColorFilter(CustomUiDrawHelper.contrastText(accent), PorterDuff.Mode.SRC_IN);
+            fill.setColor(accent);
+            updateOutline();
+        }
+
         private void updateOutline() {
             boolean highlighted = isFocused() || isPressed();
+            // The neighboring image may be bright, dark or the exact same hue as the user's
+            // accent. A second edge leaves the selection/focus visible on either extreme.
+            halo.setStroke(isSelected() || highlighted ? dp(4) : 0,
+                    highlighted ? Color.BLACK : CustomUiDrawHelper.contrastText(accent));
             outline.setStroke(dp(highlighted || isSelected() ? 2 : 1),
                     highlighted ? Color.WHITE : isSelected() ? accent : 0x24ffffff);
         }

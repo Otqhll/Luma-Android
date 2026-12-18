@@ -4151,6 +4151,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
 
             @Override
+            protected boolean permitsLumaNavigationInk() {
+                // A glass strip on the peer's photo/gradient uses the profile's adaptive ink.
+                return getBackdropProgress() <= 0f && contentLight <= 0f;
+            }
+
+            @Override
             protected void onSelectedTabChanged() {
                 updateSelectedMediaTabText();
             }

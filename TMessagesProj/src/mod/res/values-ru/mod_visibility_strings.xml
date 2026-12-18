@@ -18,4 +18,9 @@
     <string name="LumaMenuChanged">Список изменился в другом окне. Проверьте его перед восстановлением.</string>
     <string name="LumaMenuModEntriesHidden">Пункты Luma скрыты</string>
     <string name="LumaMenuSearch">Найти пункт, в том числе скрытый</string>
+    <string name="LumaMenuWhenSectionShown">Появится, когда раздел снова будет виден</string>
+    <string name="LumaMenuRestoreSection">Вернуть все пункты этого раздела</string>
+    <string name="LumaMenuRestoreSectionConfirm">Показать раздел «%1$s» и все его пункты? Остальные разделы и настройки самих функций не изменятся.</string>
+    <string name="LumaMenuSectionRestored">Все пункты этого раздела снова видны.</string>
+    <string name="LumaMenuEmptyTab">На этой вкладке все пункты скрыты. Их можно вернуть выше, в «Видимости настроек».</string>
 </resources>

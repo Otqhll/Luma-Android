@@ -2293,7 +2293,10 @@ public class StarsController {
         } else {
             final org.telegram.messenger.forkgram.GiftReleaseAlerts.Session releaseSession =
                     ton ? null : org.telegram.messenger.forkgram.GiftReleaseAlerts.capture(currentAccount);
-            getStarGiftsRemote(giftsHash, releaseSession, giftsRemote -> {
+            // The one-time opt-in may ask for the full vector, but only on this normal request.
+            final int requestHash = org.telegram.messenger.forkgram.GiftReleaseAlerts.initialCatalogHash(
+                    currentAccount, releaseSession, giftsHash);
+            getStarGiftsRemote(requestHash, releaseSession, giftsRemote -> {
                 giftsLoading = false;
                 giftsLoaded = true;
                 if (giftsRemote instanceof TL_stars.TL_starGifts) {
@@ -2316,9 +2319,8 @@ public class StarsController {
                     org.telegram.messenger.forkgram.GiftReleaseAlerts.received(currentAccount, releaseSession, res.gifts);
                 } else if (giftsRemote instanceof TL_stars.TL_starGiftsNotModified) {
                     saveStarGiftsCached(gifts, giftsHash, giftsRemoteTime = System.currentTimeMillis());
-                    // The server validated the locally retained catalog hash. Never baseline an unverified cache.
-                    if (giftsHash != 0 && !gifts.isEmpty()) {
-                        org.telegram.messenger.forkgram.GiftReleaseAlerts.received(currentAccount, releaseSession, gifts);
+                    if (requestHash != 0 && requestHash == giftsHash) {
+                        org.telegram.messenger.forkgram.GiftReleaseAlerts.confirmedUnchanged(currentAccount, releaseSession);
                     }
                 }
             });

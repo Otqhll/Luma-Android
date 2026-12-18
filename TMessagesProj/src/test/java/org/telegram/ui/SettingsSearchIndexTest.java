@@ -334,4 +334,40 @@ public class SettingsSearchIndexTest {
         assertFalse(index.select(0, corrected));
         assertEquals(null, index.get(0).suggestion);
     }
+    @Test
+    public void liveVisibilityRebuildCannotActivateAStaleRowEvenIfItsIndexIsReused() {
+        SettingsSearchIndex index = new SettingsSearchIndex(new SettingsSearchIndex.Recents("Recent"));
+        StringBuilder visits = new StringBuilder();
+        index.addSetting(11, "Copy ID", "Important", "Chats", "peer", () -> visits.append("hidden"));
+        index.search("peer");
+        SettingsSearchIndex.Result old = index.get(0);
+        index.clearEntries();
+        assertFalse(index.submit());
+        index.addSetting(22, "Notifications", "Important", "Alerts", "peer", () -> visits.append("visible"));
+        index.search("peer");
+        assertEquals(old.id, index.get(0).id);
+        assertFalse(index.select(0, old));
+        assertEquals("", visits.toString());
+        assertTrue(index.submit());
+        assertEquals("visible", visits.toString());
+    }
+
+    @Test
+    public void hiddenRecentAndTypoSuggestionsAreRemovedWhileOtherRecentSurvives() {
+        SettingsSearchIndex index = new SettingsSearchIndex(new SettingsSearchIndex.Recents("Recent"));
+        index.addSetting(10, "Wallpaper", "Studio", "Home", "wallpapers", () -> {});
+        index.addSetting(20, "Notifications", "Important", "Alerts", "alerts", () -> {});
+        index.search("Notifications");
+        assertTrue(index.submit());
+        index.search("Wallpaper");
+        assertTrue(index.submit());
+        index.clearEntries();
+        index.addSetting(20, "Notifications", "Important", "Alerts", "alerts", () -> {});
+        index.search("");
+        assertEquals(1, index.size());
+        assertEquals("Notifications", index.get(0).title);
+        assertEquals("Recent", index.get(0).displayNote);
+        index.search("walpaper");
+        assertEquals(0, index.size());
+    }
 }

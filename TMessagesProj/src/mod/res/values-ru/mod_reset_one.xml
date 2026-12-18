@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="LumaResetOne">Один пункт</string>
+    <string name="LumaResetPickState">%1$s: %2$s</string>
+    <string name="LumaResetOneShortcut">Сбросить этот переключатель</string>
     <string name="LumaResetOneTitle">Какой переключатель сбросить?</string>
-    <string name="LumaResetOneConfirm">Удалить сохранённый выбор и вернуть переключатель в положение «Выкл.»? Остальные настройки, файлы и аккаунты не изменятся.</string>
+    <string name="LumaResetOneConfirm">Выключить этот переключатель для всех аккаунтов на устройстве? Остальные настройки и файлы не изменятся.</string>
+    <string name="LumaResetOneAlreadyOff">Переключатель уже выключен. Убрать его сохранённый выбор для всех аккаунтов на устройстве? Он останется выключенным.</string>
     <string name="LumaResetOneDone">Сброшено: %1$s</string>
     <string name="LumaResetOneChanged">Параметр изменился в другом окне. Новое значение не перезаписано.</string>
 </resources>

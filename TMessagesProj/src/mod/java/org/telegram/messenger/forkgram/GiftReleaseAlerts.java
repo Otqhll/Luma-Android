@@ -10,6 +10,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.SystemClock;
+import android.net.Uri;
+import android.provider.Settings;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -18,7 +20,9 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.tl.TL_stars;
@@ -30,10 +34,13 @@ import java.util.List;
 public final class GiftReleaseAlerts {
     private static final String ENABLED = "luma_gift_alerts_v1";
     private static final String SEEN = "luma_gift_types_seen_v1";
+    private static final String INITIAL_QUERY = "luma_gift_initial_query_v1";
     private static final String WAIT = "luma_gift_alerts_wait_until_v1";
     private static final String CHANNEL = "luma_gift_releases_v1";
     private static final String TAG = "luma.gift.releases";
+    private static final int OPEN_APP = 0x4c475246; // separate identity from stock notification PendingIntents
     private static final long INTERVAL = 15 * 60 * 1000L;
+    private static final long[] verifiedAt = new long[UserConfig.MAX_ACCOUNT_COUNT];
     private static final long[] slotOwner = new long[UserConfig.MAX_ACCOUNT_COUNT];
     private static final long[] lastTick = new long[UserConfig.MAX_ACCOUNT_COUNT];
     private static final long[] elapsedNotBefore = new long[UserConfig.MAX_ACCOUNT_COUNT];
@@ -59,6 +66,13 @@ public final class GiftReleaseAlerts {
 
     public static long consentVersion(int account) {
         return generation[account];
+    }
+
+    /** The app passcode is distinct from Android lock-screen visibility and hidden account slots. */
+    public static boolean foregroundUnlocked(int account) {
+        return UserConfig.selectedAccount == account && !ApplicationLoader.mainInterfacePaused
+                && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter
+                && (SharedConfig.passcodeHash.isEmpty() || !AndroidUtilities.needShowPasscode());
     }
 
     public static boolean storeAvailable(int account) {
@@ -97,10 +111,12 @@ public final class GiftReleaseAlerts {
 
     // All entry points run on the UI thread; StarsController dispatches its callbacks there.
     public static boolean enable(int account) {
-        if (UserConfig.selectedAccount != account || !storeAvailable(account) || !canNotify(true)) return false;
+        if (!foregroundUnlocked(account) || !storeAvailable(account) || !canNotify(true)) return false;
         if (!enabled(account)) {
             generation[account]++;
-            prefs(account).edit().remove(SEEN).putLong(ENABLED, UserConfig.getInstance(account).getClientUserId()).apply();
+            verifiedAt[account] = 0;
+            prefs(account).edit().remove(SEEN).remove(INITIAL_QUERY)
+                    .putLong(ENABLED, UserConfig.getInstance(account).getClientUserId()).apply();
         }
         foreground(account);
         return true;
@@ -111,9 +127,11 @@ public final class GiftReleaseAlerts {
         generation[account]++;
         // The server-imposed cooldown is transport state, not tracking history. Keep it until expiry
         // or normal account logout, including when a user disables and re-enables after a restart.
-        prefs(account).edit().remove(ENABLED).remove(SEEN).apply();
+        prefs(account).edit().remove(ENABLED).remove(SEEN).remove(INITIAL_QUERY).apply();
+        verifiedAt[account] = 0;
         if (active == account) pause();
         cancelNotification(account);
+        changed(account);
     }
 
     public static void cancelNotification(int account) {
@@ -132,11 +150,12 @@ public final class GiftReleaseAlerts {
 
     public static void foreground(int account) {
         pause();
-        if (ApplicationLoader.mainInterfacePaused || UserConfig.selectedAccount != account || !enabled(account)) return;
+        if (!foregroundUnlocked(account) || !enabled(account)) return;
         if (!ModPrivacy.isVisibleActivatedAccount(account)) return;
         long owner = UserConfig.getInstance(account).getClientUserId();
         if (slotOwner[account] != owner) {
             slotOwner[account] = owner;
+            verifiedAt[account] = 0;
             lastTick[account] = 0;
             elapsedNotBefore[account] = 0;
         }
@@ -146,7 +165,7 @@ public final class GiftReleaseAlerts {
 
     private static void tick() {
         int account = active;
-        if (account < 0 || ApplicationLoader.mainInterfacePaused || UserConfig.selectedAccount != account
+        if (account < 0 || !foregroundUnlocked(account)
                 || !enabled(account) || !ModPrivacy.isVisibleActivatedAccount(account)) { pause(); return; }
         long now = SystemClock.elapsedRealtime();
         // Keep the cadence across rapid pause/resume, account switches and off/on taps; normal store
@@ -182,34 +201,115 @@ public final class GiftReleaseAlerts {
     }
 
     public static void onRemoteError(int account, Session request, String error) {
-        if (!current(account, request)) return;
+        if (!sameConsent(account, request)) return;
         long ms = GiftReleaseLedger.waitMillis(error);
         if (ms == 0) return;
         long remaining = Math.max(remainingWait(account, SystemClock.elapsedRealtime()), ms);
         elapsedNotBefore[account] = SystemClock.elapsedRealtime() + remaining;
         prefs(account).edit().putLong(WAIT, System.currentTimeMillis() + remaining).apply();
+        // Preserve the server's transport deadline even if the request finished after locking.
+        if (active == account && foregroundUnlocked(account)) changed(account);
+    }
+
+    /** Local UI status only. No account IDs, gift history or check times leave this device. */
+    public static boolean hasBaseline(int account) {
+        if (!enabled(account)) return false;
+        try {
+            java.util.Set<String> ids = prefs(account).getStringSet(SEEN, null);
+            return ids != null && !ids.isEmpty();
+        } catch (ClassCastException corruptHistory) {
+            return false;
+        }
+    }
+
+    public static long lastVerified(int account) {
+        return enabled(account) && slotOwner[account] == UserConfig.getInstance(account).getClientUserId()
+                ? verifiedAt[account] : 0;
+    }
+
+    public static long nextAllowedAt(int account) {
+        if (!enabled(account)) return 0;
+        long remaining = remainingWait(account, SystemClock.elapsedRealtime());
+        return remaining > 0 ? System.currentTimeMillis() + remaining : 0;
+    }
+
+    private static void changed(int account) {
+        NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.lumaGiftReleaseStatusChanged);
+    }
+
+    /** User-tapped route only; this returns an Intent and grants no permission by itself. */
+    public static Intent androidSettings(Context c) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                NotificationManager manager = c.getSystemService(NotificationManager.class);
+                NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(CHANNEL);
+                if (NotificationManagerCompat.from(c).areNotificationsEnabled() && channel != null
+                        && channel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
+                    return new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, c.getPackageName())
+                            .putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL);
+                }
+            } catch (RuntimeException unavailableSystemService) {
+                // App notification settings are still a useful fallback.
+            }
+            return new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.getPackageName());
+        }
+        return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.getPackageName(), null));
     }
 
     public static final class Session {
+        final int account, generation;
         final long owner;
-        final int generation;
-        Session(long owner, int generation) { this.owner = owner; this.generation = generation; }
+        Session(int account, long owner, int generation) { this.account = account; this.owner = owner; this.generation = generation; }
     }
 
     public static Session capture(int account) {
-        if (UserConfig.selectedAccount != account || !enabled(account) || !storeAvailable(account)) return null;
-        return new Session(UserConfig.getInstance(account).getClientUserId(), generation[account]);
+        if (active != account || !foregroundUnlocked(account) || !enabled(account) || !storeAvailable(account)) return null;
+        return new Session(account, UserConfig.getInstance(account).getClientUserId(), generation[account]);
+    }
+
+    private static boolean sameConsent(int account, Session request) {
+        return request != null && enabled(account) && GiftReleaseLedger.sameConsent(request.account, request.owner, request.generation,
+                account, UserConfig.getInstance(account).getClientUserId(), generation[account]);
     }
 
     private static boolean current(int account, Session request) {
-        return request != null && request.owner != 0 && UserConfig.selectedAccount == account
-                && enabled(account) && generation[account] == request.generation
-                && request.owner == UserConfig.getInstance(account).getClientUserId() && storeAvailable(account);
+        return sameConsent(account, request) && UserConfig.selectedAccount == account && storeAvailable(account);
+    }
+
+    private static boolean live(int account, Session request) {
+        return active == account && foregroundUnlocked(account) && current(account, request);
+    }
+
+    /** Before the first opt-in baseline, ask for a full vector on an already due native request, once. */
+    public static int initialCatalogHash(int account, Session request, int cachedHash) {
+        if (!live(account, request) || !canNotify(false) || hasBaseline(account)
+                || remainingWait(account, SystemClock.elapsedRealtime()) > 0) return cachedHash;
+        try {
+            SharedPreferences p = prefs(account);
+            if (p.contains(INITIAL_QUERY)) return cachedHash;
+            // Keep the marker after an error or restart. This is not permission to retry or poll faster.
+            p.edit().putBoolean(INITIAL_QUERY, true).apply();
+            return 0;
+        } catch (RuntimeException unavailablePreferences) {
+            return cachedHash; // the optional feature must never block the native catalog
+        }
+    }
+
+    public static void confirmedUnchanged(int account, Session request) {
+        // The hash confirms no server change, not the completeness of rows surviving in local SQLite.
+        // Never feed cached entries into the ledger or set up a first baseline from this reply.
+        if (live(account, request) && hasBaseline(account)) markVerified(account);
+    }
+
+    private static void markVerified(int account) {
+        verifiedAt[account] = System.currentTimeMillis();
+        changed(account);
     }
 
     public static void received(int account, Session request, List<TL_stars.StarGift> catalog) {
-        // No cache events or failed replies call here. Validate the requesting consent/account again.
-        if (!current(account, request) || catalog == null) return;
+        // Only a full server vector can enter the ledger. Validate the requesting consent/account again.
+        if (!live(account, request) || catalog == null) return;
         SharedPreferences p = prefs(account);
         GiftReleaseLedger ledger;
         try {
@@ -226,11 +326,12 @@ public final class GiftReleaseAlerts {
                     g.availability_remains, g.limited_per_user, g.per_user_remains, g.require_premium,
                     premium, g.locked_until_date, now, g.stars));
         }
-        if (!ledger.shouldSave()) return;
-        p.edit().putStringSet(SEEN, ledger.history).apply();
+        if (!ledger.hasCatalogType()) return;
+        if (ledger.shouldSave()) p.edit().putStringSet(SEEN, ledger.history).apply();
+        markVerified(account);
         if (ledger.newCount > 0 && canNotify(true)) {
             try {
-                post(account);
+                post(account, ledger.newCount);
             } catch (RuntimeException unavailableSystemService) {
                 // A notification permission, channel or binder may disappear after the preflight.
                 // Never crash the stock loader or retry already recorded/possibly stale releases.
@@ -238,18 +339,19 @@ public final class GiftReleaseAlerts {
         }
     }
 
-    private static void post(int account) {
+    private static void post(int account, int count) {
         Context c = ApplicationLoader.applicationContext;
         NotificationCompat.Builder note = new NotificationCompat.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.notification)
                 .setContentTitle(LocaleController.getString(R.string.ModGiftAlertsTitle))
-                .setContentText(LocaleController.getString(R.string.ModGiftAlertsMessage))
+                .setContentText(count == 1 ? LocaleController.getString(R.string.ModGiftAlertsMessage)
+                        : LocaleController.formatString(R.string.ModGiftAlertsBatch, count))
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setVisibility(NotificationCompat.VISIBILITY_SECRET)
                 .setAutoCancel(true).setOnlyAlertOnce(false);
         Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
         if (open != null) {
-            note.setContentIntent(PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_IMMUTABLE));
+            note.setContentIntent(PendingIntent.getActivity(c, OPEN_APP, open, PendingIntent.FLAG_IMMUTABLE));
         }
         NotificationManagerCompat.from(c).notify(TAG, account, note.build());
     }

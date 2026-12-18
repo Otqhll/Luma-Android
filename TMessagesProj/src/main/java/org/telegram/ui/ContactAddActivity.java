@@ -48,6 +48,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserObject;
+import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.utils.PhotoUtilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
@@ -518,7 +519,14 @@ public class ContactAddActivity extends BaseFragment implements NotificationCent
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         if (addContact && needAddException) {
-            checkShare = true;
+            // Snapshot this form's preference only once: rebuilding an opted-in form must not
+            // overwrite its visible checkbox after the user deliberately changed it.
+            if (startPhoneShareUnchecked == null) {
+                startPhoneShareUnchecked = PersonalOption.CONTACT_PHONE_SHARE_UNCHECKED.enabled();
+            }
+            if (!startPhoneShareUnchecked) {
+                checkShare = true; // Telegram's original default and recreation behavior.
+            }
         }
         listView.adapter.update(false);
 
@@ -526,6 +534,7 @@ public class ContactAddActivity extends BaseFragment implements NotificationCent
     }
 
     private boolean checkShare = false;
+    private Boolean startPhoneShareUnchecked; // null until the native share-number row is applicable.
 
     private boolean firstSet = true;
     private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {

@@ -186,12 +186,29 @@ final class MusicPlayback implements Player.Listener {
     void skip(int direction) {
         Track track = current();
         if (track == null || track.source == Shelf.APPLE || !store.active()) return;
+        int next = adjacentIndex(direction);
+        if (next != C.INDEX_UNSET) playAt(next);
+    }
+
+    boolean canSwipeTracks() {
+        return fullTrack() && player.getMediaItemCount() > 1 && player.getPlayerError() == null
+                && player.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM)
+                && player.getPlaybackState() != Player.STATE_IDLE && player.getPlaybackState() != Player.STATE_ENDED;
+    }
+
+    void skipFromTitle(int direction) {
+        if (!canSwipeTracks()) return;
+        int next = adjacentIndex(direction);
+        // Keep a paused track paused. A title gesture is never a request to start a player.
+        if (next != C.INDEX_UNSET) player.seekToDefaultPosition(next);
+    }
+
+    private int adjacentIndex(int direction) {
         Timeline timeline = player.getCurrentTimeline();
         int index = player.getCurrentMediaItemIndex();
         // Manual skips wrap even when automatic repeat is disabled or set to a single track.
-        int next = direction > 0 ? timeline.getNextWindowIndex(index, Player.REPEAT_MODE_ALL, shuffle)
+        return direction > 0 ? timeline.getNextWindowIndex(index, Player.REPEAT_MODE_ALL, shuffle)
                 : timeline.getPreviousWindowIndex(index, Player.REPEAT_MODE_ALL, shuffle);
-        if (next != C.INDEX_UNSET) playAt(next);
     }
 
     private void playAt(int index) {

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModContactPhoneShareUnchecked">Не отмечать «Поделиться моим номером»</string>
+    <string name="ModContactPhoneShareUncheckedInfo">Когда Telegram предлагает показать номер новому контакту, галочка сначала снята. Её можно поставить вручную. Текущие настройки приватности номера не изменятся.</string>
+</resources>

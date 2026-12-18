@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaSearchStoryStrip">сторис истории скрыть убрать свернуть аватарки лента кружки</string>
+    <string name="LumaSearchSmallStickers">стикер стикеры наклейки уменьшить размер компактные мелкие</string>
+    <string name="LumaSearchGiftStock">подарок подарки новые алерт отслеживать продажа продажу продаже поступление уведомить</string>
+    <string name="LumaSearchDownloads">загрузки загрузка скачанные скачивания файлы менеджер ярлык</string>
+</resources>

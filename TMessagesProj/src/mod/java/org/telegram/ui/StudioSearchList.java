@@ -89,6 +89,10 @@ final class StudioSearchList extends FrameLayout {
         this(context, accent, studioIndex(select));
     }
 
+    StudioSearchList(Context context, int accent, Theme.ResourcesProvider provider, Utilities.Callback<StudioEntry> select) {
+        this(context, accent, studioIndex(select), provider);
+    }
+
     private static SettingsSearchIndex studioIndex(Utilities.Callback<StudioEntry> select) {
         SettingsSearchIndex index = new SettingsSearchIndex();
         String requiresCustom = CustomUiConfig.isCustomMode() ? ""
@@ -134,9 +138,18 @@ final class StudioSearchList extends FrameLayout {
         return LocaleController.isRTL ? SCROLLBAR_POSITION_LEFT : SCROLLBAR_POSITION_RIGHT;
     }
 
+    private final Theme.ResourcesProvider colorProvider;
+    private boolean colorsReady;
+    private int oldSurface, oldPrimary, oldSecondary, oldSelector;
+
     StudioSearchList(Context context, int accent, SettingsSearchIndex index) {
+        this(context, accent, index, null);
+    }
+
+    StudioSearchList(Context context, int accent, SettingsSearchIndex index, Theme.ResourcesProvider provider) {
         super(context);
         this.index = index;
+        this.colorProvider = provider;
         setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             setAccessibilityPaneTitle(LocaleController.getString(R.string.CustomStudioSearchResults));
@@ -205,22 +218,30 @@ final class StudioSearchList extends FrameLayout {
         touchingResults = false;
         adapter.setRows(index);
         createList(old.getContext());
-        list.setSelector(resultSelector(accent, Theme.getColor(Theme.key_windowBackgroundWhite)));
+        list.setSelector(resultSelector(accent, oldSurface, oldSelector));
         list.setNextFocusUpId(up);
         if (focused) list.requestFocus();
         return true;
     }
 
     void refreshColors(int accent) {
+        int surface = Theme.getColor(Theme.key_windowBackgroundWhite, colorProvider);
+        int primary = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, colorProvider);
+        int secondary = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, colorProvider);
+        int selector = Theme.getColor(Theme.key_listSelector, colorProvider);
+        if (colorsReady && accent == this.accent && surface == oldSurface && primary == oldPrimary
+                && secondary == oldSecondary && selector == oldSelector) return;
+        colorsReady = true;
         this.accent = accent;
-        int surface = Theme.getColor(Theme.key_windowBackgroundWhite);
+        oldSurface = surface;
+        oldPrimary = primary;
+        oldSecondary = secondary;
+        oldSelector = selector;
         setBackgroundColor(surface);
-        int primary = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
-        int secondary = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
         emptyText.setTextColor(CustomUiDrawHelper.readableText(secondary, surface));
         adapter.titleColor = CustomUiDrawHelper.readableText(primary, surface);
         adapter.pathColor = CustomUiDrawHelper.readableText(accent, surface);
-        list.setSelector(resultSelector(accent, surface));
+        list.setSelector(resultSelector(accent, surface, selector));
         // Theme transitions may tint every frame. Repaint attached rows without a data rebind
         // or a new selection, so the current scroll, press and accessibility focus stay intact.
         for (int i = 0; i < list.getChildCount(); i++) {
@@ -228,7 +249,7 @@ final class StudioSearchList extends FrameLayout {
         }
     }
 
-    private static StateListDrawable resultSelector(int accent, int surface) {
+    private static StateListDrawable resultSelector(int accent, int surface, int ripple) {
         // An outline makes hardware focus visible even when the theme ripple is very faint.
         GradientDrawable outline = new GradientDrawable();
         outline.setColor(Color.TRANSPARENT);
@@ -237,7 +258,7 @@ final class StudioSearchList extends FrameLayout {
         StateListDrawable selector = new StateListDrawable();
         selector.addState(new int[]{android.R.attr.state_focused}, outline);
         selector.addState(StateSet.WILD_CARD,
-                Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
+                Theme.createSelectorDrawable(ripple, Theme.RIPPLE_MASK_ALL));
         return selector;
     }
 

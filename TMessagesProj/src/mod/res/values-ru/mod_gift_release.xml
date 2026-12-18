@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ModGiftAlertsTitle">Уведомления о новых подарках</string>
-    <string name="ModGiftAlertsHint">Для этого аккаунта. Проверка примерно раз в 15 минут, пока Luma открыта. Только подарки с пометкой Telegram «Новинка» в прямой продаже, без аукционов и перепродаж.</string>
+    <string name="ModGiftAlertsHint">Для этого аккаунта. Проверка примерно раз в 15 минут, пока Luma открыта и разблокирована. Только подарки с пометкой Telegram «Новинка» в прямой продаже, без аукционов и перепродаж.</string>
     <string name="ModGiftAlertsMessage">В продаже появился новый подарок. Посмотрите его в каталоге подарков.</string>
-    <string name="ModGiftAlertsBlocked">В настройках Android разрешите уведомления для Luma и категории «Уведомления о новых подарках». Затем включите эту опцию здесь.</string>
+    <string name="ModGiftAlertsBlocked">В настройках Android разрешите уведомления для Luma. Если категория «Уведомления о новых подарках» уже есть, разрешите её тоже. Затем включите эту опцию в Luma.</string>
     <string name="ModGiftAlertsResetChanged">Настройки уведомлений о подарках изменились. Проверьте их перед сбросом.</string>
     <string name="ModGiftAlertsStoreUnavailable">Продажа подарков недоступна для этого аккаунта. Проверки подарков не выполняются.</string>
+    <string name="ModGiftAlertsBatch">Новых видов подарков в продаже: %1$d. Посмотрите их в каталоге.</string>
+    <string name="ModGiftAlertsPending">Ждём подтверждения каталога от Telegram. Первая проверка пройдёт без уведомления.</string>
+    <string name="ModGiftAlertsChecked">Последняя проверка: %1$s. Проверяем примерно раз в 15 минут, пока Luma открыта и разблокирована.</string>
+    <string name="ModGiftAlertsWait">Telegram приостановил проверки. Следующая проверка не раньше: %1$s.</string>
+    <string name="ModGiftAlertsSuspended">В Luma оповещения включены, но Android их блокирует. Откройте настройки Android, чтобы вернуть уведомления и сохранить историю.</string>
+    <string name="ModGiftAlertsDisable">Выключить и очистить историю</string>
+    <string name="ModGiftAlertsChecking">Ждём следующего подтверждённого обновления каталога от Telegram.</string>
 </resources>

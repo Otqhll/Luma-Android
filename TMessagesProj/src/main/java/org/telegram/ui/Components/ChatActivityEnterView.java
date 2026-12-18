@@ -17234,6 +17234,9 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
 
             @Override
+            public boolean allowsSingleRecentChoice() { return true; }
+
+            @Override
             public void onClearEmojiRecent() {
                 if (parentFragment == null || parentActivity == null) {
                     return;
