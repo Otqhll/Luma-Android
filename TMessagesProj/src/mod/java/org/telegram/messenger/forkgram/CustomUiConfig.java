@@ -242,6 +242,7 @@ public class CustomUiConfig {
     // Preference Keys
     private static final String P_PRESET = "fork_ui_preset";
     private static final String P_BASIC_BUBBLE_RAD = "fork_ui_basic_bubble_radius";
+    private static final String P_MODE_RESET = "fork_ui_mode_explicit_reset_v1";
 
     private static final String P_USER_SLOT_PREFIX = ModResetSelection.SLOT;
     private static final String P_SLOT_NAME_PREFIX = ModResetSelection.NAME;
@@ -363,14 +364,20 @@ public class CustomUiConfig {
                 return;
             }
             SharedPreferences p = prefs();
-            interfaceMode = clamp(p.getInt(P_MODE, MODE_CUSTOM), MODE_BASIC, MODE_CUSTOM);
-            activePreset = clamp(p.getInt(P_PRESET, PRESET_LIQUID_GLASS), PRESET_LIQUID_GLASS, PRESET_MANUAL);
+            // Older versions defaulted to custom and did not store MODE when the user
+            // merely edited an active preset. Retain that explicit pre-upgrade customization.
+            if (!p.contains(P_MODE) && !p.contains(P_MODE_RESET)
+                    && p.contains(P_PRESET) && p.contains(P_BASIC_BUBBLE_RAD)) {
+                p.edit().putInt(P_MODE, MODE_CUSTOM).apply();
+            }
+            interfaceMode = clamp(p.getInt(P_MODE, MODE_BASIC), MODE_BASIC, MODE_CUSTOM);
+            activePreset = clamp(p.getInt(P_PRESET, PRESET_MANUAL), PRESET_LIQUID_GLASS, PRESET_MANUAL);
 
             accentOverride = p.getInt(P_ACCENT_OVERRIDE, 0);
             cornerScalePct = clamp(p.getInt(P_CORNER_SCALE, 100), 60, 140);
-            pressBounceLevel = clamp(p.getInt(P_PRESS_BOUNCE, BOUNCE_SNAPPY), BOUNCE_OFF, BOUNCE_ELASTIC);
-            glassSpecularSheen = p.getBoolean(P_GLASS_SHEEN, true);
-            hapticLevel = clamp(p.getInt(P_HAPTIC_LEVEL, 1), 0, 2);
+            pressBounceLevel = clamp(p.getInt(P_PRESS_BOUNCE, BOUNCE_OFF), BOUNCE_OFF, BOUNCE_ELASTIC);
+            glassSpecularSheen = p.getBoolean(P_GLASS_SHEEN, false);
+            hapticLevel = clamp(p.getInt(P_HAPTIC_LEVEL, 0), 0, 2);
 
             // Defaults tuned for flagship Liquid Glass reconstructed look
             fabShape = clamp(p.getInt(P_FAB_SHAPE, SHAPE_SQUIRCLE), SHAPE_CIRCLE, SHAPE_CUT_CORNER);
@@ -386,7 +393,7 @@ public class CustomUiConfig {
             headerButtonStyle = clamp(p.getInt(P_HEADER_BTN_STYLE, ICON_BTN_CIRCLE_GLASS), ICON_BTN_BARE, ICON_BTN_SOFT_TINT);
             headerButtonRadiusDp = clamp(p.getInt(P_HEADER_BTN_RADIUS, 18), 6, 22);
             headerTitleCenter = p.getBoolean(P_HEADER_TITLE_CENTER, false);
-            headerHairline = p.getBoolean(P_HEADER_HAIRLINE, true);
+            headerHairline = p.getBoolean(P_HEADER_HAIRLINE, false);
 
             dockStyle = clamp(p.getInt(P_DOCK_STYLE, DOCK_STYLE_CRYSTAL_FLOATING), DOCK_STYLE_GLASS_PILL, DOCK_STYLE_CONTOUR_GLASS);
             dockCornerRadiusDp = clamp(p.getInt(P_DOCK_RADIUS, 28), 0, 34);
@@ -397,7 +404,7 @@ public class CustomUiConfig {
             dockIndicatorStyle = clamp(p.getInt(P_DOCK_INDICATOR, TAB_IND_ACCENT_GLOW), TAB_IND_SOFT_PILL, TAB_IND_NONE);
             dockLabelMode = clamp(p.getInt(P_DOCK_LABELS, DOCK_LABELS_ALWAYS), DOCK_LABELS_ALWAYS, DOCK_LABELS_ICONS_ONLY);
             dockIconScalePct = clamp(p.getInt(P_DOCK_ICON_SCALE, 100), 80, 125);
-            dockTabScaleBounce = p.getBoolean(P_DOCK_TAB_BOUNCE, true);
+            dockTabScaleBounce = p.getBoolean(P_DOCK_TAB_BOUNCE, false);
 
             chatRowStyle = clamp(p.getInt(P_ROW_STYLE, ROW_STYLE_FLOATING_GLASS), ROW_STYLE_CLASSIC, ROW_STYLE_AIRY_MINIMAL);
             chatRowRadiusDp = clamp(p.getInt(P_ROW_RADIUS, 18), 6, 26);
@@ -406,10 +413,10 @@ public class CustomUiConfig {
             chatRowOpacityPct = clamp(p.getInt(P_ROW_OPACITY, 76), 20, 100);
             chatRowDividerMode = clamp(p.getInt(P_ROW_DIVIDER, DIVIDER_HIDDEN), DIVIDER_DEFAULT, DIVIDER_HIDDEN);
             chatAvatarShape = clamp(p.getInt(P_AVATAR_SHAPE, AVATAR_SQUIRCLE), AVATAR_FOLLOW_SYSTEM, AVATAR_SOFT_SQUARE);
-            chatAvatarRing = p.getBoolean(P_AVATAR_RING, true);
+            chatAvatarRing = p.getBoolean(P_AVATAR_RING, false);
             unreadBadgeStyle = clamp(p.getInt(P_BADGE_STYLE, BADGE_GLASS_GLOW), BADGE_CLASSIC_PILL, BADGE_SOFT_TINT);
             unreadBadgeRadiusDp = clamp(p.getInt(P_BADGE_RADIUS, 10), 4, 14);
-            pinnedRowAccent = p.getBoolean(P_PINNED_ACCENT, true);
+            pinnedRowAccent = p.getBoolean(P_PINNED_ACCENT, false);
             folderCardRadiusDp = clamp(p.getInt(P_FOLDER_RADIUS, 18), 8, 24);
             folderTiltPct = clamp(p.getInt(P_FOLDER_TILT, 110), 0, 150);
             folderOpacityPct = clamp(p.getInt(P_FOLDER_OPACITY, 78), 30, 100);
@@ -417,7 +424,7 @@ public class CustomUiConfig {
             bubbleRadiusDp = clamp(p.getInt(P_BUBBLE_RADIUS, 20), 4, 26);
             bubbleIncomingAlphaPct = clamp(p.getInt(P_BUBBLE_IN_ALPHA, 86), 40, 100);
             bubbleOutgoingAlphaPct = clamp(p.getInt(P_BUBBLE_OUT_ALPHA, 90), 40, 100);
-            bubbleGlassRim = p.getBoolean(P_BUBBLE_GLASS_RIM, true);
+            bubbleGlassRim = p.getBoolean(P_BUBBLE_GLASS_RIM, false);
             bubbleRimStrength = clamp(p.getInt(P_BUBBLE_RIM_STRENGTH, 3), 1, 5);
             composerStyle = clamp(p.getInt(P_COMPOSER_STYLE, COMPOSER_CRYSTAL_PILL), COMPOSER_STANDARD, COMPOSER_SOFT_CARD);
             composerRadiusDp = clamp(p.getInt(P_COMPOSER_RADIUS, 22), 10, 28);
@@ -426,19 +433,19 @@ public class CustomUiConfig {
             sendButtonStyle = clamp(p.getInt(P_SEND_BTN_STYLE, BTN_STYLE_GRADIENT), BTN_STYLE_SOLID, BTN_STYLE_GLOWING);
             composerSideButtonStyle = clamp(p.getInt(P_COMPOSER_SIDE_BTN, ICON_BTN_CIRCLE_GLASS), ICON_BTN_BARE, ICON_BTN_SOFT_TINT);
 
-            wpSwipeEnabled = p.getBoolean(P_WP_SWIPE_ENABLED, true);
+            wpSwipeEnabled = p.getBoolean(P_WP_SWIPE_ENABLED, false);
             wpSwipeIntensityPct = clamp(p.getInt(P_WP_SWIPE_INTENSITY, 125), 0, 200);
-            wpTouchRipples = p.getBoolean(P_WP_TOUCH_RIPPLES, true);
-            wpSpringInertia = p.getBoolean(P_WP_SPRING_INERTIA, true);
-            wpSystemForward = p.getBoolean(P_WP_SYSTEM_FORWARD, true);
-            wpChatParallax = p.getBoolean(P_WP_CHAT_PARALLAX, true);
-            wpGyroTilt = p.getBoolean(P_WP_GYRO_TILT, true);
+            wpTouchRipples = p.getBoolean(P_WP_TOUCH_RIPPLES, false);
+            wpSpringInertia = p.getBoolean(P_WP_SPRING_INERTIA, false);
+            wpSystemForward = p.getBoolean(P_WP_SYSTEM_FORWARD, false);
+            wpChatParallax = p.getBoolean(P_WP_CHAT_PARALLAX, false);
+            wpGyroTilt = p.getBoolean(P_WP_GYRO_TILT, false);
             wpSyncToChats = p.getBoolean(P_WP_SYNC_TO_CHATS, false);
             chatRowDensity = clamp(p.getInt(P_ROW_DENSITY, DENSITY_STANDARD), DENSITY_COMPACT, DENSITY_SPACIOUS);
-            chatRowShadow = p.getBoolean(P_ROW_SHADOW, true);
+            chatRowShadow = p.getBoolean(P_ROW_SHADOW, false);
             switchStyle = clamp(p.getInt(P_SWITCH_STYLE, SWITCH_MODERN_PILL), SWITCH_CLASSIC, SWITCH_GLOWING);
             inlineButtonStyle = clamp(p.getInt(P_INLINE_BTN_STYLE, INLINE_BTN_GLASS_RIM), INLINE_BTN_NATIVE, INLINE_BTN_SOFT_CAPSULE);
-            int defaultSecFab = fabHideStoriesSub ? SEC_FAB_HIDDEN : SEC_FAB_CONTROL_CENTER;
+            int defaultSecFab = fabHideStoriesSub ? SEC_FAB_HIDDEN : SEC_FAB_STORIES;
             secondaryFabAction = clamp(p.getInt(P_SEC_FAB_ACTION, defaultSecFab), SEC_FAB_STORIES, SEC_FAB_HIDDEN);
             fabHideStoriesSub = (secondaryFabAction == SEC_FAB_HIDDEN);
             profileBtnStyle = clamp(p.getInt(P_PROFILE_BTN_STYLE, PROFILE_BTN_GLASS_RIM), PROFILE_BTN_NATIVE, PROFILE_BTN_SOFT_PILL);
@@ -446,8 +453,8 @@ public class CustomUiConfig {
             reactionPillStyle = clamp(p.getInt(P_REACTION_PILL_STYLE, REACTION_GLASS_RIM), REACTION_NATIVE, REACTION_SQUIRCLE);
             servicePillStyle = clamp(p.getInt(P_SERVICE_PILL_STYLE, SERVICE_PILL_GLASS_RIM), SERVICE_PILL_NATIVE, SERVICE_PILL_SOFT_CAPSULE);
             alertBtnStyle = clamp(p.getInt(P_ALERT_BTN_STYLE, ALERT_BTN_SOFT_TINT), ALERT_BTN_NATIVE, ALERT_BTN_OUTLINED);
-            popupGlassRim = p.getBoolean(P_POPUP_GLASS_RIM, true);
-            sheetDragHandle = p.getBoolean(P_SHEET_DRAG_HANDLE, true);
+            popupGlassRim = p.getBoolean(P_POPUP_GLASS_RIM, false);
+            sheetDragHandle = p.getBoolean(P_SHEET_DRAG_HANDLE, false);
             uiAnimSpeedPct = clamp(p.getInt(P_UI_ANIM_SPEED, 100), 50, 150);
             wpAnimSpeedPct = clamp(p.getInt(P_WP_ANIM_SPEED, 100), 25, 200);
             wpThemeTintPct = clamp(p.getInt(P_WP_THEME_TINT, 0), 0, 80);
@@ -462,10 +469,11 @@ public class CustomUiConfig {
             wpParallaxInvert = p.getBoolean(P_WP_PARALLAX_INVERT, false);
             settingsIconStyle = clamp(p.getInt(P_SETTINGS_ICON_STYLE, SETTINGS_ICON_SQUIRCLE), SETTINGS_ICON_NATIVE, SETTINGS_ICON_SOFT_TINT);
             onlineDotStyle = clamp(p.getInt(P_ONLINE_DOT_STYLE, ONLINE_DOT_GLOW), ONLINE_DOT_NATIVE, ONLINE_DOT_ACCENT);
-            glassPrismRim = p.getBoolean(P_GLASS_PRISM_RIM, true);
+            glassPrismRim = p.getBoolean(P_GLASS_PRISM_RIM, false);
 
             initialized = true;
-            syncBubbleRadiusWithTelegram();
+            // Opening Luma in native mode must not save or replay a stale copy of Telegram's radius.
+            if (interfaceMode == MODE_CUSTOM) syncBubbleRadiusWithTelegram();
         }
     }
 
@@ -475,7 +483,22 @@ public class CustomUiConfig {
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.chatGlassStyleChangedFork);
     }
 
+    /** Capture Telegram's current value every time Luma takes over, regardless of entry point. */
+    private static boolean transitionMode(int next) {
+        if (interfaceMode == MODE_BASIC && next == MODE_CUSTOM) {
+            prefs().edit().putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius).apply();
+        }
+        boolean restoreNative = interfaceMode == MODE_CUSTOM && next == MODE_BASIC;
+        interfaceMode = next;
+        return restoreNative;
+    }
+
     private static void syncBubbleRadiusWithTelegram() {
+        syncBubbleRadiusWithTelegram(false);
+    }
+
+    private static void syncBubbleRadiusWithTelegram(boolean restoreNative) {
+        if (interfaceMode == MODE_BASIC && !restoreNative) return;
         SharedPreferences p = prefs();
         if (!p.contains(P_BASIC_BUBBLE_RAD)) {
             p.edit().putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius).apply();
@@ -512,13 +535,9 @@ public class CustomUiConfig {
         if (interfaceMode == clamped) {
             return;
         }
-        SharedPreferences p = prefs();
-        if (interfaceMode == MODE_BASIC && clamped == MODE_CUSTOM) {
-            p.edit().putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius).apply();
-        }
-        interfaceMode = clamped;
-        p.edit().putInt(P_MODE, clamped).apply();
-        syncBubbleRadiusWithTelegram();
+        boolean restoreNative = transitionMode(clamped);
+        prefs().edit().putInt(P_MODE, clamped).apply();
+        syncBubbleRadiusWithTelegram(restoreNative);
         notifyChanged();
     }
 
@@ -537,7 +556,7 @@ public class CustomUiConfig {
     public static void applyPreset(int preset) {
         ensureInit();
         int pId = clamp(preset, PRESET_LIQUID_GLASS, PRESET_DAYLIGHT_SILK);
-        interfaceMode = MODE_CUSTOM;
+        transitionMode(MODE_CUSTOM);
         activePreset = pId;
 
         if (pId == PRESET_LIQUID_GLASS) {
@@ -1192,12 +1211,19 @@ public class CustomUiConfig {
         groups.retainAll(selection.groups);
 
         SharedPreferences.Editor editor = prefs().edit();
-        ModResetGroup.remove(groups, editor::remove);
+        ModResetGroup.remove(groups, key -> {
+            PersonalOption.invalidateResetReceipt(key);
+            editor.remove(key);
+        });
         selection.removeSlots(editor::remove);
         if (selection.masking) ModPrivacy.removeMaskingPreferences(editor);
         if (selection.dock) ModTabs.setHidden(account, false);
-        if (groups.contains(ModResetGroup.MODE) && prefs().getInt(P_MODE, MODE_CUSTOM) == MODE_BASIC) {
-            editor.putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius);
+        if (groups.contains(ModResetGroup.MODE)) {
+            // A retained manual preset must not reactivate custom mode after a selective reset.
+            editor.putBoolean(P_MODE_RESET, true);
+            if (prefs().getInt(P_MODE, MODE_BASIC) == MODE_BASIC) {
+                editor.putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius);
+            }
         }
         EnumSet<ModResetGroup> styles = EnumSet.of(ModResetGroup.APPEARANCE, ModResetGroup.BUTTONS,
                 ModResetGroup.PANELS, ModResetGroup.ROWS, ModResetGroup.CHAT, ModResetGroup.MOTION);
@@ -1210,12 +1236,14 @@ public class CustomUiConfig {
                 editor.putInt(P_PRESET, PRESET_MANUAL);
             }
         }
+        boolean restoreNativeRadius = groups.contains(ModResetGroup.MODE) && isCustomMode();
         editor.apply();
         if (groups.contains(ModResetGroup.WALLPAPER)) MainScreenBackground.invalidateCache();
         if (groups.contains(ModResetGroup.GLASS)) ChatGlassStyle.invalidateCache();
         if (updateStyle || groups.contains(ModResetGroup.MODE)) {
             initialized = false;
             ensureInit();
+            if (restoreNativeRadius) syncBubbleRadiusWithTelegram(true);
         }
         notifyChanged();
     }
@@ -2064,7 +2092,7 @@ public class CustomUiConfig {
     public static void applyRandomHarmonicStyle() {
         ensureInit();
         java.util.Random r = new java.util.Random();
-        interfaceMode = MODE_CUSTOM;
+        transitionMode(MODE_CUSTOM);
         activePreset = PRESET_MANUAL;
 
         // Curated accent (excluding index 0 so random always brings a fresh signature color)
@@ -2652,7 +2680,7 @@ public class CustomUiConfig {
         if (preview.result != ProfileImportResult.READY) return preview.result;
         ProfileJsonEnvelope j = preview.settings;
         ensureInit();
-        interfaceMode = j.optInt("mode", MODE_CUSTOM);
+        boolean restoreNative = transitionMode(j.optInt("mode", MODE_BASIC));
         activePreset = j.optInt("preset", PRESET_MANUAL);
         accentOverride = j.optInt("accent", accentOverride);
         cornerScalePct = clamp(j.optInt("cornerScale", cornerScalePct), 60, 140);
@@ -2752,7 +2780,7 @@ public class CustomUiConfig {
         glassPrismRim = j.optBoolean("prismRim", glassPrismRim);
 
         persistAll();
-        syncBubbleRadiusWithTelegram();
+        syncBubbleRadiusWithTelegram(restoreNative);
         notifyChanged();
         return ProfileImportResult.APPLIED;
     }

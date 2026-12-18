@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaResetOne">One switch</string>
+    <string name="LumaResetOneTitle">Choose one switch to reset</string>
+    <string name="LumaResetOneConfirm">Remove the saved choice for this switch and return it to Off? Other settings, files, and accounts will stay as they are.</string>
+    <string name="LumaResetOneDone">Reset: %1$s</string>
+    <string name="LumaResetOneChanged">This setting changed in another window. Nothing was overwritten.</string>
+</resources>

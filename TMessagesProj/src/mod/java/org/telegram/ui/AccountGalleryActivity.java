@@ -42,7 +42,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
-import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.messenger.forkgram.PersonalOption;
@@ -63,7 +63,9 @@ import java.util.ArrayList;
  * Native Telegram themed Account Switcher Gallery with clean opaque background
  * and guarded swipe-down dismiss that prevents touch leakage to underlying fragments.
  */
-public class AccountGalleryActivity extends BaseFragment {
+public class AccountGalleryActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
+
+    private LumaScreenPalette.Bindings skin;
 
     private static final int TRY_TAG = 1;
     private OptionSelector layoutSelector;
@@ -76,12 +78,36 @@ public class AccountGalleryActivity extends BaseFragment {
     @Override
     public boolean onFragmentCreate() {
         isDismissing = false;
-        return super.onFragmentCreate();
+        if (!super.onFragmentCreate()) return false;
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.customUiStyleChangedFork);
+        return true;
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.customUiStyleChangedFork);
+        super.onFragmentDestroy();
+    }
+
+    private void refreshSkin() {
+        if (skin != null) skin.use(LumaScreenPalette.from(getResourceProvider()));
+    }
+
+    @Override
+    public void onThemeColorsChanged() {
+        super.onThemeColorsChanged();
+        refreshSkin();
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.customUiStyleChangedFork) refreshSkin();
     }
 
     @Override
     public void onResume() {
         super.onResume();
+        refreshSkin();
         MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), false, 0);
         if (carouselView != null && carouselView.isAttachedToWindow()) carouselView.loadAccounts();
         if (profileList != null && profileList.isAttachedToWindow()) profileList.reload();
@@ -108,7 +134,8 @@ public class AccountGalleryActivity extends BaseFragment {
 
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
+        skin = new LumaScreenPalette.Bindings(LumaScreenPalette.from(getResourceProvider()));
+        skin.bind(root, (v, p) -> v.setBackgroundColor(p.page()));
 
         listMode = !PersonalOption.PROFILE_CARDS.enabled();
         layoutSelector = new OptionSelector(context, index -> {
@@ -117,6 +144,7 @@ public class AccountGalleryActivity extends BaseFragment {
             showProfiles(index == 1);
         },
                 R.string.ModProfilesCards, R.string.ModProfilesList);
+        skin.bind(layoutSelector, (v, p) -> v.refresh(listMode ? 1 : 0, p.rawAccent(), p.surface()));
         root.addView(layoutSelector, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
                 LayoutHelper.WRAP_CONTENT, 16, 8, 16, 4));
         profiles = new FrameLayout(context);
@@ -128,19 +156,21 @@ public class AccountGalleryActivity extends BaseFragment {
 
         TextView addAccountBtn = new TextView(context);
         addAccountBtn.setText(LocaleController.getString(R.string.AccountGalleryAdd));
-        int accent = CustomUiDrawHelper.actionColor(galleryAccent(), Theme.getColor(Theme.key_windowBackgroundGray));
-        addAccountBtn.setTextColor(CustomUiDrawHelper.contrastText(accent));
-        addAccountBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        addAccountBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        addAccountBtn.setMinHeight(dp(48));
+        addAccountBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
         addAccountBtn.setTypeface(AndroidUtilities.bold());
         addAccountBtn.setGravity(Gravity.CENTER);
-        addAccountBtn.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(15), accent,
-                ColorUtils.setAlphaComponent(CustomUiDrawHelper.contrastText(accent), 38), 0xffffffff));
+        skin.bind(addAccountBtn, (v, p) -> {
+            v.setTextColor(p.onAccent());
+            v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(15), p.accentFill(), p.selector(), Color.WHITE));
+        });
         addAccountBtn.setOnClickListener(v -> {
             if (!isDismissing) {
                 onAddAccountClicked();
             }
         });
-        bottomBar.addView(addAccountBtn, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.CENTER));
+        bottomBar.addView(addAccountBtn, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
         root.addView(bottomBar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         fragmentView = root;
@@ -150,11 +180,11 @@ public class AccountGalleryActivity extends BaseFragment {
     private void showProfiles(boolean asList) {
         if (isDismissing) return;
         listMode = asList;
-        layoutSelector.refresh(asList ? 1 : 0, galleryAccent(), Theme.getColor(Theme.key_windowBackgroundWhite));
+        skin.update(layoutSelector);
         // Attach only the active view. Switching layouts releases the old avatar receivers and listener.
         profiles.removeAllViews();
         Context context = profiles.getContext();
-        profileList = asList ? new ProfileListView(context, galleryAccent(), this::chooseAccount) : null;
+        profileList = asList ? new ProfileListView(context, skin, this::chooseAccount) : null;
         carouselView = asList ? null : new AccountCarouselView(context);
         profiles.addView(asList ? profileList : carouselView,
                 LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
@@ -183,11 +213,6 @@ public class AccountGalleryActivity extends BaseFragment {
                 }
             }, 80);
         }
-    }
-
-    private static int galleryAccent() {
-        return ColorUtils.setAlphaComponent(CustomUiConfig.getEffectiveAccent(
-                Theme.getColor(Theme.key_featuredStickers_addButton)), 255);
     }
 
     private void triggerDismissSafely() {
@@ -236,14 +261,7 @@ public class AccountGalleryActivity extends BaseFragment {
     private class AccountCarouselView extends View {
         private final ArrayList<AccountCard> items = new ArrayList<>();
         private boolean attached;
-        private final int accent = galleryAccent();
-        private final int surface = Theme.getColor(Theme.key_windowBackgroundWhite);
-        private final int activeFill = ColorUtils.blendARGB(surface, accent, 0.13f);
-        private final int activeText = CustomUiDrawHelper.readableText(accent, activeFill);
-        private final int buttonFill = CustomUiDrawHelper.actionColor(accent, surface);
-        private final int actionText = CustomUiDrawHelper.contrastText(buttonFill);
-        private final int secondaryText = CustomUiDrawHelper.readableText(
-                Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2), surface);
+        private int accent, surface, activeFill, activeText, buttonFill, actionText, secondaryText;
         private float scrollPos = 0f;
         private int activeIdx = 0;
         private ValueAnimator animator;
@@ -299,6 +317,20 @@ public class AccountGalleryActivity extends BaseFragment {
             subPaint.setTextAlign(Paint.Align.CENTER);
             btnPaint.setTypeface(AndroidUtilities.bold());
             btnPaint.setTextAlign(Paint.Align.CENTER);
+            skin.bind(this, AccountCarouselView::applyPalette);
+        }
+
+        private void applyPalette(LumaScreenPalette p) {
+            accent = p.rawAccent();
+            surface = p.surface();
+            activeFill = ColorUtils.blendARGB(surface, accent, .13f);
+            activeText = CustomUiDrawHelper.readableText(accent, activeFill);
+            buttonFill = p.accentFill();
+            actionText = p.onAccent();
+            secondaryText = p.surfaceSecondary();
+            for (AccountCard card : items) card.cover = null;
+            // Keep the focused card and its receiver: a paint change is not an account reload.
+            invalidate();
         }
 
         private ProfileLabel.Ellipsizer ellipsizer(TextPaint paint) {
@@ -613,7 +645,7 @@ public class AccountGalleryActivity extends BaseFragment {
         protected void onDraw(@NonNull Canvas canvas) {
             if (getWidth() <= 0 || getHeight() <= 0) return;
             if (items.isEmpty()) {
-                subPaint.setColor(secondaryText);
+                subPaint.setColor(skin.colors().secondary());
                 subPaint.setTextSize(dp(15));
                 drawLabel(canvas, empty, subPaint,
                         getWidth() * 0.5f, getHeight() * 0.5f, getWidth() - dp(32));
@@ -632,7 +664,7 @@ public class AccountGalleryActivity extends BaseFragment {
             drawProfileCard(canvas, nearest);
 
             if (showDots()) {
-                int gray = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText4);
+                int gray = skin.colors().secondary();
                 float dotY = cardCenterY() + cardHeight() * 0.5f + dp(22);
                 float totalW = (n - 1) * dp(12) + dp(18);
                 float startX = (getWidth() - totalW) * 0.5f;
@@ -669,7 +701,7 @@ public class AccountGalleryActivity extends BaseFragment {
             canvas.translate(cx, cy);
             canvas.scale(scale, scale);
             cardRect.set(-cardW / 2, -cardH / 2, cardW / 2, cardH / 2);
-            cardPaint.setColor(ColorUtils.blendARGB(Theme.getColor(Theme.key_windowBackgroundGray), surface,
+            cardPaint.setColor(ColorUtils.blendARGB(skin.colors().page(), surface,
                     lerp(0.55f, 1f, focus)));
             canvas.drawRoundRect(cardRect, radius, radius, cardPaint);
             if (cardH >= dp(264)) drawCover(canvas, card, radius, focus);
@@ -803,7 +835,7 @@ public class AccountGalleryActivity extends BaseFragment {
                     drawCurrentBadge(canvas, avatarX + avatarSize * 0.35f, avatarY + avatarSize * 0.35f, opacity);
                 }
             }
-            namePaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            namePaint.setColor(skin.colors().surfaceText());
             namePaint.setAlpha(Math.round(255 * opacity));
             namePaint.setTextSize(Math.min(dp(compact ? 17 : 20), room * 0.5f));
             drawLabel(canvas, card.displayName, namePaint, textX, textY, textWidth);

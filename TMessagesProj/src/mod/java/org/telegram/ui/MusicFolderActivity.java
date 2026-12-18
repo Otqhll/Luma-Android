@@ -12,6 +12,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -44,6 +45,7 @@ import androidx.media3.common.Player;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.forkgram.MusicCatalog;
@@ -57,6 +59,7 @@ import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.DialogCapturePolicy;
 import org.telegram.ui.Components.LayoutHelper;
 
@@ -68,9 +71,9 @@ import java.util.List;
 import java.util.Locale;
 
 /** A local virtual folder, independent of Telegram's server-side chat filters. */
-public final class MusicFolderActivity extends BaseFragment {
+public final class MusicFolderActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
     private static final int PICK_AUDIO = 5732;
-    static final int BG = 0xff101412, PANEL = 0xff212824, INK = 0xffbdc8c2, GREEN = 0xff63ed9b;
+    private LumaScreenPalette.Bindings skin;
     private static final int MATCH = LayoutHelper.MATCH_PARENT, WRAP = LayoutHelper.WRAP_CONTENT;
     private final EnumMap<Shelf, TextView> chips = new EnumMap<>(Shelf.class);
     private final OnlineMusicSearch catalog = new OnlineMusicSearch();
@@ -118,15 +121,15 @@ public final class MusicFolderActivity extends BaseFragment {
         if (!store.active() || !super.onFragmentCreate()) return false;
         player = new MusicPlayback(store, this::refreshPlayer, () -> toast(R.string.ModMusicPlayError));
         bot = new MusicBotImport(this);
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.customUiStyleChangedFork);
         return true;
     }
 
     @Override public View createView(Context context) {
         actionBar.setTitle(getString(R.string.ModMusicTitle));
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        actionBar.setBackgroundColor(BG);
-        actionBar.setTitleColor(Color.WHITE);
-        actionBar.setItemsColor(Color.WHITE, false);
+        // Keep BaseFragment’s native action-bar bindings, including themed title and navigation.
+        skin = new LumaScreenPalette.Bindings(LumaScreenPalette.from(getResourceProvider()));
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override public void onItemClick(int id) {
                 if (id == -1) finishFragment();
@@ -169,8 +172,7 @@ public final class MusicFolderActivity extends BaseFragment {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         root.setFocusableInTouchMode(true);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xff1c3d31, BG, BG}));
+        skin.bind(root, (v, p) -> v.setBackgroundColor(p.page()));
         fragmentView = root;
         root.addView(head, LayoutHelper.createLinear(MATCH, WRAP));
         root.addView(list, LayoutHelper.createLinear(MATCH, 0, 1f));
@@ -263,7 +265,7 @@ public final class MusicFolderActivity extends BaseFragment {
         head.setFocusableInTouchMode(true);
         head.setPadding(dp(16), dp(8), dp(16), dp(4));
         LinearLayout modes = new SourceTabs(context);
-        modes.setBackground(Theme.createRoundRectDrawable(dp(16), 0xff101b17));
+        skin.bind(modes, (v, p) -> v.setBackground(Theme.createRoundRectDrawable(dp(16), p.surface())));
         modes.setPadding(dp(2), dp(2), dp(2), dp(2));
         myMusic = mode(context, R.string.ModMusicLocal, Shelf.ALL);
         audius = mode(context, R.string.ModAudius, Shelf.AUDIUS);
@@ -277,9 +279,7 @@ public final class MusicFolderActivity extends BaseFragment {
         // Keep the search and submit touch targets level even with large or fallback fonts.
         searchBar.setBaselineAligned(false);
         search = searchField(context);
-        search.setTextColor(Color.WHITE);
-        search.setHintTextColor(INK);
-        search.setBackground(Theme.createRoundRectDrawable(dp(13), PANEL));
+        skin.bind(search, MusicFolderActivity::styleSearch);
         search.setText(query);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void afterTextChanged(Editable s) {
@@ -302,12 +302,15 @@ public final class MusicFolderActivity extends BaseFragment {
         search.setOnFocusChangeListener((v, focused) -> {
             if (!focused) submitKey = KeyEvent.KEYCODE_UNKNOWN;
         });
-        submit = single(context, 14, BG);
+        submit = single(context, 14, Color.TRANSPARENT);
         submit.setTypeface(AndroidUtilities.bold());
         submit.setText(getString(R.string.ModMusicSubmit));
         submit.setGravity(Gravity.CENTER);
         submit.setFocusable(true);
-        submit.setBackground(Theme.createRoundRectDrawable(dp(13), GREEN));
+        skin.bind(submit, (v, p) -> {
+            v.setTextColor(p.onAccent());
+            v.setBackground(roundedAction(13, p.accentFill(), p));
+        });
         submit.setOnClickListener(v -> {
             if (v == submit && v.isEnabled() && v.isShown()) findMusic();
         });
@@ -323,7 +326,7 @@ public final class MusicFolderActivity extends BaseFragment {
         head.setPadding(dp(16), dp(8), dp(16), dp(4));
         local = column(context);
         head.addView(local, LayoutHelper.createLinear(MATCH, WRAP));
-        TextView mixes = text(context, 19, Color.WHITE, true);
+        TextView mixes = pageText(context, 19, true, false);
         mixes.setText(getString(R.string.ModMusicCurated));
         local.addView(mixes, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 10));
         LinearLayout albums = new LinearLayout(context);
@@ -339,7 +342,7 @@ public final class MusicFolderActivity extends BaseFragment {
         actions.addView(fromFile, LayoutHelper.createLinear(0, WRAP, 1f, 0, 0, 5, 0));
         actions.addView(fromBot, LayoutHelper.createLinear(0, WRAP, 1f, 5, 0, 0, 0));
         local.addView(actions, LayoutHelper.createLinear(MATCH, WRAP, 0, 12, 0, 0));
-        TextView hint = text(context, 12, INK, false);
+        TextView hint = pageText(context, 12, false, true);
         hint.setText(getString(R.string.ModMusicHint));
         local.addView(hint, LayoutHelper.createLinear(MATCH, WRAP, 0, 8, 0, 12));
 
@@ -347,7 +350,7 @@ public final class MusicFolderActivity extends BaseFragment {
         pickTracks.setFocusable(true);
         local.addView(pickTracks, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 8));
 
-        networkHint = text(context, 14, INK, false);
+        networkHint = pageText(context, 14, false, true);
         head.addView(networkHint, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 12));
         HorizontalScrollView scroll = new HorizontalScrollView(context);
         localFilters = scroll;
@@ -362,7 +365,7 @@ public final class MusicFolderActivity extends BaseFragment {
         }
         scroll.addView(tabs);
         head.addView(scroll, LayoutHelper.createLinear(MATCH, WRAP, 0, 12, 0, 0));
-        heading = text(context, 17, Color.WHITE, true);
+        heading = pageText(context, 17, true, false);
         heading.setMaxLines(2);
         heading.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout row = new LinearLayout(context);
@@ -375,10 +378,14 @@ public final class MusicFolderActivity extends BaseFragment {
         playlistOptions.setFocusable(true);
         row.addView(playlistOptions, LayoutHelper.createLinear(48, 48));
         sort = icon(context, R.drawable.msg_list, R.string.SortBy, v -> chooseSort());
+        skin.bind(sort, (v, p) -> {
+            v.setColorFilter(v.isActivated() ? p.accent() : p.secondary());
+            v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL));
+        });
         sort.setFocusable(true);
         row.addView(sort, LayoutHelper.createLinear(48, 48));
         head.addView(row, LayoutHelper.createLinear(MATCH, WRAP, 0, 6, 0, 0));
-        playlistHint = text(context, 14, INK, false);
+        playlistHint = pageText(context, 14, false, true);
         playlistHint.setText(getString(R.string.ModMusicPlaylistEmpty));
         playlistHint.setVisibility(View.GONE);
         head.addView(playlistHint, LayoutHelper.createLinear(MATCH, WRAP, 0, 6, 0, 8));
@@ -403,7 +410,7 @@ public final class MusicFolderActivity extends BaseFragment {
     }
 
     private TextView addChip(LinearLayout tabs, String title, View.OnClickListener onClick) {
-        TextView chip = text(tabs.getContext(), 14, Color.WHITE, true);
+        TextView chip = text(tabs.getContext(), 14, Color.TRANSPARENT, true);
         chip.setText(title);
         chip.setGravity(Gravity.CENTER);
         chip.setFocusable(true);
@@ -411,14 +418,34 @@ public final class MusicFolderActivity extends BaseFragment {
         chip.setMinHeight(dp(48));
         chip.setOnClickListener(onClick);
         ModActionKeys.bind(chip);
+        skin.bind(chip, (v, p) -> {
+            v.setTextColor(v.isSelected() ? p.onAccent() : p.surfaceText());
+            v.setBackground(roundedAction(22, v.isSelected() ? p.accentFill() : p.surface(), p));
+        });
         tabs.addView(chip, LayoutHelper.createLinear(WRAP, WRAP, 0, 0, 7, 0));
         return chip;
     }
 
-    private static void styleChip(TextView chip, boolean selected) {
-        chip.setSelected(selected);
-        chip.setTextColor(selected ? BG : Color.WHITE);
-        chip.setBackground(Theme.createRoundRectDrawable(dp(22), selected ? GREEN : PANEL));
+    private void styleChip(TextView chip, boolean selected) {
+        if (chip.isSelected() != selected) {
+            chip.setSelected(selected);
+            skin.update(chip);
+        }
+    }
+
+    private TextView pageText(Context context, int size, boolean bold, boolean secondary) {
+        return skin.bind(text(context, size, Color.TRANSPARENT, bold),
+                (v, p) -> v.setTextColor(secondary ? p.secondary() : p.text()));
+    }
+
+    static void styleSearch(EditText field, LumaScreenPalette p) {
+        field.setTextColor(p.surfaceText());
+        field.setHintTextColor(p.surfaceSecondary());
+        field.setBackground(Theme.createRoundRectDrawable(dp(13), p.surface()));
+    }
+
+    private static android.graphics.drawable.Drawable roundedAction(int radius, int fill, LumaScreenPalette p) {
+        return Theme.createSimpleSelectorRoundRectDrawable(dp(radius), fill, p.selector(), Color.WHITE);
     }
 
     /** Share space before abbreviating a source. TalkBack always gets the full name. */
@@ -469,7 +496,11 @@ public final class MusicFolderActivity extends BaseFragment {
     }
 
     private TextView mode(Context context, int label, Shelf target) {
-        TextView button = single(context, 14, INK);
+        TextView button = single(context, 14, Color.TRANSPARENT);
+        skin.bind(button, (v, p) -> {
+            v.setTextColor(v.isSelected() ? p.onAccent() : p.surfaceSecondary());
+            v.setBackground(roundedAction(13, v.isSelected() ? p.accentFill() : Color.TRANSPARENT, p));
+        });
         button.setTypeface(AndroidUtilities.bold());
         button.setGravity(Gravity.CENTER);
         button.setFocusable(true);
@@ -504,9 +535,8 @@ public final class MusicFolderActivity extends BaseFragment {
         boolean online = mode != Shelf.ALL;
         for (TextView tab : new TextView[]{myMusic, audius, apple}) {
             boolean active = tab == (online ? (mode == Shelf.AUDIUS ? audius : apple) : myMusic);
-            tab.setTextColor(active ? BG : INK);
             tab.setSelected(active);
-            tab.setBackground(Theme.createRoundRectDrawable(dp(13), active ? GREEN : Color.TRANSPARENT));
+            skin.update(tab);
         }
         networkHint.setText(getString(mode == Shelf.AUDIUS ? R.string.ModAudiusHint : R.string.ModMusicOnlineHint));
         local.setVisibility(online || !query.trim().isEmpty() ? View.GONE : View.VISIBLE);
@@ -600,7 +630,7 @@ public final class MusicFolderActivity extends BaseFragment {
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(type == Shelf.FOCUS ? 0xffb7afff : 0xffffc582);
                 canvas.drawCircle(x, y, dp(18), paint);
-                paint.setColor(BG);
+                paint.setColor(0xff17191f); // Physical spindle in the album illustration.
                 canvas.drawCircle(x, y, dp(4), paint);
             }
         };
@@ -613,8 +643,7 @@ public final class MusicFolderActivity extends BaseFragment {
             select(type);
             if (!tracks.isEmpty()) player.select(tracks, 0);
         });
-        launch.setBackground(Theme.createRoundRectDrawable(dp(22), GREEN));
-        launch.setColorFilter(BG);
+        skin.bind(launch, (v, p) -> styleRoundButton(v, p, 22));
         card.addView(launch, LayoutHelper.createFrame(42, 42, Gravity.TOP | Gravity.LEFT, 10, 10, 0, 0));
         card.setOnClickListener(v -> select(type));
         ModActionKeys.bind(card);
@@ -694,7 +723,8 @@ public final class MusicFolderActivity extends BaseFragment {
         searchView = new SearchView(query, hint);
         Sort selectedOrder = playlist == null ? order : playlistOrder;
         MusicCatalog.sort(tracks, selectedOrder);
-        sort.setColorFilter(selectedOrder == Sort.ORIGINAL ? INK : GREEN);
+        sort.setActivated(selectedOrder != Sort.ORIGINAL);
+        skin.update(sort);
         saveList.setVisibility(tracks.isEmpty() ? View.GONE : View.VISIBLE);
         if (!tracks.isEmpty()) {
             String description = LocaleController.formatString(R.string.ModMusicPlaylistSaveList, tracks.size());
@@ -885,12 +915,13 @@ public final class MusicFolderActivity extends BaseFragment {
             setFocusable(true);
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(dp(16), dp(7), dp(8), dp(7));
-            setBackground(Theme.createSelectorDrawable(0x24ffffff, Theme.RIPPLE_MASK_ALL));
+            skin.bind(this, (v, p) -> v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL)));
             disc = new ImageView(context);
             addView(disc, LayoutHelper.createLinear(46, 46));
             LinearLayout labels = column(context);
-            title = single(context, 16, Color.WHITE);
-            detail = single(context, 13, INK);
+            title = skin.bind(single(context, 16, Color.TRANSPARENT),
+                    (v, p) -> v.setTextColor(v.isActivated() ? p.accent() : p.text()));
+            detail = skin.bind(single(context, 13, Color.TRANSPARENT), (v, p) -> v.setTextColor(p.secondary()));
             labels.addView(title);
             labels.addView(detail);
             addView(labels, LayoutHelper.createLinear(0, WRAP, 1f, 12, 0, 2, 0));
@@ -900,6 +931,10 @@ public final class MusicFolderActivity extends BaseFragment {
                 boolean add = !liked;
                 beginCatalogChange();
                 store.setLiked(target, add, result -> update(result, false));
+            });
+            skin.bind(like, (v, p) -> {
+                v.setColorFilter(v.isActivated() ? p.accent() : p.secondary());
+                v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL));
             });
             like.setFocusable(true);
             like.setAccessibilityDelegate(new View.AccessibilityDelegate() {
@@ -941,7 +976,8 @@ public final class MusicFolderActivity extends BaseFragment {
 
         void updatePlayback() {
             boolean active = player.current() != null && player.current().key.equals(item.key);
-            title.setTextColor(active ? GREEN : Color.WHITE);
+            title.setActivated(active);
+            skin.update(title);
             if (item.source != Shelf.APPLE) {
                 disc.setImageResource(active && player.playing() ? R.drawable.ic_action_pause : R.drawable.ic_action_play);
             }
@@ -975,7 +1011,8 @@ public final class MusicFolderActivity extends BaseFragment {
                 default -> 0xff267458;
             }));
             like.setImageResource(liked ? R.drawable.photo_star_fill : R.drawable.photo_star);
-            like.setColorFilter(liked ? GREEN : INK);
+            like.setActivated(liked);
+            skin.update(like);
             boolean web = item instanceof OnlineMusicSearch.Song;
             String name = web ? null : queueLabel(item);
             like.setVisibility(web ? GONE : VISIBLE);
@@ -1004,8 +1041,12 @@ public final class MusicFolderActivity extends BaseFragment {
     }
 
     private ImageView playerControl(Context context, int image, int title, Runnable command) {
-        return plainIcon(context, image, title, control -> {
+        ImageView button = plainIcon(context, image, title, control -> {
             if (acceptsPlayerInput(control)) command.run();
+        });
+        return skin.bind(button, (v, p) -> {
+            v.setColorFilter(v.isActivated() ? p.surfaceAccent() : p.surfaceSecondary());
+            v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL));
         });
     }
 
@@ -1019,12 +1060,12 @@ public final class MusicFolderActivity extends BaseFragment {
         LinearLayout panel = column(context);
         LinearLayout details = column(context);
         panel.addView(details, LayoutHelper.createLinear(MATCH, WRAP));
-        panel.setBackground(Theme.createRoundRectDrawable(dp(16), 0xff234337));
+        skin.bind(panel, (v, p) -> v.setBackground(Theme.createRoundRectDrawable(dp(16), p.surface())));
         panel.setPadding(dp(10), dp(8), dp(10), dp(6));
         LinearLayout info = new LinearLayout(context);
         info.setGravity(Gravity.CENTER_VERTICAL);
-        now = single(context, 15, Color.WHITE);
-        time = single(context, 12, INK);
+        now = skin.bind(single(context, 15, Color.TRANSPARENT), (v, p) -> v.setTextColor(p.surfaceText()));
+        time = skin.bind(single(context, 12, Color.TRANSPARENT), (v, p) -> v.setTextColor(p.surfaceSecondary()));
         time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         info.addView(now, LayoutHelper.createLinear(0, WRAP, 1f, 6, 0, 6, 0));
         info.addView(time, LayoutHelper.createLinear(WRAP, WRAP, 0, 0, 6, 0));
@@ -1037,9 +1078,13 @@ public final class MusicFolderActivity extends BaseFragment {
         ModActionKeys.bind(now);
         details.addView(info, LayoutHelper.createLinear(MATCH, WRAP));
         seek = new SeekBar(context);
-        seek.setProgressTintList(ColorStateList.valueOf(GREEN));
-        seek.setSecondaryProgressTintList(ColorStateList.valueOf(0x66ffffff));
-        seek.setThumbTintList(ColorStateList.valueOf(GREEN));
+        skin.bind(seek, (v, p) -> {
+            ColorStateList active = ColorStateList.valueOf(p.surfaceAccent());
+            v.setProgressTintList(active);
+            v.setThumbTintList(active);
+            v.setSecondaryProgressTintList(ColorStateList.valueOf(p.surfaceSecondary()));
+            v.setProgressBackgroundTintList(ColorStateList.valueOf(p.surfaceSecondary()));
+        });
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {
                 if (user) time.setText(clock(value) + " / " + clock(bar.getMax()));
@@ -1057,8 +1102,7 @@ public final class MusicFolderActivity extends BaseFragment {
         shuffle = playerControl(context, R.drawable.player_new_shuffle, R.string.ShuffleList, player::toggleShuffle);
         previous = playerControl(context, R.drawable.ic_action_previous, R.string.ModMusicPrev, () -> player.skip(-1));
         play = playerControl(context, R.drawable.ic_action_play, R.string.ModMusicPlay, player::toggle);
-        play.setBackground(Theme.createRoundRectDrawable(dp(24), GREEN));
-        play.setColorFilter(BG);
+        skin.bind(play, (v, p) -> styleRoundButton(v, p, 24));
         forward = playerControl(context, R.drawable.ic_action_next, R.string.Next, () -> player.skip(1));
         repeat = playerControl(context, R.drawable.player_new_repeatall, R.string.AccDescrRepeatOff, player::cycleRepeat);
         previous.setOnLongClickListener(v -> skipSeconds(v, -15));
@@ -1242,7 +1286,7 @@ public final class MusicFolderActivity extends BaseFragment {
             toast(draft.limit() == 0 ? R.string.ModMusicPlaylistTrackLimit : R.string.ModMusicPlaylistAllPresent);
             return;
         }
-        MusicTrackPicker picker = new MusicTrackPicker(owner, draft,
+        MusicTrackPicker picker = new MusicTrackPicker(owner, skin, draft,
                 () -> canChangeLibrary() && mode == Shelf.ALL && owner == getParentActivity()
                         && library == snapshot && playlistId == source,
                 selection -> {
@@ -1447,9 +1491,8 @@ public final class MusicFolderActivity extends BaseFragment {
         name.setHint(getString(R.string.ModMusicPlaylistName));
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MusicPlaylist.MAX_NAME)});
         name.setImeOptions(searchImeOptions(EditorInfo.IME_ACTION_DONE) | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        name.setTextColor(getThemedColor(Theme.key_dialogSearchText));
-        name.setHintTextColor(getThemedColor(Theme.key_dialogSearchHint));
-        name.setBackground(Theme.createRoundRectDrawable(dp(12), getThemedColor(Theme.key_dialogSearchBackground)));
+        bindDialogSearch(name);
+        bindDialogSearchFill(name, 12);
         name.setMinHeight(dp(48));
         if (editing != null) {
             name.setText(editing.name);
@@ -1654,13 +1697,13 @@ public final class MusicFolderActivity extends BaseFragment {
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(16), 0, dp(16), 0);
             empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            emptyMessage = text(context, 15, getThemedColor(Theme.key_dialogTextGray), false);
+            emptyMessage = dialogText(context, 15, Theme.key_dialogTextGray, false);
             emptyMessage.setGravity(Gravity.CENTER);
             empty.addView(emptyMessage, LayoutHelper.createLinear(MATCH, WRAP));
-            emptyClear = text(context, 14, getThemedColor(Theme.key_dialogTextBlue), true);
+            emptyClear = dialogText(context, 14, Theme.key_dialogTextBlue, true);
             emptyClear.setGravity(Gravity.CENTER);
             emptyClear.setText(getString(R.string.ModMusicQueueClear));
-            emptyClear.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_dialogButtonSelector)));
+            bindDialogRipple(emptyClear);
             emptyClear.setFocusable(true);
             emptyClear.setMinimumHeight(dp(48));
             emptyClear.setOnClickListener(v -> clearSearch());
@@ -1675,11 +1718,11 @@ public final class MusicFolderActivity extends BaseFragment {
             updateEmpty();
             rows.setSelection(items.startPosition());
 
-            actionTitle = text(context, 16, getThemedColor(Theme.key_dialogTextBlack), true);
+            actionTitle = dialogText(context, 16, Theme.key_dialogTextBlack, true);
             actionTitle.setMaxLines(2);
             actionTitle.setEllipsize(TextUtils.TruncateAt.END);
             actionsPage.addView(actionTitle, LayoutHelper.createLinear(MATCH, WRAP, 23, 0, 23, 6));
-            actionHint = text(context, 14, getThemedColor(Theme.key_dialogTextGray), false);
+            actionHint = dialogText(context, 14, Theme.key_dialogTextGray, false);
             actionsPage.addView(actionHint, LayoutHelper.createLinear(MATCH, WRAP, 23, 0, 23, 6));
             for (QueueAction action : QueueAction.values()) {
                 addAction(context, action.label, action.icon, v -> performAction(action));
@@ -1692,10 +1735,9 @@ public final class MusicFolderActivity extends BaseFragment {
 
         private LinearLayout searchBar(Context context) {
             LinearLayout bar = new LinearLayout(context);
-            bar.setBackground(Theme.createRoundRectDrawable(dp(13), getThemedColor(Theme.key_dialogSearchBackground)));
+            bindDialogSearchFill(bar, 13);
             field.setBackground(null);
-            field.setTextColor(getThemedColor(Theme.key_dialogSearchText));
-            field.setHintTextColor(getThemedColor(Theme.key_dialogSearchHint));
+            bindDialogSearch(field);
             field.setImeOptions(field.getImeOptions() | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
             // Older TextViews don't pass the numpad Enter key to the editor action listener.
             field.setOnKeyListener((v, key, event) ->
@@ -1706,13 +1748,13 @@ public final class MusicFolderActivity extends BaseFragment {
                 AndroidUtilities.hideKeyboard(field);
                 return true;
             });
-            ImageView clear = icon(context, R.drawable.msg_clear_input, R.string.ClearButton, v -> clearSearch());
-            clear.setColorFilter(getThemedColor(Theme.key_dialogSearchIcon));
+            ImageView clear = dialogIcon(context, R.drawable.msg_clear_input, R.string.ClearButton,
+                    Theme.key_dialogSearchIcon, v -> clearSearch());
             clear.setFocusable(true);
             clear.setVisibility(GONE);
             // Separate controls share a slot; a delayed press cannot turn a jump into an edit.
-            jump = icon(context, R.drawable.msg_filled_data_music, R.string.ModMusicQueueCurrent, v -> revealCurrent());
-            jump.setColorFilter(getThemedColor(Theme.key_dialogTextBlue));
+            jump = dialogIcon(context, R.drawable.msg_filled_data_music, R.string.ModMusicQueueCurrent,
+                    Theme.key_dialogTextBlue, v -> revealCurrent());
             bar.addView(field, LayoutHelper.createLinear(0, MATCH, 1f));
             bar.addView(clear, LayoutHelper.createLinear(48, MATCH));
             bar.addView(jump, LayoutHelper.createLinear(48, MATCH));
@@ -2013,7 +2055,7 @@ public final class MusicFolderActivity extends BaseFragment {
                 label = single(context, 16, getThemedColor(Theme.key_dialogTextBlack));
                 label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
                 label.setPaddingRelative(dp(24), 0, dp(6), 0);
-                label.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_dialogButtonSelector)));
+                bindDialogRipple(label);
                 label.setFocusable(true);
                 label.setOnClickListener(v -> {
                     if (labelPress.matchesTrack()) play(track);
@@ -2022,13 +2064,11 @@ public final class MusicFolderActivity extends BaseFragment {
                 label.setOnTouchListener(labelPress);
                 ModActionKeys.bindLongPress(label);
                 addView(label, LayoutHelper.createLinear(0, 52, 1f));
-                options = icon(context, R.drawable.ic_ab_other, R.string.AccDescrMoreOptions, v -> {
+                options = dialogIcon(context, R.drawable.ic_ab_other, R.string.AccDescrMoreOptions, Theme.key_dialogIcon, v -> {
                     if (optionsPress.matchesTrack()) edit(track);
                 });
                 options.setOnTouchListener(optionsPress);
                 options.setFocusable(true);
-                options.setColorFilter(getThemedColor(Theme.key_dialogIcon));
-                options.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_dialogButtonSelector)));
                 addView(options, LayoutHelper.createLinear(52, 52));
             }
 
@@ -2051,7 +2091,7 @@ public final class MusicFolderActivity extends BaseFragment {
                 this.current = current;
                 String name = queueLabel(track);
                 label.setText((current ? "▶  " : number + "   ") + name);
-                label.setTextColor(getThemedColor(current ? Theme.key_dialogTextBlue : Theme.key_dialogTextBlack));
+                ThemeBind.textColor(label, current ? Theme.key_dialogTextBlue : Theme.key_dialogTextBlack, getResourceProvider());
                 label.setContentDescription(current ? getString(R.string.ModMusicQueueCurrent) + ": " + name : null);
                 options.setContentDescription(LocaleController.formatString(R.string.ModMusicQueueActionsAtPosition, name, number));
                 options.setVisibility(current || track.source == Shelf.APPLE ? INVISIBLE : VISIBLE);
@@ -2139,19 +2179,22 @@ public final class MusicFolderActivity extends BaseFragment {
         if (track != null) {
             boolean preview = track.source == Shelf.APPLE;
             options.setVisibility(preview ? View.GONE : View.VISIBLE);
-            options.setColorFilter(player.sleepRemaining() != 0 || player.speed() != 1f ? GREEN : Color.WHITE);
+            options.setActivated(player.sleepRemaining() != 0 || player.speed() != 1f);
+            skin.update(options);
             now.setClickable(!preview);
             previous.setVisibility(preview ? View.GONE : View.VISIBLE);
             forward.setVisibility(preview ? View.GONE : View.VISIBLE);
             shuffle.setVisibility(preview ? View.GONE : View.VISIBLE);
             repeat.setVisibility(preview ? View.GONE : View.VISIBLE);
             shuffle.setSelected(player.shuffled());
-            shuffle.setColorFilter(player.shuffled() ? GREEN : INK);
+            shuffle.setActivated(player.shuffled());
+            skin.update(shuffle);
             int mode = player.repeatMode();
             repeat.setImageResource(mode == Player.REPEAT_MODE_ONE
                     ? R.drawable.player_new_repeatone : R.drawable.player_new_repeatall);
             repeat.setSelected(mode != Player.REPEAT_MODE_OFF);
-            repeat.setColorFilter(repeat.isSelected() ? GREEN : INK);
+            repeat.setActivated(repeat.isSelected());
+            skin.update(repeat);
             repeat.setContentDescription(getString(mode == Player.REPEAT_MODE_ONE ? R.string.AccDescrRepeatOne
                     : mode == Player.REPEAT_MODE_ALL ? R.string.AccDescrRepeatList : R.string.AccDescrRepeatOff));
             String title = track.title.isEmpty() ? getString(R.string.ModMusicTitle) : track.title;
@@ -2174,8 +2217,22 @@ public final class MusicFolderActivity extends BaseFragment {
                 AndroidUtilities.findActivity(fragmentView.getContext()), currentAccount);
     }
 
+    @Override public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.customUiStyleChangedFork) refreshSkin();
+    }
+
+    private void refreshSkin() {
+        if (!destroyed && skin != null) skin.use(LumaScreenPalette.from(getResourceProvider()));
+    }
+
+    @Override public void onThemeColorsChanged() {
+        super.onThemeColorsChanged();
+        refreshSkin();
+    }
+
     @Override public void onResume() {
         super.onResume();
+        refreshSkin();
         if (!store.active()) finishFragment();
         else {
             // A detached screen may have missed completion. Reconcile from the serial
@@ -2220,6 +2277,7 @@ public final class MusicFolderActivity extends BaseFragment {
 
     @Override public void onFragmentDestroy() {
         destroyed = true;
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.customUiStyleChangedFork);
         catalogChange = interruptedChange = null;
         pendingRemoval = null;
         if (visibleQueue != null) visibleQueue.dialog.dismiss();
@@ -2256,8 +2314,48 @@ public final class MusicFolderActivity extends BaseFragment {
         return label;
     }
 
-    static ImageView icon(Context context, int image, int description, View.OnClickListener click) {
+    private void bindDialogSearch(EditText field) {
+        ThemeBind.textColor(field, Theme.key_dialogSearchText, getResourceProvider());
+        ThemeBind.hintTextColor(field, Theme.key_dialogSearchHint, getResourceProvider());
+    }
+
+    private void bindDialogSearchFill(View field, int radius) {
+        int key = Theme.key_dialogSearchBackground;
+        ThemeBind.fillBackground(field, Theme.createRoundRectDrawable(dp(radius), getThemedColor(key)),
+                ThemeBind.of(key), getResourceProvider());
+    }
+
+    private void bindDialogRipple(View view) {
+        int key = Theme.key_dialogButtonSelector;
+        ThemeBind.selectorBackground(view, Theme.createSelectorDrawable(getThemedColor(key)),
+                null, ThemeBind.of(key), getResourceProvider());
+    }
+
+    private TextView dialogText(Context context, int size, int key, boolean bold) {
+        TextView view = text(context, size, Color.TRANSPARENT, bold);
+        ThemeBind.textColor(view, key, getResourceProvider());
+        return view;
+    }
+
+    private ImageView dialogIcon(Context context, int image, int description, int key, View.OnClickListener click) {
         ImageView button = plainIcon(context, image, description, click);
+        ModActionKeys.bind(button);
+        ThemeBind.colorFilter(button, key, getResourceProvider(), PorterDuff.Mode.SRC_IN);
+        bindDialogRipple(button);
+        return button;
+    }
+
+    private ImageView icon(Context context, int image, int description, View.OnClickListener click) {
+        return icon(context, image, description, click, skin);
+    }
+
+    static ImageView icon(Context context, int image, int description, View.OnClickListener click,
+                          LumaScreenPalette.Bindings bindings) {
+        ImageView button = plainIcon(context, image, description, click);
+        bindings.bind(button, (v, p) -> {
+            v.setColorFilter(p.text());
+            v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL));
+        });
         ModActionKeys.bind(button);
         return button;
     }
@@ -2266,23 +2364,31 @@ public final class MusicFolderActivity extends BaseFragment {
         ImageView button = new ImageView(context);
         button.setImageResource(image);
         button.setScaleType(ImageView.ScaleType.CENTER);
-        button.setColorFilter(Color.WHITE);
-        button.setBackground(Theme.createSelectorDrawable(0x33ffffff, Theme.RIPPLE_MASK_ALL));
         button.setContentDescription(getString(description));
         button.setOnClickListener(click);
         return button;
     }
 
-    private static TextView action(Context context, int title, int icon, View.OnClickListener click) {
-        TextView button = text(context, 15, Color.WHITE, true);
+    private static void styleRoundButton(ImageView button, LumaScreenPalette p, int radius) {
+        button.setBackground(roundedAction(radius, p.accentFill(), p));
+        button.setColorFilter(p.onAccent());
+    }
+
+    private TextView action(Context context, int title, int icon, View.OnClickListener click) {
+        TextView button = text(context, 15, Color.TRANSPARENT, true);
         button.setText(getString(title));
         button.setGravity(Gravity.CENTER);
-        button.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
-        button.getCompoundDrawables()[0].mutate().setTint(GREEN);
+        // The application can force RTL without Android's supportsRtl flag.
+        boolean rtl = LocaleController.isRTL;
+        button.setCompoundDrawablesWithIntrinsicBounds(rtl ? 0 : icon, 0, rtl ? icon : 0, 0);
         button.setCompoundDrawablePadding(dp(4));
         button.setMinHeight(dp(48));
         button.setPadding(dp(10), dp(4), dp(10), dp(4));
-        button.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14), PANEL, 0x33ffffff, Color.WHITE));
+        skin.bind(button, (v, p) -> {
+            v.setTextColor(p.surfaceText());
+            v.getCompoundDrawables()[rtl ? 2 : 0].mutate().setTint(p.surfaceAccent());
+            v.setBackground(roundedAction(14, p.surface(), p));
+        });
         button.setOnClickListener(click);
         ModActionKeys.bind(button);
         return button;

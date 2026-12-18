@@ -366,8 +366,16 @@ public class MainScreenBackground {
         return prefs().getBoolean(PREF_ZOOM, false);
     }
 
+    private static boolean optionalHomeSwitch(String key) {
+        try {
+            return prefs().getBoolean(key, false);
+        } catch (ClassCastException oldOrMalformedValue) {
+            return false;
+        }
+    }
+
     public static boolean isFolderCarouselEnabled() {
-        return prefs().getBoolean(PREF_FOLDER_CAROUSEL, true);
+        return optionalHomeSwitch(PREF_FOLDER_CAROUSEL);
     }
 
     public static void setFolderCarouselEnabled(boolean enabled) {
@@ -376,7 +384,7 @@ public class MainScreenBackground {
     }
 
     public static boolean isAutoHideBarsEnabled() {
-        return prefs().getBoolean(PREF_AUTO_HIDE_BARS, true);
+        return optionalHomeSwitch(PREF_AUTO_HIDE_BARS);
     }
 
     public static void setAutoHideBarsEnabled(boolean enabled) {

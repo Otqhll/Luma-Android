@@ -61,6 +61,7 @@ public final class ThemeBind {
     private static final int OP_BLEND = 3;      // ColorUtils.blendARGB(color, color(key2), value)
     private static final int OP_BLEND_OVER = 4; // Theme.blendOver(color, color(key2))
     private static final int OP_ADAPTIVE_RIPPLE = 5; // Theme.AdaptiveRipple.calcRippleColor(color): depends on dark / light too
+    private static final int OP_LUMA_SETTING_ACCENT = 6; // opt-in text on ordinary settings cards only
 
     /**
      * A color derived from theme keys, for colors that are not a plain {@code Theme.getColor(key)}:
@@ -106,6 +107,17 @@ public final class ThemeBind {
     /** {@code ColorUtils.blendARGB(Theme.getColor(key1), Theme.getColor(key2), ratio)} */
     public static Spec blend(int key1, int key2, float ratio) {
         return new Spec(key1, key2, OP_BLEND, ratio);
+    }
+
+    /**
+     * Only for ordinary settings section headers and values which already follow Studio.
+     * Excludes warning, destructive, status, link, verification, premium and brand colors.
+     */
+    public static Spec lumaSettingAccent(int key) {
+        if (key != Theme.key_windowBackgroundWhiteBlueHeader && key != Theme.key_windowBackgroundWhiteValueText) {
+            return of(key);
+        }
+        return new Spec(key, Theme.key_windowBackgroundWhite, OP_LUMA_SETTING_ACCENT, 0);
     }
 
     private static final class Binding {
@@ -162,6 +174,11 @@ public final class ThemeBind {
     private static int resolve(int key, int key2, int op, float value, Theme.ResourcesProvider resourcesProvider) {
         final int color = Theme.getColor(key, resourcesProvider);
         switch (op) {
+            case OP_LUMA_SETTING_ACCENT: {
+                final int picked = org.telegram.messenger.forkgram.CustomUiConfig.getEffectiveAccent(0);
+                if (picked == 0) return color; // exact Telegram provider color in Basic mode
+                return org.telegram.ui.Components.CustomUiDrawHelper.readableText(picked, Theme.getColor(key2, resourcesProvider));
+            }
             case OP_ALPHA: return ColorUtils.setAlphaComponent(color, (int) value);
             case OP_MULT_ALPHA: return Theme.multAlpha(color, value);
             case OP_BLEND: return ColorUtils.blendARGB(color, Theme.getColor(key2, resourcesProvider), value);

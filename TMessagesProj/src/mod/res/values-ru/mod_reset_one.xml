@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaResetOne">Один пункт</string>
+    <string name="LumaResetOneTitle">Какой переключатель сбросить?</string>
+    <string name="LumaResetOneConfirm">Удалить сохранённый выбор и вернуть переключатель в положение «Выкл.»? Остальные настройки, файлы и аккаунты не изменятся.</string>
+    <string name="LumaResetOneDone">Сброшено: %1$s</string>
+    <string name="LumaResetOneChanged">Параметр изменился в другом окне. Новое значение не перезаписано.</string>
+</resources>

@@ -1457,6 +1457,19 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         animateFromCount = 0;
     }
 
+    /** Navigate only to the actual Downloads page; its index changes with optional search tabs. */
+    public boolean openAvailableDownloadsTab() {
+        if (viewPagerAdapter == null || !includeDownloads()) return false;
+        updateTabs(false);
+        for (int i = 0; i < viewPagerAdapter.getItemCount(); i++) {
+            if (isDownloadsTab(i)) {
+                setPosition(i);
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void showDownloads() {
         setPosition((expandedPublicPosts ? 1 : 0) + 5);
     }

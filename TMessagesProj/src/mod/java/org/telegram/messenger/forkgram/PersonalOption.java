@@ -2,45 +2,73 @@ package org.telegram.messenger.forkgram;
 
 import static org.telegram.messenger.forkgram.ModPreferenceKeys.*;
 
+import android.content.SharedPreferences;
+
 import org.telegram.messenger.MessagesController;
 
 /** Global switches shared by the mod screen and the Telegram entry points. */
 public enum PersonalOption {
+    HOME_DOWNLOADS_SHORTCUT(P_HOME_DOWNLOADS_SHORTCUT),
+    HIDE_HOME_STORIES(P_HIDE_HOME_STORIES),
+    COMPACT_CHAT_STICKERS(P_COMPACT_CHAT_STICKERS),
     FIRST_MESSAGE(P_FIRST_MESSAGE),
     COPY_PEER_ID(P_COPY_PEER_ID),
-    MESSAGE_SECONDS(P_MESSAGE_SECONDS, false),
-    CONFIRM_CALLS(P_CONFIRM_CALLS, false),
-    BLOCK_DOUBLE_TAP(P_BLOCK_DOUBLE_TAP, false),
-    BLOCK_NEXT_SWIPE(P_BLOCK_NEXT_SWIPE, false),
+    MESSAGE_SECONDS(P_MESSAGE_SECONDS),
+    CONFIRM_CALLS(P_CONFIRM_CALLS),
+    BLOCK_DOUBLE_TAP(P_BLOCK_DOUBLE_TAP),
+    BLOCK_NEXT_SWIPE(P_BLOCK_NEXT_SWIPE),
     MESSAGE_DETAILS(P_MESSAGE_DETAILS),
     QUICK_ACCESS(P_QUICK_ACCESS),
-    HIDE_KEYBOARD_SCROLL(P_HIDE_KEYBOARD_SCROLL, false),
-    KEEP_CHAT_AWAKE(P_KEEP_CHAT_AWAKE, false),
-    NO_LINK_PREVIEWS(P_NO_LINK_PREVIEWS, false),
-    CONFIRM_STICKER(P_CONFIRM_STICKER, false),
-    CONFIRM_GIF(P_CONFIRM_GIF, false),
+    HIDE_KEYBOARD_SCROLL(P_HIDE_KEYBOARD_SCROLL),
+    KEEP_CHAT_AWAKE(P_KEEP_CHAT_AWAKE),
+    NO_LINK_PREVIEWS(P_NO_LINK_PREVIEWS),
+    CONFIRM_STICKER(P_CONFIRM_STICKER),
+    CONFIRM_GIF(P_CONFIRM_GIF),
     PROFILE_CARDS(P_PROFILE_CARDS),
     FAST_NOTIFICATIONS(P_FAST_NOTIFICATIONS),
     CHANNEL_WALLPAPER(P_CHANNEL_WALLPAPER),
     GIFT_ANIMATIONS(P_GIFT_ANIMATIONS);
 
     private final String key;
-    private final boolean defaultValue;
+    private final ModOptionOverride override;
 
     PersonalOption(String key) {
-        this(key, true);
-    }
-
-    PersonalOption(String key, boolean defaultValue) {
         this.key = key;
-        this.defaultValue = defaultValue;
+        override = new ModOptionOverride(new ModOptionOverride.Store() {
+            public Boolean read() {
+                SharedPreferences prefs = MessagesController.getGlobalMainSettings();
+                try {
+                    return prefs.contains(key) ? prefs.getBoolean(key, false) : null;
+                } catch (ClassCastException oldOrMalformedValue) {
+                    // Not a reviewed Boolean: do not display or remove it as a resettable override.
+                    return null;
+                }
+            }
+
+            public void write(Boolean value) {
+                SharedPreferences.Editor editor = MessagesController.getGlobalMainSettings().edit();
+                if (value == null) editor.remove(key);
+                else editor.putBoolean(key, value);
+                editor.apply();
+            }
+        });
     }
 
     public boolean enabled() {
-        return MessagesController.getGlobalMainSettings().getBoolean(key, defaultValue);
+        try {
+            return MessagesController.getGlobalMainSettings().getBoolean(key, false);
+        } catch (ClassCastException oldOrMalformedValue) {
+            // Fail off without overwriting a value the user has not chosen to change.
+            return false;
+        }
     }
 
     public void setEnabled(boolean enabled) {
-        MessagesController.getGlobalMainSettings().edit().putBoolean(key, enabled).apply();
+        override.set(enabled);
+    }
+    public ModOptionOverride.Saved savedOverride() { return override.saved(); }
+
+    static void invalidateResetReceipt(String key) {
+        for (PersonalOption option : values()) if (option.key.equals(key)) option.override.invalidate();
     }
 }

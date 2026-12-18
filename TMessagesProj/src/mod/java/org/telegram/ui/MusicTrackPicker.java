@@ -6,10 +6,6 @@ import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
-import static org.telegram.ui.MusicFolderActivity.BG;
-import static org.telegram.ui.MusicFolderActivity.GREEN;
-import static org.telegram.ui.MusicFolderActivity.INK;
-import static org.telegram.ui.MusicFolderActivity.PANEL;
 
 import android.app.Activity;
 import android.app.Dialog;
@@ -47,6 +43,7 @@ import java.util.function.Consumer;
 
 /** Local-only draft. The ordinary playlist flow still confirms the destination and owns the write. */
 final class MusicTrackPicker extends Dialog {
+    private final LumaScreenPalette.Bindings skin;
     private final MusicTrackSelection draft;
     private final BooleanSupplier owner;
     private final Consumer<List<Track>> submit;
@@ -59,14 +56,17 @@ final class MusicTrackPicker extends Dialog {
     private boolean review, closed, restoreSearch;
     private int first, offset;
 
-    MusicTrackPicker(Activity activity, MusicTrackSelection selection, BooleanSupplier valid, Consumer<List<Track>> done) {
-        super(activity, android.R.style.Theme_Material_Dialog_NoActionBar);
+    MusicTrackPicker(Activity activity, LumaScreenPalette.Bindings skin, MusicTrackSelection selection,
+                    BooleanSupplier valid, Consumer<List<Track>> done) {
+        super(activity, androidx.core.graphics.ColorUtils.calculateLuminance(skin.colors().page()) > .5
+                ? android.R.style.Theme_Material_Light_Dialog_NoActionBar : android.R.style.Theme_Material_Dialog_NoActionBar);
+        this.skin = skin;
         owner = valid;
         submit = done;
         draft = selection;
         rows = draft.matches("");
         Window window = getWindow();
-        window.setBackgroundDrawable(new ColorDrawable(BG));
+        window.setBackgroundDrawable(new ColorDrawable(skin.colors().page()));
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         setTitle(getString(R.string.ModMusicPickTracks));
@@ -75,44 +75,41 @@ final class MusicTrackPicker extends Dialog {
         root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setFocusableInTouchMode(true);
-        root.setBackgroundColor(BG);
+        skin.bind(root, (v, p) -> v.setBackgroundColor(p.page()));
         LinearLayout bar = new LinearLayout(activity);
         // Telegram also uses RTL languages with supportsRtl disabled. Place controls explicitly.
         bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBaselineAligned(false);
-        back = MusicFolderActivity.icon(activity, R.drawable.ic_ab_back, R.string.Cancel, v -> goBack());
+        back = MusicFolderActivity.icon(activity, R.drawable.ic_ab_back, R.string.Cancel, v -> goBack(), skin);
         back.setFocusable(true);
         back.setScaleX(LocaleController.isRTL ? -1 : 1);
         bar.addView(back, LayoutHelper.createLinear(48, 48));
-        count = MusicFolderActivity.single(activity, 15, Color.WHITE);
+        count = skin.bind(MusicFolderActivity.single(activity, 15, Color.TRANSPARENT), (v, p) -> v.setTextColor(p.text()));
         count.setGravity(Gravity.CENTER);
         count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         bar.addView(count, LocaleController.isRTL ? 0 : -1, LayoutHelper.createLinear(0, 48, 1f));
-        advance = MusicFolderActivity.single(activity, 14, GREEN);
+        advance = skin.bind(MusicFolderActivity.single(activity, 14, Color.TRANSPARENT), MusicTrackPicker::styleAction);
         advance.setGravity(Gravity.CENTER);
         advance.setPadding(dp(8), 0, dp(8), 0);
         advance.setMinWidth(dp(48));
         advance.setFocusable(true);
-        advance.setBackground(Theme.createSelectorDrawable(0x33ffffff, Theme.RIPPLE_MASK_ALL));
         advance.setOnClickListener(v -> next());
         ModActionKeys.bind(advance);
         bar.addView(advance, LocaleController.isRTL ? 0 : -1, LayoutHelper.createLinear(WRAP_CONTENT, 48));
         root.addView(bar, LayoutHelper.createLinear(MATCH_PARENT, 48));
 
         search = MusicFolderActivity.searchField(activity);
-        search.setTextColor(Color.WHITE);
+        skin.bind(search, MusicFolderActivity::styleSearch);
         search.setGravity(Gravity.CENTER_VERTICAL | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT));
-        search.setHintTextColor(INK);
         search.setImeOptions(search.getImeOptions() | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        search.setBackground(Theme.createRoundRectDrawable(dp(13), PANEL));
         search.setOnEditorActionListener((v, action, key) -> {
             if (action != EditorInfo.IME_ACTION_DONE) return false;
             AndroidUtilities.hideKeyboard(search);
             return true;
         });
         root.addView(search, LayoutHelper.createLinear(MATCH_PARENT, 48, 10, 0, 10, 4));
-        empty = MusicFolderActivity.single(activity, 14, GREEN);
+        empty = skin.bind(MusicFolderActivity.single(activity, 14, Color.TRANSPARENT), MusicTrackPicker::styleAction);
         empty.setText(getString(R.string.ModMusicQueueClear));
         empty.setGravity(Gravity.CENTER);
         empty.setFocusable(true);
@@ -141,6 +138,11 @@ final class MusicTrackPicker extends Dialog {
         // Set the size after installing the floating decor; short searches must not move the controls.
         window.setLayout(MATCH_PARENT, MATCH_PARENT);
         updateBar();
+    }
+
+    private static void styleAction(TextView v, LumaScreenPalette p) {
+        v.setTextColor(p.accent());
+        v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL));
     }
 
     private boolean ready() {
@@ -229,14 +231,17 @@ final class MusicTrackPicker extends Dialog {
             setGravity(Gravity.CENTER_VERTICAL);
             setMinimumHeight(dp(56));
             setFocusable(true);
-            setBackground(Theme.createSelectorDrawable(0x33ffffff, Theme.RIPPLE_MASK_ALL));
-            number = MusicFolderActivity.single(getContext(), 14, BG);
+            skin.bind(this, (v, p) -> v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL)));
+            number = skin.bind(MusicFolderActivity.single(getContext(), 14, Color.TRANSPARENT), (v, p) -> {
+                v.setTextColor(p.onAccent());
+                v.setBackground(Theme.createRoundRectDrawable(dp(20), v.isActivated() ? p.accentFill() : p.surface()));
+            });
             number.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 14);
             number.setGravity(Gravity.CENTER);
             addView(number, LayoutHelper.createLinear(40, 40, 10, 0, 10, 0));
             title = new TextView(getContext());
             title.setTextSize(15);
-            title.setTextColor(Color.WHITE);
+            skin.bind(title, (v, p) -> v.setTextColor(p.text()));
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
@@ -272,7 +277,8 @@ final class MusicTrackPicker extends Dialog {
         void updateNumber() {
             int order = draft.number(item);
             number.setText(order == 0 ? "" : Integer.toString(order));
-            number.setBackground(Theme.createRoundRectDrawable(dp(20), order == 0 ? PANEL : GREEN));
+            number.setActivated(order != 0);
+            skin.update(number);
             setContentDescription(order == 0 ? title.getText() : order + ". " + title.getText());
         }
 

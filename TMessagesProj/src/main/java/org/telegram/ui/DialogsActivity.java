@@ -170,6 +170,7 @@ import org.telegram.ui.Adapters.FiltersView;
 import org.telegram.messenger.forkgram.ModTabs;
 import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.ui.Cells.ActiveGiftAuctionsHintCell;
 import org.telegram.ui.Cells.AnimatedStatusView;
@@ -355,6 +356,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     public float progressToShowStories;
     public boolean hasStories = false;
     public boolean hasOnlySlefStories = false;
+    private final HomeStoryTray homeStoryTray = new HomeStoryTray();
+    private boolean homeStoryRefreshPending, forgetHomeStoryReveal;
     private boolean animateToHasStories = false;
     private float scrollYOffset;
     private boolean actionModeFullyShowed;
@@ -1767,9 +1770,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             actionBar.setTranslationY(0);
         } else {
-            if (hasOnlySlefStories) {
+            if (hasOnlySlefStories || homeStoryTray.compact()) {
                 dialogStoriesCell.setTranslationY(-dp(DialogStoriesCell.HEIGHT_IN_DP) + Math.max(scrollYOffset, -getMaxScrollYOffsetWithoutSearch()) - dp(8));
-                dialogStoriesCell.setProgressToCollapse(1f);
+                dialogStoriesCell.setProgressToCollapse(1f, !homeStoryTray.compact());
                 dialogStoriesCell.setClipTop((int) (AndroidUtilities.statusBarHeight - dialogStoriesCell.getY()));
             }
             containersAlpha = 1f - progressToDialogStoriesCell;
@@ -2903,6 +2906,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return;
         }
         parentChatsTabActive = active;
+        if (!active) {
+            leaveHomeStoryPresentation();
+        } else if (isMainScreenBgSupported()) {
+            homeStoryRefreshPending |= PersonalOption.HIDE_HOME_STORIES.enabled();
+            refreshPendingHomeStories();
+        }
         syncBackdrop();
         if (fragmentView != null) {
             fragmentView.invalidate();
@@ -3242,7 +3251,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             actionBar.setRightDrawableOnClick(e -> {
                 if (dialogStoriesCellVisible && dialogStoriesCell != null && !dialogStoriesCell.isExpanded()) {
-                    scrollToTop(true, true);
+                    expandStoriesFromHeader();
                     return;
                 }
                 showSelectStatusDialog();
@@ -3267,7 +3276,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             statusDrawable.setParticles(false, animated);
             actionBar.setRightDrawableOnClick(e -> {
                 if (dialogStoriesCellVisible && dialogStoriesCell != null && !dialogStoriesCell.isExpanded()) {
-                    scrollToTop(true, true);
+                    expandStoriesFromHeader();
                     return;
                 }
                 showSelectStatusDialog();
@@ -3597,7 +3606,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 if (searchViewPager != null) {
                     searchViewPager.onShown();
                 }
-                if ((searchViewPager != null && searchViewPager.dialogsSearchAdapter != null && searchViewPager.dialogsSearchAdapter.hasRecentSearch()) || getMessagesController().getTotalDialogsCount() > 10 || searchFiltersWasShowed || hasStories) {
+                if ((searchViewPager != null && searchViewPager.dialogsSearchAdapter != null && searchViewPager.dialogsSearchAdapter.hasRecentSearch()) || getMessagesController().getTotalDialogsCount() > 10 || searchFiltersWasShowed || hasStoriesForNavigation()) {
                     searchWas = true;
                     if (!searchIsShowed) {
                         showSearch(true, false, true);
@@ -3645,7 +3654,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             @Override
             public void onTextChanged(EditText editText) {
                 String text = editText.getText().toString();
-                if (!text.isEmpty() || (searchViewPager != null && searchViewPager.dialogsSearchAdapter != null && searchViewPager.dialogsSearchAdapter.hasRecentSearch()) || searchFiltersWasShowed || hasStories) {
+                if (!text.isEmpty() || (searchViewPager != null && searchViewPager.dialogsSearchAdapter != null && searchViewPager.dialogsSearchAdapter.hasRecentSearch()) || searchFiltersWasShowed || hasStoriesForNavigation()) {
                     searchWas = true;
                     if (!searchIsShowed) {
                         showSearch(true, false, true);
@@ -3802,7 +3811,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (hasOnlySlefStories && getStoriesController().hasOnlySelfStories()) {
                 dialogStoriesCell.openSelfStories();
             } else {
-                scrollToTop(true, true);
+                expandStoriesFromHeader();
             }
         });
 
@@ -5673,7 +5682,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 if (hasOnlySlefStories && getStoriesController().hasOnlySelfStories()) {
                     dialogStoriesCell.openSelfStories();
                 } else {
-                    scrollToTop(true, true);
+                    expandStoriesFromHeader();
                 }
             }
 
@@ -5688,6 +5697,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         dialogStoriesCell.setVisibility(View.GONE);
         animateToHasStories = false;
         hasOnlySlefStories = false;
+        homeStoryTray.leave();
         hasStories = false;
 
         if (onlySelect && initialDialogsType == DIALOGS_TYPE_FORWARD) {
@@ -5900,6 +5910,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 rightFragmentTransitionInProgress = false;
                 contentView.requestLayout();
                 if (!hasFragment()) {
+                    refreshPendingHomeStories();
                     invalidateScrollY = true;
                     if (scrollYOffset != 0) {
                         fixScrollYAfterArchiveOpened = true;
@@ -7145,6 +7156,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (actionBar != null && actionBar.isSearchFieldVisible()) {
             actionBar.closeSearchField();
             searchIsShowed = false;
+            refreshPendingHomeStories();
             updateFilterTabs(true, true);
         }
     }
@@ -7678,6 +7690,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onPause() {
         super.onPause();
+        leaveHomeStoryPresentation();
         endListViews();
         if (storiesBulletin != null) {
             storiesBulletin.hide();
@@ -7930,6 +7943,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         searchIsShowed = show;
         if (!show) {
+            refreshPendingHomeStories();
             updateFolderCarouselState(animated);
             syncBackdrop();
         }
@@ -7947,7 +7961,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (searchViewPager != null) {
                 searchViewPager.showOnlyDialogsAdapter(onlyDialogsAdapter);
             }
-            whiteActionBar = !onlyDialogsAdapter || hasStories;
+            whiteActionBar = !onlyDialogsAdapter || hasStoriesForNavigation();
             if (whiteActionBar) {
                 searchFiltersWasShowed = true;
             }
@@ -8170,7 +8184,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     public boolean onlyDialogsAdapter() {
         int dialogsCount = getMessagesController().getTotalDialogsCount();
-        return onlySelect || /*searchViewPager != null && !searchViewPager.dialogsSearchAdapter.hasRecentSearch() ||*/ dialogsCount <= 10 && !hasStories;
+        return onlySelect || /*searchViewPager != null && !searchViewPager.dialogsSearchAdapter.hasRecentSearch() ||*/ dialogsCount <= 10 && !hasStoriesForNavigation();
     }
 
     private void updateFilterTabsVisibility(boolean animated) {
@@ -9553,6 +9567,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             actionBarColorAnimator = null;
         }
         if (progressToActionMode == 0) {
+            refreshPendingHomeStories();
             return;
         }
         float translateListHeight = 0;
@@ -9596,6 +9611,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     }
                 }
                 fragmentView.requestLayout();
+                refreshPendingHomeStories();
                 if (fragmentSearchField != null && animatorSearchVisible.getValue()) {
                     fragmentSearchField.editText.requestFocus();
                     AndroidUtilities.showKeyboard(fragmentSearchField.editText);
@@ -9849,7 +9865,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             } else {
                 ArrayList<TLRPC.Dialog> dialogs = getMessagesController().getDialogs(folderId);
-                if (viewPages != null && dialogs.isEmpty() && !hasStories) {
+                if (viewPages != null && dialogs.isEmpty() && !hasStoriesForNavigation()) {
                     viewPages[0].listView.setEmptyView(null);
                     viewPages[0].progressView.setVisibility(View.INVISIBLE);
                     finishFragment();
@@ -13187,28 +13203,89 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         return true;
     }
 
+    private boolean isCurrentHomeAccount() {
+        // Old fragments can remain attached during a switch or logout. Slot alone isn't an owner.
+        return currentAccount == UserConfig.selectedAccount && ModPrivacy.isVisibleActivatedAccount(currentAccount)
+                && getUserConfig().getClientUserId() != 0;
+    }
+
+    private boolean hasStoriesForNavigation() {
+        // The small-account search adapter and its tabs depend on content, not row height.
+        return hasStories || homeStoryTray.available();
+    }
+
+    private void leaveHomeStoryPresentation() {
+        // Do not change the currently drawn header underneath an outgoing transition.
+        if (homeStoryTray.available()) {
+            forgetHomeStoryReveal = homeStoryRefreshPending = true;
+        }
+    }
+
+    private void refreshPendingHomeStories() {
+        if (homeStoryRefreshPending && !isPaused && parentChatsTabActive) {
+            updateStoriesVisibility(false);
+        }
+    }
+
+    private void expandStoriesFromHeader() {
+        if (homeStoryTray.compact()) {
+            selectHomeStoryTray(true);
+        } else {
+            scrollToTop(true, true);
+        }
+    }
+
+    private void selectHomeStoryTray(boolean reveal) {
+        if (isPaused || !parentChatsTabActive || !isMainScreenBgSupported() || !isCurrentHomeAccount()
+                || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter || isInPreviewMode() || searchIsShowed
+                || actionBar == null || actionBar.isActionModeShowed() || dialogStoriesCell == null
+                || rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment()
+                || !PersonalOption.HIDE_HOME_STORIES.enabled()) return;
+        // A stock stories animation may be running when the overflow was opened.
+        if (storiesVisibilityAnimator != null) storiesVisibilityAnimator.end();
+        updateStoriesVisibility(false);
+        if (!homeStoryTray.setRevealed(reveal)) return;
+        updateStoriesVisibility(false);
+        if (reveal && hasStories) scrollToTop(true, true);
+    }
+
     public void updateStoriesVisibility(boolean animated) {
         if (dialogStoriesCell == null || storiesVisibilityAnimator != null || rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment() || searchIsShowed || actionBar == null || actionBar.isActionModeShowed() || onlySelect) {
+            if (dialogStoriesCell != null && isMainScreenBgSupported()
+                    && (homeStoryTray.available() || PersonalOption.HIDE_HOME_STORIES.enabled())) {
+                homeStoryRefreshPending = true;
+            }
             return;
+        }
+        homeStoryRefreshPending = false;
+        if (forgetHomeStoryReveal) {
+            homeStoryTray.leave();
+            forgetHomeStoryReveal = false;
         }
         if (StoryRecorder.isVisible() || (getLastStoryViewer() != null && getLastStoryViewer().isFullyVisible())) {
             animated = false;
         }
         boolean onlySelfStories = !isArchive() && getStoriesController().hasOnlySelfStories();
-        boolean newVisibility;
+        boolean stockTrayVisible;
         if (communityId != 0) {
-            newVisibility = false;
+            stockTrayVisible = false;
         } else if (isArchive()) {
-            newVisibility = !getStoriesController().getHiddenList().isEmpty();
+            stockTrayVisible = !getStoriesController().getHiddenList().isEmpty();
         } else {
-            newVisibility = !onlySelfStories && getStoriesController().hasStories();
+            stockTrayVisible = !onlySelfStories && getStoriesController().hasStories();
             onlySelfStories = getStoriesController().hasOnlySelfStories();
         }
 
+        // Preserve the actual active-peer mini-list at the top. Only its expanded row
+        // participates in scroll geometry; no story controller, viewer or receipt changes.
+        boolean eligible = isMainScreenBgSupported() && !isInPreviewMode();
+        boolean compactAllowed = eligible && PersonalOption.HIDE_HOME_STORIES.enabled() && isCurrentHomeAccount();
+        homeStoryTray.update(eligible, compactAllowed, stockTrayVisible);
+        final boolean newVisibility = stockTrayVisible && !homeStoryTray.compact();
         hasOnlySlefStories = onlySelfStories;
 
         boolean oldStoriesCellVisibility = dialogStoriesCellVisible;
-        dialogStoriesCellVisible = onlySelfStories || newVisibility;
+        dialogStoriesCellVisible = onlySelfStories || stockTrayVisible;
 
         if (newVisibility || dialogStoriesCellVisible) {
             dialogStoriesCell.updateItems(animated, dialogStoriesCellVisible != oldStoriesCellVisibility);
@@ -13296,7 +13373,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 public void onAnimationEnd(Animator animation) {
                     storiesVisibilityAnimator = null;
                     hasStories = newVisibility;
-                    if (!hasStories && !hasOnlySlefStories) {
+                    if (!dialogStoriesCellVisible) {
                         dialogStoriesCell.setVisibility(View.GONE);
                     }
                     if (!newVisibility) {
@@ -13314,6 +13391,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     if (fragmentView != null) {
                         fragmentView.requestLayout();
                     }
+                    refreshPendingHomeStories();
                 }
             });
             storiesVisibilityAnimator.setDuration(200);
@@ -13322,7 +13400,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         } else {
             progressToShowStories = newVisibility ? 1f : 0;
             hasStories = newVisibility;
-            dialogStoriesCell.setVisibility((hasStories || hasOnlySlefStories) && !isInPreviewMode() ? View.VISIBLE : View.GONE);
+            dialogStoriesCell.setVisibility(dialogStoriesCellVisible && !isInPreviewMode() ? View.VISIBLE : View.GONE);
             if (!newVisibility) {
                 setScrollY(0);
             } else {
@@ -14060,6 +14138,33 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private boolean canOpenHomeDownloads() {
+        return !isPaused && parentChatsTabActive && fragmentView != null && isMainScreenBgSupported()
+                && !isInPreviewMode() && !searchIsShowed && actionBar != null && !actionBar.isActionModeShowed()
+                && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment())
+                && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter
+                && fragmentSearchFieldWatcher != null && PersonalOption.HOME_DOWNLOADS_SHORTCUT.enabled()
+                && isCurrentHomeAccount();
+    }
+
+    private void addHomeDownloadsShortcut(ItemOptions menu) {
+        if (!canOpenHomeDownloads()) return;
+        final View ownerView = fragmentView;
+        final int ownerAccount = currentAccount;
+        final long ownerId = getUserConfig().getClientUserId();
+        menu.add(R.drawable.msg_download, getString(R.string.DownloadsTabs), () -> {
+            if (ownerView != fragmentView || ownerAccount != currentAccount
+                    || ownerId != getUserConfig().getClientUserId() || !canOpenHomeDownloads()) return;
+            // Small accounts normally start in dialogs-only Search, where Downloads has no page.
+            // Reuse Telegram's search navigation and its own DownloadsContainer, not any file API.
+            showSearch(true, false, true, true);
+            fragmentSearchFieldWatcher.toggleSearch(true);
+            if (searchViewPager != null && searchViewPager.openAvailableDownloadsTab()) {
+                updateSpeedItem(true);
+            }
+        });
+    }
+
     private void showItemOptions() {
         ItemOptions io = ItemOptions.makeOptions(this, optionsItem);
         io.setColors(getThemedColor(Theme.key_actionBarDefaultTitle), getThemedColor(Theme.key_actionBarDefaultTitle));
@@ -14119,6 +14224,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             isCurrentThemeDark = resourceProvider.isDark();
         } else {
             isCurrentThemeDark = Theme.isCurrentThemeDark();
+        }
+        addHomeDownloadsShortcut(io);
+        if (homeStoryTray.available() && isCurrentHomeAccount()) {
+            boolean reveal = homeStoryTray.compact();
+            final int ownerAccount = currentAccount;
+            final long ownerId = getUserConfig().getClientUserId();
+            final View ownerView = fragmentView;
+            io.add(R.drawable.msg_stories_saved, getString(reveal ? R.string.ModShowHomeStoriesNow : R.string.ModCollapseHomeStoriesNow), () -> {
+                if (currentAccount == ownerAccount && ownerView == fragmentView
+                        && ownerId == getUserConfig().getClientUserId()) selectHomeStoryTray(reveal);
+            });
         }
         io.add(isCurrentThemeDark ? R.drawable.menu_day_mode_24 : R.drawable.menu_night_mode_24,
                 getString(isCurrentThemeDark ? R.string.SwitchThemeToDay : R.string.SwitchThemeToNight), () -> {

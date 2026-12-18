@@ -35,14 +35,14 @@ import java.util.ArrayList;
 final class ProfileListView extends ScrollView {
     private final LinearLayout rows;
     private final Utilities.Callback<Integer> select;
-    private final int accent;
+    private final LumaScreenPalette.Bindings skin;
     private final SharedPreferences.OnSharedPreferenceChangeListener privacy = (prefs, key) -> {
         if (ModPrivacy.affectsPrivacy(key)) reload();
     };
 
-    ProfileListView(Context context, int accent, Utilities.Callback<Integer> select) {
+    ProfileListView(Context context, LumaScreenPalette.Bindings skin, Utilities.Callback<Integer> select) {
         super(context);
-        this.accent = accent;
+        this.skin = skin;
         this.select = select;
         rows = new LinearLayout(context);
         rows.setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
@@ -76,22 +76,27 @@ final class ProfileListView extends ScrollView {
             TextView empty = new TextView(getContext());
             empty.setText(getString(R.string.AccountGalleryEmpty));
             empty.setGravity(Gravity.CENTER);
-            empty.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+            skin.bind(empty, (v, p) -> v.setTextColor(p.secondary()));
             rows.addView(empty, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 80));
         }
     }
 
+    private static int rowFill(LumaScreenPalette p, boolean current) {
+        return current ? ColorUtils.blendARGB(p.surface(), p.rawAccent(), .12f) : p.surface();
+    }
+
+    private static int rowAccent(LumaScreenPalette p, boolean current) {
+        return CustomUiDrawHelper.readableText(p.rawAccent(), rowFill(p, current));
+    }
+
     private void addProfile(int account, TLRPC.User user) {
         boolean current = account == UserConfig.selectedAccount;
-        int surface = Theme.getColor(Theme.key_windowBackgroundWhite);
-        int background = current ? ColorUtils.blendARGB(surface, accent, 0.12f) : surface;
-        int tint = CustomUiDrawHelper.readableText(accent, background);
         Context context = getContext();
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(12), dp(14), dp(12));
-        row.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(18), background,
-                ColorUtils.setAlphaComponent(tint, 32), Color.WHITE));
+        skin.bind(row, (v, p) -> v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(
+                dp(18), rowFill(p, current), p.selector(), Color.WHITE)));
 
         BackupImageView avatar = new BackupImageView(context);
         avatar.setRoundRadius(dp(23));
@@ -104,19 +109,19 @@ final class ProfileListView extends ScrollView {
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setTextSize(16);
         name.setTypeface(AndroidUtilities.bold());
-        name.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        skin.bind(name, (v, p) -> v.setTextColor(CustomUiDrawHelper.readableText(p.surfaceText(), rowFill(p, current))));
         name.setText(ModPrivacy.getProfileName(account, user));
         labels.addView(name);
         TextView detail = new TextView(context);
         detail.setTextSize(13);
-        detail.setTextColor(tint);
+        skin.bind(detail, (v, p) -> v.setTextColor(rowAccent(p, current)));
         detail.setText(getString(current ? R.string.AccountGalleryActive : R.string.AccountGallerySwitch));
         labels.addView(detail);
         row.addView(labels, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 12, 0, 12, 0));
         ImageView action = new ImageView(context);
         action.setImageResource(current ? R.drawable.msg_check_s : R.drawable.msg_arrowright);
         if (!current && LocaleController.isRTL) action.setScaleX(-1);
-        action.setColorFilter(tint);
+        skin.bind(action, (v, p) -> v.setColorFilter(rowAccent(p, current)));
         row.addView(action, LayoutHelper.createLinear(24, 24));
         row.setFocusable(true);
         row.setSelected(current);

@@ -2291,7 +2291,9 @@ public class StarsController {
                 loadStarGifts();
             });
         } else {
-            getStarGiftsRemote(giftsHash, giftsRemote -> {
+            final org.telegram.messenger.forkgram.GiftReleaseAlerts.Session releaseSession =
+                    ton ? null : org.telegram.messenger.forkgram.GiftReleaseAlerts.capture(currentAccount);
+            getStarGiftsRemote(giftsHash, releaseSession, giftsRemote -> {
                 giftsLoading = false;
                 giftsLoaded = true;
                 if (giftsRemote instanceof TL_stars.TL_starGifts) {
@@ -2311,8 +2313,13 @@ public class StarsController {
                     giftsRemoteTime = System.currentTimeMillis();
                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starGiftsLoaded);
                     saveStarGiftsCached(res.gifts, giftsHash, giftsRemoteTime);
+                    org.telegram.messenger.forkgram.GiftReleaseAlerts.received(currentAccount, releaseSession, res.gifts);
                 } else if (giftsRemote instanceof TL_stars.TL_starGiftsNotModified) {
                     saveStarGiftsCached(gifts, giftsHash, giftsRemoteTime = System.currentTimeMillis());
+                    // The server validated the locally retained catalog hash. Never baseline an unverified cache.
+                    if (giftsHash != 0 && !gifts.isEmpty()) {
+                        org.telegram.messenger.forkgram.GiftReleaseAlerts.received(currentAccount, releaseSession, gifts);
+                    }
                 }
             });
         }
@@ -2417,7 +2424,8 @@ public class StarsController {
             }
         });
     }
-    private void getStarGiftsRemote(int hash, Utilities.Callback<TL_stars.StarGifts> whenDone) {
+    private void getStarGiftsRemote(int hash, org.telegram.messenger.forkgram.GiftReleaseAlerts.Session releaseSession,
+                                    Utilities.Callback<TL_stars.StarGifts> whenDone) {
         if (whenDone == null) return;
         TL_stars.getStarGifts req = new TL_stars.getStarGifts();
         req.hash = hash;
@@ -2426,6 +2434,9 @@ public class StarsController {
                whenDone.run((TL_stars.StarGifts) res);
            } else {
                whenDone.run(null);
+               if (err != null) {
+                   org.telegram.messenger.forkgram.GiftReleaseAlerts.onRemoteError(currentAccount, releaseSession, err.text);
+               }
            }
         }));
     }

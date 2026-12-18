@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModHideHomeStories">Сворачивать ленту историй</string>
+    <string name="ModHideHomeStoriesInfo">Аватары историй останутся в шапке. Нажмите на них, чтобы развернуть ленту до выхода из списка чатов.</string>
+    <string name="ModShowHomeStoriesNow">Развернуть ленту историй</string>
+    <string name="ModCollapseHomeStoriesNow">Свернуть ленту историй</string>
+    <string name="ModCompactChatStickers">Компактные стикеры</string>
+    <string name="ModCompactChatStickersInfo">Стикеры в чатах на этом устройстве выглядят меньше. Вы отправляете их в исходном размере.</string>
+</resources>

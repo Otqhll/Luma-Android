@@ -12,7 +12,7 @@ public final class ModResetSelection {
     public static final int SLOT_COUNT = 3;
 
     public final EnumSet<ModResetGroup> groups = EnumSet.noneOf(ModResetGroup.class);
-    public boolean dock, masking;
+    public boolean dock, masking, giftAlerts;
     private final BitSet slots = new BitSet(SLOT_COUNT);
 
     /** The review screen must apply only the entries it actually displayed. */
@@ -21,12 +21,13 @@ public final class ModResetSelection {
         copy.groups.addAll(groups);
         copy.slots.or(slots);
         copy.dock = dock;
+        copy.giftAlerts = giftAlerts;
         copy.masking = masking;
         return copy;
     }
 
     public boolean isEmpty() {
-        return groups.isEmpty() && !dock && !masking && slots.isEmpty();
+        return groups.isEmpty() && !dock && !giftAlerts && !masking && slots.isEmpty();
     }
 
     public boolean allSettings(EnumSet<ModResetGroup> available, boolean hasDock) {

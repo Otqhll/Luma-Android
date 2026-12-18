@@ -79,6 +79,12 @@ final class SettingsSearchIndex {
         add(title, path, section, aliases, "", reveal);
     }
 
+    // A visibility change in another window invalidates rows and delayed selections, not the user's query or recents.
+    void clearEntries() {
+        index.clear();
+        matches.clear();
+    }
+
     void add(String title, String path, boolean section, String aliases, String displayNote, Runnable reveal) {
         index.add(new Result(index.size(), title, path, section, aliases, displayNote, reveal));
     }

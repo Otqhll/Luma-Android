@@ -28,7 +28,7 @@ import android.widget.TextView;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.LocaleController;
-import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
@@ -51,7 +51,6 @@ public class TextSettingsCell extends FrameLayout {
     private ImageView valueImageView;
     public boolean needDivider;
     private boolean canDisable;
-    private boolean customValueColorSet;
     private boolean drawLoading;
     private int padding;
 
@@ -95,8 +94,9 @@ public class TextSettingsCell extends FrameLayout {
         valueTextView.setAnimationProperties(.55f, 0, 320, CubicBezierInterpolator.EASE_OUT_QUINT);
         valueTextView.setTextSize(AndroidUtilities.dp(16));
         valueTextView.setGravity((LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL);
-        ThemeBind.textColor(valueTextView, Theme.key_windowBackgroundWhiteValueText, resourcesProvider);
-        applyCustomValueAccent();
+        ThemeBind.textColor(valueTextView, ThemeBind.lumaSettingAccent(Theme.key_windowBackgroundWhiteValueText), resourcesProvider);
+        NotificationCenter.getGlobalInstance().listen(valueTextView, NotificationCenter.customUiStyleChangedFork,
+                args -> ThemeBind.update(valueTextView));
         addView(valueTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.TOP, padding - 4, 0, padding - 4, 0));
 
         imageView = new RLottieImageView(context);
@@ -192,22 +192,13 @@ public class TextSettingsCell extends FrameLayout {
         textView.setTextColor(color);
     }
 
-    private void applyCustomValueAccent() {
-        if (customValueColorSet || valueTextView == null) {
-            return;
-        }
-        int baseColor = Theme.getColor(Theme.key_windowBackgroundWhiteValueText, resourcesProvider);
-        valueTextView.setTextColor(CustomUiConfig.getEffectiveAccent(baseColor));
-    }
-
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        applyCustomValueAccent();
+        ThemeBind.update(valueTextView);
     }
 
     public void setTextValueColor(int color) {
-        customValueColorSet = true;
         ThemeBind.clear(valueTextView); // custom color from the caller: no longer follows the theme key
         valueTextView.setTextColor(color);
     }
@@ -228,7 +219,7 @@ public class TextSettingsCell extends FrameLayout {
         textView.setText(text);
         valueImageView.setVisibility(INVISIBLE);
         if (value != null) {
-            applyCustomValueAccent();
+            ThemeBind.update(valueTextView);
             valueTextView.setText(value, animated);
             valueTextView.setVisibility(VISIBLE);
         } else {

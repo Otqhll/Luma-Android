@@ -4,6 +4,9 @@ package org.telegram.messenger.forkgram;
 final class ModPreferenceKeys {
     private ModPreferenceKeys() {}
 
+    static final String P_HOME_DOWNLOADS_SHORTCUT = "personal_home_downloads_shortcut";
+    static final String P_HIDE_HOME_STORIES = "personal_hide_home_stories";
+    static final String P_COMPACT_CHAT_STICKERS = "personal_compact_chat_stickers";
     static final String P_FIRST_MESSAGE = "personal_first_message";
     static final String P_COPY_PEER_ID = "personal_copy_peer_id";
     static final String P_MESSAGE_SECONDS = "personal_message_seconds";

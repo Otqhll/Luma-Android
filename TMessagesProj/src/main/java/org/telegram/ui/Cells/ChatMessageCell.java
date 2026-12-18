@@ -145,6 +145,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.WebFile;
 import org.telegram.messenger.forkgram.PersonalOption;
+import org.telegram.messenger.forkgram.CompactStickerSize;
 import org.telegram.messenger.time.FastDateFormat;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.utils.Choreographer60FpsContent;
@@ -6263,6 +6264,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public MultiLayoutTypingAnimator botDraftTypingAnimator;
+    private boolean lastCompactSticker;
 
     private void setMessageContent(MessageObject messageObject, MessageObject.GroupedMessages groupedMessages, boolean bottomNear, boolean topNear, boolean firstInChat, boolean lastInChatList) {
         if (messageObject.checkLayout() || currentPosition != null && lastHeight != AndroidUtilities.displaySize.y) {
@@ -6283,6 +6285,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 wasPinned != isPinned ||
                 newReply != lastReplyMessage ||
                 messageObject.translated != lastTranslated;
+        // A retained chat can rebind the same MessageObject after returning from settings.
+        // Capture the preference once per sticker bind, not in the draw loop.
+        final boolean compactSticker = (messageObject.type == MessageObject.TYPE_STICKER
+                || messageObject.type == MessageObject.TYPE_ANIMATED_STICKER)
+                && !messageObject.isAnimatedEmoji() && !messageObject.isDice() && !messageObject.isSponsored()
+                && PersonalOption.COMPACT_CHAT_STICKERS.enabled();
+        if (lastCompactSticker != compactSticker || compactSticker && widthChanged) dataChanged = true;
+        lastCompactSticker = compactSticker;
         boolean groupChanged = groupedMessages != currentMessagesGroup;
         boolean pollChanged = false;
 
@@ -9030,12 +9040,16 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         photoWidth = (int) ((photoWidth / 512.0f) * maxWidth * zoom);
                         photoHeight = (int) ((photoHeight / 512.0f) * maxHeight * zoom);
                     } else {
+                        // Only the local drawing bounds change, never the message or its document.
+                        // Leave room for stock reaction rows and the timestamp below a sticker.
+                        int stickerBound = CompactStickerSize.bound(maxWidth, dp(96), compactSticker);
+                        maxHeight = stickerBound;
                         if (photoWidth == 0) {
                             photoHeight = (int) maxHeight;
                             photoWidth = photoHeight + dp(100);
                         }
-                        photoHeight *= maxWidth / (float) photoWidth;
-                        photoWidth = (int) maxWidth;
+                        photoHeight *= stickerBound / (float) photoWidth;
+                        photoWidth = stickerBound;
                         if (photoHeight > maxHeight) {
                             photoWidth *= maxHeight / photoHeight;
                             photoHeight = (int) maxHeight;

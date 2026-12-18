@@ -24,6 +24,7 @@ import androidx.core.view.ViewCompat;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
@@ -80,18 +81,15 @@ public class HeaderCell extends FrameLayout {
         this.padding = padding;
         this.bottomMargin = bottomMargin;
         this.animated = animated;
+        ThemeBind.Spec titleColor = textColorKey == Theme.key_windowBackgroundWhiteBlueHeader
+                ? ThemeBind.lumaSettingAccent(textColorKey) : ThemeBind.of(textColorKey);
 
         if (animated) {
             animatedTextView = new AnimatedTextView(getContext());
             animatedTextView.setTextSize(AndroidUtilities.dp(14));
             animatedTextView.setTypeface(AndroidUtilities.bold());
             animatedTextView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
-            ThemeBind.textColor(animatedTextView, textColorKey, resourcesProvider);
-            if (textColorKey == Theme.key_windowBackgroundWhiteBlueHeader
-                    && org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
-                    && org.telegram.messenger.forkgram.CustomUiConfig.getAccentOverride() != 0) {
-                animatedTextView.setTextColor(org.telegram.messenger.forkgram.CustomUiConfig.getAccentOverride());
-            }
+            ThemeBind.textColor(animatedTextView, titleColor, resourcesProvider);
             animatedTextView.setTag(textColorKey);
             animatedTextView.getDrawable().setHacks(true, true, false);
             addView(animatedTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, height - topMargin, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, padding, topMargin, padding, text2 ? 0 : bottomMargin));
@@ -102,12 +100,7 @@ public class HeaderCell extends FrameLayout {
             textView.setEllipsize(TextUtils.TruncateAt.END);
             textView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
             textView.setMinHeight(AndroidUtilities.dp(height - topMargin));
-            ThemeBind.textColor(textView, textColorKey, resourcesProvider);
-            if (textColorKey == Theme.key_windowBackgroundWhiteBlueHeader
-                    && org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
-                    && org.telegram.messenger.forkgram.CustomUiConfig.getAccentOverride() != 0) {
-                textView.setTextColor(org.telegram.messenger.forkgram.CustomUiConfig.getAccentOverride());
-            }
+            ThemeBind.textColor(textView, titleColor, resourcesProvider);
             textView.setTag(textColorKey);
             addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, padding, topMargin, padding, text2 ? 0 : bottomMargin));
         }
@@ -119,7 +112,18 @@ public class HeaderCell extends FrameLayout {
             addView(textView2, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.TOP, padding, 21, padding, bottomMargin));
         }
 
+        if (textColorKey == Theme.key_windowBackgroundWhiteBlueHeader) {
+            View label = animated ? animatedTextView : textView;
+            NotificationCenter.getGlobalInstance().listen(label, NotificationCenter.customUiStyleChangedFork,
+                    args -> ThemeBind.update(label));
+        }
         ViewCompat.setAccessibilityHeading(this, true);
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        // This cell may have been pooled when Studio changed the active accent.
+        ThemeBind.update(animated ? animatedTextView : textView);
     }
 
     public void setOnWidthUpdateListener(Runnable listener) {
@@ -182,9 +186,11 @@ public class HeaderCell extends FrameLayout {
 
     public void setTextColor(int color) {
         if (textView != null) {
+            ThemeBind.clear(textView); // explicit caller color is never replaced by Studio
             textView.setTextColor(color);
         }
         if (animatedTextView != null) {
+            ThemeBind.clear(animatedTextView);
             animatedTextView.setTextColor(color);
         }
     }

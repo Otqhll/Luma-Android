@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModGiftAlertsTitle">Уведомления о новых подарках</string>
+    <string name="ModGiftAlertsHint">Для этого аккаунта. Проверка примерно раз в 15 минут, пока Luma открыта. Только подарки с пометкой Telegram «Новинка» в прямой продаже, без аукционов и перепродаж.</string>
+    <string name="ModGiftAlertsMessage">В продаже появился новый подарок. Посмотрите его в каталоге подарков.</string>
+    <string name="ModGiftAlertsBlocked">В настройках Android разрешите уведомления для Luma и категории «Уведомления о новых подарках». Затем включите эту опцию здесь.</string>
+    <string name="ModGiftAlertsResetChanged">Настройки уведомлений о подарках изменились. Проверьте их перед сбросом.</string>
+    <string name="ModGiftAlertsStoreUnavailable">Продажа подарков недоступна для этого аккаунта. Проверки подарков не выполняются.</string>
+</resources>

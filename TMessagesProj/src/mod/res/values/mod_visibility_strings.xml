@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaMenuVisibility">Settings visibility</string>
+    <string name="LumaMenuVisibilityShortcut">Hide or restore Luma entries and sections.</string>
+    <string name="LumaMenuVisibilityIntro">Choose a section to show or hide its menu entries for all accounts on this device. Hiding an entry does not switch the feature off or erase its settings.</string>
+    <string name="LumaMenuSectionHidden">Section hidden</string>
+    <string name="LumaMenuCount">Entries selected: %1$d of %2$d</string>
+    <string name="LumaMenuVisibilitySectionHint">Hide the whole section without losing your individual choices.</string>
+    <string name="LumaMenuVisibilityOfficialHint">This switch hides Luma entries only. Telegram notification and sound settings stay available.</string>
+    <string name="LumaMenuVisibilityItemsHint">Show these entries when the section is visible:</string>
+    <string name="LumaMenuShowSection">Show section</string>
+    <string name="LumaMenuShown">Shown</string>
+    <string name="LumaMenuHidden">Hidden</string>
+    <string name="LumaMenuRestore">Show all entries again</string>
+    <string name="LumaMenuRestoreConfirm">Show every Luma section and menu entry? Your feature settings will not change.</string>
+    <string name="LumaMenuRestoreAction">Show all</string>
+    <string name="LumaMenuRestored">All menu entries are visible again.</string>
+    <string name="LumaMenuChanged">The list changed in another window. Review it before restoring.</string>
+    <string name="LumaMenuModEntriesHidden">Luma entries hidden</string>
+    <string name="LumaMenuSearch">Find a setting, even if hidden</string>
+</resources>

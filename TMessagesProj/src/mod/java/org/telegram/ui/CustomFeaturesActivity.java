@@ -28,6 +28,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.forkgram.GiftReleaseAlerts;
 import org.telegram.messenger.forkgram.ChatGlassStyle;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.MainScreenBackground;
@@ -77,9 +78,17 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 if (searchResults == null) actionBar.openSearchField(false);
                 else searchResults.focusQuery();
             });
+    private Switch giftAlerts;
+    private AppearanceRow giftAlertsRow;
     private int searchSession;
     private AppearanceRow quickControls, profileGallery;
     private int currentSection;
+    private final LumaVisibilityRows visibility = new LumaVisibilityRows();
+    private AppearanceRow manageVisibility;
+    private LinearLayout managementCard;
+    private Runnable refreshFilteredSearch;
+    private boolean returnToVisibilityManager;
+    private boolean returnToVisibilityManagerA11y;
 
     @Override
     public boolean canBeginSlide() {
@@ -149,6 +158,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     @Override
     public View createView(Context context) {
         searchResults = null;
+        refreshFilteredSearch = null;
         searchSession++;
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
@@ -165,6 +175,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         cards.clear();
         notes.clear();
         optionSwitches.clear();
+        visibility.clear();
         LinearLayout root = new LinearLayout(context) {
             @Override
             public boolean dispatchKeyEvent(KeyEvent event) {
@@ -183,6 +194,18 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(12), dp(12), dp(12), dp(24));
         scroll.addView(content, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        // A shared entry before the tabs' contents remains reachable even if every mod row is hidden.
+        managementCard = new LinearLayout(context);
+        managementCard.setOrientation(LinearLayout.VERTICAL);
+        managementCard.setClipToOutline(true);
+        content.addView(managementCard, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 12));
+        manageVisibility = row(managementCard, R.drawable.msg_settings, R.string.LumaMenuVisibility, null,
+                () -> {
+                    returnToVisibilityManager = !manageVisibility.isInTouchMode() && manageVisibility.hasFocus();
+                    returnToVisibilityManagerA11y = AndroidUtilities.isAccessibilityScreenReaderEnabled();
+                    presentFragment(new LumaVisibilitySettingsActivity(visibility.catalog()));
+                });
+        manageVisibility.setDetail(getString(R.string.LumaMenuVisibilityShortcut));
         for (int i = 0; i < pages.length; i++) {
             pages[i] = new LinearLayout(context);
             pages[i].setOrientation(LinearLayout.VERTICAL);
@@ -217,6 +240,20 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         LinearLayout alerts = section(pages[0], R.string.Notifications);
         option(alerts, PersonalOption.FAST_NOTIFICATIONS, R.drawable.msg_notifications, R.string.ModFastNotifications)
                 .setDetail(getString(R.string.ModFastNotificationsHint));
+        giftAlerts = new Switch(context);
+        giftAlertsRow = row(alerts, R.drawable.msg_notifications, R.string.ModGiftAlertsTitle, giftAlerts, () -> {
+            if (!ModDialogChoices.isCurrentOwner(this, getParentActivity(), currentAccount)) return;
+            if (GiftReleaseAlerts.enabled(currentAccount)) {
+                GiftReleaseAlerts.reset(currentAccount);
+            } else if (!GiftReleaseAlerts.enable(currentAccount)) {
+                showDialog(new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                        .setTitle(getString(R.string.ModGiftAlertsTitle))
+                        .setMessage(getString(GiftReleaseAlerts.storeAvailable(currentAccount)
+                                ? R.string.ModGiftAlertsBlocked : R.string.ModGiftAlertsStoreUnavailable))
+                        .setPositiveButton(getString(R.string.OK), null).create());
+            }
+            refreshOptions();
+        });
         row(alerts, R.drawable.msg_unmute, R.string.NotificationsAndSounds, null,
                 () -> presentFragment(new NotificationsSettingsActivity()));
 
@@ -225,6 +262,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 () -> presentFragment(new CustomInterfaceStudioActivity()));
         modes = new InterfaceModeSelector(context, CustomUiConfig::setInterfaceMode);
         appearance.addView(modes, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 10, 4, 10, 4));
+        visibility.item(appearance, modes, R.string.CustomStudioModeRow);
         categories = new LinearLayout(context) {
             @Override
             protected void onMeasure(int widthSpec, int heightSpec) {
@@ -248,9 +286,18 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         addShortcuts(R.string.CustomStudioCatRows, CustomInterfaceStudioActivity.CAT_ROWS,
                 R.string.CustomStudioCatChat, CustomInterfaceStudioActivity.CAT_CHAT);
         appearance.addView(categories, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 10, 0, 10, 8));
+        visibility.item(appearance, shortcuts.get(0), R.string.CustomStudioCatButtons);
+        visibility.item(appearance, shortcuts.get(1), R.string.CustomStudioCatPanels);
+        visibility.item(appearance, shortcuts.get(2), R.string.CustomStudioCatRows);
+        visibility.item(appearance, shortcuts.get(3), R.string.CustomStudioCatChat);
         basicHint = note(pages[1], R.string.CustomStudioSectionInfo);
+        visibility.footnote(appearance, basicHint);
 
         LinearLayout main = section(pages[1], R.string.ModSectionMainScreen);
+        option(main, PersonalOption.HIDE_HOME_STORIES, R.drawable.msg_views, R.string.ModHideHomeStories)
+                .setDetail(getString(R.string.ModHideHomeStoriesInfo));
+        option(main, PersonalOption.HOME_DOWNLOADS_SHORTCUT, R.drawable.msg_download, R.string.ModHomeDownloadsShortcut)
+                .setDetail(getString(R.string.ModHomeDownloadsShortcutInfo));
         wallpaper = row(main, R.drawable.msg_gallery, R.string.ModItemWallpapers, null,
                 () -> presentFragment(new MainScreenStyleActivity(true)));
         option(main, PersonalOption.CHANNEL_WALLPAPER, R.drawable.msg_background, R.string.ModChannelWallpaper)
@@ -268,8 +315,10 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             ModTabs.setHidden(currentAccount, !ModTabs.isHidden(currentAccount));
             hideDock.setChecked(ModTabs.isHidden(currentAccount), SharedConfig.animationsEnabled());
         });
-        note(pages[1], R.string.ModSectionMainInfo);
+        visibility.footnote(main, note(pages[1], R.string.ModSectionMainInfo));
         LinearLayout chat = section(pages[1], R.string.CustomStudioCatChat);
+        option(chat, PersonalOption.COMPACT_CHAT_STICKERS, R.drawable.msg_sticker, R.string.ModCompactChatStickers)
+                .setDetail(getString(R.string.ModCompactChatStickersInfo));
         glass = row(chat, R.drawable.msg_msgbubble, R.string.ChatStyleMenuItem, null, () -> {
             if (getParentActivity() != null) showDialog(new ChatStyleBottomSheet(getParentActivity(), null));
         });
@@ -299,10 +348,15 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         row(reset, R.drawable.msg_bot, R.string.ModReviewBots, null, () -> BotReview.show(this))
                 .setDetail(getString(R.string.ModReviewBotsHint));
         row(reset, R.drawable.msg_reset, R.string.ModResetTitle, null, () -> ModResetDialog.show(this));
-        note(pages[2], R.string.ModResetHint);
+        visibility.footnote(reset, note(pages[2], R.string.ModResetHint));
 
         fragmentView = root;
         setupSearch(root, content);
+        LumaVisibilityRows.observe(root, () -> {
+            if (fragmentView != root) return;
+            refreshVisibility(CustomUiConfig.isCustomMode());
+            if (refreshFilteredSearch != null) refreshFilteredSearch.run();
+        });
         selectSection(currentSection);
         refreshAppearance();
         refreshBackground(false);
@@ -328,9 +382,14 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             public void onSearchExpand() {
                 searchSession++;
                 SettingsSearchIndex index = new SettingsSearchIndex(recents);
-                for (int i = 0; i < pages.length; i++) indexSection(index, i, content);
+                indexVisibleSettings(index, content);
                 searchResults = new StudioSearchList(root.getContext(), accentColor(), index);
                 searchResults.bindInput(input, findShortcut);
+                refreshFilteredSearch = () -> {
+                    index.clearEntries();
+                    indexVisibleSettings(index, content);
+                    searchResults.search(input.getText());
+                };
                 sections.setVisibility(View.GONE);
                 scroll.setVisibility(View.GONE);
                 root.addView(searchResults, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
@@ -348,6 +407,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
 
             @Override
             public void onSearchCollapse() {
+                refreshFilteredSearch = null;
                 StudioSearchList closedResults = searchResults;
                 searchResults = null;
                 if (closedResults != null) {
@@ -359,6 +419,33 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 scroll.setVisibility(View.VISIBLE);
             }
         });
+    }
+
+    @Override public void onBecomeFullyVisible() {
+        super.onBecomeFullyVisible();
+        if (!returnToVisibilityManager && !returnToVisibilityManagerA11y) return;
+        boolean keyboard = returnToVisibilityManager;
+        boolean assistive = returnToVisibilityManagerA11y;
+        returnToVisibilityManager = returnToVisibilityManagerA11y = false;
+        AppearanceRow target = manageVisibility;
+        if (target == null) return;
+        AndroidUtilities.doOnPreDraw(target, () -> {
+            if (target != manageVisibility || !target.isShown() || isPaused() || !isLastFragment()
+                    || searchResults != null) return;
+            if (assistive && AndroidUtilities.isAccessibilityScreenReaderEnabled()) {
+                target.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+            } else if (keyboard && !target.isInTouchMode()) {
+                target.requestFocus();
+            }
+        });
+    }
+
+    private void indexVisibleSettings(SettingsSearchIndex index, LinearLayout content) {
+        index.addSetting(searchKey(manageVisibility), manageVisibility.getSearchTitle(),
+                getString(R.string.ModSettingsTitle), getString(R.string.LumaMenuVisibility),
+                getString(R.string.LumaMenuVisibilityShortcut),
+                () -> revealSetting(currentSection, content, manageVisibility));
+        for (int i = 0; i < pages.length; i++) indexSection(index, i, content);
     }
 
     private static int searchKey(View row) {
@@ -454,6 +541,11 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         quickControls.setDetail(getString(ModPrivacy.isLocked() ? R.string.ModPrivacyLocked
                 : ModPrivacy.hideSensitiveData() ? R.string.ModPrivacyActive : R.string.ModPrivacyControls));
         hideDock.setChecked(ModTabs.isHidden(currentAccount), false);
+        boolean watching = GiftReleaseAlerts.enabled(currentAccount);
+        giftAlerts.setChecked(watching, false);
+        giftAlertsRow.setDetail(getString(watching && !GiftReleaseAlerts.storeAvailable(currentAccount)
+                ? R.string.ModGiftAlertsStoreUnavailable : watching && !GiftReleaseAlerts.canNotify(false)
+                ? R.string.ModGiftAlertsBlocked : R.string.ModGiftAlertsHint));
     }
 
     private LinearLayout section(LinearLayout content, int title) {
@@ -471,6 +563,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         card.addView(heading, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 14, 0, 14, 4));
         content.addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, content.getChildCount() == 0 ? 0 : 14, 0, 0));
         cards.add(card);
+        visibility.section(card, title);
         return card;
     }
 
@@ -488,6 +581,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         AppearanceRow row = new AppearanceRow(card.getContext(), icon, title, toggle, open);
         card.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         rows.add(row);
+        visibility.item(card, row, title);
         return row;
     }
 
@@ -576,6 +670,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         if (searchResults != null) searchResults.refreshColors(accent);
         refreshSections();
         refreshOptions();
+        managementCard.setBackground(Theme.createRoundRectDrawable(dp(18), surface));
         for (LinearLayout card : cards) {
             card.setBackground(Theme.createRoundRectDrawable(dp(18), surface));
             ((TextView) card.getChildAt(0)).setTextColor(primary);
@@ -584,8 +679,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         for (AppearanceRow row : rows) row.refresh(accent, surface, primary, secondary);
         modes.refresh(accent, base);
         boolean custom = CustomUiConfig.isCustomMode();
-        categories.setVisibility(custom ? View.VISIBLE : View.GONE);
-        basicHint.setVisibility(custom ? View.GONE : View.VISIBLE);
+        refreshVisibility(custom);
         studio.setDetail(custom ? CustomInterfaceStudioActivity.presetName(CustomUiConfig.getActivePreset())
                 : getString(R.string.CustomStudioModeBasic));
         int tint = ColorUtils.blendARGB(surface, accent, Theme.isCurrentThemeDark() ? 0.18f : 0.10f);
@@ -595,6 +689,23 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             shortcut.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(12), tint,
                     Theme.getColor(Theme.key_listSelector), Color.WHITE));
         }
+    }
+
+    private void refreshVisibility(boolean custom) {
+        visibility.apply();
+        boolean anyShortcut = false;
+        for (int i = 0; i < categories.getChildCount(); i++) {
+            LinearLayout line = (LinearLayout) categories.getChildAt(i);
+            boolean first = line.getChildAt(0).getVisibility() == View.VISIBLE;
+            boolean second = line.getChildAt(2).getVisibility() == View.VISIBLE;
+            line.getChildAt(1).setVisibility(first && second ? View.VISIBLE : View.GONE);
+            line.setVisibility(first || second ? View.VISIBLE : View.GONE);
+            anyShortcut |= first || second;
+        }
+        categories.setVisibility(custom && anyShortcut ? View.VISIBLE : View.GONE);
+        for (TextView note : notes) note.setVisibility(View.VISIBLE);
+        basicHint.setVisibility(!custom && modes.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE);
+        visibility.trimEmptyCards();
     }
 
     private void refreshBackground(boolean animated) {
