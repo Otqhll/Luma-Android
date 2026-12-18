@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModSearchSuggestion">Did you mean “%1$s”?</string>
+    <!-- Local search keywords only, not displayed as sentences. Separate words with spaces. -->
+    <string name="ModSearchMusicKeywords">player playback queue playlist tracks audio playlists favorites sort order save</string>
+    <string name="ModSearchWallpaperKeywords">wallpapers backdrop picture image</string>
+    <string name="ModSearchBackgroundKeywords">transparent opacity blur</string>
+    <string name="ModSearchStudioKeywords">studio interface appearance design theme</string>
+    <string name="ModSearchKeepAwakeKeywords">screen timeout sleep display</string>
+    <string name="ModSearchLinkCardKeywords">link cards website thumbnail embed</string>
+    <string name="ModSearchPeerIdKeywords">identifier userid peer uid</string>
+    <string name="ModSearchDoubleTapKeywords">doubletap double tap gesture</string>
+    <string name="ModSearchChatOrderKeywords">chat list order priority sort</string>
+    <string name="ModSearchHapticsKeywords">haptic haptics vibration vibrate</string>
+    <string name="ModSearchDockKeywords">navigation bottom bar tabbar tabstrip</string>
+    <string name="ModSearchHeaderKeywords">toolbar top panel appbar</string>
+    <string name="ModSearchComposerKeywords">composer text field input box</string>
+    <string name="ModSearchWaveformKeywords">voice note sound wave audio waveform</string>
+    <string name="ModSearchGyroKeywords">gyroscope gyro sensor device rotation</string>
+    <string name="ModSearchBlurKeywords">frosted defocus background</string>
+    <string name="ModSearchCarouselKeywords">tabs folders slider wheel</string>
+    <string name="ModSearchBadgeKeywords">badge unread count counter</string>
+    <string name="ModSearchAccentKeywords">theme palette tint colour</string>
+    <string name="ModSearchChatToolsKeywords">draft drafts replace replacement find and replace undo selection keyboard layout dates date calendar yesterday message id tools jump to first match blank lines</string>
+    <string name="ModSearchReaderKeywords">reader read reading large larger print font search inside find matches count words copy plain text stats</string>
+</resources>

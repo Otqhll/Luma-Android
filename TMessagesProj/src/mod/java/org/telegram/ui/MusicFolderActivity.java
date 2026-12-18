@@ -3,13 +3,16 @@ package org.telegram.ui;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.text.Editable;
@@ -18,8 +21,12 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.EditorInfo;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
@@ -28,6 +35,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -42,7 +50,9 @@ import org.telegram.messenger.forkgram.MusicCatalog;
 import org.telegram.messenger.forkgram.MusicCatalog.Shelf;
 import org.telegram.messenger.forkgram.MusicCatalog.Sort;
 import org.telegram.messenger.forkgram.MusicCatalog.Track;
+import org.telegram.messenger.forkgram.MusicPlaylist;
 import org.telegram.messenger.forkgram.MusicStore;
+import org.telegram.messenger.forkgram.MusicTrackSelection;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -52,6 +62,7 @@ import org.telegram.ui.Components.LayoutHelper;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
@@ -59,7 +70,7 @@ import java.util.Locale;
 /** A local virtual folder, independent of Telegram's server-side chat filters. */
 public final class MusicFolderActivity extends BaseFragment {
     private static final int PICK_AUDIO = 5732;
-    private static final int BG = 0xff101412, PANEL = 0xff212824, INK = 0xffbdc8c2, GREEN = 0xff63ed9b;
+    static final int BG = 0xff101412, PANEL = 0xff212824, INK = 0xffbdc8c2, GREEN = 0xff63ed9b;
     private static final int MATCH = LayoutHelper.MATCH_PARENT, WRAP = LayoutHelper.WRAP_CONTENT;
     private final EnumMap<Shelf, TextView> chips = new EnumMap<>(Shelf.class);
     private final OnlineMusicSearch catalog = new OnlineMusicSearch();
@@ -68,6 +79,11 @@ public final class MusicFolderActivity extends BaseFragment {
     private boolean searching, submitted, failed;
     private ListView list;
     private String query = "";
+    private record SearchView(String literal, String hint) {}
+    private SearchView searchView;
+    private int queryRevision;
+    private int submitKey, submitDevice;
+    private long submitDownTime;
     private LinearLayout local;
     private View localFilters, forward, previous;
     private TextView myMusic, audius, apple, submit, networkHint;
@@ -76,14 +92,20 @@ public final class MusicFolderActivity extends BaseFragment {
     private MusicBotImport bot;
     private MusicStore.Library library = new MusicStore.Library();
     private Shelf shelf = Shelf.ALL;
+    private long playlistId;
+    private int appendRequest;
+    private MusicPlaylist resolvedPlaylist;
+    private List<Track> playlistTracks = Collections.emptyList();
+    private TextView playlists, playlistHint, clearFilter, emptyAdd;
+    private ImageView playlistOptions, saveList;
     private List<Track> tracks = new ArrayList<>();
     private TrackAdapter adapter;
-    private QueueAdapter visibleQueue;
+    private QueuePane visibleQueue;
     private EditText search;
-    private TextView fromFile, fromBot, heading, now, time;
+    private TextView fromFile, fromBot, pickTracks, heading, now, time;
     private View controls;
     private ImageView play, shuffle, repeat, options, sort;
-    private Sort order = Sort.ORIGINAL;
+    private Sort order = Sort.ORIGINAL, playlistOrder = Sort.ORIGINAL;
     private SeekBar seek;
     private boolean seeking, loading, destroyed, picking;
 
@@ -111,29 +133,112 @@ public final class MusicFolderActivity extends BaseFragment {
             }
         });
 
-        LinearLayout root = column(context);
+        // ListView may detach or steal focus from an editable header on every filter pass.
+        list = new ListView(context) {
+            @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                // A resize can snap the partially visible first track to the top. Do not disturb
+                // a new search, keyboard navigation or a row replaced while the view was relaid out.
+                TrackRow first = changed && !hasFocus() && getChildAt(0) instanceof TrackRow row ? row : null;
+                Track item = first == null ? null : first.item;
+                int offset = first == null ? 0 : first.getTop();
+                super.onLayout(changed, left, top, right, bottom);
+                if (offset < 0 && !hasFocus() && getChildAt(0) instanceof TrackRow row && row.item == item
+                        && row.getTop() != offset) scrollListBy(row.getTop() - offset);
+            }
+        };
+        list.setItemsCanFocus(true);
+        list.setDivider(null);
+        list.setSelector(android.R.color.transparent);
+        list.setVerticalScrollBarEnabled(false);
+        LinearLayout head = header(context);
+        LinearLayout filters = browse(context);
+        View modes = head.getChildAt(0);
+        list.addHeaderView(filters, null, false);
+        list.setAdapter(adapter = new TrackAdapter());
+        LinearLayout panel = playerBar(context);
+        controls = panel;
+        TextView clock = time;
+        LinearLayout root = new LinearLayout(context) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = MeasureSpec.getSize(widthSpec), height = MeasureSpec.getSize(heightSpec);
+                // Use the actual window, including split screen, rather than the device orientation.
+                arrangeMusicRows(head, filters, modes, panel, clock, width, height);
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         root.setFocusableInTouchMode(true);
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0xff1c3d31, BG, BG}));
         fragmentView = root;
-        // ListView may detach or steal focus from an editable header on every filter pass.
-        list = new ListView(context);
-        list.setDivider(null);
-        list.setSelector(android.R.color.transparent);
-        list.setVerticalScrollBarEnabled(false);
-        root.addView(header(context), LayoutHelper.createLinear(MATCH, WRAP));
-        list.addHeaderView(browse(context), null, false);
-        list.setAdapter(adapter = new TrackAdapter());
+        root.addView(head, LayoutHelper.createLinear(MATCH, WRAP));
         root.addView(list, LayoutHelper.createLinear(MATCH, 0, 1f));
-        controls = playerBar(context);
-        root.addView(controls, LayoutHelper.createLinear(MATCH, WRAP, 10, 4, 10, 10));
+        root.addView(panel, LayoutHelper.createLinear(MATCH, WRAP, 10, 4, 10, 10));
         refreshPlayer();
-        busy(true);
+        beginCatalogChange();
         store.load(result -> update(result, false));
         return root;
     }
 
-    private static EditText searchField(Context context) {
+    private static void arrangeMusicRows(LinearLayout head, LinearLayout filters, View modes,
+                                         LinearLayout player, TextView clock, int width, int height) {
+        boolean wide = width >= dp(480);
+        boolean tiny = player.getVisibility() == View.VISIBLE && height < dp(wide ? 224 : 336);
+        boolean compact = !tiny && wide && height < dp(400);
+        int orientation = compact ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL;
+        // Reserve the search field, two playback rows and at least one full touch target in the list.
+        int gap = Math.max(0, Math.min(dp(6), (height - dp(46) - 3 * dp(48)) / 4));
+        boolean scrollModes = modes.getParent() == filters;
+        if (head.getOrientation() == orientation && tiny == scrollModes
+                && (!tiny || head.getPaddingTop() == gap)) return;
+        // Only the source shortcuts scroll with the filters. Never detach the focused search field.
+        if (tiny != scrollModes) {
+            View focused = modes.findFocus();
+            (tiny ? head : filters).removeView(modes);
+            (tiny ? filters : head).addView(modes, 0);
+            if (focused != null && !head.isInTouchMode()) {
+                // Reparenting clears keyboard focus. Never steal it back after the user moved on.
+                View root = (View) head.getParent();
+                AndroidUtilities.doOnPreDraw(root, () -> {
+                    View next = root.findFocus();
+                    if ((next == null || next == root) && !root.isInTouchMode() && root.hasWindowFocus()
+                            && focused.isAttachedToWindow() && focused.getGlobalVisibleRect(new Rect())) {
+                        focused.requestFocus();
+                    }
+                });
+            }
+        }
+        head.setOrientation(orientation);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(16), tiny ? gap : dp(8), dp(16), tiny ? gap : dp(4));
+        filters.setPadding(dp(16), tiny ? 0 : dp(8), dp(16), dp(4));
+        LinearLayout.LayoutParams source = compact ? LayoutHelper.createLinear(0, WRAP, 1.3f)
+                : LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 12);
+        if (compact) source.setMarginEnd(dp(8));
+        modes.setLayoutParams(source);
+        head.getChildAt(tiny ? 0 : 1).setLayoutParams(compact
+                ? LayoutHelper.createLinear(0, WRAP, 1f) : LayoutHelper.createLinear(MATCH, WRAP));
+        player.setOrientation(orientation);
+        player.setGravity(Gravity.CENTER_VERTICAL);
+        player.setPadding(dp(tiny ? 4 : 10), tiny ? gap : dp(8), dp(tiny ? 4 : 10), tiny ? gap : dp(6));
+        player.setLayoutParams(LayoutHelper.createLinear(MATCH, WRAP, 10, tiny ? 0 : 4, 10, tiny ? 0 : 10));
+        LinearLayout details = (LinearLayout) player.getChildAt(0);
+        details.setLayoutParams(compact
+                ? LayoutHelper.createLinear(0, WRAP, 1f) : LayoutHelper.createLinear(MATCH, WRAP));
+        details.setOrientation(tiny ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        details.setGravity(Gravity.CENTER_VERTICAL);
+        details.getChildAt(0).setLayoutParams(tiny
+                ? LayoutHelper.createLinear(0, WRAP, 1f) : LayoutHelper.createLinear(MATCH, WRAP));
+        details.getChildAt(1).setLayoutParams(tiny
+                ? LayoutHelper.createLinear(80, 48) : LayoutHelper.createLinear(MATCH, 32));
+        player.getChildAt(1).setLayoutParams(LayoutHelper.createLinear(compact ? 240 : MATCH, 48));
+        // A long duration at 200% font scale must not push the title or menu off screen.
+        clock.setLayoutParams(compact || tiny ? LayoutHelper.createLinear(0, WRAP, 1.6f, 0, 0, 6, 0)
+                : LayoutHelper.createLinear(WRAP, WRAP, 0, 0, 6, 0));
+    }
+
+    static EditText searchField(Context context) {
         EditText field = new EditText(context);
         field.setFocusableInTouchMode(true);
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
@@ -143,27 +248,34 @@ public final class MusicFolderActivity extends BaseFragment {
         field.setHint(getString(R.string.ModMusicSearch));
         field.setPadding(dp(14), 0, dp(14), 0);
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        field.setImeOptions(searchImeOptions(EditorInfo.IME_ACTION_DONE));
         if (Build.VERSION.SDK_INT >= 26) field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         return field;
+    }
+
+    private static int searchImeOptions(int action) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? action | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING : action;
     }
 
     private LinearLayout header(Context context) {
         LinearLayout head = column(context);
         head.setFocusableInTouchMode(true);
         head.setPadding(dp(16), dp(8), dp(16), dp(4));
-        LinearLayout modes = new LinearLayout(context);
+        LinearLayout modes = new SourceTabs(context);
         modes.setBackground(Theme.createRoundRectDrawable(dp(16), 0xff101b17));
-        modes.setPadding(dp(4), dp(4), dp(4), dp(4));
+        modes.setPadding(dp(2), dp(2), dp(2), dp(2));
         myMusic = mode(context, R.string.ModMusicLocal, Shelf.ALL);
         audius = mode(context, R.string.ModAudius, Shelf.AUDIUS);
         apple = mode(context, R.string.ModMusicOnline, Shelf.APPLE);
-        modes.addView(myMusic, LayoutHelper.createLinear(0, 44, 1f));
-        modes.addView(audius, LayoutHelper.createLinear(0, 44, 1f));
-        modes.addView(apple, LayoutHelper.createLinear(0, 44, 1f));
+        modes.addView(myMusic, LayoutHelper.createLinear(0, 48, 1f));
+        modes.addView(audius, LayoutHelper.createLinear(0, 48, 1f));
+        modes.addView(apple, LayoutHelper.createLinear(0, 48, 1f));
         head.addView(modes, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 12));
 
         LinearLayout searchBar = new LinearLayout(context);
+        // Keep the search and submit touch targets level even with large or fallback fonts.
+        searchBar.setBaselineAligned(false);
         search = searchField(context);
         search.setTextColor(Color.WHITE);
         search.setHintTextColor(INK);
@@ -171,6 +283,10 @@ public final class MusicFolderActivity extends BaseFragment {
         search.setText(query);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void afterTextChanged(Editable s) {
+                if (!query.contentEquals(s)) {
+                    queryRevision++;
+                    cancelSubmitInput();
+                }
                 query = s.toString();
                 if (mode != Shelf.ALL) {
                     resetResults();
@@ -182,23 +298,22 @@ public final class MusicFolderActivity extends BaseFragment {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
         });
-        search.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE
-                    || event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER
-                    && event.getAction() == android.view.KeyEvent.ACTION_UP) {
-                if (mode != Shelf.ALL) findMusic();
-                else AndroidUtilities.hideKeyboard(search);
-                return true;
-            }
-            return false;
+        search.setOnEditorActionListener(this::searchAction);
+        search.setOnFocusChangeListener((v, focused) -> {
+            if (!focused) submitKey = KeyEvent.KEYCODE_UNKNOWN;
         });
-        submit = text(context, 14, BG, true);
+        submit = single(context, 14, BG);
+        submit.setTypeface(AndroidUtilities.bold());
         submit.setText(getString(R.string.ModMusicSubmit));
         submit.setGravity(Gravity.CENTER);
+        submit.setFocusable(true);
         submit.setBackground(Theme.createRoundRectDrawable(dp(13), GREEN));
-        submit.setOnClickListener(v -> findMusic());
+        submit.setOnClickListener(v -> {
+            if (v == submit && v.isEnabled() && v.isShown()) findMusic();
+        });
+        ModActionKeys.bind(submit);
         searchBar.addView(search, LayoutHelper.createLinear(0, 46, 1f));
-        searchBar.addView(submit, LayoutHelper.createLinear(82, 46, 8, 0, 0, 0));
+        searchBar.addView(submit, LayoutHelper.createLinear(86, 46, 8, 0, 0, 0));
         head.addView(searchBar, LayoutHelper.createLinear(MATCH, WRAP));
         return head;
     }
@@ -228,6 +343,10 @@ public final class MusicFolderActivity extends BaseFragment {
         hint.setText(getString(R.string.ModMusicHint));
         local.addView(hint, LayoutHelper.createLinear(MATCH, WRAP, 0, 8, 0, 12));
 
+        pickTracks = action(context, R.string.ModMusicPickTracks, R.drawable.msg_list, v -> openTrackPicker(null));
+        pickTracks.setFocusable(true);
+        local.addView(pickTracks, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 8));
+
         networkHint = text(context, 14, INK, false);
         head.addView(networkHint, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 12));
         HorizontalScrollView scroll = new HorizontalScrollView(context);
@@ -236,41 +355,142 @@ public final class MusicFolderActivity extends BaseFragment {
         LinearLayout tabs = new LinearLayout(context);
         chips.clear();
         for (Shelf item : new Shelf[]{Shelf.ALL, Shelf.LIKED, Shelf.FILES, Shelf.BOTS}) {
-            TextView tab = text(context, 14, Color.WHITE, true);
-            tab.setText(label(item));
-            tab.setGravity(Gravity.CENTER);
-            tab.setPadding(dp(15), 0, dp(15), 0);
-            tab.setOnClickListener(v -> select(item));
-            tabs.addView(tab, LayoutHelper.createLinear(WRAP, 40, 0, 0, 7, 0));
-            chips.put(item, tab);
+            chips.put(item, addChip(tabs, label(item), v -> select(item)));
+            if (item == Shelf.ALL) {
+                playlists = addChip(tabs, getString(R.string.ModMusicPlaylists), v -> choosePlaylist(Collections.emptyList()));
+            }
         }
         scroll.addView(tabs);
         head.addView(scroll, LayoutHelper.createLinear(MATCH, WRAP, 0, 12, 0, 0));
         heading = text(context, 17, Color.WHITE, true);
+        heading.setMaxLines(2);
+        heading.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(heading, LayoutHelper.createLinear(0, WRAP, 1f));
+        saveList = icon(context, R.drawable.msg_add, R.string.ModMusicPlaylistAdd, v -> saveShownTracks());
+        saveList.setFocusable(true);
+        row.addView(saveList, LayoutHelper.createLinear(48, 48));
+        playlistOptions = icon(context, R.drawable.ic_ab_other, R.string.ModMusicPlaylists, v -> playlistMenu());
+        playlistOptions.setFocusable(true);
+        row.addView(playlistOptions, LayoutHelper.createLinear(48, 48));
         sort = icon(context, R.drawable.msg_list, R.string.SortBy, v -> chooseSort());
+        sort.setFocusable(true);
         row.addView(sort, LayoutHelper.createLinear(48, 48));
         head.addView(row, LayoutHelper.createLinear(MATCH, WRAP, 0, 6, 0, 0));
+        playlistHint = text(context, 14, INK, false);
+        playlistHint.setText(getString(R.string.ModMusicPlaylistEmpty));
+        playlistHint.setVisibility(View.GONE);
+        head.addView(playlistHint, LayoutHelper.createLinear(MATCH, WRAP, 0, 6, 0, 8));
+        emptyAdd = action(context, R.string.ModMusicPlaylistAddTracks, R.drawable.msg_add, v -> {
+            if (!v.isShown() || !tracks.isEmpty() || !query.trim().isEmpty()) return;
+            MusicPlaylist current = MusicPlaylist.find(library.playlists, playlistId);
+            if (current != null) openTrackPicker(current);
+        });
+        emptyAdd.setFocusable(true);
+        emptyAdd.setVisibility(View.GONE);
+        head.addView(emptyAdd, LayoutHelper.createLinear(MATCH, WRAP));
+        clearFilter = action(context, R.string.ModMusicQueueClear, R.drawable.msg_clear_input, v -> {
+            if (!canChangeLibrary() || mode != Shelf.ALL || !tracks.isEmpty() || query.trim().isEmpty()) return;
+            if (v.isFocused() && !v.isInTouchMode()) search.requestFocus();
+            search.setText("");
+        });
+        clearFilter.setFocusable(true);
+        clearFilter.setVisibility(View.GONE);
+        head.addView(clearFilter, LayoutHelper.createLinear(MATCH, WRAP));
         showMode();
         return head;
+    }
+
+    private TextView addChip(LinearLayout tabs, String title, View.OnClickListener onClick) {
+        TextView chip = text(tabs.getContext(), 14, Color.WHITE, true);
+        chip.setText(title);
+        chip.setGravity(Gravity.CENTER);
+        chip.setFocusable(true);
+        chip.setPadding(dp(15), dp(4), dp(15), dp(4));
+        chip.setMinHeight(dp(48));
+        chip.setOnClickListener(onClick);
+        ModActionKeys.bind(chip);
+        tabs.addView(chip, LayoutHelper.createLinear(WRAP, WRAP, 0, 0, 7, 0));
+        return chip;
+    }
+
+    private static void styleChip(TextView chip, boolean selected) {
+        chip.setSelected(selected);
+        chip.setTextColor(selected ? BG : Color.WHITE);
+        chip.setBackground(Theme.createRoundRectDrawable(dp(22), selected ? GREEN : PANEL));
+    }
+
+    /** Share space before abbreviating a source. TalkBack always gets the full name. */
+    private static final class SourceTabs extends LinearLayout {
+        private final String mine = getString(R.string.ModMusicLocalShort);
+        private final String apple = getString(R.string.ModMusicOnlineShort);
+
+        SourceTabs(Context context) {
+            super(context);
+            setBaselineAligned(false);
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            if (MeasureSpec.getMode(widthSpec) == MeasureSpec.EXACTLY) {
+                int width = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+                TextView local = (TextView) getChildAt(0), middle = (TextView) getChildAt(1), online = (TextView) getChildAt(2);
+                CharSequence first = local.getContentDescription(), last = online.getContentDescription();
+                int left = natural(local, first), center = natural(middle, middle.getText()), right = natural(online, last);
+                if (left + center + right > width) {
+                    int shortLeft = natural(local, mine), shortRight = natural(online, apple);
+                    // Prefer the full service name if shortening the local tab alone is enough.
+                    if (shortLeft + center + right <= width || left + center + shortRight > width) {
+                        first = mine;
+                        left = shortLeft;
+                    }
+                    if (left + center + right > width) {
+                        last = apple;
+                        right = shortRight;
+                    }
+                }
+                boolean equal = Math.max(left, Math.max(center, right)) <= width / 3 || left + center + right > width;
+                fit(local, first, equal ? 0 : left);
+                fit(middle, middle.getText(), equal ? 0 : center);
+                fit(online, last, equal ? 0 : right);
+            }
+            super.onMeasure(widthSpec, heightSpec);
+        }
+
+        private static int natural(TextView tab, CharSequence label) {
+            int text = (int) Math.ceil(tab.getPaint().measureText(label, 0, label.length()));
+            return Math.max(dp(48), text + tab.getCompoundPaddingLeft() + tab.getCompoundPaddingRight());
+        }
+
+        private static void fit(TextView tab, CharSequence label, int base) {
+            if (!TextUtils.equals(tab.getText(), label)) tab.setText(label);
+            tab.getLayoutParams().width = base; // Equal weights distribute any remaining pixels.
+        }
     }
 
     private TextView mode(Context context, int label, Shelf target) {
         TextView button = single(context, 14, INK);
         button.setTypeface(AndroidUtilities.bold());
         button.setGravity(Gravity.CENTER);
+        button.setFocusable(true);
         button.setText(getString(label));
+        button.setContentDescription(button.getText());
+        button.setPadding(dp(2), 0, dp(2), 0);
         button.setOnClickListener(v -> {
             if (mode == target) return;
+            cancelSubmitInput();
+            appendRequest++;
             mode = target;
             resetResults();
-            if (mode == Shelf.ALL && !query.trim().isEmpty()) shelf = Shelf.ALL;
+            if (mode == Shelf.ALL && !query.trim().isEmpty()) {
+                shelf = Shelf.ALL;
+                playlistId = 0;
+            }
             list.setSelection(0);
             showMode();
             refresh();
         });
+        ModActionKeys.bind(button);
         return button;
     }
 
@@ -296,7 +516,7 @@ public final class MusicFolderActivity extends BaseFragment {
         sort.setVisibility(online ? View.GONE : View.VISIBLE);
         enableSearch();
         search.setHint(getString(online ? R.string.ModMusicFind : R.string.ModMusicSearch));
-        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        search.setImeOptions(searchImeOptions(EditorInfo.IME_ACTION_SEARCH));
     }
 
     private void enableSearch() {
@@ -304,8 +524,45 @@ public final class MusicFolderActivity extends BaseFragment {
         submit.setAlpha(submit.isEnabled() ? 1f : .45f);
     }
 
+    // A queued click must not send a different query, or send it to a different source.
+    private void cancelSubmitInput() {
+        submitKey = KeyEvent.KEYCODE_UNKNOWN;
+        if (submit != null) {
+            submit.cancelPendingInputEvents();
+            submit.setPressed(false);
+        }
+    }
+
+    private boolean searchAction(TextView field, int action, KeyEvent event) {
+        if (field != search || !field.isFocused() || !currentCatalogWindow()) return true;
+        if (event != null) {
+            // New Android versions can attach IME_ACTION_SEARCH to the hardware DOWN as well.
+            int key = event.getKeyCode();
+            if (key != KeyEvent.KEYCODE_ENTER && key != KeyEvent.KEYCODE_NUMPAD_ENTER) return false;
+            boolean ready = !event.isCanceled() && event.hasNoModifiers() && (mode == Shelf.ALL || submit.isEnabled());
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) {
+                    submitKey = ready ? key : KeyEvent.KEYCODE_UNKNOWN;
+                    submitDevice = event.getDeviceId();
+                    submitDownTime = event.getDownTime();
+                }
+                return true;
+            }
+            boolean paired = ready && event.getAction() == KeyEvent.ACTION_UP && event.getRepeatCount() == 0
+                    && submitKey == key && submitDevice == event.getDeviceId() && submitDownTime == event.getDownTime();
+            submitKey = KeyEvent.KEYCODE_UNKNOWN;
+            if (!paired) return true;
+        } else if (action != EditorInfo.IME_ACTION_SEARCH && action != EditorInfo.IME_ACTION_DONE) {
+            return false;
+        }
+        if (mode == Shelf.ALL) AndroidUtilities.hideKeyboard(search);
+        else findMusic();
+        return true;
+    }
+
     private void findMusic() {
-        if (searching || !available() || mode == Shelf.ALL || query.trim().isEmpty()) return;
+        if (searching || !currentCatalogWindow() || mode == Shelf.ALL || query.trim().isEmpty()) return;
+        cancelSubmitInput();
         resetResults();
         list.setSelection(0);
         AndroidUtilities.hideKeyboard(search);
@@ -360,11 +617,19 @@ public final class MusicFolderActivity extends BaseFragment {
         launch.setColorFilter(BG);
         card.addView(launch, LayoutHelper.createFrame(42, 42, Gravity.TOP | Gravity.LEFT, 10, 10, 0, 0));
         card.setOnClickListener(v -> select(type));
+        ModActionKeys.bind(card);
         return card;
     }
 
     private void select(Shelf type) {
+        select(type, 0);
+    }
+
+    private void select(Shelf type, long id) {
+        if (shelf != type || playlistId != id) appendRequest++;
         shelf = type;
+        if (id != playlistId) playlistOrder = Sort.ORIGINAL;
+        playlistId = id;
         if (query.isEmpty()) refresh();
         else search.setText("");
         search.clearFocus();
@@ -386,7 +651,22 @@ public final class MusicFolderActivity extends BaseFragment {
 
     private void refresh() {
         if (adapter == null || destroyed) return;
+        // A posted tap must not save different results if the filter changes after ACTION_UP.
+        pickTracks.cancelPendingInputEvents();
+        pickTracks.setPressed(false);
+        emptyAdd.cancelPendingInputEvents();
+        emptyAdd.setPressed(false);
+        saveList.cancelPendingInputEvents();
+        saveList.setPressed(false);
+        clearFilter.cancelPendingInputEvents();
+        clearFilter.setPressed(false);
         if (mode != Shelf.ALL) {
+            searchView = new SearchView(query, null);
+            clearFilter.setVisibility(View.GONE);
+            emptyAdd.setVisibility(View.GONE);
+            playlistOptions.setVisibility(View.GONE);
+            playlistHint.setVisibility(View.GONE);
+            saveList.setVisibility(View.GONE);
             tracks = results;
             heading.setText(searching ? getString(R.string.Loading) : failed ? getString(R.string.ModMusicNetworkError)
                     : !submitted ? getString(mode == Shelf.AUDIUS ? R.string.ModAudiusBrowse : R.string.ModMusicBrowse)
@@ -395,29 +675,81 @@ public final class MusicFolderActivity extends BaseFragment {
             adapter.notifyDataSetChanged();
             return;
         }
-        local.setVisibility(query.trim().isEmpty() ? View.VISIBLE : View.GONE);
-        tracks = MusicCatalog.filter(library.tracks, library.likes, shelf, query);
-        MusicCatalog.sort(tracks, order);
-        sort.setColorFilter(order == Sort.ORIGINAL ? INK : GREEN);
-        for (Shelf key : chips.keySet()) {
-            TextView chip = chips.get(key);
-            chip.setSelected(key == shelf);
-            chip.setTextColor(key == shelf ? BG : Color.WHITE);
-            chip.setBackground(Theme.createRoundRectDrawable(dp(22), key == shelf ? GREEN : PANEL));
+        MusicPlaylist playlist = MusicPlaylist.find(library.playlists, playlistId);
+        if (playlist == null) playlistId = 0;
+        local.setVisibility(playlist == null && query.trim().isEmpty() ? View.VISIBLE : View.GONE);
+        // Each library update supplies new immutable playlists. Resolve once, not on every keystroke.
+        if (playlist != resolvedPlaylist) {
+            resolvedPlaylist = playlist;
+            playlistTracks = playlist == null ? Collections.emptyList() : playlist.resolve(library.tracks);
         }
-        heading.setText(loading ? getString(R.string.Loading) : tracks.isEmpty() ? getString(R.string.ModMusicEmpty)
+        List<Track> source = playlist == null ? library.tracks : playlistTracks;
+        MusicCatalog.LocalResults hits = MusicCatalog.searchLocal(source, library.likes, shelf, query);
+        tracks = hits.tracks();
+        String hint = switch (hits.match()) {
+            case DIRECT -> null;
+            case KEYBOARD -> LocaleController.formatString(R.string.ModMusicSearchLayout, hits.correctedQuery());
+            case ACCENTS -> getString(R.string.ModMusicSearchAccents);
+        };
+        searchView = new SearchView(query, hint);
+        Sort selectedOrder = playlist == null ? order : playlistOrder;
+        MusicCatalog.sort(tracks, selectedOrder);
+        sort.setColorFilter(selectedOrder == Sort.ORIGINAL ? INK : GREEN);
+        saveList.setVisibility(tracks.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!tracks.isEmpty()) {
+            String description = LocaleController.formatString(R.string.ModMusicPlaylistSaveList, tracks.size());
+            saveList.setContentDescription(hint == null ? description : description + ". " + hint);
+        }
+        for (Shelf key : chips.keySet()) {
+            styleChip(chips.get(key), playlist == null && key == shelf);
+        }
+        styleChip(playlists, playlist != null);
+        playlistOptions.setVisibility(playlist != null ? View.VISIBLE : View.GONE);
+        boolean noMatches = !loading && tracks.isEmpty() && !query.trim().isEmpty();
+        boolean emptyPlaylist = !loading && playlist != null && source.isEmpty();
+        if (hint != null) {
+            playlistHint.setText(hint);
+        } else if (noMatches || emptyPlaylist) {
+            playlistHint.setText(getString(noMatches ? R.string.ModMusicNone : R.string.ModMusicPlaylistEmpty));
+        }
+        playlistHint.setVisibility(hint != null || noMatches || emptyPlaylist ? View.VISIBLE : View.GONE);
+        clearFilter.setVisibility(noMatches ? View.VISIBLE : View.GONE);
+        emptyAdd.setVisibility(emptyPlaylist && !noMatches ? View.VISIBLE : View.GONE);
+        if (playlist != null) {
+            playlistOptions.setContentDescription(LocaleController.formatString(
+                    R.string.ModMusicPlaylistOptions, playlist.name));
+        }
+        heading.setText(loading ? getString(R.string.Loading)
+                : playlist != null ? playlist.name + "  ·  " + tracks.size()
+                : tracks.isEmpty() && !noMatches ? getString(R.string.ModMusicEmpty)
                 : label(shelf) + "  ·  " + tracks.size());
         adapter.notifyDataSetChanged();
     }
 
     boolean available() {
-        return !destroyed && !isFinished && store.active() && getParentActivity() != null;
+        Activity owner = getParentActivity();
+        return !destroyed && !isFinished && !isFinishing() && owner != null
+                && !owner.isFinishing() && !owner.isDestroyed() && store.active();
+    }
+
+    private Object catalogChange, interruptedChange;
+
+    private void beginCatalogChange() {
+        busy(true);
+        catalogChange = new Object();
     }
 
     void busy(boolean value) {
+        // A bot request also uses busy(), but is not a local catalog operation.
+        catalogChange = interruptedChange = null;
         loading = value;
         fromFile.setEnabled(!value);
         fromBot.setEnabled(!value);
+        pickTracks.setEnabled(!value);
+        pickTracks.setAlpha(value ? .5f : 1f);
+        playlists.setEnabled(!value);
+        playlistOptions.setEnabled(!value);
+        saveList.setEnabled(!value);
         fromFile.setAlpha(value ? .5f : 1f);
         fromBot.setAlpha(value ? .5f : 1f);
         refresh();
@@ -457,7 +789,7 @@ public final class MusicFolderActivity extends BaseFragment {
         if (code != PICK_AUDIO || !picking) return;
         picking = false;
         if (!available() || result != Activity.RESULT_OK || intent == null || intent.getData() == null) return;
-        busy(true);
+        beginCatalogChange();
         store.importFile(intent.getData(), value -> update(value, true));
     }
 
@@ -469,19 +801,64 @@ public final class MusicFolderActivity extends BaseFragment {
         if (available()) Toast.makeText(getParentActivity(), getString(id), Toast.LENGTH_SHORT).show();
     }
 
+    private static boolean missingFromLibrary(MusicStore.Library snapshot, String key) {
+        if (snapshot == null) return false;
+        for (Track item : snapshot.tracks) {
+            if (key.equals(item.key)) return false;
+        }
+        return true;
+    }
+
+    private PendingRemoval pendingRemoval;
+
+    private final class PendingRemoval {
+        final Track track;
+
+        PendingRemoval(Track track) {
+            this.track = track;
+        }
+
+        void complete(boolean removed, MusicStore.Library result) {
+            if (pendingRemoval != this || !available()) return;
+            pendingRemoval = null;
+            // Another window may have removed it while this confirmation was open.
+            if (removed || missingFromLibrary(result, track.key)) {
+                player.forget(track.key);
+                if (result == null) {
+                    // The file is gone even if the subsequent catalog read failed.
+                    // Do not display or requeue it from this screen's old snapshot.
+                    for (int i = library.tracks.size() - 1; i >= 0; i--) {
+                        if (track.key.equals(library.tracks.get(i).key)) library.tracks.remove(i);
+                    }
+                    library.likes.remove(track.key);
+                    resolvedPlaylist = null;
+                }
+            }
+            if (result != null) {
+                update(result, false);
+            } else {
+                busy(false);
+                if (canChangeLibrary()) toast(R.string.ModMusicError);
+            }
+        }
+    }
+
     private void remove(Track track) {
-        if (loading || track.resource != 0 || !available()) return;
+        if (!canChangeLibrary() || track.resource != 0 || !library.tracks.contains(track)) return;
+        SearchView source = searchView;
         AlertDialog confirm = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
                 .setTitle(getString(R.string.ModMusicRemove))
                 .setMessage(getString(R.string.ModMusicRemoveHint))
                 .setNegativeButton(getString(R.string.Cancel), null)
                 .setPositiveButton(getString(R.string.Delete), (dialog, which) -> {
-                    player.forget(track.key);
+                    if (!acceptsMusicDialog(dialog) || !canChangeLibrary() || !sameSearch(source)
+                            || !library.tracks.contains(track)) return;
                     busy(true);
-                    store.remove(track, result -> update(result, false));
+                    pendingRemoval = new PendingRemoval(track);
+                    store.remove(track, pendingRemoval::complete);
                 }).create();
         DialogCapturePolicy.inherit(confirm, getParentActivity());
-        showDialog(confirm);
+        showMusicDialog(confirm);
     }
 
     private class TrackAdapter extends BaseAdapter {
@@ -498,11 +875,14 @@ public final class MusicFolderActivity extends BaseFragment {
 
     private final class TrackRow extends LinearLayout {
         final TextView title, detail;
-        final ImageView disc, like, delete;
+        final ImageView disc, like, more;
         Track item;
+        boolean liked;
+        int revision;
 
         TrackRow(Context context) {
             super(context);
+            setFocusable(true);
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(dp(16), dp(7), dp(8), dp(7));
             setBackground(Theme.createSelectorDrawable(0x24ffffff, Theme.RIPPLE_MASK_ALL));
@@ -515,30 +895,48 @@ public final class MusicFolderActivity extends BaseFragment {
             labels.addView(detail);
             addView(labels, LayoutHelper.createLinear(0, WRAP, 1f, 12, 0, 2, 0));
             like = icon(context, R.drawable.photo_star, R.string.ModMusicLiked, v -> {
-                if (loading || !available()) return;
-                busy(true);
-                store.toggleLike(item, result -> update(result, false));
+                if (!canChangeLibrary() || mode != Shelf.ALL || revision != queryRevision || !tracks.contains(item)) return;
+                Track target = item;
+                boolean add = !liked;
+                beginCatalogChange();
+                store.setLiked(target, add, result -> update(result, false));
             });
-            addView(like, LayoutHelper.createLinear(46, 46));
-            delete = icon(context, R.drawable.msg_delete, R.string.ModMusicRemove, v -> {
+            like.setFocusable(true);
+            like.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(host, info);
+                    // ListView propagates row selection to children. A favorite is independent of focus.
+                    info.setClassName("android.widget.ToggleButton");
+                    info.setSelected(false);
+                    info.setCheckable(true);
+                    info.setChecked(liked);
+                }
+            });
+            addView(like, LayoutHelper.createLinear(48, 48));
+            more = icon(context, R.drawable.ic_ab_other, R.string.AccDescrMoreOptions, v -> {
+                if (!acceptsPlayerInput(v) || revision != queryRevision || !tracks.contains(item)) return;
                 if (item instanceof OnlineMusicSearch.Song song) Browser.openUrl(getContext(), song.page);
-                else remove(item);
+                else trackMenu(item);
             });
-            addView(delete, LayoutHelper.createLinear(46, 46));
+            more.setFocusable(true);
+            addView(more, LayoutHelper.createLinear(48, 48));
             setOnLongClickListener(v -> {
-                if (!available() || isPaused() || item.source == Shelf.APPLE) return false;
+                if (!acceptsPlayerInput(v) || revision != queryRevision || item.source == Shelf.APPLE || !tracks.contains(item)) return false;
                 if (!player.fullTrack()) return false;
                 if (item.key.equals(player.current().key)) showPlayerMenu();
                 else queueActions(item);
                 return true;
             });
             setOnClickListener(v -> {
-                if (!available() || isPaused()) return;
+                if (!acceptsPlayerInput(v) || revision != queryRevision) return;
+                int index = tracks.indexOf(item);
+                if (index < 0) return;
                 if (item instanceof OnlineMusicSearch.Song song && song.source == Shelf.APPLE) {
                     if (song.stream == null) Browser.openUrl(getContext(), song.page);
                     else player.select(java.util.Collections.singletonList(item), 0);
-                } else player.select(tracks, tracks.indexOf(item));
+                } else player.select(tracks, index);
             });
+            ModActionKeys.bindLongPress(this);
         }
 
         void updatePlayback() {
@@ -550,9 +948,22 @@ public final class MusicFolderActivity extends BaseFragment {
         }
 
         void bind(Track track) {
+            boolean nextLiked = library.likes.contains(track.key);
+            if (item != null && (!item.key.equals(track.key) || revision != queryRevision)) {
+                // A filtered ListView can rebind after ACTION_UP, before the posted click runs.
+                cancelPendingInputEvents();
+                setPressed(false);
+                like.setPressed(false);
+                more.setPressed(false);
+            } else if (item != null && liked != nextLiked) {
+                // A tap on the old star must not activate its new, opposite action.
+                like.cancelPendingInputEvents();
+                like.setPressed(false);
+            }
             item = track;
+            revision = queryRevision;
             disc.setTag(track);
-            boolean liked = library.likes.contains(item.key);
+            liked = nextLiked;
             updatePlayback();
             title.setText(item.title.isEmpty() ? getString(R.string.ModMusicTitle) : item.title);
             detail.setText((item.artist.isEmpty() ? label(item.source) : item.artist) + "  ·  " + clock(item.duration));
@@ -565,14 +976,16 @@ public final class MusicFolderActivity extends BaseFragment {
             }));
             like.setImageResource(liked ? R.drawable.photo_star_fill : R.drawable.photo_star);
             like.setColorFilter(liked ? GREEN : INK);
-            like.setSelected(liked);
             boolean web = item instanceof OnlineMusicSearch.Song;
+            String name = web ? null : queueLabel(item);
             like.setVisibility(web ? GONE : VISIBLE);
-            delete.setVisibility(item.resource == 0 && (!(item instanceof OnlineMusicSearch.Song song)
-                    || song.page != null) ? VISIBLE : GONE);
-            delete.setImageResource(web ? R.drawable.msg_share : R.drawable.msg_delete);
-            delete.setContentDescription(getString(item.source == Shelf.AUDIUS ? R.string.ModAudiusOpen
-                    : web ? R.string.ModMusicOpen : R.string.ModMusicRemove));
+            like.setContentDescription(web ? null : LocaleController.formatString(
+                    liked ? R.string.ModMusicRemoveFavorite : R.string.ModMusicAddFavorite, name));
+            more.setVisibility(item instanceof OnlineMusicSearch.Song song && song.page == null ? GONE : VISIBLE);
+            more.setImageResource(web ? R.drawable.msg_share : R.drawable.ic_ab_other);
+            more.setContentDescription(web ? getString(item.source == Shelf.AUDIUS
+                    ? R.string.ModAudiusOpen : R.string.ModMusicOpen)
+                    : LocaleController.formatString(R.string.ModMusicQueueTrackActions, name));
             disc.setScaleType(item.source == Shelf.APPLE ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.CENTER);
             disc.setClipToOutline(true);
             if (item instanceof OnlineMusicSearch.Song song && song.source == Shelf.APPLE) {
@@ -585,20 +998,44 @@ public final class MusicFolderActivity extends BaseFragment {
         }
     }
 
-    private View playerBar(Context context) {
+    private boolean acceptsPlayerInput(View control) {
+        return control.isAttachedToWindow() && currentCatalogWindow()
+                && control.getRootView() == fragmentView.getRootView();
+    }
+
+    private ImageView playerControl(Context context, int image, int title, Runnable command) {
+        return plainIcon(context, image, title, control -> {
+            if (acceptsPlayerInput(control)) command.run();
+        });
+    }
+
+    private boolean skipSeconds(View control, int seconds) {
+        if (!acceptsPlayerInput(control)) return false;
+        player.skipSeconds(seconds);
+        return true;
+    }
+
+    private LinearLayout playerBar(Context context) {
         LinearLayout panel = column(context);
+        LinearLayout details = column(context);
+        panel.addView(details, LayoutHelper.createLinear(MATCH, WRAP));
         panel.setBackground(Theme.createRoundRectDrawable(dp(16), 0xff234337));
         panel.setPadding(dp(10), dp(8), dp(10), dp(6));
         LinearLayout info = new LinearLayout(context);
         info.setGravity(Gravity.CENTER_VERTICAL);
         now = single(context, 15, Color.WHITE);
         time = single(context, 12, INK);
+        time.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         info.addView(now, LayoutHelper.createLinear(0, WRAP, 1f, 6, 0, 6, 0));
         info.addView(time, LayoutHelper.createLinear(WRAP, WRAP, 0, 0, 6, 0));
-        options = icon(context, R.drawable.ic_ab_other, R.string.ModMusicPlayer, v -> showPlayerMenu());
-        info.addView(options, LayoutHelper.createLinear(44, 44));
-        now.setOnClickListener(v -> showPlayerMenu());
-        panel.addView(info, LayoutHelper.createLinear(MATCH, WRAP));
+        options = playerControl(context, R.drawable.ic_ab_other, R.string.ModMusicPlayer, this::showPlayerMenu);
+        info.addView(options, LayoutHelper.createLinear(48, 48));
+        now.setOnClickListener(v -> {
+            if (acceptsPlayerInput(v)) showPlayerMenu();
+        });
+        ModActionKeys.bind(options);
+        ModActionKeys.bind(now);
+        details.addView(info, LayoutHelper.createLinear(MATCH, WRAP));
         seek = new SeekBar(context);
         seek.setProgressTintList(ColorStateList.valueOf(GREEN));
         seek.setSecondaryProgressTintList(ColorStateList.valueOf(0x66ffffff));
@@ -610,22 +1047,27 @@ public final class MusicFolderActivity extends BaseFragment {
             @Override public void onStartTrackingTouch(SeekBar bar) { seeking = true; }
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 seeking = false;
-                player.seek(bar.getProgress());
+                if (acceptsPlayerInput(bar)) player.seek(bar.getProgress());
                 updateProgress();
             }
         });
-        panel.addView(seek, LayoutHelper.createLinear(MATCH, 32));
+        details.addView(seek, LayoutHelper.createLinear(MATCH, 32));
         LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER);
-        shuffle = icon(context, R.drawable.player_new_shuffle, R.string.ShuffleList, v -> player.toggleShuffle());
-        previous = icon(context, R.drawable.ic_action_previous, R.string.ModMusicPrev, v -> player.skip(-1));
-        play = icon(context, R.drawable.ic_action_play, R.string.ModMusicPlay, v -> player.toggle());
+        shuffle = playerControl(context, R.drawable.player_new_shuffle, R.string.ShuffleList, player::toggleShuffle);
+        previous = playerControl(context, R.drawable.ic_action_previous, R.string.ModMusicPrev, () -> player.skip(-1));
+        play = playerControl(context, R.drawable.ic_action_play, R.string.ModMusicPlay, player::toggle);
         play.setBackground(Theme.createRoundRectDrawable(dp(24), GREEN));
         play.setColorFilter(BG);
-        forward = icon(context, R.drawable.ic_action_next, R.string.Next, v -> player.skip(1));
-        repeat = icon(context, R.drawable.player_new_repeatall, R.string.AccDescrRepeatOff, v -> player.cycleRepeat());
-        previous.setOnLongClickListener(v -> { player.skipSeconds(-15); return true; });
-        forward.setOnLongClickListener(v -> { player.skipSeconds(15); return true; });
+        forward = playerControl(context, R.drawable.ic_action_next, R.string.Next, () -> player.skip(1));
+        repeat = playerControl(context, R.drawable.player_new_repeatall, R.string.AccDescrRepeatOff, player::cycleRepeat);
+        previous.setOnLongClickListener(v -> skipSeconds(v, -15));
+        forward.setOnLongClickListener(v -> skipSeconds(v, 15));
+        ModActionKeys.bind(shuffle);
+        ModActionKeys.bind(play);
+        ModActionKeys.bind(repeat);
+        ModActionKeys.bindLongPress(previous);
+        ModActionKeys.bindLongPress(forward);
         bar.addView(shuffle, LayoutHelper.createLinear(0, 48, 1f));
         bar.addView(previous, LayoutHelper.createLinear(0, 48, 1f));
         bar.addView(play, LayoutHelper.createLinear(48, 48));
@@ -635,22 +1077,437 @@ public final class MusicFolderActivity extends BaseFragment {
         return panel;
     }
 
+    private boolean showMusicDialog(AlertDialog dialog) {
+        if (showDialog(dialog) == null) return false;
+        ModActionKeys.enableButtons(dialog);
+        return true;
+    }
+
     private void choose(String title, String hint, String[] choices, int[] icons, java.util.function.IntConsumer onPick) {
+        choose(title, hint, choices, icons, false, onPick);
+    }
+
+    private void choose(String title, String hint, String[] choices, int[] icons, boolean playlistNames,
+                        java.util.function.IntConsumer onPick) {
         if (!available() || isPaused()) return;
         AlertDialog menu = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
                 .setTitle(title).setMessage(hint).setItems(choices, icons, (d, index) -> {
-                    if (available() && !isPaused()) onPick.accept(index);
+                    if (d instanceof AlertDialog current && acceptsMusicDialog(current)) onPick.accept(index);
                 }).setNegativeButton(getString(R.string.Cancel), null).create();
         DialogCapturePolicy.inherit(menu, getParentActivity());
-        showDialog(menu);
+        if (!showMusicDialog(menu) || !menu.isShowing() || menu.getWindow() == null) return;
+        // Telegram tags each visible cell with its original index, skipping null choices.
+        View container = menu.getWindow().getDecorView();
+        for (int i = 0; i < choices.length; i++) {
+            if (choices[i] == null) continue;
+            if (!(container.findViewWithTag(i) instanceof AlertDialog.AlertDialogCell cell)) continue;
+            ModActionKeys.bind(cell);
+            for (int child = 0; child < cell.getChildCount(); child++) {
+                if (!(cell.getChildAt(child) instanceof TextView text)) continue;
+                if (playlistNames && i > 0) {
+                    // Similar playlist names often differ only at the end.
+                    text.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                } else {
+                    // Keep the entire command, including its scope, in the existing 48dp target.
+                    if (icons != null && icons[i] != 0) {
+                        cell.setPadding(dp(16), 0, dp(16), 0);
+                        text.setPadding(LocaleController.isRTL ? 0 : dp(44), 0, LocaleController.isRTL ? dp(44) : 0, 0);
+                    }
+                    text.setSingleLine(false);
+                    text.setMaxLines(2);
+                    text.setIncludeFontPadding(false);
+                    text.setGravity(Gravity.CENTER_VERTICAL | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT));
+                }
+            }
+        }
+    }
+
+    private boolean acceptsMusicDialog(AlertDialog dialog) {
+        return available() && ModDialogChoices.acceptsClick(this,
+                AndroidUtilities.findActivity(dialog.getContext()), currentAccount, dialog);
+    }
+
+    private boolean canChangeLibrary() {
+        return !loading && available() && fragmentView != null && ModDialogChoices.isCurrentOwner(this,
+                AndroidUtilities.findActivity(fragmentView.getContext()), currentAccount);
+    }
+
+    private void playlistUpdated(MusicStore.Library result, int message, boolean openNew) {
+        if (!available()) return;
+        if (result == null) {
+            busy(false);
+            if (!isPaused()) toast(R.string.ModMusicPlaylistError);
+            return;
+        }
+        update(result, false);
+        if (isPaused()) return;
+        if (openNew && result.createdPlaylistId != 0 && mode == Shelf.ALL) {
+            select(Shelf.ALL, result.createdPlaylistId);
+        }
+        if (result.selectionChanged) message = R.string.ModMusicSelectionChanged;
+        else if (result.playlistChanged) message = R.string.ModMusicPlaylistChanged;
+        else if (result.nameConflict == MusicStore.NameConflict.TAKEN) message = R.string.ModMusicPlaylistNameTaken;
+        else if (result.nameConflict == MusicStore.NameConflict.LIMIT) message = R.string.ModMusicPlaylistLimit;
+        toast(message);
+    }
+
+    private void trackMenu(Track track) {
+        if (!canChangeLibrary() || mode != Shelf.ALL || !library.tracks.contains(track)) return;
+        MusicPlaylist playlist = MusicPlaylist.find(library.playlists, playlistId);
+        boolean hasQueue = player.fullTrack();
+        boolean current = hasQueue && track.key.equals(player.current().key);
+        if (!hasQueue && playlist == null && track.resource != 0) {
+            choosePlaylist(Collections.singletonList(track));
+            return;
+        }
+        List<Track> snapshot = tracks;
+        boolean filtered = !query.trim().isEmpty() || playlistOrder != Sort.ORIGINAL;
+        int position = playlist != null && !filtered && playlist.inSavedOrder(snapshot) ? snapshot.indexOf(track) : -1;
+        String[] choices = {getString(R.string.ModMusicPlaylistAdd),
+                playlist != null ? getString(R.string.ModMusicPlaylistRemove)
+                        : track.resource == 0 ? getString(R.string.ModMusicDeleteLocal) : null,
+                position > 0 ? getString(R.string.ModMusicPlaylistMoveUp) : null,
+                position >= 0 && position + 1 < snapshot.size() ? getString(R.string.ModMusicPlaylistMoveDown) : null,
+                hasQueue ? getString(current ? R.string.ModMusicPlayer : R.string.ModMusicQueue) : null};
+        int[] icons = {R.drawable.msg_add, R.drawable.msg_clear, R.drawable.caption_arrow_up,
+                R.drawable.caption_arrow_down, R.drawable.msg_list};
+        String hint = playlist != null && filtered && playlistTracks.size() > 1
+                ? getString(R.string.ModMusicPlaylistOrderHint) : null;
+        choose(queueLabel(track), hint, choices, icons, i -> {
+            if (!canChangeLibrary() || mode != Shelf.ALL || snapshot != tracks
+                    || playlist != MusicPlaylist.find(library.playlists, playlistId)) return;
+            if (i == 0) {
+                choosePlaylist(Collections.singletonList(track));
+            } else if (i == 4 && hasQueue && player.fullTrack() && current == track.key.equals(player.current().key)) {
+                queueActions(track);
+            } else if (i == 1 && playlist == null) {
+                remove(track);
+            } else if (i == 1 && playlist.contains(track)) {
+                beginCatalogChange();
+                store.removeFromPlaylist(playlist, track, value ->
+                        playlistUpdated(value, R.string.ModMusicPlaylistRemoved, false));
+            } else if (position >= 0 && (i == 2 || i == 3)) {
+                movePlaylistTrack(playlist, position, position + (i == 2 ? -1 : 1));
+            }
+        });
+    }
+
+    private TrackRow visibleTrack(int index) {
+        int child = index + list.getHeaderViewsCount() - list.getFirstVisiblePosition();
+        return list.getChildAt(child) instanceof TrackRow row ? row : null;
+    }
+
+    private void movePlaylistTrack(MusicPlaylist playlist, int from, int to) {
+        if (to < 0 || to >= tracks.size()) return;
+        long id = playlist.id;
+        Track first = tracks.get(Math.min(from, to)), second = tracks.get(Math.max(from, to));
+        String key = tracks.get(from).key;
+        TrackRow row = visibleTrack(from);
+        boolean focused = row != null && !list.isInTouchMode() && row.more.isFocused();
+        int top = row == null ? 0 : row.getTop() - list.getPaddingTop();
+        int height = row == null ? 0 : row.getHeight();
+        beginCatalogChange();
+        store.swapPlaylistTracks(playlist, first, second, result -> {
+            playlistUpdated(result, R.string.ModMusicPlaylistReordered, false);
+            if (result == null || result.playlistChanged || result.selectionChanged
+                    || !canChangeLibrary() || mode != Shelf.ALL || playlistId != id
+                    || !query.trim().isEmpty() || playlistOrder != Sort.ORIGINAL || search.hasFocus()
+                    || to >= tracks.size() || !key.equals(tracks.get(to).key)) return;
+            TrackRow target = visibleTrack(to);
+            if (target == null || target.getTop() < 0 || target.getBottom() > list.getHeight()) {
+                // At large font sizes a row can be taller than the viewport. Keep ⋯ fully visible.
+                int offset = height > list.getHeight() ? (list.getHeight() - height) / 2 : top;
+                list.setSelectionFromTop(to + list.getHeaderViewsCount(), offset);
+            }
+            if (focused) {
+                AndroidUtilities.doOnPreDraw(list, () -> {
+                    if (!canChangeLibrary() || library != result || playlistId != id || search.hasFocus()
+                            || list.isInTouchMode() || mode != Shelf.ALL) return;
+                    TrackRow moved = visibleTrack(to);
+                    if (moved != null && key.equals(moved.item.key)) moved.more.requestFocus();
+                });
+            }
+        });
+    }
+
+    private void openTrackPicker(MusicPlaylist destination) {
+        if (!canChangeLibrary() || mode != Shelf.ALL) return;
+        if (destination != MusicPlaylist.find(library.playlists, playlistId)) return;
+        if (destination == null && !pickTracks.isShown()) return;
+        Activity owner = getParentActivity();
+        MusicStore.Library snapshot = library;
+        long source = playlistId;
+        MusicTrackSelection draft = new MusicTrackSelection(snapshot.tracks, destination);
+        if (draft.limit() == 0 || !draft.hasCandidates()) {
+            toast(draft.limit() == 0 ? R.string.ModMusicPlaylistTrackLimit : R.string.ModMusicPlaylistAllPresent);
+            return;
+        }
+        MusicTrackPicker picker = new MusicTrackPicker(owner, draft,
+                () -> canChangeLibrary() && mode == Shelf.ALL && owner == getParentActivity()
+                        && library == snapshot && playlistId == source,
+                selection -> {
+                    if (destination == null) choosePlaylist(selection);
+                    else addSelection(destination, selection, true);
+                });
+        DialogCapturePolicy.inherit(picker, owner);
+        showDialog(picker);
+    }
+
+    // Do not carry a confirmation across a new result set, even if the same tracks reappear.
+    private boolean sameSearch(SearchView source) {
+        return source != null && source == searchView && source.literal().equals(query);
+    }
+
+    private void saveShownTracks() {
+        if (!canChangeLibrary() || mode != Shelf.ALL) return;
+        if (tracks.size() > MusicPlaylist.MAX_TRACKS) {
+            toast(R.string.ModMusicPlaylistTrackLimit);
+            return;
+        }
+        if (!MusicPlaylist.canSaveQueue(tracks)) return;
+        List<Track> selection = new ArrayList<>(tracks);
+        SearchView source = searchView;
+        if (source.hint() == null) {
+            choosePlaylist(selection);
+            return;
+        }
+        AlertDialog confirm = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(getString(R.string.ModMusicPlaylistAdd))
+                .setMessage(source.hint() + "\n"
+                        + LocaleController.formatString(R.string.ModMusicPlaylistSelection, selection.size()))
+                .setNegativeButton(getString(R.string.Cancel), null)
+                .setPositiveButton(getString(R.string.Next), (dialog, which) -> {
+                    if (acceptsMusicDialog(dialog) && sameSearch(source)) choosePlaylist(selection);
+                }).create();
+        DialogCapturePolicy.inherit(confirm, getParentActivity());
+        showMusicDialog(confirm);
+    }
+
+    private void choosePlaylist(List<Track> selection) {
+        if (!canChangeLibrary() || mode != Shelf.ALL) return;
+        SearchView source = searchView;
+        MusicStore.Library snapshot = library;
+        boolean browse = selection.isEmpty();
+        String[] choices = new String[snapshot.playlists.size() + 1];
+        choices[0] = getString(R.string.ModMusicPlaylistNew);
+        for (int i = 0; i < snapshot.playlists.size(); i++) {
+            MusicPlaylist p = snapshot.playlists.get(i);
+            boolean selected = browse ? p.id == playlistId : containsAll(p, selection);
+            choices[i + 1] = (selected ? "✓  " : "") + p.name;
+        }
+        String hint = browse ? getString(R.string.ModMusicPlaylistHint)
+                : selection.size() == 1 ? queueLabel(selection.get(0))
+                : LocaleController.formatString(R.string.ModMusicPlaylistSelection, selection.size());
+        choose(getString(browse ? R.string.ModMusicPlaylists : R.string.ModMusicPlaylistAdd), hint, choices, null, true, index -> {
+            if (!canChangeLibrary() || library != snapshot || mode != Shelf.ALL || !sameSearch(source)) return;
+            if (index == 0) {
+                namePlaylist(null, selection);
+                return;
+            }
+            MusicPlaylist p = snapshot.playlists.get(index - 1);
+            if (browse) select(Shelf.ALL, p.id);
+            else addSelection(p, selection, false);
+        });
+    }
+
+    private static boolean containsAll(MusicPlaylist playlist, List<Track> selection) {
+        for (Track track : selection) if (!playlist.contains(track)) return false;
+        return true;
+    }
+
+    private void addSelection(MusicPlaylist playlist, List<Track> selection, boolean fromOpenPlaylist) {
+        SearchView source = searchView;
+        List<Track> missing = new ArrayList<>();
+        for (Track track : selection) if (!playlist.contains(track)) missing.add(track);
+        if (missing.isEmpty()) {
+            toast(selection.size() == 1 ? R.string.ModMusicPlaylistDuplicate : R.string.ModMusicPlaylistAllPresent);
+            return;
+        }
+        if (missing.size() > playlist.remainingCapacity()) {
+            toast(R.string.ModMusicPlaylistTrackLimit);
+            return;
+        }
+        Runnable add = () -> {
+            if (!canChangeLibrary() || mode != Shelf.ALL || !sameSearch(source)
+                    || (fromOpenPlaylist && playlistId != playlist.id)
+                    || playlist != MusicPlaylist.find(library.playlists, playlist.id)) return;
+            beginCatalogChange();
+            store.addToPlaylist(playlist, missing, value -> playlistUpdated(value,
+                    missing.size() == 1 ? R.string.ModMusicPlaylistAdded : R.string.ModMusicPlaylistAddedMany, false));
+        };
+        if (!fromOpenPlaylist && selection.size() == 1) {
+            add.run();
+            return;
+        }
+        AlertDialog confirm = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(LocaleController.formatString(R.string.ModMusicPlaylistBatchTitle, playlist.name))
+                .setMessage(LocaleController.formatString(R.string.ModMusicPlaylistBatchHint, missing.size()))
+                .setNegativeButton(getString(R.string.Cancel), null)
+                .setPositiveButton(getString(R.string.Add), (d, which) -> {
+                    if (acceptsMusicDialog(d)) add.run();
+                }).create();
+        DialogCapturePolicy.inherit(confirm, getParentActivity());
+        showMusicDialog(confirm);
+    }
+
+    private void confirmAppend(MusicPlaylist playlist, List<Track> queue) {
+        if (!player.matchesAppendableQueue(queue)) {
+            toast(R.string.ModMusicQueueChanged);
+            return;
+        }
+        int count = playlist.queueTail(queue, playlistTracks).size();
+        if (count == 0 || count + queue.size() > MusicPlaylist.MAX_TRACKS) {
+            toast(count == 0 ? R.string.ModMusicQueueAlreadyPresent : R.string.ModMusicQueueAppendLimit);
+            return;
+        }
+        Activity owner = getParentActivity();
+        AlertDialog confirm = new AlertDialog.Builder(owner, getResourceProvider())
+                .setTitle(LocaleController.formatString(R.string.ModMusicAppendTitle, playlist.name))
+                .setMessage(LocaleController.formatString(R.string.ModMusicAppendHint, count))
+                .setNegativeButton(getString(R.string.Cancel), null)
+                .setPositiveButton(getString(R.string.Add), (dialog, which) -> {
+                    if (!acceptsMusicDialog(dialog) || !canChangeLibrary() || mode != Shelf.ALL
+                            || playlist != MusicPlaylist.find(library.playlists, playlistId)) return;
+                    if (!player.matchesAppendableQueue(queue)) {
+                        toast(R.string.ModMusicQueueChanged);
+                        return;
+                    }
+                    int request = ++appendRequest;
+                    MusicStore.Library snapshot = library;
+                    store.load(result -> {
+                        if (request != appendRequest || !canChangeLibrary() || mode != Shelf.ALL
+                                || getParentActivity() != owner || library != snapshot || playlistId != playlist.id) return;
+                        update(result, false);
+                        if (result == null) return;
+                        if (!playlist.sameSnapshot(MusicPlaylist.find(result.playlists, playlist.id))
+                                || !playlist.inSavedOrder(playlistTracks)) {
+                            toast(R.string.ModMusicPlaylistChanged);
+                        } else if (!player.matchesAppendableQueue(queue)) {
+                            toast(R.string.ModMusicQueueChanged);
+                        } else if (player.appendPlaylist(queue, playlist, playlistTracks)) {
+                            toast(R.string.ModMusicQueued);
+                        } else {
+                            toast(R.string.ModMusicQueueAppendError);
+                        }
+                    });
+                }).create();
+        DialogCapturePolicy.inherit(confirm, owner);
+        showMusicDialog(confirm);
+    }
+
+    private void playlistMenu() {
+        MusicPlaylist p = MusicPlaylist.find(library.playlists, playlistId);
+        if (!canChangeLibrary() || mode != Shelf.ALL || p == null) return;
+        List<Track> queue = !playlistTracks.isEmpty() && p.inSavedOrder(playlistTracks)
+                ? player.appendableQueue() : Collections.emptyList();
+        String[] choices = {getString(R.string.Rename), getString(R.string.ModMusicPlaylistDelete),
+                getString(R.string.ModMusicPlaylistAddTracks),
+                queue.isEmpty() ? null : getString(R.string.ModMusicAppendPlaylist)};
+        choose(p.name, null, choices, null, index -> {
+            if (!canChangeLibrary() || p != MusicPlaylist.find(library.playlists, playlistId)) return;
+            if (index == 0) {
+                namePlaylist(p, Collections.emptyList());
+                return;
+            }
+            if (index == 2) {
+                openTrackPicker(p);
+                return;
+            }
+            if (index == 3 && !queue.isEmpty()) {
+                confirmAppend(p, queue);
+                return;
+            }
+            if (index != 1) return;
+            AlertDialog confirm = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                    .setTitle(LocaleController.formatString(R.string.ModMusicPlaylistDeleteTitle, p.name))
+                    .setMessage(getString(R.string.ModMusicPlaylistDeleteHint))
+                    .setNegativeButton(getString(R.string.Cancel), null)
+                    .setPositiveButton(getString(R.string.Delete), (d, which) -> {
+                        if (!acceptsMusicDialog(d) || !canChangeLibrary()
+                                || p != MusicPlaylist.find(library.playlists, playlistId)) return;
+                        beginCatalogChange();
+                        store.deletePlaylist(p, value -> playlistUpdated(value, R.string.ModMusicPlaylistDeleted, false));
+                    }).create();
+            DialogCapturePolicy.inherit(confirm, getParentActivity());
+            showMusicDialog(confirm);
+        });
+    }
+
+    private void namePlaylist(MusicPlaylist editing, List<Track> initial) {
+        if (!canChangeLibrary()) return;
+        SearchView source = searchView;
+        if (editing == null && library.playlists.size() >= MusicPlaylist.MAX_LISTS) {
+            toast(R.string.ModMusicPlaylistLimit);
+            return;
+        }
+        Context context = getParentActivity();
+        LinearLayout form = column(context);
+        form.setPadding(dp(22), 0, dp(22), dp(4));
+        EditText name = searchField(context);
+        name.setHint(getString(R.string.ModMusicPlaylistName));
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MusicPlaylist.MAX_NAME)});
+        name.setImeOptions(searchImeOptions(EditorInfo.IME_ACTION_DONE) | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        name.setTextColor(getThemedColor(Theme.key_dialogSearchText));
+        name.setHintTextColor(getThemedColor(Theme.key_dialogSearchHint));
+        name.setBackground(Theme.createRoundRectDrawable(dp(12), getThemedColor(Theme.key_dialogSearchBackground)));
+        name.setMinHeight(dp(48));
+        if (editing != null) {
+            name.setText(editing.name);
+            name.selectAll();
+        }
+        form.addView(name, LayoutHelper.createLinear(MATCH, WRAP));
+        AlertDialog dialog = new AlertDialog.Builder(context, getResourceProvider())
+                .setTitle(getString(editing == null ? R.string.ModMusicPlaylistNew : R.string.ModMusicPlaylistRename))
+                .setView(form)
+                .setNegativeButton(getString(R.string.Cancel), (d, which) -> d.cancel())
+                .setPositiveButton(getString(editing == null ? R.string.Create : R.string.Save), (d, which) -> {
+                    if (!acceptsMusicDialog(d) || !canChangeLibrary() || !sameSearch(source)) return;
+                    if (editing != null && editing != MusicPlaylist.find(library.playlists, playlistId)) return;
+                    String value = MusicPlaylist.cleanName(name.getText().toString());
+                    if (value.isEmpty()) {
+                        name.setError(getString(R.string.ModMusicPlaylistRequired));
+                        return;
+                    }
+                    if (MusicPlaylist.nameInUse(library.playlists, value, editing == null ? 0 : editing.id)) {
+                        name.setError(getString(R.string.ModMusicPlaylistNameTaken));
+                        return;
+                    }
+                    AndroidUtilities.hideKeyboard(name);
+                    d.dismiss();
+                    beginCatalogChange();
+                    if (editing == null) {
+                        store.createPlaylistFromSelection(value, initial, result ->
+                                playlistUpdated(result, R.string.ModMusicPlaylistCreated, initial.isEmpty()));
+                    } else {
+                        store.renamePlaylist(editing, value, result ->
+                                playlistUpdated(result, R.string.ModMusicPlaylistRenamed, false));
+                    }
+                }).create();
+        dialog.setDismissDialogByButtons(false);
+        dialog.setFocusable(true);
+        DialogCapturePolicy.inherit(dialog, getParentActivity());
+        name.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_DONE) return false;
+            View positive = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+            if (positive != null && acceptsMusicDialog(dialog)) positive.performClick();
+            return true;
+        });
+        if (showMusicDialog(dialog) && !AndroidUtilities.isAccessibilityScreenReaderEnabled()) {
+            name.requestFocus();
+            name.post(() -> {
+                if (acceptsMusicDialog(dialog) && name.isFocused() && canChangeLibrary()) AndroidUtilities.showKeyboard(name);
+            });
+        }
     }
 
     private void chooseSort() {
         String[] labels = {getString(R.string.ModMusicOriginal), getString(R.string.ModMusicTitleSort),
                 getString(R.string.ModMusicArtistSort), getString(R.string.ModMusicLongest), getString(R.string.ModMusicShortest)};
-        labels[order.ordinal()] = "✓  " + labels[order.ordinal()];
+        int selected = (playlistId == 0 ? order : playlistOrder).ordinal();
+        labels[selected] = "✓  " + labels[selected];
         choose(getString(R.string.SortBy), null, labels, null, index -> {
-            order = Sort.values()[index];
+            if (playlistId == 0) order = Sort.values()[index];
+            else playlistOrder = Sort.values()[index];
             refresh();
             list.setSelection(0);
         });
@@ -664,13 +1521,15 @@ public final class MusicFolderActivity extends BaseFragment {
         if (!player.fullTrack()) return;
         int left = player.sleepRemaining();
         String timer = getString(R.string.ModMusicTimer);
-        if (left != 0) timer += "  ·  " + (left < 0 ? getString(R.string.ModMusicTrackEnd) : clock(left));
+        if (left != 0) timer += ": " + (left < 0 ? getString(R.string.ModMusicTrackEnd) : clock(left));
+        boolean saveQueue = !loading && MusicPlaylist.canSaveQueue(player.queue());
         String[] labels = {getString(R.string.ModMusicQueue),
-                getString(R.string.ModMusicSpeed) + "  ·  " + speedLabel(player.speed()), timer,
+                getString(R.string.ModMusicSpeed) + ": " + speedLabel(player.speed()), timer,
                 player.seekable() ? getString(R.string.ModMusicBack15) : null,
-                player.seekable() ? getString(R.string.ModMusicForward15) : null};
+                player.seekable() ? getString(R.string.ModMusicForward15) : null,
+                saveQueue ? getString(R.string.ModMusicPlaylistSaveQueue) : null};
         int[] icons = {R.drawable.msg_list, R.drawable.msg_speed, R.drawable.msg_recent,
-                R.drawable.ic_action_previous, R.drawable.ic_action_next};
+                R.drawable.ic_action_previous, R.drawable.ic_action_next, R.drawable.msg_add};
         choose(getString(R.string.ModMusicPlayer), getString(R.string.ModMusicQueueHint), labels, icons, index -> {
             if (!player.fullTrack()) return;
             switch (index) {
@@ -679,6 +1538,14 @@ public final class MusicFolderActivity extends BaseFragment {
                 case 2 -> chooseTimer();
                 case 3 -> player.skipSeconds(-15);
                 case 4 -> player.skipSeconds(15);
+                case 5 -> {
+                    if (!saveQueue || !canChangeLibrary()) return;
+                    // Queue order or eligibility may have changed while the player menu was open.
+                    List<Track> current = player.queue();
+                    if (!MusicPlaylist.canSaveQueue(current)) return;
+                    if (mode == Shelf.ALL && !library.playlists.isEmpty()) choosePlaylist(current);
+                    else namePlaylist(null, current);
+                }
             }
         });
     }
@@ -703,145 +1570,549 @@ public final class MusicFolderActivity extends BaseFragment {
         choose(getString(R.string.ModMusicTimer), null, labels, null, i -> player.setSleep(minutes[i]));
     }
 
+    private enum QueueAction {
+        NEXT(R.string.ModMusicPlayNext, R.drawable.ic_action_next),
+        LAST(R.string.ModMusicPlayLast, R.drawable.msg_add),
+        REMOVE(R.string.ModMusicUnqueue, R.drawable.msg_clear);
+
+        final int label, icon;
+
+        QueueAction(int label, int icon) {
+            this.label = label;
+            this.icon = icon;
+        }
+    }
+
+    private boolean applyQueueAction(Track selected, QueueAction action) {
+        if (!available() || isPaused() || !player.fullTrack() || selected.source == Shelf.APPLE
+                || player.current().key.equals(selected.key)) return false;
+        if (action == QueueAction.REMOVE) {
+            if (!player.contains(selected.key)) return false;
+            player.forget(selected.key);
+            return true;
+        }
+        return player.enqueue(selected, action == QueueAction.NEXT);
+    }
+
     private void queueActions(Track track) {
         if (!player.fullTrack() || track.source == Shelf.APPLE || !available()) return;
         if (player.current().key.equals(track.key)) {
             showPlayerMenu();
             return;
         }
+        List<Track> snapshot = tracks;
         boolean queued = player.contains(track.key);
         String[] labels = {getString(R.string.ModMusicPlayNext), getString(R.string.ModMusicPlayLast),
                 queued ? getString(R.string.ModMusicUnqueue) : null};
         boolean manual = player.shuffled() || player.repeatMode() == Player.REPEAT_MODE_ONE;
         choose(track.title, manual ? getString(R.string.ModMusicQueueManual) : null, labels,
-                new int[]{R.drawable.ic_action_next, R.drawable.msg_add, R.drawable.msg_clear}, index -> {
-                    if (!player.fullTrack() || player.current().key.equals(track.key)) return;
-                    if (index == 2) player.forget(track.key);
-                    else if (!player.enqueue(track, index == 0)) return;
-                    toast(R.string.ModMusicQueued);
+                new int[]{QueueAction.NEXT.icon, QueueAction.LAST.icon, QueueAction.REMOVE.icon}, index -> {
+                    if (snapshot != tracks || !tracks.contains(track)) return;
+                    if (applyQueueAction(track, QueueAction.values()[index])) toast(R.string.ModMusicQueued);
                 });
     }
 
-    private final class QueueAdapter extends BaseAdapter {
-        private final List<Track> queue;
-        private List<Integer> positions;
-        private Track current = player.current();
-
-        QueueAdapter(List<Track> queue) {
-            this.queue = queue;
-            positions = MusicCatalog.queuePositions(queue, "");
-        }
-
-        void filter(String query, ListView rows) {
-            positions = MusicCatalog.queuePositions(queue, query);
-            notifyDataSetChanged();
-            if (!positions.isEmpty()) rows.setSelection(query.trim().isEmpty() ? startPosition() : 0);
-        }
-
-        void updateCurrent(Track track) {
-            if (current == track) return;
-            current = track;
-            notifyDataSetChanged();
-        }
-
-        int startPosition() {
-            if (current == null) return 0;
-            for (int i = 0; i < queue.size(); i++) {
-                if (current.key.equals(queue.get(i).key)) return Math.max(0, i - 1);
-            }
-            return 0;
-        }
-
-        @Override public int getCount() { return positions.size(); }
-        @Override public Track getItem(int i) { return queue.get(positions.get(i)); }
-        @Override public long getItemId(int i) { return positions.get(i); }
-        @Override public boolean hasStableIds() { return true; }
-        @Override public View getView(int i, View convert, ViewGroup parent) {
-            TextView row = convert instanceof TextView text ? text : single(parent.getContext(), 16, INK);
-            Track track = getItem(i);
-            boolean active = current != null && current.key.equals(track.key);
-            row.setTextColor(getThemedColor(active ? Theme.key_dialogTextBlue : Theme.key_dialogTextBlack));
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(24), 0, dp(24), 0);
-            row.setHeight(dp(50));
-            String label = track.title + (track.artist.isEmpty() ? "" : " · " + track.artist);
-            row.setText((active ? "▶  " : (getItemId(i) + 1) + "   ") + label);
-            row.setContentDescription(active ? getString(R.string.ModMusicQueueCurrent) + ": " + label : null);
-            row.setTag(track);
-            return row;
-        }
+    static String queueLabel(Track track) {
+        String title = track.title.isEmpty() ? getString(R.string.ModMusicTitle) : track.title;
+        return title + (track.artist.isEmpty() ? "" : " · " + track.artist);
     }
 
-    private LinearLayout queueSearch(Context context, QueueAdapter queue, ListView rows) {
-        LinearLayout bar = new LinearLayout(context);
-        bar.setBackground(Theme.createRoundRectDrawable(dp(13), getThemedColor(Theme.key_dialogSearchBackground)));
-        EditText field = searchField(context);
-        field.setBackground(null);
-        field.setTextColor(getThemedColor(Theme.key_dialogSearchText));
-        field.setHintTextColor(getThemedColor(Theme.key_dialogSearchHint));
-        field.setImeOptions(field.getImeOptions() | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        field.setOnEditorActionListener((v, action, event) -> {
-            if (action != EditorInfo.IME_ACTION_DONE) return false;
-            AndroidUtilities.hideKeyboard(field);
-            return true;
-        });
-        ImageView clear = icon(context, R.drawable.msg_clear_input, R.string.ClearButton, v -> field.setText(""));
-        clear.setColorFilter(getThemedColor(Theme.key_dialogSearchIcon));
-        clear.setVisibility(View.GONE);
-        bar.addView(field, LayoutHelper.createLinear(0, MATCH, 1f));
-        bar.addView(clear, LayoutHelper.createLinear(48, MATCH));
-        field.addTextChangedListener(new TextWatcher() {
-            @Override public void afterTextChanged(Editable s) {
-                clear.setVisibility(s.length() == 0 ? View.GONE : View.VISIBLE);
-                queue.filter(s.toString(), rows);
-            }
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-        });
-        return bar;
-    }
+    private record QueueViewport(String key, int position, int top) {}
+    private record QueueKeyboardFocus(String key, boolean options, int dialogTop) {}
 
-    private void showQueue() {
-        List<Track> queue = player.queue();
-        if (queue.isEmpty() || !available()) return;
-        Context context = getParentActivity();
-        LinearLayout content = column(context);
-        content.setFocusableInTouchMode(true);
-        QueueAdapter items = new QueueAdapter(queue);
-        ListView rows = new ListView(context);
-        rows.setDivider(null);
-        rows.setNestedScrollingEnabled(true);
-        rows.setAdapter(items);
-        int height = Math.min(250, 50 * queue.size());
-        if (queue.size() > 1) {
-            content.addView(queueSearch(context, items, rows), LayoutHelper.createLinear(MATCH, 48, 16, 0, 16, 4));
-            TextView empty = text(context, 15, getThemedColor(Theme.key_dialogTextGray), false);
-            empty.setText(getString(R.string.ModMusicQueueEmpty));
+    private final class QueuePane extends FrameLayout {
+        private final LinearLayout listPage, actionsPage, empty, queueSearchBar;
+        private final TextView emptyMessage, emptyClear, actionTitle, actionHint;
+        private final int emptyMatchesHeight;
+        private final ListView rows;
+        private final EditText field;
+        private final QueueAdapter items;
+        private ImageView jump;
+        private AlertDialog dialog;
+        private Track editing;
+        private QueueViewport viewport;
+        private QueueKeyboardFocus keyboardFocus;
+        private int focusEpoch;
+
+        QueuePane(Context context, List<Track> queue) {
+            super(context);
+            setFocusableInTouchMode(true);
+            listPage = column(context);
+            actionsPage = column(context);
+            rows = new ListView(context);
+            rows.setDivider(null);
+            rows.setNestedScrollingEnabled(true);
+            rows.setItemsCanFocus(true);
+            items = new QueueAdapter(queue);
+
+            field = searchField(context);
+            queueSearchBar = queue.size() > 1 ? searchBar(context) : null;
+            if (queueSearchBar != null) {
+                listPage.addView(queueSearchBar, LayoutHelper.createLinear(MATCH, 48, 16, 0, 16, 4));
+            }
+            empty = column(context);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(16), 0, dp(16), 0);
             empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            content.addView(empty, LayoutHelper.createLinear(MATCH, height));
+            emptyMessage = text(context, 15, getThemedColor(Theme.key_dialogTextGray), false);
+            emptyMessage.setGravity(Gravity.CENTER);
+            empty.addView(emptyMessage, LayoutHelper.createLinear(MATCH, WRAP));
+            emptyClear = text(context, 14, getThemedColor(Theme.key_dialogTextBlue), true);
+            emptyClear.setGravity(Gravity.CENTER);
+            emptyClear.setText(getString(R.string.ModMusicQueueClear));
+            emptyClear.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_dialogButtonSelector)));
+            emptyClear.setFocusable(true);
+            emptyClear.setMinimumHeight(dp(48));
+            emptyClear.setOnClickListener(v -> clearSearch());
+            ModActionKeys.bind(emptyClear);
+            empty.addView(emptyClear, LayoutHelper.createLinear(MATCH, WRAP));
+            int height = 52 * Math.min(5, queue.size());
+            emptyMatchesHeight = dp(height);
+            listPage.addView(empty, LayoutHelper.createLinear(MATCH, WRAP));
+            listPage.addView(rows, LayoutHelper.createLinear(MATCH, height));
             rows.setEmptyView(empty);
+            rows.setAdapter(items);
+            updateEmpty();
+            rows.setSelection(items.startPosition());
+
+            actionTitle = text(context, 16, getThemedColor(Theme.key_dialogTextBlack), true);
+            actionTitle.setMaxLines(2);
+            actionTitle.setEllipsize(TextUtils.TruncateAt.END);
+            actionsPage.addView(actionTitle, LayoutHelper.createLinear(MATCH, WRAP, 23, 0, 23, 6));
+            actionHint = text(context, 14, getThemedColor(Theme.key_dialogTextGray), false);
+            actionsPage.addView(actionHint, LayoutHelper.createLinear(MATCH, WRAP, 23, 0, 23, 6));
+            for (QueueAction action : QueueAction.values()) {
+                addAction(context, action.label, action.icon, v -> performAction(action));
+            }
+            addAction(context, R.string.ModMusicQueueBack, R.drawable.msg_arrow_back, v -> returnToQueue());
+            actionsPage.setVisibility(GONE);
+            addView(listPage, LayoutHelper.createFrame(MATCH, WRAP));
+            addView(actionsPage, LayoutHelper.createFrame(MATCH, WRAP));
         }
-        content.addView(rows, LayoutHelper.createLinear(MATCH, height));
-        AlertDialog dialog = new AlertDialog.Builder(context, getResourceProvider())
-                .setTitle(getString(R.string.ModMusicQueue))
-                .setView(content)
-                .setNegativeButton(getString(R.string.Close), null).create();
-        rows.setOnItemClickListener((parent, v, i, id) -> {
-            dialog.dismiss();
-            if (available() && !isPaused() && v.getTag() instanceof Track track) player.playQueued(track.key);
-        });
-        rows.setOnItemLongClickListener((parent, v, i, id) -> {
-            dialog.dismiss();
-            if (available() && !isPaused() && v.getTag() instanceof Track track) queueActions(track);
+
+        private LinearLayout searchBar(Context context) {
+            LinearLayout bar = new LinearLayout(context);
+            bar.setBackground(Theme.createRoundRectDrawable(dp(13), getThemedColor(Theme.key_dialogSearchBackground)));
+            field.setBackground(null);
+            field.setTextColor(getThemedColor(Theme.key_dialogSearchText));
+            field.setHintTextColor(getThemedColor(Theme.key_dialogSearchHint));
+            field.setImeOptions(field.getImeOptions() | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            // Older TextViews don't pass the numpad Enter key to the editor action listener.
+            field.setOnKeyListener((v, key, event) ->
+                    key == KeyEvent.KEYCODE_NUMPAD_ENTER && handleEnter(event));
+            field.setOnEditorActionListener((v, action, event) -> {
+                if (event != null) return handleEnter(event);
+                if (action != EditorInfo.IME_ACTION_DONE) return false;
+                AndroidUtilities.hideKeyboard(field);
+                return true;
+            });
+            ImageView clear = icon(context, R.drawable.msg_clear_input, R.string.ClearButton, v -> clearSearch());
+            clear.setColorFilter(getThemedColor(Theme.key_dialogSearchIcon));
+            clear.setFocusable(true);
+            clear.setVisibility(GONE);
+            // Separate controls share a slot; a delayed press cannot turn a jump into an edit.
+            jump = icon(context, R.drawable.msg_filled_data_music, R.string.ModMusicQueueCurrent, v -> revealCurrent());
+            jump.setColorFilter(getThemedColor(Theme.key_dialogTextBlue));
+            bar.addView(field, LayoutHelper.createLinear(0, MATCH, 1f));
+            bar.addView(clear, LayoutHelper.createLinear(48, MATCH));
+            bar.addView(jump, LayoutHelper.createLinear(48, MATCH));
+            field.addTextChangedListener(new TextWatcher() {
+                @Override public void afterTextChanged(Editable s) {
+                    cancelPress(clear);
+                    cancelPress(emptyClear);
+                    clear.setVisibility(s.length() == 0 ? GONE : VISIBLE);
+                    String query = s.toString();
+                    items.setQuery(query);
+                    updateEmpty();
+                    if (items.getCount() > 0) rows.setSelection(query.trim().isEmpty() ? items.startPosition() : 0);
+                }
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            });
+            return bar;
+        }
+
+        private boolean handleEnter(KeyEvent event) {
+            int key = event.getKeyCode();
+            if ((key != KeyEvent.KEYCODE_ENTER && key != KeyEvent.KEYCODE_NUMPAD_ENTER)
+                    || !event.hasNoModifiers()) return false;
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled() && isOpen() && editing == null) {
+                AndroidUtilities.hideKeyboard(field);
+            }
             return true;
-        });
-        rows.setSelection(items.startPosition());
-        DialogCapturePolicy.inherit(dialog, getParentActivity());
-        if (showDialog(dialog, d -> {
-            if (visibleQueue == items) visibleQueue = null;
-        }) != null) visibleQueue = items;
+        }
+
+        private void addAction(Context context, int label, int drawable, OnClickListener listener) {
+            AlertDialog.AlertDialogCell button = new AlertDialog.AlertDialogCell(context, getResourceProvider());
+            button.setTextAndIcon(getString(label), drawable);
+            button.setContentDescription(getString(label));
+            button.setFocusable(true);
+            button.setOnClickListener(listener);
+            ModActionKeys.bind(button);
+            actionsPage.addView(button, LayoutHelper.createLinear(MATCH, 48));
+        }
+
+        private void cancelPress(View control) {
+            control.cancelPendingInputEvents();
+            control.setPressed(false);
+        }
+
+        private void clearSearch() {
+            if (isOpen() && editing == null) field.setText("");
+        }
+
+        private void updateJump() {
+            if (jump == null) return;
+            cancelPress(jump);
+            int position = field.length() == 0 && items.queue.size() > 5 ? items.currentIndex() : -1;
+            jump.setVisibility(position < 0 ? GONE : VISIBLE);
+            jump.setContentDescription(position < 0 ? null : LocaleController.formatString(
+                    R.string.ModMusicQueueShowCurrent, queueLabel(items.current), position + 1));
+        }
+
+        private void revealCurrent() {
+            if (!isOpen() || editing != null || !jump.isShown()
+                    || field.length() != 0 || items.current == null || items.current != player.current()) return;
+            int position = items.currentIndex();
+            if (position < 0) return;
+            int epoch = ++focusEpoch;
+            Track target = items.current;
+            boolean keyboard = !isInTouchMode() && jump.hasFocus();
+            rows.setSelectionFromTop(position, 0);
+            AndroidUtilities.doOnPreDraw(rows, () -> {
+                if (epoch != focusEpoch || !isOpen() || editing != null
+                        || target != player.current() || field.length() != 0) return;
+                if (!(rows.getChildAt(position - rows.getFirstVisiblePosition()) instanceof QueueRow row)
+                        || !row.track.key.equals(target.key)) return;
+                // The dialog can clip the inner list on small screens, notably at the last track.
+                row.requestRectangleOnScreen(new Rect(0, 0, row.getWidth(), row.getHeight()), true);
+                if (keyboard && jump.hasFocus() && !isInTouchMode()) row.label.requestFocus();
+            });
+        }
+
+        private void updateEmpty() {
+            boolean noTracks = items.queue.isEmpty();
+            emptyMessage.setText(getString(noTracks ? R.string.ModMusicQueueNoTracks : R.string.ModMusicQueueEmpty));
+            empty.setMinimumHeight(noTracks ? dp(72) : emptyMatchesHeight);
+            emptyClear.setVisibility(noTracks ? GONE : VISIBLE);
+            if (queueSearchBar != null) {
+                if (noTracks && field.isFocused()) {
+                    AndroidUtilities.hideKeyboard(field);
+                    requestFocus();
+                }
+                queueSearchBar.setVisibility(noTracks ? GONE : VISIBLE);
+                updateJump();
+            }
+        }
+
+        private boolean isOpen() {
+            return visibleQueue == this && acceptsMusicDialog(dialog);
+        }
+
+        private void play(Track track) {
+            if (!isOpen() || editing != null || !player.fullTrack() || !player.contains(track.key)) return;
+            dialog.dismiss();
+            player.playQueued(track.key);
+        }
+
+        private boolean edit(Track track) {
+            if (!isOpen() || editing != null || track.source == Shelf.APPLE || !player.fullTrack()
+                    || player.current().key.equals(track.key) || !player.contains(track.key)) return false;
+            View first = rows.getChildAt(0);
+            viewport = new QueueViewport(first instanceof QueueRow row ? row.track.key : null,
+                    rows.getFirstVisiblePosition(), first == null ? 0 : first.getTop() - rows.getPaddingTop());
+            View focused = rows.findFocus();
+            ScrollView scroll = dialogScrollView();
+            keyboardFocus = !isInTouchMode() && focused != null
+                    && focused.getParent() instanceof QueueRow row && row.track.key.equals(track.key)
+                    ? new QueueKeyboardFocus(track.key, focused == row.options, scroll == null ? 0 : scroll.getScrollY()) : null;
+            focusEpoch++;
+            editing = track;
+            actionTitle.setText(queueLabel(track));
+            String hint = getString(R.string.ModMusicQueueRemoveHint);
+            if (player.shuffled() || player.repeatMode() == Player.REPEAT_MODE_ONE) {
+                hint += "\n" + getString(R.string.ModMusicQueueEditModes);
+            }
+            actionHint.setText(hint);
+            AndroidUtilities.hideKeyboard(field);
+            requestFocus();
+            listPage.cancelPendingInputEvents();
+            listPage.setVisibility(GONE);
+            if (Build.VERSION.SDK_INT >= 28) {
+                actionsPage.setAccessibilityPaneTitle(LocaleController.formatString(
+                        R.string.ModMusicQueueTrackActions, queueLabel(track)));
+            }
+            actionsPage.setVisibility(VISIBLE);
+            if (Build.VERSION.SDK_INT < 28) {
+                actionsPage.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
+            }
+            return true;
+        }
+
+        private void performAction(QueueAction action) {
+            if (!isOpen() || editing == null) return;
+            boolean changed = player.contains(editing.key) && applyQueueAction(editing, action);
+            returnToQueue();
+            if (changed) toast(R.string.ModMusicQueued);
+        }
+
+        private boolean returnToQueue() {
+            if (editing == null) return false;
+            // Do not carry queued button clicks over to the next track's action page.
+            actionsPage.cancelPendingInputEvents();
+            QueueViewport anchor = viewport;
+            QueueKeyboardFocus focus = keyboardFocus;
+            editing = null;
+            viewport = null;
+            keyboardFocus = null;
+            if (isOpen()) {
+                items.replaceQueue(player.queue());
+                updateEmpty();
+            }
+            // A short dialog can move focus to its ScrollView, then the search field,
+            // when the focused action disappears. Hold it here until the row is laid out.
+            if (focus != null && isOpen() && !isInTouchMode() && actionsPage.hasFocus()) {
+                requestFocus();
+            }
+            actionsPage.setVisibility(GONE);
+            listPage.setVisibility(VISIBLE);
+            int position = MusicCatalog.restoreQueuePosition(items.queue, items.positions, anchor.key(), anchor.position());
+            if (position >= 0) rows.setSelectionFromTop(position, anchor.top());
+            if (focus != null && isOpen()) restoreKeyboardFocus(focus);
+            return true;
+        }
+
+        private ScrollView dialogScrollView() {
+            for (android.view.ViewParent p = getParent(); p != null; p = p.getParent()) {
+                if (p instanceof ScrollView scroll) return scroll;
+            }
+            return null;
+        }
+
+        private void restoreKeyboardFocus(QueueKeyboardFocus focus) {
+            int epoch = focusEpoch;
+            AndroidUtilities.doOnPreDraw(rows, () -> {
+                if (epoch != focusEpoch || !isOpen() || editing != null || isInTouchMode() || !isFocused()) return;
+                // The Back button can scroll the outer dialog independently of the queue.
+                ScrollView scroll = dialogScrollView();
+                if (scroll != null) scroll.scrollTo(scroll.getScrollX(), focus.dialogTop());
+                for (int i = 0; i < rows.getChildCount(); i++) {
+                    if (!(rows.getChildAt(i) instanceof QueueRow row) || !focus.key().equals(row.track.key)) continue;
+                    View control = focus.options() && row.options.getVisibility() == VISIBLE ? row.options : row.label;
+                    // Requesting focus on a clipped control could scroll the restored viewport.
+                    Rect visible = new Rect();
+                    if (control.getLocalVisibleRect(visible)
+                            && visible.width() == control.getWidth() && visible.height() == control.getHeight()) {
+                        control.requestFocus();
+                    }
+                    break;
+                }
+            });
+        }
+
+        private void onHostPaused() {
+            focusEpoch++;
+            cancelPendingInputEvents();
+            cancelHeldKey(this);
+            // An attached sheet can keep this dialog open while the fragment is paused.
+            returnToQueue();
+        }
+
+        private void updateCurrent(Track track) {
+            if (track == null || track.source == Shelf.APPLE) {
+                if (editing != null) returnToQueue();
+                if (!items.queue.isEmpty()) {
+                    items.replaceQueue(java.util.Collections.emptyList());
+                    updateEmpty();
+                }
+            } else if (items.queue.isEmpty()) {
+                items.replaceQueue(player.queue());
+                updateEmpty();
+            } else {
+                if (items.updateCurrent(track)) {
+                    updateJump();
+                    // A normal track transition only changes the indicator, not the row bindings.
+                    for (int i = 0; i < rows.getChildCount(); i++) {
+                        if (rows.getChildAt(i) instanceof QueueRow row) row.updateCurrent(track);
+                    }
+                }
+                if (editing != null && editing.key.equals(track.key)) returnToQueue();
+            }
+        }
+
+        private final class QueueAdapter extends BaseAdapter {
+            private List<Track> queue;
+            private List<Integer> positions;
+            private String query = "";
+            private Track current = player.current();
+
+            QueueAdapter(List<Track> queue) {
+                this.queue = queue;
+                positions = MusicCatalog.queuePositions(queue, "");
+            }
+
+            void setQuery(String text) {
+                query = text;
+                positions = MusicCatalog.queuePositions(queue, query);
+                notifyDataSetChanged();
+            }
+
+            void replaceQueue(List<Track> snapshot) {
+                if (queue.equals(snapshot) && current == player.current()) return;
+                queue = snapshot;
+                current = player.current();
+                setQuery(query);
+            }
+
+            boolean updateCurrent(Track track) {
+                if (current == track) return false;
+                current = track;
+                return true;
+            }
+
+            int currentIndex() {
+                if (current != null) {
+                    for (int i = 0; i < queue.size(); i++) {
+                        if (current.key.equals(queue.get(i).key)) return i;
+                    }
+                }
+                return -1;
+            }
+
+            int startPosition() {
+                return Math.max(0, currentIndex() - 1);
+            }
+
+            @Override public int getCount() { return positions.size(); }
+            @Override public Track getItem(int i) { return queue.get(positions.get(i)); }
+            @Override public long getItemId(int i) { return positions.get(i); }
+            @Override public View getView(int i, View convert, ViewGroup parent) {
+                QueueRow row = convert instanceof QueueRow previous ? previous : new QueueRow(parent.getContext());
+                Track track = getItem(i);
+                row.bind(track, positions.get(i) + 1, current != null && current.key.equals(track.key));
+                return row;
+            }
+        }
+
+        private final class QueueRow extends LinearLayout {
+            private final TextView label;
+            private final ImageView options;
+            private Track track;
+            private int number;
+            private boolean current;
+            private final PressGuard labelPress = new PressGuard();
+            private final PressGuard optionsPress = new PressGuard();
+
+            // Native View clicks remain available to touch, keyboard and accessibility.
+            @SuppressLint("ClickableViewAccessibility")
+            QueueRow(Context context) {
+                super(context);
+                setGravity(Gravity.CENTER_VERTICAL);
+                setMinimumHeight(dp(52));
+                setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+                label = single(context, 16, getThemedColor(Theme.key_dialogTextBlack));
+                label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                label.setPaddingRelative(dp(24), 0, dp(6), 0);
+                label.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_dialogButtonSelector)));
+                label.setFocusable(true);
+                label.setOnClickListener(v -> {
+                    if (labelPress.matchesTrack()) play(track);
+                });
+                label.setOnLongClickListener(v -> labelPress.matchesTrack() && edit(track));
+                label.setOnTouchListener(labelPress);
+                ModActionKeys.bindLongPress(label);
+                addView(label, LayoutHelper.createLinear(0, 52, 1f));
+                options = icon(context, R.drawable.ic_ab_other, R.string.AccDescrMoreOptions, v -> {
+                    if (optionsPress.matchesTrack()) edit(track);
+                });
+                options.setOnTouchListener(optionsPress);
+                options.setFocusable(true);
+                options.setColorFilter(getThemedColor(Theme.key_dialogIcon));
+                options.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_dialogButtonSelector)));
+                addView(options, LayoutHelper.createLinear(52, 52));
+            }
+
+            void bind(Track track, int number, boolean current) {
+                if (this.track != null && !this.track.key.equals(track.key)) {
+                    cancelPress(label);
+                    cancelPress(options);
+                }
+                this.track = track;
+                this.number = number;
+                render(current);
+            }
+
+            void updateCurrent(Track playing) {
+                boolean active = playing != null && playing.key.equals(track.key);
+                if (current != active) render(active);
+            }
+
+            private void render(boolean current) {
+                this.current = current;
+                String name = queueLabel(track);
+                label.setText((current ? "▶  " : number + "   ") + name);
+                label.setTextColor(getThemedColor(current ? Theme.key_dialogTextBlue : Theme.key_dialogTextBlack));
+                label.setContentDescription(current ? getString(R.string.ModMusicQueueCurrent) + ": " + name : null);
+                options.setContentDescription(LocaleController.formatString(R.string.ModMusicQueueActionsAtPosition, name, number));
+                options.setVisibility(current || track.source == Shelf.APPLE ? INVISIBLE : VISIBLE);
+            }
+
+            private final class PressGuard implements OnTouchListener {
+                private String pressedKey;
+
+                boolean matchesTrack() {
+                    return pressedKey == null || pressedKey.equals(track.key);
+                }
+
+                // Only consume stale gestures; the View dispatches valid clicks itself.
+                @SuppressLint("ClickableViewAccessibility")
+                @Override public boolean onTouch(View view, MotionEvent event) {
+                    switch (event.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN -> pressedKey = track.key;
+                        case MotionEvent.ACTION_CANCEL -> pressedKey = null;
+                        case MotionEvent.ACTION_UP -> {
+                            boolean changed = !matchesTrack();
+                            pressedKey = null;
+                            if (changed) {
+                                // A filter refresh recycled this View between DOWN and UP.
+                                cancelPress(view);
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                }
+            }
+        }
+    }
+
+    private void showQueue() {
+        if (!available() || isPaused()) return;
+        List<Track> queue = player.queue();
+        if (queue.isEmpty()) return;
+        Context context = getParentActivity();
+        QueuePane pane = new QueuePane(context, queue);
+        AlertDialog dialog = new AlertDialog.Builder(context, getResourceProvider()) {
+            @Override
+            protected AlertDialog createAlertDialog(Context context, int style, Theme.ResourcesProvider provider) {
+                return new AlertDialog(context, style, provider) {
+                    @Override public void onBackPressed() {
+                        if (!pane.returnToQueue()) super.onBackPressed();
+                    }
+
+                    @Override public void dismiss() {
+                        if (visibleQueue == pane) visibleQueue = null;
+                        pane.cancelPendingInputEvents();
+                        super.dismiss();
+                    }
+                };
+            }
+        }.setTitle(getString(R.string.ModMusicQueue))
+                .setView(pane)
+                .setNegativeButton(getString(R.string.Close), null).create();
+        pane.dialog = dialog;
+        DialogCapturePolicy.inherit(dialog, context);
+        if (showMusicDialog(dialog)) visibleQueue = pane;
     }
 
     private final Runnable tick = this::updateProgress;
@@ -898,21 +2169,60 @@ public final class MusicFolderActivity extends BaseFragment {
         }
     }
 
+    private boolean currentCatalogWindow() {
+        return available() && fragmentView != null && ModDialogChoices.isCurrentOwner(this,
+                AndroidUtilities.findActivity(fragmentView.getContext()), currentAccount);
+    }
+
     @Override public void onResume() {
         super.onResume();
         if (!store.active()) finishFragment();
-        else refreshPlayer();
+        else {
+            // A detached screen may have missed completion. Reconcile from the serial
+            // queue, never repeat a mutation. The first valid result retires this ticket.
+            PendingRemoval request = pendingRemoval;
+            Object interrupted = interruptedChange;
+            if ((request != null || interrupted != null) && currentCatalogWindow()) {
+                View window = fragmentView;
+                store.load(result -> {
+                    if (fragmentView != window || !currentCatalogWindow()) return;
+                    if (request != null) request.complete(false, result);
+                    else if (catalogChange == interrupted) update(result, false);
+                });
+            }
+            refreshPlayer();
+        }
+    }
+
+    private static void cancelHeldKey(View root) {
+        // A hardware release may arrive after an immediate pause/resume round-trip.
+        View held = root == null ? null : root.findFocus();
+        if (held != null && held.isPressed()) {
+            held.cancelLongPress();
+            held.setPressed(false);
+        }
     }
 
     @Override public void onPause() {
+        interruptedChange = catalogChange;
+        appendRequest++;
+        cancelSubmitInput();
+        // Drop posted taps even if the same screen is resumed before the callback runs.
+        if (controls != null) controls.cancelPendingInputEvents();
+        if (list != null) list.cancelPendingInputEvents();
+        cancelHeldKey(fragmentView);
+        if (getVisibleDialog() instanceof MusicTrackPicker picker) picker.dismiss();
         AndroidUtilities.cancelRunOnUIThread(tick);
         if (player != null) player.pause();
         super.onPause();
+        if (visibleQueue != null) visibleQueue.onHostPaused();
     }
 
     @Override public void onFragmentDestroy() {
         destroyed = true;
-        visibleQueue = null;
+        catalogChange = interruptedChange = null;
+        pendingRemoval = null;
+        if (visibleQueue != null) visibleQueue.dialog.dismiss();
         catalog.close();
         AndroidUtilities.cancelRunOnUIThread(tick);
         if (bot != null) bot.close();
@@ -939,14 +2249,20 @@ public final class MusicFolderActivity extends BaseFragment {
         return label;
     }
 
-    private static TextView single(Context context, int size, int color) {
+    static TextView single(Context context, int size, int color) {
         TextView label = text(context, size, color, size >= 15);
         label.setSingleLine();
         label.setEllipsize(TextUtils.TruncateAt.END);
         return label;
     }
 
-    private static ImageView icon(Context context, int image, int description, View.OnClickListener click) {
+    static ImageView icon(Context context, int image, int description, View.OnClickListener click) {
+        ImageView button = plainIcon(context, image, description, click);
+        ModActionKeys.bind(button);
+        return button;
+    }
+
+    private static ImageView plainIcon(Context context, int image, int description, View.OnClickListener click) {
         ImageView button = new ImageView(context);
         button.setImageResource(image);
         button.setScaleType(ImageView.ScaleType.CENTER);
@@ -968,6 +2284,7 @@ public final class MusicFolderActivity extends BaseFragment {
         button.setPadding(dp(10), dp(4), dp(10), dp(4));
         button.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14), PANEL, 0x33ffffff, Color.WHITE));
         button.setOnClickListener(click);
+        ModActionKeys.bind(button);
         return button;
     }
 }

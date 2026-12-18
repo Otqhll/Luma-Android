@@ -6,6 +6,7 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Camera;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -17,17 +18,25 @@ import android.graphics.PointF;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
+import android.os.Bundle;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -77,6 +86,41 @@ public class FolderCarouselView extends View {
         }
     }
 
+    /** One cached text run per card slot. A swipe moves the slot without resizing it. */
+    private static final class Label {
+        private CharSequence source, fitted;
+        private int width;
+        private float advance;
+
+        void draw(Canvas canvas, CharSequence text, float start, float end, float baseline, TextPaint paint) {
+            if (TextUtils.isEmpty(text) || end <= start) return;
+            int room = (int) (end - start + 0.001f);
+            if (source != text || width != room) fit(text, room, paint);
+            if (fitted != null) {
+                canvas.drawText(fitted, 0, fitted.length(), LocaleController.isRTL ? end - advance : start, baseline, paint);
+            }
+        }
+
+        private void fit(CharSequence text, int room, TextPaint paint) {
+            source = text;
+            width = room;
+            float budget = room;
+            // Cutting joined letters can change their shaped width, notably in Arabic.
+            for (int attempt = 0; attempt < 3 && budget > 0; attempt++) {
+                CharSequence label = TextUtils.ellipsize(text, paint, budget, TextUtils.TruncateAt.END);
+                if (TextUtils.isEmpty(label)) break;
+                advance = paint.measureText(label, 0, label.length());
+                if (advance <= width) {
+                    fitted = label;
+                    return;
+                }
+                budget -= Math.max(paint.getTextSize() * 0.75f, advance - width + 1);
+            }
+            advance = paint.measureText("…");
+            fitted = advance <= width ? "…" : null;
+        }
+    }
+
     private static class CardItem {
         int actionType;
         int filterId;
@@ -87,6 +131,11 @@ public class FolderCarouselView extends View {
         Drawable cachedIcon;
         int unreadCount;
         int chatCount;
+        final Label expandedTitle = new Label(), compactTitle = new Label(), detail = new Label();
+        String measuredTitle, counter;
+        int measuredUnread, measuredVersion;
+        float titleWidth, counterWidth;
+        int counterFill, preferredInk, counterInk;
         final ArrayList<ImageReceiver> avatars = new ArrayList<>(3);
     }
 
@@ -104,6 +153,14 @@ public class FolderCarouselView extends View {
     private float scrollPosition = 0f;
     private int selectedIndex = 0;
     private ValueAnimator snapAnimator;
+
+    // Browsing is not a folder switch: only a confirmed card runs the existing delegate.
+    private int previewIndex = -1;
+    private CardItem pendingCard;
+    private int pendingKey;
+    private int pendingDevice;
+    private long pendingDownTime;
+    private final Paint keyboardRing = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     // Interactive fold-to-pill morph state (0 = expanded 3D carousel, 1 = sleek compact glass pill)
     private boolean compactMode = false;
@@ -146,6 +203,7 @@ public class FolderCarouselView extends View {
     private final Paint avatarRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint indicatorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint chevronPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int textVersion;
     private final TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint subtitlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint badgeTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -165,13 +223,15 @@ public class FolderCarouselView extends View {
         this.delegate = delegate;
         this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
 
+        keyboardRing.setStyle(Paint.Style.STROKE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) setDefaultFocusHighlightEnabled(false);
         borderPaint.setStyle(Paint.Style.STROKE);
         iconRingPaint.setStyle(Paint.Style.STROKE);
         iconRingPaint.setStrokeWidth(dpf2(0.85f));
 
         titlePaint.setTypeface(AndroidUtilities.bold());
         badgeTextPaint.setTypeface(AndroidUtilities.bold());
-        badgeTextPaint.setTextSize(dp(10.5f));
+        updateTextSizes();
 
         avatarRingPaint.setStyle(Paint.Style.STROKE);
         avatarRingPaint.setStrokeWidth(dpf2(1.4f));
@@ -182,7 +242,7 @@ public class FolderCarouselView extends View {
         chevronPaint.setStrokeWidth(dpf2(1.7f));
 
         longPressRunnable = () -> {
-            if (dragAxis == 0 && delegate != null) {
+            if (dragAxis == 0 && touchActive && controlsAvailable()) {
                 longPressTriggered = true;
                 try {
                     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
@@ -191,6 +251,43 @@ public class FolderCarouselView extends View {
                 delegate.onManageFoldersRequested();
             }
         };
+    }
+
+    private float textSize(float sp, int limitDp) {
+        return Math.min(dp(limitDp), TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp,
+                getResources().getDisplayMetrics()));
+    }
+
+    private void updateTextSizes() {
+        // Fit the fixed-height glass pill without ignoring the user's preferred font scale.
+        textVersion++;
+        titlePaint.setTextSize(textSize(13.5f, 20));
+        subtitlePaint.setTextSize(textSize(10.5f, 14));
+        badgeTextPaint.setTextSize(textSize(10.5f, 13));
+    }
+
+    private void measureCard(CardItem item) {
+        boolean changed = item.measuredVersion != textVersion;
+        if (changed) {
+            item.expandedTitle.source = item.compactTitle.source = item.detail.source = null;
+            item.measuredVersion = textVersion;
+        }
+        if (changed || item.measuredTitle != item.title) {
+            item.measuredTitle = item.title;
+            item.titleWidth = item.title == null ? 0f : titlePaint.measureText(item.title);
+        }
+        if (changed || item.measuredUnread != item.unreadCount) {
+            item.measuredUnread = item.unreadCount;
+            item.counter = item.unreadCount <= 0 ? null : item.unreadCount > 999 ? "999+" : String.valueOf(item.unreadCount);
+            item.counterWidth = item.counter == null ? 0f : badgeTextPaint.measureText(item.counter);
+        }
+    }
+
+    @Override
+    protected void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        updateTextSizes();
+        invalidate();
     }
 
     public void setFrostedGlassSource(@Nullable GlassSourceRenderNode source, @Nullable ViewGroup rootView) {
@@ -204,6 +301,7 @@ public class FolderCarouselView extends View {
     }
 
     public void setCompactMode(boolean compact, boolean animated) {
+        pendingCard = null;
         this.compactMode = compact;
         if (morphAnimator != null) {
             morphAnimator.cancel();
@@ -241,6 +339,8 @@ public class FolderCarouselView extends View {
             return;
         }
         this.scrollHidden = hidden;
+        if (hidden) cancelInput();
+        updateFocusability();
         if (scrollHideAnimator != null) {
             scrollHideAnimator.cancel();
         }
@@ -307,7 +407,7 @@ public class FolderCarouselView extends View {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         attached = false;
-        removeCallbacks(longPressRunnable);
+        cancelInput();
         if (snapAnimator != null) snapAnimator.cancel();
         if (morphAnimator != null) morphAnimator.cancel();
         if (scrollHideAnimator != null) scrollHideAnimator.cancel();
@@ -368,6 +468,7 @@ public class FolderCarouselView extends View {
     }
 
     public void reloadFolders(int activeFilterId) {
+        cancelInput();
         detachCurrentAvatars();
         cards.clear();
 
@@ -463,7 +564,9 @@ public class FolderCarouselView extends View {
         if (targetIdx < 0) {
             targetIdx = 0;
         }
+        if (selectedIndex != targetIdx && snapAnimator != null) snapAnimator.cancel();
         selectedIndex = targetIdx;
+        updateFocusability();
         if (snapAnimator == null || !snapAnimator.isRunning()) {
             scrollPosition = selectedIndex;
         }
@@ -471,6 +574,7 @@ public class FolderCarouselView extends View {
     }
 
     public void selectFilterId(int filterId, boolean animated) {
+        clearPreview();
         for (int i = 0; i < cards.size(); i++) {
             CardItem item = cards.get(i);
             if (item.actionType == ACTION_SELECT_FILTER && item.filterId == filterId) {
@@ -640,12 +744,246 @@ public class FolderCarouselView extends View {
         delegate.onCarouselScroll(Math.max(-1f, Math.min(1f, norm)), delta);
     }
 
+    private boolean controlsAvailable() {
+        return attached && delegate != null && !cards.isEmpty() && isEnabled() && isShown()
+                && hasWindowFocus() && getAlpha() > 0f && !scrollHidden && scrollHideProgress <= 0.45f;
+    }
+
+    private void updateFocusability() {
+        boolean enabled = delegate != null && isEnabled() && !scrollHidden && !cards.isEmpty();
+        setFocusable(enabled);
+        setImportantForAccessibility(enabled ? IMPORTANT_FOR_ACCESSIBILITY_YES : IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+
+    private int shownIndex() {
+        return previewIndex >= 0 ? previewIndex : selectedIndex;
+    }
+
+    private void clearPreview() {
+        pendingCard = null;
+        if (previewIndex == -1) return;
+        previewIndex = -1;
+        scrollPosition = selectedIndex;
+        invalidate();
+    }
+
+    private void cancelInput() {
+        clearPreview();
+        removeCallbacks(longPressRunnable);
+        if (velocityTracker != null) {
+            velocityTracker.recycle();
+            velocityTracker = null;
+        }
+        if (touchActive) {
+            if (touchGlowAnimator != null) touchGlowAnimator.cancel();
+            touchActive = false;
+            touchGlowProgress = 0f;
+            dragAxis = 0;
+            scrollPosition = selectedIndex;
+            invalidate();
+        }
+    }
+
     @Override
-    public boolean onTouchEvent(MotionEvent event) {
-        if (cards.isEmpty() || scrollHideProgress > 0.45f) {
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        if (cards == null) return;
+        if (!enabled) cancelInput();
+        updateFocusability();
+    }
+
+    @Override
+    protected void onVisibilityChanged(@NonNull View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE && longPressRunnable != null) cancelInput();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused) cancelInput();
+        invalidate();
+    }
+
+    @Override
+    protected void onFocusChanged(boolean focused, int direction, Rect previous) {
+        super.onFocusChanged(focused, direction, previous);
+        if (!focused) {
+            pendingCard = null;
+            if (isInTouchMode() && previewIndex >= 0) {
+                // Touch mode drops keyboard focus before the same DOWN reaches this card.
+                int shown = previewIndex;
+                post(() -> {
+                    if (!isFocused() && !touchActive && previewIndex == shown) clearPreview();
+                });
+            } else {
+                clearPreview();
+            }
+        }
+        invalidate();
+    }
+
+    private boolean currentTarget(CardItem item) {
+        if (item.actionType == ACTION_OPEN_MUSIC) return true;
+        ArrayList<MessagesController.DialogFilter> filters = AccountInstance.getInstance(currentAccount)
+                .getMessagesController().getDialogFilters();
+        if (filters == null || filters.size() <= 1) {
+            return item.actionType != ACTION_SELECT_FILTER || (item.filterId == 0
+                    && (filters == null || filters.isEmpty() || filters.get(0).isDefault()));
+        }
+        if (item.actionType != ACTION_SELECT_FILTER) return false;
+        for (int i = 0; i < filters.size(); i++) {
+            MessagesController.DialogFilter filter = filters.get(i);
+            if (filter.id != item.filterId) continue;
+            if (filter.isDefault()) {
+                return !MessagesController.getGlobalMainSettings().getBoolean("hideAllChatsTab", false);
+            }
+            return TextUtils.equals(item.title, filter.name == null ? "" : filter.name);
+        }
+        return false;
+    }
+
+    private boolean verifyTarget(int index) {
+        if (currentTarget(cards.get(index))) return true;
+        // A removed id would make DialogsActivity.scrollToFolder fall back to the last tab.
+        reloadFolders(cards.get(selectedIndex).filterId);
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        return false;
+    }
+
+    private boolean preview(int target) {
+        pendingCard = null;
+        if (target < 0 || target >= cards.size() || target == shownIndex() || !verifyTarget(target)) return false;
+        if (snapAnimator != null) snapAnimator.cancel();
+        previewIndex = target;
+        scrollPosition = target;
+        invalidate();
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);
+        return true;
+    }
+
+    private static boolean activationKey(int code) {
+        return code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_SPACE;
+    }
+
+    @Override
+    public boolean onKeyDown(int code, KeyEvent event) {
+        if (event.isCanceled() || !event.hasNoModifiers() || !isFocused() || !controlsAvailable() || touchActive) {
+            pendingCard = null;
             return false;
         }
+        // The canvas positions higher indices to the right, independent of the language.
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT) return preview(shownIndex() - 1);
+        if (code == KeyEvent.KEYCODE_DPAD_RIGHT) return preview(shownIndex() + 1);
+        if (code == KeyEvent.KEYCODE_MOVE_HOME) return preview(0);
+        if (code == KeyEvent.KEYCODE_MOVE_END) return preview(cards.size() - 1);
+        if (code == KeyEvent.KEYCODE_ESCAPE && (previewIndex >= 0 || pendingCard != null)) {
+            clearPreview();
+            return true;
+        }
+        if (activationKey(code)) {
+            if (event.getRepeatCount() == 0) {
+                pendingCard = cards.get(shownIndex());
+                pendingKey = code;
+                pendingDevice = event.getDeviceId();
+                pendingDownTime = event.getDownTime();
+            }
+            return true;
+        }
+        return super.onKeyDown(code, event);
+    }
+
+    @Override
+    public boolean onKeyMultiple(int code, int count, KeyEvent event) {
+        if (!activationKey(code)) return super.onKeyMultiple(code, count, event);
+        pendingCard = null;
+        return true;
+    }
+
+    @Override
+    public boolean onKeyUp(int code, KeyEvent event) {
+        if (!activationKey(code)) return super.onKeyUp(code, event);
+        CardItem pressed = pendingCard;
+        pendingCard = null;
+        return pressed != null && pendingKey == code && pendingDevice == event.getDeviceId()
+                && pendingDownTime == event.getDownTime() && event.getRepeatCount() == 0
+                && !event.isCanceled() && event.hasNoModifiers() && isFocused() && controlsAvailable() && pressed == cards.get(shownIndex()) && performClick();
+    }
+
+    @Override
+    public boolean performClick() {
+        if (!controlsAvailable() || touchActive) return false;
+        pendingCard = null;
+        if (compactMode) {
+            setCompactMode(false, true);
+        } else {
+            int target = shownIndex();
+            if (!verifyTarget(target)) return false;
+            previewIndex = -1;
+            selectAndNotify(target);
+        }
+        super.performClick();
+        return true;
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (!controlsAvailable() || touchActive) return;
+        int index = shownIndex();
+        if (!currentTarget(cards.get(index))) return;
+        String title = cards.get(index).title;
+        String position = LocaleController.formatString(R.string.Of, index + 1, cards.size());
+        info.setClassName(Button.class.getName());
+        info.setContentDescription(TextUtils.isEmpty(title) ? position : title + ", " + position);
+        info.setClickable(true);
+        info.setLongClickable(true);
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK,
+                LocaleController.getString(R.string.FolderCardSetup)));
+        info.setScrollable(cards.size() > 1);
+        if (index > 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+        if (index + 1 < cards.size()) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+        info.addAction(compactMode ? AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND
+                : AccessibilityNodeInfo.AccessibilityAction.ACTION_COLLAPSE);
+    }
+
+    @Override
+    public void onInitializeAccessibilityEvent(AccessibilityEvent event) {
+        super.onInitializeAccessibilityEvent(event);
+        if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED && controlsAvailable()) {
+            event.setItemCount(cards.size());
+            event.setFromIndex(shownIndex());
+            event.setToIndex(shownIndex());
+        }
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle arguments) {
+        if (controlsAvailable() && !touchActive) {
+            if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) return preview(shownIndex() + 1);
+            if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) return preview(shownIndex() - 1);
+            if (action == AccessibilityNodeInfo.ACTION_CLICK) return performClick();
+            if (action == AccessibilityNodeInfo.ACTION_LONG_CLICK) {
+                clearPreview();
+                delegate.onManageFoldersRequested();
+                return true;
+            }
+            if (action == AccessibilityNodeInfo.ACTION_COLLAPSE || action == AccessibilityNodeInfo.ACTION_EXPAND) {
+                boolean compact = action == AccessibilityNodeInfo.ACTION_COLLAPSE;
+                if (compactMode == compact) return false;
+                setCompactMode(compact, true);
+                return true;
+            }
+        }
+        return super.performAccessibilityAction(action, arguments);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
+        if (!controlsAvailable() || (action != MotionEvent.ACTION_DOWN && !touchActive)) return false;
         float x = event.getX();
         float y = event.getY();
 
@@ -653,6 +991,8 @@ public class FolderCarouselView extends View {
             if (compactMode && morphProgress > 0.65f && !pillTouchRect.contains(x, y)) {
                 return false;
             }
+            pendingCard = null;
+            previewIndex = -1;
             if (velocityTracker == null) {
                 velocityTracker = VelocityTracker.obtain();
             } else {
@@ -738,7 +1078,7 @@ public class FolderCarouselView extends View {
                         target = Math.round(scrollPosition - vx / 2500f);
                         target = Math.max(0, Math.min(cards.size() - 1, target));
                     }
-                    selectAndNotify(target);
+                    if (verifyTarget(target)) selectAndNotify(target);
                 } else if (dragAxis == 2) {
                     if (action == MotionEvent.ACTION_UP) {
                         velocityTracker.computeCurrentVelocity(1000);
@@ -775,7 +1115,7 @@ public class FolderCarouselView extends View {
                     } else {
                         int tapped = findTappedCardIndex(x);
                         if (tapped >= 0 && tapped < cards.size()) {
-                            selectAndNotify(tapped);
+                            if (verifyTarget(tapped)) selectAndNotify(tapped);
                         } else {
                             animateToIndex(selectedIndex);
                         }
@@ -936,10 +1276,10 @@ public class FolderCarouselView extends View {
         float expandedCardH = dp(82);
         float spacing = Math.min(dp(136), w * 0.36f) * (1f - morph * 0.65f);
 
-        titlePaint.setTextSize(dp(13.5f));
-        float pillTitleW = Math.min(dp(150), titlePaint.measureText(item.title != null ? item.title : ""));
-        float pillBadgeW = item.unreadCount > 0 ? dp(36) : 0f;
-        float compactPillW = Math.max(dp(134), Math.min(w - dp(40), dp(60) + pillTitleW + pillBadgeW));
+        measureCard(item);
+        float pillTitleW = Math.min(dp(150), item.titleWidth);
+        float pillBadgeW = item.counter == null ? 0f : Math.max(dp(18), item.counterWidth + dp(9)) + dp(7);
+        float compactPillW = Math.min(Math.max(0, w - dp(24)), Math.max(dp(134), dp(58) + pillTitleW + pillBadgeW));
         float compactPillH = dp(34);
 
         float cardW = isCenterSlot ? lerp(expandedCardW, compactPillW, morph) : expandedCardW;
@@ -1083,7 +1423,7 @@ public class FolderCarouselView extends View {
             drawExpandedInterior(canvas, item, left, top, right, bottom, cardW, focus, glowColor, dark, expandedContentAlpha);
         }
         if (compactContentAlpha > 0.02f) {
-            drawCompactPillInterior(canvas, item, left, top, right, bottom, glowColor, dark, compactContentAlpha);
+            drawCompactPillInterior(canvas, item, left, top, right, bottom, glowColor, dark, compactContentAlpha, pillBadgeW);
         }
 
         canvas.restoreToCount(clipSave);
@@ -1109,109 +1449,120 @@ public class FolderCarouselView extends View {
         float hs = borderPaint.getStrokeWidth() * 0.5f;
         badgeRect.set(left + hs, top + hs, right - hs, bottom - hs);
         canvas.drawRoundRect(badgeRect, radius - hs, radius - hs, borderPaint);
+        if (isCenterSlot && isFocused() && !isInTouchMode() && !touchActive && controlsAvailable()) {
+            // Dual stroke keeps the keyboard cursor visible over translucent or bright artwork.
+            float inset = dp(3);
+            float corner = Math.max(0f, radius - inset);
+            badgeRect.set(left + inset, top + inset, right - inset, bottom - inset);
+            keyboardRing.setStrokeWidth(dp(4));
+            keyboardRing.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+            canvas.drawRoundRect(badgeRect, corner, corner, keyboardRing);
+            keyboardRing.setStrokeWidth(dp(2));
+            keyboardRing.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            canvas.drawRoundRect(badgeRect, corner, corner, keyboardRing);
+        }
 
         canvas.restore();
     }
 
+    private void drawCounter(Canvas canvas, CardItem item, float x, float centerY, float width,
+                             boolean compact, int fill, float alpha) {
+        float height = Math.max(dp(compact ? 17 : 18.5f),
+                badgeTextPaint.descent() - badgeTextPaint.ascent() + dp(3));
+        badgeRect.set(x, centerY - height * 0.5f, x + width, centerY + height * 0.5f);
+        badgeBgPaint.setColor(ColorUtils.setAlphaComponent(fill, Math.round(255 * alpha)));
+        canvas.drawRoundRect(badgeRect, height * 0.5f, height * 0.5f, badgeBgPaint);
+        int preferred = Theme.getColor(Theme.key_chats_unreadCounterText);
+        if (item.counterInk == 0 || item.counterFill != fill || item.preferredInk != preferred) {
+            item.counterFill = fill;
+            item.preferredInk = preferred;
+            item.counterInk = CustomUiDrawHelper.readableText(preferred, fill);
+        }
+        badgeTextPaint.setColor(ColorUtils.setAlphaComponent(item.counterInk, Math.round(255 * alpha)));
+        float baseline = centerY - (badgeTextPaint.ascent() + badgeTextPaint.descent()) * 0.5f;
+        canvas.drawText(item.counter, badgeRect.centerX() - item.counterWidth * 0.5f, baseline, badgeTextPaint);
+    }
+
     private void drawExpandedInterior(Canvas canvas, CardItem item, float left, float top, float right, float bottom,
                                       float cardW, float focus, int glowColor, boolean dark, float alpha) {
-        float iconCx = left + dp(23);
-        float iconCy = top + dp(23);
-        float iconR = dp(13.5f);
-        iconBgPaint.setColor(ColorUtils.setAlphaComponent(glowColor, Math.round((focus > 0.52f ? 78 : 50) * alpha)));
-        canvas.drawCircle(iconCx, iconCy, iconR, iconBgPaint);
-        iconRingPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.round((focus > 0.52f ? 102 : 46) * alpha)));
-        canvas.drawCircle(iconCx, iconCy, iconR, iconRingPaint);
+        boolean rtl = LocaleController.isRTL;
+        float badgeW = item.counter == null ? 0f : Math.max(dp(22), item.counterWidth + dp(11));
+        float iconR = Math.min(dp(13.5f), (cardW - dp(20) - (item.counter == null ? 0 : badgeW + dp(5))) * 0.5f);
+        if (iconR >= dp(8)) {
+            float iconCx = rtl ? right - dp(10) - iconR : left + dp(10) + iconR;
+            float iconCy = top + dp(23);
+            iconBgPaint.setColor(ColorUtils.setAlphaComponent(glowColor, Math.round((focus > 0.52f ? 78 : 50) * alpha)));
+            canvas.drawCircle(iconCx, iconCy, iconR, iconBgPaint);
+            iconRingPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.round((focus > 0.52f ? 102 : 46) * alpha)));
+            canvas.drawCircle(iconCx, iconCy, iconR, iconRingPaint);
 
-        if (item.cachedIcon != null) {
-            int tint = focus > 0.52f
-                    ? (dark ? ColorUtils.blendARGB(glowColor, Color.WHITE, 0.72f) : ColorUtils.blendARGB(glowColor, 0xFF0F172A, 0.45f))
-                    : ColorUtils.blendARGB(glowColor, dark ? Color.WHITE : 0xFF1E293B, 0.55f);
-            item.cachedIcon.setColorFilter(new PorterDuffColorFilter(
-                    ColorUtils.setAlphaComponent(tint, Math.round(255 * alpha)), PorterDuff.Mode.MULTIPLY));
-            int half = dp(8.5f);
-            item.cachedIcon.setBounds((int) (iconCx - half), (int) (iconCy - half), (int) (iconCx + half), (int) (iconCy + half));
-            item.cachedIcon.draw(canvas);
-        }
-
-        if (item.unreadCount > 0) {
-            String badgeStr = item.unreadCount > 999 ? "999+" : String.valueOf(item.unreadCount);
-            float textW = badgeTextPaint.measureText(badgeStr);
-            float pillW = Math.max(dp(22), textW + dp(11));
-            float pillH = dp(18.5f);
-            float bRight = right - dp(10);
-            float bTop = top + dp(11);
-            badgeRect.set(bRight - pillW, bTop, bRight, bTop + pillH);
-
-            if (focus > 0.52f) {
-                badgeBgPaint.setShader(null);
-                badgeBgPaint.setColor(ColorUtils.setAlphaComponent(glowColor, Math.round(240 * alpha)));
-            } else {
-                badgeBgPaint.setShader(null);
-                badgeBgPaint.setColor(ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_chats_unreadCounterMuted), Math.round(210 * alpha)));
+            if (item.cachedIcon != null) {
+                int tint = focus > 0.52f
+                        ? (dark ? ColorUtils.blendARGB(glowColor, Color.WHITE, 0.72f) : ColorUtils.blendARGB(glowColor, 0xFF0F172A, 0.45f))
+                        : ColorUtils.blendARGB(glowColor, dark ? Color.WHITE : 0xFF1E293B, 0.55f);
+                item.cachedIcon.setColorFilter(new PorterDuffColorFilter(
+                        ColorUtils.setAlphaComponent(tint, Math.round(255 * alpha)), PorterDuff.Mode.MULTIPLY));
+                int half = (int) Math.min(dp(8.5f), iconR * 0.67f);
+                item.cachedIcon.setBounds((int) (iconCx - half), (int) (iconCy - half), (int) (iconCx + half), (int) (iconCy + half));
+                item.cachedIcon.draw(canvas);
             }
-            canvas.drawRoundRect(badgeRect, pillH * 0.5f, pillH * 0.5f, badgeBgPaint);
-
-            int badgeTextColor = Theme.getColor(Theme.key_chats_unreadCounterText);
-            badgeTextPaint.setColor(ColorUtils.setAlphaComponent(badgeTextColor, Math.round(255 * alpha)));
-            Paint.FontMetrics fm = badgeTextPaint.getFontMetrics();
-            float baseline = badgeRect.centerY() - (fm.ascent + fm.descent) * 0.5f;
-            canvas.drawText(badgeStr, badgeRect.centerX() - textW * 0.5f, baseline, badgeTextPaint);
         }
 
+        if (item.counter != null) {
+            float x = rtl ? left + dp(10) : right - dp(10) - badgeW;
+            int fill = focus > 0.52f ? glowColor : Theme.getColor(Theme.key_chats_unreadCounterMuted);
+            drawCounter(canvas, item, x, top + dp(20), badgeW, false, fill, alpha);
+        }
+
+        // Hide only the extra decorative avatars when they would crowd the folder name.
+        String title = item.title == null ? "" : item.title;
+        float minLabel = Math.min(item.titleWidth, 5f * titlePaint.getTextSize());
         int avCount = item.avatars.size();
         float avSize = dp(18);
         float avOverlap = dp(12);
-        float avRightEdge = right - dp(10);
+        float available = Math.max(0, cardW - dp(22));
+        while (avCount > 0 && available - avSize - (avCount - 1) * avOverlap - dp(8) < minLabel) avCount--;
+        float avatarsWidth = avCount == 0 ? 0 : avSize + (avCount - 1) * avOverlap + dp(8);
         float avTop = bottom - dp(11) - avSize;
         avatarRingPaint.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : 0xFF1A2233, Math.round(150 * alpha)));
         for (int a = avCount - 1; a >= 0; a--) {
             ImageReceiver ir = item.avatars.get(a);
-            float ax = avRightEdge - avSize - (avCount - 1 - a) * avOverlap;
+            float offset = dp(10) + (avCount - 1 - a) * avOverlap;
+            float ax = rtl ? left + offset : right - offset - avSize;
             ir.setAlpha(alpha);
             ir.setImageCoords(ax, avTop, avSize, avSize);
             ir.draw(canvas);
             canvas.drawCircle(ax + avSize * 0.5f, avTop + avSize * 0.5f, avSize * 0.5f, avatarRingPaint);
         }
 
-        float avatarsWidth = avCount > 0 ? (avSize + (avCount - 1) * avOverlap + dp(8)) : 0;
-        float maxTitleW = Math.max(dp(40), cardW - dp(22) - avatarsWidth);
-
+        float start = rtl ? left + dp(10) + avatarsWidth : left + dp(12);
+        float end = rtl ? right - dp(12) : right - dp(10) - avatarsWidth;
         int primaryText = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
         int secondaryText = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2);
         int titleColor = focus > 0.52f ? primaryText : ColorUtils.blendARGB(primaryText, secondaryText, 0.35f);
-        titlePaint.setTextSize(dp(13.5f));
         titlePaint.setColor(ColorUtils.setAlphaComponent(titleColor, Math.round(255 * alpha)));
-        CharSequence ellipsized = TextUtils.ellipsize(item.title != null ? item.title : "", titlePaint, maxTitleW, TextUtils.TruncateAt.END);
 
-        boolean showSubtitle = !TextUtils.isEmpty(item.subtitle) && (avCount == 0 || ellipsized.length() <= 3);
+        float subtitleH = subtitlePaint.descent() - subtitlePaint.ascent();
+        float linesHeight = titlePaint.descent() - titlePaint.ascent() + dp(1) + subtitleH;
+        boolean showSubtitle = !TextUtils.isEmpty(item.subtitle) && (avCount == 0 || title.length() <= 3)
+                && linesHeight <= bottom - top - dp(46);
         if (showSubtitle) {
-            canvas.drawText(ellipsized, 0, ellipsized.length(), left + dp(12), bottom - dp(22), titlePaint);
-            subtitlePaint.setTextSize(dp(10.5f));
+            item.expandedTitle.draw(canvas, title, start, end, bottom - dp(8) - subtitleH - titlePaint.descent(), titlePaint);
             subtitlePaint.setColor(ColorUtils.setAlphaComponent(secondaryText, Math.round(220 * alpha)));
-            CharSequence ellSub = TextUtils.ellipsize(item.subtitle, subtitlePaint, maxTitleW, TextUtils.TruncateAt.END);
-            canvas.drawText(ellSub, 0, ellSub.length(), left + dp(12), bottom - dp(10), subtitlePaint);
+            item.detail.draw(canvas, item.subtitle, start, end, bottom - dp(7) - subtitlePaint.descent(), subtitlePaint);
         } else {
-            canvas.drawText(ellipsized, 0, ellipsized.length(), left + dp(12), bottom - dp(13), titlePaint);
+            float baseline = bottom - dp(20) - (titlePaint.ascent() + titlePaint.descent()) * 0.5f;
+            item.expandedTitle.draw(canvas, title, start, end, baseline, titlePaint);
         }
     }
 
     private void drawCompactPillInterior(Canvas canvas, CardItem item, float left, float top, float right, float bottom,
-                                         int glowColor, boolean dark, float alpha) {
+                                         int glowColor, boolean dark, float alpha, float badgeSpace) {
+        boolean rtl = LocaleController.isRTL;
         float cy = (top + bottom) * 0.5f;
-        float cursorX = left + dp(12);
-
-        if (item.cachedIcon != null) {
-            int tint = dark ? ColorUtils.blendARGB(glowColor, Color.WHITE, 0.55f) : ColorUtils.blendARGB(glowColor, 0xFF0F172A, 0.45f);
-            item.cachedIcon.setColorFilter(new PorterDuffColorFilter(
-                    ColorUtils.setAlphaComponent(tint, Math.round(255 * alpha)), PorterDuff.Mode.MULTIPLY));
-            int sz = dp(15);
-            item.cachedIcon.setBounds((int) cursorX, (int) (cy - sz * 0.5f), (int) (cursorX + sz), (int) (cy + sz * 0.5f));
-            item.cachedIcon.draw(canvas);
-            cursorX += sz + dp(7);
-        }
-
-        float chevCx = right - dp(15);
+        float start = left + dp(12);
+        float end = right - dp(12);
+        float chevCx = rtl ? left + dp(15) : right - dp(15);
         int primaryText = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
         chevronPaint.setColor(ColorUtils.setAlphaComponent(primaryText, Math.round(180 * alpha)));
         chevronPath.rewind();
@@ -1220,29 +1571,30 @@ public class FolderCarouselView extends View {
         chevronPath.lineTo(chevCx + dp(4), cy - dp(1.8f));
         canvas.drawPath(chevronPath, chevronPaint);
 
-        float rightLimit = chevCx - dp(9);
-
-        if (item.unreadCount > 0) {
-            String badgeStr = item.unreadCount > 999 ? "999+" : String.valueOf(item.unreadCount);
-            float tw = badgeTextPaint.measureText(badgeStr);
-            float pw = Math.max(dp(18), tw + dp(9));
-            float ph = dp(17);
-            float bLeft = rightLimit - pw;
-            badgeRect.set(bLeft, cy - ph * 0.5f, rightLimit, cy + ph * 0.5f);
-            badgeBgPaint.setColor(ColorUtils.setAlphaComponent(glowColor, Math.round(230 * alpha)));
-            canvas.drawRoundRect(badgeRect, ph * 0.5f, ph * 0.5f, badgeBgPaint);
-
-            badgeTextPaint.setColor(ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_chats_unreadCounterText), Math.round(255 * alpha)));
-            Paint.FontMetrics bfm = badgeTextPaint.getFontMetrics();
-            canvas.drawText(badgeStr, badgeRect.centerX() - tw * 0.5f, badgeRect.centerY() - (bfm.ascent + bfm.descent) * 0.5f, badgeTextPaint);
-            rightLimit = bLeft - dp(7);
+        if (rtl) start = chevCx + dp(9);
+        else end = chevCx - dp(9);
+        if (item.counter != null) {
+            float badgeW = badgeSpace - dp(7);
+            drawCounter(canvas, item, rtl ? start : end - badgeW, cy, badgeW, true, glowColor, alpha);
+            if (rtl) start += badgeSpace;
+            else end -= badgeSpace;
         }
 
-        float availW = Math.max(dp(30), rightLimit - cursorX);
-        titlePaint.setTextSize(dp(13.5f));
+        String title = item.title == null ? "" : item.title;
+        float minLabel = Math.min(item.titleWidth, 3.5f * titlePaint.getTextSize());
+        if (item.cachedIcon != null && end - start >= dp(22) + minLabel) {
+            int tint = dark ? ColorUtils.blendARGB(glowColor, Color.WHITE, 0.55f) : ColorUtils.blendARGB(glowColor, 0xFF0F172A, 0.45f);
+            item.cachedIcon.setColorFilter(new PorterDuffColorFilter(
+                    ColorUtils.setAlphaComponent(tint, Math.round(255 * alpha)), PorterDuff.Mode.MULTIPLY));
+            int sz = dp(15);
+            float cursorX = rtl ? end - sz : start;
+            item.cachedIcon.setBounds((int) cursorX, (int) (cy - sz * 0.5f), (int) (cursorX + sz), (int) (cy + sz * 0.5f));
+            item.cachedIcon.draw(canvas);
+            if (rtl) end -= sz + dp(7);
+            else start += sz + dp(7);
+        }
+
         titlePaint.setColor(ColorUtils.setAlphaComponent(primaryText, Math.round(255 * alpha)));
-        CharSequence ell = TextUtils.ellipsize(item.title != null ? item.title : "", titlePaint, availW, TextUtils.TruncateAt.END);
-        Paint.FontMetrics tfm = titlePaint.getFontMetrics();
-        canvas.drawText(ell, 0, ell.length(), cursorX, cy - (tfm.ascent + tfm.descent) * 0.5f, titlePaint);
+        item.compactTitle.draw(canvas, title, start, end, cy - (titlePaint.ascent() + titlePaint.descent()) * 0.5f, titlePaint);
     }
 }

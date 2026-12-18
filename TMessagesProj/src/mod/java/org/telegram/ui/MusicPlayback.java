@@ -21,9 +21,11 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.forkgram.MusicCatalog;
 import org.telegram.messenger.forkgram.MusicCatalog.Shelf;
 import org.telegram.messenger.forkgram.MusicCatalog.Track;
+import org.telegram.messenger.forkgram.MusicPlaylist;
 import org.telegram.messenger.forkgram.MusicStore;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /** One lazy, folder-scoped player. Media3 owns the queue, audio focus and headset events. */
@@ -249,6 +251,40 @@ final class MusicPlayback implements Player.Listener {
         return result;
     }
 
+    private boolean acceptsPlaylist() {
+        return fullTrack() && player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                && player.getPlayerError() == null && player.getPlaybackState() != Player.STATE_ENDED
+                && !player.getShuffleModeEnabled() && player.getRepeatMode() != Player.REPEAT_MODE_ONE
+                && player.getMediaItemCount() < MusicPlaylist.MAX_TRACKS;
+    }
+
+    List<Track> appendableQueue() {
+        if (!acceptsPlaylist()) return Collections.emptyList();
+        List<Track> order = queue();
+        return MusicPlaylist.canSaveQueue(order) ? order : Collections.emptyList();
+    }
+
+    boolean matchesAppendableQueue(List<Track> expected) {
+        return acceptsPlaylist() && !expected.isEmpty() && MusicCatalog.matchesQueue(expected,
+                player.getMediaItemCount(), i -> player.getMediaItemAt(i).mediaId)
+                && MusicPlaylist.canSaveQueue(queue());
+    }
+
+    boolean appendPlaylist(List<Track> expected, MusicPlaylist playlist, List<Track> saved) {
+        if (!matchesAppendableQueue(expected)) return false;
+        List<Track> tail = playlist.queueTail(expected, saved);
+        if (tail.isEmpty() || expected.size() + tail.size() > MusicPlaylist.MAX_TRACKS) return false;
+        try {
+            // One timeline change. Do not select, prepare, seek, start, or change playback modes.
+            ArrayList<MediaItem> items = new ArrayList<>(tail.size());
+            for (Track track : tail) items.add(item(track));
+            player.addMediaItems(items);
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     boolean contains(String key) {
         return indexOf(key) != C.INDEX_UNSET;
     }
@@ -277,7 +313,9 @@ final class MusicPlayback implements Player.Listener {
                 player.addMediaItem(target, item(track));
             } else {
                 // Media3 uses the target index after removing the old occurrence.
-                player.moveMediaItem(from, from < target ? target - 1 : target);
+                int destination = from < target ? target - 1 : target;
+                if (from != destination) player.moveMediaItem(from, destination);
+                else if (!shuffle && repeat != Player.REPEAT_MODE_ONE) return false;
             }
             if (shuffle) toggleShuffle();
             if (repeat == Player.REPEAT_MODE_ONE) cycleRepeat();

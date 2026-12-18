@@ -1,7 +1,33 @@
 package org.telegram.ui;
 
+import java.lang.ref.WeakReference;
+
 /** Temporary editor state, kept separate from the last settings applied to the app. */
 final class WallpaperDraft {
+    // These private filenames are shared by all editor windows. Only a
+    // displayed, unsaved media choice reserves them; sliders and pending
+    // reads do not. Access is serialized with preview publication on the UI.
+    static final MediaSlot MEDIA_FILES = new MediaSlot();
+
+    static final class MediaSlot {
+        private WeakReference<WallpaperDraft> owner = new WeakReference<>(null);
+
+        boolean acquire(WallpaperDraft editor) {
+            if (editor == null) return false;
+            WallpaperDraft current = owner.get();
+            if (current == editor) return true;
+            if (current != null && current.newMedia) return false;
+            owner = new WeakReference<>(editor);
+            return true;
+        }
+
+        boolean release(WallpaperDraft editor) {
+            if (editor == null || owner.get() != editor) return false;
+            owner.clear();
+            return true;
+        }
+    }
+
     static final class Saved {
         final int source, blur, transparency, style;
         final boolean zoom, folderCarousel, autoHideBars;

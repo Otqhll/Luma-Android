@@ -8,6 +8,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.os.Build;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -58,6 +59,7 @@ public class GlassBlurHelper {
         private final Paint thumbHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbOuterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbInnerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint focusPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private final RectF fillRect = new RectF();
 
@@ -82,6 +84,9 @@ public class GlassBlurHelper {
             this.animatedStep = this.currentStep;
             this.listener = listener;
             setFocusable(true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) setDefaultFocusHighlightEnabled(false);
+            focusPaint.setStyle(Paint.Style.STROKE);
+            focusPaint.setStrokeWidth(dpf2(2));
             setAccessibilityDelegate(new FloatSeekBarAccessibilityDelegate(true) {
                 @Override
                 protected float getProgress() {
@@ -140,6 +145,7 @@ public class GlassBlurHelper {
             int fill = CustomUiDrawHelper.ensureContrast(color, Theme.getColor(Theme.key_windowBackgroundWhite), 3);
             thumbOuterPaint.setColor(fill);
             activeFillPaint.setColor(fill);
+            focusPaint.setColor(CustomUiDrawHelper.readableText(fill, Theme.getColor(Theme.key_windowBackgroundWhite)));
             invalidate();
         }
 
@@ -235,7 +241,7 @@ public class GlassBlurHelper {
             int index = event.findPointerIndex(pointerId);
             if (!isEnabled() || index < 0 || action == MotionEvent.ACTION_CANCEL
                     || (action == MotionEvent.ACTION_POINTER_UP && index == event.getActionIndex())) {
-                finishTouch();
+                finishTouch(true);
                 return true;
             }
             if (action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_UP) return true;
@@ -245,7 +251,7 @@ public class GlassBlurHelper {
                 float dx = Math.abs(x - downX);
                 float dy = Math.abs(event.getY(index) - downY);
                 if (dy > touchSlop && dy >= dx) {
-                    finishTouch();
+                    finishTouch(true);
                     return true;
                 }
                 if (dx > touchSlop) {
@@ -256,11 +262,14 @@ public class GlassBlurHelper {
             }
             // A tap commits once on release. No preference write on DOWN or vertical scroll.
             if (dragging || action == MotionEvent.ACTION_UP) updateFromTouch(x);
-            if (action == MotionEvent.ACTION_UP) finishTouch();
+            if (action == MotionEvent.ACTION_UP) finishTouch(false);
             return true;
         }
 
-        private void finishTouch() {
+        // Staged controls can drop an unconfirmed MOVE before the host ends its gesture.
+        protected void onTouchInterrupted() {}
+
+        private void finishTouch(boolean interrupted) {
             if (pointerId == MotionEvent.INVALID_POINTER_ID) return;
             pointerId = MotionEvent.INVALID_POINTER_ID;
             if (dragging) {
@@ -268,12 +277,25 @@ public class GlassBlurHelper {
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 animatePress(false);
             }
+            if (interrupted) onTouchInterrupted();
             if (touchStateListener != null) touchStateListener.run(false);
         }
 
         @Override
+        public void onCancelPendingInputEvents() {
+            super.onCancelPendingInputEvents();
+            finishTouch(true);
+        }
+
+        @Override
+        public void onWindowFocusChanged(boolean hasWindowFocus) {
+            super.onWindowFocusChanged(hasWindowFocus);
+            if (!hasWindowFocus) finishTouch(true);
+        }
+
+        @Override
         protected void onDetachedFromWindow() {
-            finishTouch();
+            finishTouch(true);
             if (slideAnim != null) slideAnim.cancel();
             if (pressAnim != null) pressAnim.cancel();
             animatedStep = currentStep;
@@ -282,11 +304,21 @@ public class GlassBlurHelper {
         }
 
         @Override
+        protected void drawableStateChanged() {
+            super.drawableStateChanged();
+            invalidate();
+        }
+
+        @Override
         protected void onDraw(@NonNull Canvas canvas) {
             float w = getWidth();
             float h = getHeight();
             if (w <= 0 || h <= 0) {
                 return;
+            }
+            if (isEnabled() && isFocused() && hasWindowFocus() && !isInTouchMode()) {
+                float inset = dpf2(2);
+                canvas.drawRoundRect(inset, inset, w - inset, h - inset, dpf2(12), dpf2(12), focusPaint);
             }
             float thumbX = getDotX(animatedStep);
             float cy = h * 0.5f;

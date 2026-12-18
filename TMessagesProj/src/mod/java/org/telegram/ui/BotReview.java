@@ -1,9 +1,12 @@
 package org.telegram.ui;
 
 import static org.telegram.messenger.LocaleController.getString;
+import static org.telegram.ui.ModDialogChoices.acceptsClick;
 import static org.telegram.ui.ModDialogChoices.choice;
+import static org.telegram.ui.ModDialogChoices.isCurrentOwner;
 import static org.telegram.ui.ModDialogChoices.updateButton;
 
+import android.app.Activity;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
@@ -27,9 +30,10 @@ final class BotReview {
     private record Bot(long id, boolean deleted, String label) {}
 
     static void show(BaseFragment host) {
+        Activity activity = host.getParentActivity();
         int account = host.getCurrentAccount();
+        if (!isCurrentOwner(host, activity, account) || !ModPrivacy.isVisibleActivatedAccount(account)) return;
         long owner = host.getUserConfig().getClientUserId();
-        if (host.getParentActivity() == null || !ModPrivacy.isVisibleActivatedAccount(account)) return;
         MessagesController controller = host.getMessagesController();
         ArrayList<Bot> bots = new ArrayList<>();
         HashSet<Long> seen = new HashSet<>();
@@ -57,6 +61,9 @@ final class BotReview {
                 .setView(options)
                 .setNegativeButton(getString(R.string.Cancel), null)
                 .setPositiveButton(getString(R.string.Continue), (d, which) -> {
+                    if (!acceptsClick(host, activity, account, d)
+                            || host.getUserConfig().getClientUserId() != owner
+                            || !ModPrivacy.isVisibleActivatedAccount(account)) return;
                     ArrayList<Bot> review = new ArrayList<>(bots);
                     review.retainAll(selected);
                     if (!review.isEmpty()) confirm(host, account, owner, review);
@@ -92,7 +99,8 @@ final class BotReview {
     }
 
     private static void confirm(BaseFragment host, int account, long owner, ArrayList<Bot> review) {
-        if (host.getParentActivity() == null || host.isFinished) return;
+        Activity activity = host.getParentActivity();
+        if (!isCurrentOwner(host, activity, account)) return;
         StringBuilder text = new StringBuilder(getString(R.string.ModBotDeleteConfirm)).append('\n');
         for (Bot bot : review) text.append("\n• ").append(bot.label);
         AlertDialog confirm = new AlertDialog.Builder(host.getParentActivity(), host.getResourceProvider())
@@ -100,7 +108,7 @@ final class BotReview {
                 .setMessage(text)
                 .setNegativeButton(getString(R.string.Cancel), null)
                 .setPositiveButton(getString(R.string.Delete), (dialog, button) -> {
-                    if (host.isFinished || host.getCurrentAccount() != account
+                    if (!acceptsClick(host, activity, account, dialog)
                             || host.getUserConfig().getClientUserId() != owner
                             || !ModPrivacy.isVisibleActivatedAccount(account)) return;
                     MessagesController controller = host.getMessagesController();

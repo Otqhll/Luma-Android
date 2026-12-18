@@ -161,12 +161,23 @@ public class AccountGalleryActivity extends BaseFragment {
     }
 
     private void chooseAccount(int target) {
-        if (isDismissing || !ModPrivacy.isVisibleActivatedAccount(target)) return;
+        LaunchActivity owner = LaunchActivity.instance;
+        int source = UserConfig.selectedAccount;
+        if (isDismissing || isPaused() || isFinished || isFinishing()
+                || owner == null || owner != getParentActivity() || owner.isFinishing() || owner.isDestroyed()
+                || source != getCurrentAccount() || !UserConfig.isValidAccount(source)
+                || !ModPrivacy.isVisibleActivatedAccount(target)) return;
+        long sourceUserId = UserConfig.getInstance(source).getClientUserId();
         long userId = UserConfig.getInstance(target).getClientUserId();
         triggerDismissSafely();
-        if (target != UserConfig.selectedAccount) {
+        if (target != source) {
             AndroidUtilities.runOnUIThread(() -> {
-                if (LaunchActivity.instance != null && ModPrivacy.isVisibleActivatedAccount(target)
+                // The gallery closes normally before this runs. A new host or
+                // a more recent selection must not inherit the previous tap.
+                if (LaunchActivity.instance == owner && !owner.isFinishing() && !owner.isDestroyed()
+                        && source == UserConfig.selectedAccount
+                        && sourceUserId == UserConfig.getInstance(source).getClientUserId()
+                        && ModPrivacy.isVisibleActivatedAccount(target)
                         && userId == UserConfig.getInstance(target).getClientUserId()) {
                     LaunchActivity.instance.switchToAccount(target, true);
                 }

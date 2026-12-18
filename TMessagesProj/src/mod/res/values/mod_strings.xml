@@ -70,6 +70,7 @@
     <string name="ChatSorterModeSmart">Smart</string>
     <string name="ChatSorterModeStrict">Strict</string>
     <string name="ChatSorterFoundSub">Channels found: %1$d</string>
+    <string name="ChatSorterClearSelection">Deselect all</string>
     <string name="ChatSorterEmptySub">No rarely visited channels found</string>
     <string name="ChatSorterEmptyText">No matching channels found in this mode. Try switching mode above.</string>
     <string name="ChatSorterOptionMute">Mute notifications</string>
@@ -114,7 +115,10 @@
     <string name="ModSectionToolsInfo">Control Center can also be opened by long-pressing the Settings tab or from the ⋮ menu. Long-press Profile to open Profiles.</string>
     <string name="ModFeatureSorterCount">In folder: %1$d</string>
     <string name="CustomStudioSearch">Search appearance settings</string>
-    <string name="CustomStudioNoResults">No settings found. Try a different name.</string>
+    <string name="CustomStudioNoResults">No matches.\nTry another word or section.</string>
+    <string name="CustomStudioSearchTooLong">Search text is too long.\nEnter a shorter query.</string>
+    <string name="CustomStudioSearchResults">Settings search results</string>
+    <string name="CustomStudioSearchRequiresCustom">Requires Custom mode</string>
     <string name="CustomStudioSearchCustomHint">Switch to Custom to go directly to this setting.</string>
     <string name="CustomStudioTitle">Interface Studio</string>
     <string name="CustomStudioSectionTitle">Appearance</string>
@@ -137,6 +141,7 @@
     <string name="CustomStudioBasicNoticeTitle">Default appearance</string>
     <string name="CustomStudioBasicNoticeBody">Your styles are saved. Switch to Custom to change the buttons, panels and chats.</string>
     <string name="CustomStudioEnableCustomBtn">Switch to Custom</string>
+    <string name="CustomStudioEnableCustomShort">Enable</string>
     <string name="CustomStudioManual">My style</string>
     <string name="CustomStudioPresetsHeader">Style presets</string>
     <string name="CustomStudioPresetLiquid">Liquid Glass</string>

@@ -164,6 +164,10 @@ enum StudioEntry {
         return LocaleController.getString(label);
     }
 
+    String searchAliases() {
+        return SettingsSearchAliases.forTitle(label);
+    }
+
     String path() {
         String categoryName = LocaleController.getString(CATEGORY_TITLES[category]);
         if (section == null) return categoryName;

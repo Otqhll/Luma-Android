@@ -1,22 +1,20 @@
 package org.telegram.ui;
 
-import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
-import android.content.DialogInterface;
+import android.app.Activity;
 import android.text.TextUtils;
-import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
-import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.DialogCapturePolicy;
 
@@ -25,8 +23,9 @@ final class MessageTools {
     private MessageTools() {}
 
     static boolean allowed(ChatActivity host, MessageObject item) {
+        Activity owner = host.getParentActivity();
         if (item == null || item.messageOwner == null || item.deleted || item.getId() <= 0
-                || host.getParentActivity() == null || host.isFinished || host.isPaused()
+                || owner == null || owner.isFinishing() || owner.isDestroyed() || host.isFinished || host.isPaused() || host.isRemovingFromStack()
                 || host.isSecretChat() || host.isPeerNoForwards() || item.getDialogId() != host.getDialogId()
                 || item.currentAccount != host.getCurrentAccount() || item.isRestrictedMessage
                 || !TextUtils.isEmpty(host.getMessagesController().getRestrictionReason(item.messageOwner.restriction_reason))
@@ -59,9 +58,14 @@ final class MessageTools {
 
     static void show(ChatActivity host, MessageObject item, boolean copyAllowed) {
         if (!allowed(host, item)) return;
+        Activity owner = host.getParentActivity();
+        int account = host.getCurrentAccount();
+        long self = UserConfig.getInstance(account).getClientUserId();
+        long peer = host.getDialogId(), topic = host.getTopicId();
+        int id = item.getId();
         TLRPC.Message message = item.messageOwner;
         String plain = copyAllowed ? text(item) : null;
-        StringBuilder info = new StringBuilder("ID  ").append(item.getId())
+        StringBuilder info = new StringBuilder("ID  ").append(id)
                 .append("\n").append(getString(R.string.ModMsgSent)).append("  ").append(time(message.date));
         if (message.edit_date > 0 && !message.edit_hide) {
             info.append("\n").append(getString(R.string.ModMsgEdited)).append("  ").append(time(message.edit_date));
@@ -82,50 +86,29 @@ final class MessageTools {
                 plain != null ? getString(R.string.ModPlainCopy) : null,
                 plain != null ? getString(R.string.ModReadLarge) : null};
         int[] icons = {R.drawable.msg_copy, R.drawable.msg_text_outlined, R.drawable.msg_zoomin};
-        AlertDialog dialog = new AlertDialog.Builder(host.getParentActivity(), host.getResourceProvider())
-                .setTitle(getString(R.string.ModMessageDetails))
-                .setMessage(info)
+        CompactDialogHeading title = CompactDialogHeading.forHost(host, R.string.ModMessageDetails);
+        AlertDialog dialog = title.header(new AlertDialog.Builder(owner, host.getResourceProvider()), info)
                 .setItems(actions, icons, (d, index) -> {
-                    if (!allowed(host, item)) return;
+                    // A queued menu action belongs only to the message and window originally shown.
+                    if (!(d instanceof AlertDialog current) || !current.isShowing() || current.isDismissed()
+                            || current != host.getVisibleDialog() || owner != host.getParentActivity()
+                            || account != host.getCurrentAccount() || peer != host.getDialogId() || topic != host.getTopicId()
+                            || self != UserConfig.getInstance(account).getClientUserId()
+                            || !allowed(host, item) || item.getId() != id) return;
                     if (index == 0) {
-                        AndroidUtilities.addToClipboard(Integer.toString(item.getId()));
+                        AndroidUtilities.addToClipboard(Integer.toString(id));
                         BulletinFactory.of(host).createCopyBulletin(getString(R.string.ModMessageNumberCopied)).show();
                     } else if (plain != null && plain.equals(text(item))) {
                         if (index == 1) {
                             AndroidUtilities.addToClipboard(plain);
                             BulletinFactory.of(host).createCopyBulletin(getString(R.string.TextCopied)).show();
                         } else {
-                            showReader(host, plain);
+                            new MessageReader(host, plain).show();
                         }
                     }
                 })
                 .setNegativeButton(getString(R.string.Close), null).create();
-        DialogCapturePolicy.inherit(dialog, host.getParentActivity());
-        host.showDialog(dialog);
-    }
-
-    private static void showReader(ChatActivity host, String plain) {
-        TextView body = new TextView(host.getParentActivity());
-        body.setPadding(dp(24), dp(8), dp(24), dp(12));
-        body.setTextColor(host.getThemedColor(Theme.key_dialogTextBlack));
-        body.setText(plain);
-        body.setLineSpacing(0, 1.1f);
-        body.setTextSize(26);
-        AlertDialog reader = new AlertDialog.Builder(host.getParentActivity(), host.getResourceProvider())
-                .setView(body)
-                .setNeutralButton("A−", (d, i) -> resize(body, -2))
-                .setNegativeButton(getString(R.string.Close), (d, i) -> d.dismiss())
-                .setPositiveButton("A+", (d, i) -> resize(body, 2)).create();
-        reader.setDismissDialogByButtons(false);
-        DialogCapturePolicy.inherit(reader, host.getParentActivity());
-        if (host.showDialog(reader) != null) {
-            reader.getButton(DialogInterface.BUTTON_NEUTRAL).setContentDescription(getString(R.string.ModFontSmaller));
-            reader.getButton(DialogInterface.BUTTON_POSITIVE).setContentDescription(getString(R.string.ModFontLarger));
-        }
-    }
-
-    private static void resize(TextView body, int delta) {
-        float size = body.getTextSize() / body.getResources().getDisplayMetrics().scaledDensity;
-        body.setTextSize(Math.max(18, Math.min(48, Math.round(size) + delta)));
+        DialogCapturePolicy.inherit(dialog, owner);
+        if (host.showDialog(dialog) != null) title.afterShow(dialog);
     }
 }

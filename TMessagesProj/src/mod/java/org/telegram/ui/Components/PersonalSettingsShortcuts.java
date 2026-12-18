@@ -6,9 +6,15 @@ import static org.telegram.messenger.LocaleController.getString;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.text.Layout;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.widget.LinearLayout;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.TextView;
 
 import androidx.core.graphics.ColorUtils;
@@ -20,7 +26,12 @@ import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 
 /** Shortcuts under the Settings identity header. No account data is duplicated here. */
-public final class PersonalSettingsShortcuts extends LinearLayout {
+public final class PersonalSettingsShortcuts extends ViewGroup {
+    private final Drawable[] icons = new Drawable[4];
+    private int columns;
+    private boolean sideIcons;
+    private boolean rtl;
+
     public PersonalSettingsShortcuts(Context context, Runnable profiles, Runnable preview, Runnable wallpapers, Runnable controls) {
         super(context);
         setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
@@ -32,17 +43,98 @@ public final class PersonalSettingsShortcuts extends LinearLayout {
     }
 
     private void addTile(int icon, int title, Runnable action) {
-        TextView tile = new TextView(getContext());
-        tile.setGravity(Gravity.CENTER);
+        int index = getChildCount();
+        icons[index] = getContext().getDrawable(icon).mutate();
+        TextView tile = new TextView(getContext()) {
+            @Override
+            public CharSequence getAccessibilityClassName() {
+                return Button.class.getName();
+            }
+        };
+        tile.setId(View.generateViewId());
+        if (index > 0) {
+            View previous = getChildAt(index - 1);
+            previous.setNextFocusForwardId(tile.getId());
+            tile.setAccessibilityTraversalAfter(previous.getId());
+        }
         tile.setText(getString(title));
-        tile.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        tile.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tile.setTypeface(AndroidUtilities.bold());
-        tile.setPadding(dp(3), dp(12), dp(3), dp(12));
+        tile.setMinHeight(dp(52));
         tile.setCompoundDrawablePadding(dp(6));
-        tile.setCompoundDrawablesWithIntrinsicBounds(0, icon, 0, 0);
         tile.setFocusable(true);
         tile.setOnClickListener(v -> action.run());
-        addView(tile, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f, 3, 0, 3, 0));
+        addView(tile, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+    }
+
+    private void arrange(int count, boolean side) {
+        if (columns == count && sideIcons == side && rtl == LocaleController.isRTL) return;
+        columns = count;
+        sideIcons = side;
+        rtl = LocaleController.isRTL;
+        for (int i = 0; i < getChildCount(); i++) {
+            TextView tile = (TextView) getChildAt(i);
+            Drawable icon = icons[i];
+            tile.setGravity(side ? LayoutHelper.getAbsoluteGravityStart() | Gravity.CENTER_VERTICAL : Gravity.CENTER);
+            tile.setCompoundDrawablesWithIntrinsicBounds(side && !rtl ? icon : null, side ? null : icon,
+                    side && rtl ? icon : null, null);
+            int x = dp(side ? 8 : 2);
+            int y = dp(side ? 8 : 12);
+            tile.setPadding(x, y, x, y);
+        }
+    }
+
+    // Reflow the existing buttons, preserving their IDs, focus and callbacks across split-screen changes.
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        int widest = 0;
+        int iconWidth = 0;
+        for (int i = 0; i < getChildCount(); i++) {
+            TextView tile = (TextView) getChildAt(i);
+            widest = Math.max(widest, (int) Math.ceil(Layout.getDesiredWidth(tile.getText(), tile.getPaint())));
+            iconWidth = Math.max(iconWidth, icons[i].getIntrinsicWidth());
+        }
+        int gutter = 2 * dp(3);
+        int padding = getPaddingLeft() + getPaddingRight();
+        int cell = Math.max(dp(48), Math.max(widest, iconWidth) + 2 * dp(2)) + gutter;
+        int width = resolveSize(padding + cell * 4, widthSpec);
+        int space = Math.max(0, width - padding);
+        int count = space >= 4 * cell ? 4 : space >= 2 * cell ? 2 : 1;
+        arrange(count, count == 1 && space >= widest + iconWidth + dp(6) + 2 * dp(8) + gutter);
+        int height = getPaddingTop() + getPaddingBottom();
+        for (int start = 0; start < getChildCount(); start += columns) {
+            int rowHeight = 0;
+            for (int i = start; i < start + columns; i++) {
+                View tile = getChildAt(i);
+                int column = rtl ? columns - 1 - i % columns : i % columns;
+                int tileWidth = (column + 1) * space / columns - column * space / columns - gutter;
+                tile.measure(MeasureSpec.makeMeasureSpec(Math.max(0, tileWidth), MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                rowHeight = Math.max(rowHeight, tile.getMeasuredHeight());
+            }
+            for (int i = start; i < start + columns; i++) {
+                View tile = getChildAt(i);
+                if (tile.getMeasuredHeight() != rowHeight) {
+                    tile.measure(MeasureSpec.makeMeasureSpec(tile.getMeasuredWidth(), MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(rowHeight, MeasureSpec.EXACTLY));
+                }
+            }
+            height += rowHeight + (start == 0 ? 0 : gutter);
+        }
+        setMeasuredDimension(width, resolveSize(height, heightSpec));
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        int space = getWidth() - getPaddingLeft() - getPaddingRight();
+        int y = getPaddingTop();
+        for (int i = 0; i < getChildCount(); i++) {
+            View tile = getChildAt(i);
+            int column = rtl ? columns - 1 - i % columns : i % columns;
+            int x = getPaddingLeft() + column * space / columns + dp(3);
+            tile.layout(x, y, x + tile.getMeasuredWidth(), y + tile.getMeasuredHeight());
+            if ((i + 1) % columns == 0) y += tile.getMeasuredHeight() + 2 * dp(3);
+        }
     }
 
     public void updateColors(Theme.ResourcesProvider resources) {
@@ -53,8 +145,14 @@ public final class PersonalSettingsShortcuts extends LinearLayout {
         for (int i = 0; i < getChildCount(); i++) {
             TextView tile = (TextView) getChildAt(i);
             tile.setTextColor(text);
-            Drawable icon = tile.getCompoundDrawables()[1];
-            icon.mutate().setTint(tint);
+            icons[i].setTint(tint);
+            GradientDrawable ring = new GradientDrawable();
+            ring.setCornerRadius(dp(14));
+            ring.setStroke(dp(2), tint);
+            StateListDrawable outline = new StateListDrawable();
+            outline.addState(new int[]{android.R.attr.state_enabled, android.R.attr.state_focused},
+                    new InsetDrawable(ring, dp(2)));
+            tile.setForeground(outline);
             tile.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(16), surface,
                     ColorUtils.setAlphaComponent(tint, 35), Color.WHITE));
         }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="CustomStudioImportTooLong">Текст слишком длинный. Вставьте только профиль, скопированный из студии.</string>
+    <string name="CustomStudioImportLimit">Превышен лимит: %1$d / %2$d</string>
+    <string name="CustomStudioImportCheck">Проверить</string>
+    <string name="CustomStudioImportReady">Стиль: %1$s</string>
+    <string name="CustomStudioImportEmpty">Вставьте профиль из студии.</string>
+    <string name="CustomStudioImportIncomplete">Профиль неполный. Скопируйте его целиком.</string>
+    <string name="CustomStudioImportVersion">Эта версия профиля не поддерживается.</string>
+    <string name="CustomStudioImportStyle">Этот режим или стиль не поддерживается.</string>
+</resources>

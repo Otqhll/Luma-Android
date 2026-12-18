@@ -39,7 +39,7 @@ import java.util.zip.ZipFile;
 
 /**
  * Clean Android Live Wallpaper APK importer:
- * - Always clears stale cached APKs before importing so PackageManager reads fresh metadata
+ * - Uses a unique private cache path per import so PackageManager reads fresh metadata
  * - Reads real APK label, packageName, icon, and WallpaperService via PackageManager.getPackageArchiveInfo
  * - Extracts embedded video loop if present; otherwise prepares clean native APK installation
  *   (with canRequestPackageInstalls check) and system Live Wallpaper chooser.
@@ -62,15 +62,16 @@ public class LiveWallpaperApkImporter {
         public File savedApkFile;
     }
 
-    public static void importApkFromUri(Context context, Uri uri, Utilities.Callback<ImportResult> callback) {
+    public static void importApkFromUri(Context context, Uri uri, MainScreenBackground.DraftImportOwner owner,
+                                        Utilities.Callback<ImportResult> callback) {
         Utilities.globalQueue.postRunnable(() -> {
             ImportResult res = new ImportResult();
             Context ctx = context != null ? context : ApplicationLoader.applicationContext;
             res.fileName = queryDisplayName(ctx, uri);
 
-            // Always wipe old temporary APKs first so PackageManager never returns stale cached info
-            MainScreenBackground.clearApkCacheDir();
-            File apkTarget = new File(MainScreenBackground.getApkCacheDir(), "lw_" + System.currentTimeMillis() + ".apk");
+            File previous = MainScreenBackground.pruneApkCacheDir();
+            File apkTarget = null;
+            File stagedVideo = null;
             File tmp = new File(MainScreenBackground.getApkCacheDir(), "lw_tmp.part");
 
             try {
@@ -95,6 +96,7 @@ public class LiveWallpaperApkImporter {
                 if (copied < 4096) {
                     throw new IllegalStateException("File too small for APK");
                 }
+                apkTarget = File.createTempFile("lw_", ".apk", MainScreenBackground.getApkCacheDir());
                 if (!tmp.renameTo(apkTarget)) {
                     copyFile(tmp, apkTarget);
                     tmp.delete();
@@ -152,8 +154,9 @@ public class LiveWallpaperApkImporter {
                     ZipEntry bestVideo = WallpaperVideoImport.select(zip.entries());
                     if (bestVideo != null) {
                         File videoDraft = MainScreenBackground.getDraftLiveVideoFile();
-                        WallpaperVideoImport.extract(zip, bestVideo, videoDraft);
-                        Bitmap thumb = MainScreenBackground.extractVideoFirstFrame(videoDraft);
+                        stagedVideo = File.createTempFile("lw_loop_", ".mp4", videoDraft.getParentFile());
+                        WallpaperVideoImport.extract(zip, bestVideo, stagedVideo);
+                        Bitmap thumb = MainScreenBackground.extractVideoFirstFrame(stagedVideo);
                         if (thumb == null) {
                             thumb = MainScreenBackground.createNeutralStyleSampleBitmap(360, 640);
                         }
@@ -169,30 +172,37 @@ public class LiveWallpaperApkImporter {
                         res.previewBitmap = MainScreenBackground.createNeutralStyleSampleBitmap(360, 640);
                     }
                 }
-
-                if (res.success) {
-                    MainScreenBackground.saveApkMetadata(
-                            res.appLabel,
-                            res.packageName,
-                            res.wallpaperServiceName,
-                            apkTarget.getAbsolutePath()
-                    );
-                }
             } catch (Throwable e) {
                 FileLog.e(e);
                 res.success = false;
-                if (tmp.exists()) {
-                    tmp.delete();
-                }
-                if (apkTarget.exists()) {
-                    apkTarget.delete();
-                }
+            } finally {
+                if (tmp.isFile()) tmp.delete();
             }
 
-            ImportResult finalRes = res;
+            File selected = apkTarget;
+            File pending = stagedVideo;
             AndroidUtilities.runOnUIThread(() -> {
-                if (callback != null) {
-                    callback.run(finalRes);
+                boolean accepted = false;
+                try {
+                    // A newer selection or a closed editor must neither publish the loop nor change its label.
+                    if (callback == null || !owner.isCurrent()) return;
+                    res.success = res.success && selected != null && selected.isFile();
+                    if (res.success && res.hasEmbeddedVideo) {
+                        res.success = pending != null && res.previewBitmap != null
+                                && WallpaperDraftCommit.replace(pending, MainScreenBackground.getDraftLiveVideoFile());
+                    }
+                    if (res.success) {
+                        MainScreenBackground.saveApkMetadata(res.appLabel, res.packageName,
+                                res.wallpaperServiceName, selected.getAbsolutePath());
+                        accepted = true;
+                        if (previous != null && !previous.equals(selected)) previous.delete();
+                    }
+                    callback.run(res);
+                } finally {
+                    if (!accepted) {
+                        if (pending != null) pending.delete();
+                        if (selected != null) selected.delete();
+                    }
                 }
             });
         });

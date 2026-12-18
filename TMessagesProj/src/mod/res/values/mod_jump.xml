@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModQuickDates">Quick dates</string>
+    <string name="ModQuickDatesShort">Dates</string>
+    <string name="ModQuickYesterday">Yesterday · %1$s</string>
+    <string name="ModQuickWeek">7 days ago · %1$s</string>
+    <string name="ModQuickMonth">30 days ago · %1$s</string>
+    <string name="ModEnterDate">Enter a date</string>
+    <string name="ModDateExample">DD.MM.YYYY</string>
+    <string name="ModDateInvalid">Use DD.MM.YYYY, DDMMYYYY or YYYY-MM-DD, no later than today.</string>
+    <string name="ModMessageNumberInvalid">Enter a message ID from 1 to 2147483647 using digits only.</string>
+</resources>

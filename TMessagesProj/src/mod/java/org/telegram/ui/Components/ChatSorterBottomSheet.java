@@ -2,19 +2,24 @@ package org.telegram.ui.Components;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
+import android.app.Activity;
 import android.content.Context;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.core.graphics.ColorUtils;
+import androidx.core.widget.NestedScrollView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
@@ -32,11 +37,15 @@ import java.util.ArrayList;
 public class ChatSorterBottomSheet extends BottomSheet {
 
     private final BaseFragment parentFragment;
+    private BaseFragment.AttachedSheet delegatedSheet;
     private final int currentAccount;
 
     private final TextView subtitleView;
-    private final TextView[] modeButtons = new TextView[3];
+    private final OptionSelector modes;
+    private final NestedScrollView listScroll;
     private final LinearLayout listContainer;
+    private final ArrayList<CheckBox2> candidateChecks = new ArrayList<>();
+    private TextView clearSelectionButton;
     private final TextView sortActionButton;
 
     private int currentMode = SmartChatSorter.MODE_SMART;
@@ -51,11 +60,13 @@ public class ChatSorterBottomSheet extends BottomSheet {
         this.currentAccount = fragment.getCurrentAccount();
 
         Context context = fragment.getParentActivity();
+        DialogCapturePolicy.inherit(this, context);
         fixNavigationBar();
 
         int textPrimary = Theme.getColor(Theme.key_dialogTextBlack);
-        int textSecondary = Theme.getColor(Theme.key_dialogTextGray3);
-        int accent = Theme.getColor(Theme.key_featuredStickers_addButton);
+        int surface = Theme.getColor(Theme.key_dialogBackground);
+        int textSecondary = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray3), surface);
+        int accent = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_featuredStickers_addButton), surface);
         int dividerColor = Theme.getColor(Theme.key_divider);
 
         LinearLayout root = new LinearLayout(context);
@@ -66,49 +77,24 @@ public class ChatSorterBottomSheet extends BottomSheet {
         TextView titleView = new TextView(context);
         titleView.setText(LocaleController.getString(R.string.ChatSorterTitle));
         titleView.setTextColor(textPrimary);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 19);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         titleView.setTypeface(AndroidUtilities.bold());
+        titleView.setGravity(LayoutHelper.getAbsoluteGravityStart());
+        ModSheetAccessibility.bindTitle(titleView, this);
         root.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 2));
 
         subtitleView = new TextView(context);
         subtitleView.setTextColor(textSecondary);
-        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
+        subtitleView.setGravity(LayoutHelper.getAbsoluteGravityStart());
+        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         root.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
 
-        // 3 Mode selector tabs
-        LinearLayout modeRow = new LinearLayout(context);
-        modeRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] modeLabels = {
-                LocaleController.getString(R.string.ChatSorterModeGentle),
-                LocaleController.getString(R.string.ChatSorterModeSmart),
-                LocaleController.getString(R.string.ChatSorterModeStrict)
-        };
-        for (int i = 0; i < 3; i++) {
-            final int m = i;
-            TextView btn = new TextView(context);
-            btn.setText(modeLabels[i]);
-            btn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f);
-            btn.setTypeface(AndroidUtilities.bold());
-            btn.setGravity(Gravity.CENTER);
-            btn.setSingleLine(true);
-            btn.setOnClickListener(v -> {
-                if (currentMode != m && !applying) {
-                    currentMode = m;
-                    updateModeButtons();
-                    rescanAndBind(context);
-                }
-            });
-            modeButtons[i] = btn;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(36), 1f);
-            if (i < 2) {
-                lp.rightMargin = dp(8);
-            }
-            modeRow.addView(btn, lp);
-        }
-        root.addView(modeRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
+        modes = new OptionSelector(context, mode -> chooseMode(context, mode),
+                R.string.ChatSorterModeGentle, R.string.ChatSorterModeSmart, R.string.ChatSorterModeStrict);
+        root.addView(modes, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
 
-        // Scrollable channel list
-        ScrollView listScroll = new ScrollView(context) {
+        // Keep the list bounded; the whole sheet also scrolls on short displays or at larger font scales.
+        listScroll = new NestedScrollView(context) {
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 int maxH = dp(230);
@@ -133,7 +119,7 @@ public class ChatSorterBottomSheet extends BottomSheet {
         // Native Telegram Switch rows
         Switch muteSwitch = new Switch(context);
         muteSwitch.setChecked(muteEnabled, false);
-        root.addView(createSwitchRow(context, LocaleController.getString(R.string.ChatSorterOptionMute), muteSwitch, () -> {
+        root.addView(createSwitchRow(context, R.drawable.msg_mute, R.string.ChatSorterOptionMute, muteSwitch, () -> {
             muteEnabled = !muteEnabled;
             muteSwitch.setChecked(muteEnabled, true);
         }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
@@ -144,31 +130,26 @@ public class ChatSorterBottomSheet extends BottomSheet {
 
         Switch hideSwitch = new Switch(context);
         hideSwitch.setChecked(hideFromMainEnabled, false);
-        root.addView(createSwitchRow(context, LocaleController.getString(R.string.ChatSorterOptionHideMain), hideSwitch, () -> {
+        root.addView(createSwitchRow(context, R.drawable.msg_folders, R.string.ChatSorterOptionHideMain, hideSwitch, () -> {
             hideFromMainEnabled = !hideFromMainEnabled;
             hideSwitch.setChecked(hideFromMainEnabled, true);
         }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14));
 
         // Primary native button
-        sortActionButton = new TextView(context);
-        sortActionButton.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));
-        sortActionButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
-        sortActionButton.setTypeface(AndroidUtilities.bold());
-        sortActionButton.setGravity(Gravity.CENTER);
+        sortActionButton = actionButton(context, 15, CustomUiDrawHelper.contrastText(
+                Theme.getColor(Theme.key_featuredStickers_addButton)));
         sortActionButton.setOnClickListener(v -> onSortClicked());
-        root.addView(sortActionButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
+        root.addView(sortActionButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         // Restore button if folder currently contains channels
         int prevSorted = SmartChatSorter.getPreviouslySortedCount(currentAccount);
         if (prevSorted > 0) {
-            TextView restoreBtn = new TextView(context);
+            TextView restoreBtn = actionButton(context, 14.5f, accent);
             restoreBtn.setText(LocaleController.formatString(R.string.ChatSorterRestoreBtn, prevSorted));
             restoreBtn.setTextColor(accent);
-            restoreBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
-            restoreBtn.setTypeface(AndroidUtilities.bold());
-            restoreBtn.setGravity(Gravity.CENTER);
             restoreBtn.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ROUNDRECT_6DP));
             restoreBtn.setOnClickListener(v -> {
+                if (!canEditSelection(v, candidates)) return;
                 int restored = SmartChatSorter.restoreSortedChannels(parentFragment);
                 if (restored > 0 && parentFragment.getParentActivity() != null) {
                     Toast.makeText(parentFragment.getParentActivity(),
@@ -177,72 +158,94 @@ public class ChatSorterBottomSheet extends BottomSheet {
                 }
                 dismiss();
             });
-            root.addView(restoreBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0, 6, 0, 0));
+            root.addView(restoreBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 0));
         }
 
-        setCustomView(root);
+        NestedScrollView sheet = new NestedScrollView(context);
+        sheet.setVerticalScrollBarEnabled(false);
+        sheet.addView(root, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        // Let nested scrolling consume downward drags before BottomSheet considers dismissal.
+        setCanDismissWithSwipe(false);
+        setCustomView(sheet);
         updateModeButtons();
         rescanAndBind(context);
     }
 
-    private LinearLayout createSwitchRow(Context context, String label, Switch sw, Runnable onToggle) {
-        LinearLayout row = new LinearLayout(context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(2), dp(10), dp(2), dp(10));
-        row.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
+    private static void focusOutline(View view, int color) {
+        view.setFocusable(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) view.setDefaultFocusHighlightEnabled(false);
+        GradientDrawable ring = new GradientDrawable();
+        ring.setCornerRadius(dp(9));
+        ring.setStroke(dp(2), color);
+        StateListDrawable outline = new StateListDrawable();
+        outline.addState(new int[]{android.R.attr.state_enabled, android.R.attr.state_focused},
+                new InsetDrawable(ring, dp(2)));
+        view.setForeground(outline);
+    }
 
-        TextView tv = new TextView(context);
-        tv.setText(label);
-        tv.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f);
-        row.addView(tv, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
-        sw.setClickable(false);
-        row.addView(sw, LayoutHelper.createLinear(37, 20, 12, 0, 0, 0));
-
-        row.setOnClickListener(v -> {
-            if (onToggle != null) {
-                onToggle.run();
+    private static TextView actionButton(Context context, float size, int focusColor) {
+        TextView button = new TextView(context) {
+            @Override
+            public CharSequence getAccessibilityClassName() {
+                return Button.class.getName();
             }
+        };
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        button.setTypeface(AndroidUtilities.bold());
+        button.setGravity(Gravity.CENTER);
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(8), dp(8), dp(8), dp(8));
+        focusOutline(button, focusColor);
+        return button;
+    }
+
+    private AppearanceRow createSwitchRow(Context context, int icon, int title, Switch sw, Runnable onToggle) {
+        AppearanceRow row = new AppearanceRow(context, icon, title, sw, () -> {
+            if (!canEditSelection(sw, candidates)) return;
+            sortActionButton.cancelPendingInputEvents();
+            onToggle.run();
         });
+        row.refresh(Theme.getColor(Theme.key_featuredStickers_addButton), Theme.getColor(Theme.key_dialogBackground),
+                Theme.getColor(Theme.key_dialogTextBlack), Theme.getColor(Theme.key_dialogTextGray3));
         return row;
     }
 
+    private void chooseMode(Context context, int mode) {
+        if (currentMode == mode || !canEditSelection(modes, candidates)) return;
+        currentMode = mode;
+        updateModeButtons();
+        rescanAndBind(context);
+    }
+
     private void updateModeButtons() {
-        int accent = Theme.getColor(Theme.key_featuredStickers_addButton);
-        int textGray = Theme.getColor(Theme.key_dialogTextGray3);
-        int idleBg = Theme.getColor(Theme.key_windowBackgroundGray);
-        for (int i = 0; i < modeButtons.length; i++) {
-            boolean active = (i == currentMode);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(10));
-            if (active) {
-                bg.setColor(ColorUtils.setAlphaComponent(accent, 34));
-                bg.setStroke(dp(1), accent);
-                modeButtons[i].setTextColor(accent);
-            } else {
-                bg.setColor(idleBg);
-                modeButtons[i].setTextColor(textGray);
-            }
-            modeButtons[i].setBackground(bg);
-        }
+        modes.refresh(currentMode, Theme.getColor(Theme.key_featuredStickers_addButton), Theme.getColor(Theme.key_dialogBackground));
     }
 
     private void rescanAndBind(Context context) {
         candidates = SmartChatSorter.scanRareChannels(currentAccount, currentMode);
+        if (clearSelectionButton != null) {
+            clearSelectionButton.cancelPendingInputEvents();
+            clearSelectionButton.setOnClickListener(null);
+            clearSelectionButton = null;
+        }
+        candidateChecks.clear();
         listContainer.removeAllViews();
+        listScroll.scrollTo(0, 0);
 
         if (candidates.isEmpty()) {
             subtitleView.setText(LocaleController.getString(R.string.ChatSorterEmptySub));
             TextView empty = new TextView(context);
             empty.setText(LocaleController.getString(R.string.ChatSorterEmptyText));
-            empty.setTextColor(Theme.getColor(Theme.key_dialogTextGray3));
-            empty.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
+            empty.setTextColor(CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray3),
+                    Theme.getColor(Theme.key_windowBackgroundGray)));
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(16), dp(24), dp(16), dp(24));
             listContainer.addView(empty, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         } else {
             subtitleView.setText(LocaleController.formatString(R.string.ChatSorterFoundSub, candidates.size()));
+            clearSelectionButton = createClearSelection(context, candidates);
+            listContainer.addView(clearSelectionButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             for (int i = 0; i < candidates.size(); i++) {
                 SmartChatSorter.Candidate c = candidates.get(i);
                 listContainer.addView(createCandidateRow(context, c),
@@ -252,14 +255,95 @@ public class ChatSorterBottomSheet extends BottomSheet {
         updateSortButton();
     }
 
+    @Override
+    protected void onStart() {
+        super.onStart();
+        // An attached sheet can present this dialog without setting BaseFragment.visibleDialog.
+        delegatedSheet = parentFragment.getVisibleDialog() == this ? null : parentFragment.getLastSheet();
+    }
+
+    private boolean canEditSelection(View source, ArrayList<SmartChatSorter.Candidate> bound) {
+        return !applying && candidates == bound && source.isEnabled() && hasCurrentOwner(source);
+    }
+
+    private boolean hasCurrentOwner(View source) {
+        Activity owner = parentFragment.getParentActivity();
+        boolean current = parentFragment.getVisibleDialog() == this
+                || (delegatedSheet != null && delegatedSheet == parentFragment.getLastSheet());
+        return current && source.isShown()
+                && isShowing() && !isDismissed() && source.hasWindowFocus()
+                && !parentFragment.isFinished && !parentFragment.isPaused()
+                && parentFragment.getCurrentAccount() == currentAccount
+                && owner != null && owner == AndroidUtilities.findActivity(getContext())
+                && !owner.isFinishing() && !owner.isDestroyed();
+    }
+
+    private TextView createClearSelection(Context context, ArrayList<SmartChatSorter.Candidate> bound) {
+        int ink = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_featuredStickers_addButton),
+                Theme.getColor(Theme.key_windowBackgroundGray));
+        TextView button = actionButton(context, 14, ink);
+        button.setText(LocaleController.getString(R.string.ChatSorterClearSelection));
+        button.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ROUNDRECT_6DP));
+        button.setOnClickListener(v -> {
+            // Operate on this preview only. A delayed tap must not clear a newer scan.
+            if (v != clearSelectionButton || !canEditSelection(v, bound) || bound.size() != candidateChecks.size()) return;
+            boolean keyboard = v.isFocused() && !v.isInTouchMode();
+            for (int i = 0; i < bound.size(); i++) {
+                SmartChatSorter.Candidate candidate = bound.get(i);
+                if (!candidate.selected) continue;
+                candidate.selected = false;
+                candidateChecks.get(i).setChecked(false, false);
+            }
+            updateSortButton();
+            if (keyboard && listContainer.getChildCount() > 1) listContainer.getChildAt(1).requestFocus();
+        });
+        return button;
+    }
+
     private View createCandidateRow(Context context, SmartChatSorter.Candidate c) {
-        LinearLayout row = new LinearLayout(context);
+        ArrayList<SmartChatSorter.Candidate> bound = candidates;
+        int surface = Theme.getColor(Theme.key_windowBackgroundGray);
+        BackupImageView avatar = new BackupImageView(context);
+        TextView nameTv = new TextView(context);
+        LinearLayout row = new LinearLayout(context) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                // In a narrow sheet prioritize the identity and checkbox over the decorative thumbnail.
+                int textRoom = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight() - dp(46) - dp(32);
+                boolean compact = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED
+                        && textRoom < 8 * nameTv.getTextSize();
+                avatar.setVisibility(compact ? GONE : VISIBLE);
+                super.onMeasure(widthSpec, heightSpec);
+            }
+
+            @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                super.onLayout(changed, left, top, right, bottom);
+                if (LocaleController.isRTL != (getLayoutDirection() == LAYOUT_DIRECTION_RTL)) {
+                    for (int i = 0; i < getChildCount(); i++) {
+                        View child = getChildAt(i);
+                        if (child.getVisibility() == VISIBLE) child.offsetLeftAndRight(getWidth() - child.getLeft() - child.getRight());
+                    }
+                }
+            }
+
+            @Override
+            public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(info);
+                info.setClassName(CheckBox.class.getName());
+                info.setCheckable(true);
+                info.setChecked(c.selected);
+            }
+        };
+        focusOutline(row, CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_featuredStickers_addButton), surface));
+        row.setContentDescription(TextUtils.isEmpty(c.reason) ? c.title : c.title + ", " + c.reason);
+        row.setMinimumHeight(dp(48));
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(8), dp(7), dp(8), dp(7));
         row.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ROUNDRECT_6DP));
 
-        BackupImageView avatar = new BackupImageView(context);
+        avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         avatar.setRoundRadius(dp(18));
         AvatarDrawable ad = new AvatarDrawable();
         if (c.chat != null) {
@@ -270,35 +354,35 @@ public class ChatSorterBottomSheet extends BottomSheet {
 
         LinearLayout texts = new LinearLayout(context);
         texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
 
-        TextView nameTv = new TextView(context);
         nameTv.setText(c.title);
         nameTv.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
+        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         nameTv.setTypeface(AndroidUtilities.bold());
-        nameTv.setSingleLine(true);
+        nameTv.setGravity(LayoutHelper.getAbsoluteGravityStart());
+        nameTv.setMaxLines(2);
         nameTv.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(nameTv);
 
         TextView reasonTv = new TextView(context);
         reasonTv.setText(c.reason);
-        reasonTv.setTextColor(Theme.getColor(Theme.key_dialogTextGray3));
-        reasonTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f);
-        reasonTv.setSingleLine(true);
-        reasonTv.setEllipsize(TextUtils.TruncateAt.END);
+        reasonTv.setTextColor(CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray3), surface));
+        reasonTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        reasonTv.setGravity(LayoutHelper.getAbsoluteGravityStart());
         texts.addView(reasonTv);
 
         row.addView(texts, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
 
         CheckBox2 checkBox = new CheckBox2(context, 21);
+        checkBox.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         checkBox.setColor(Theme.key_checkbox, Theme.key_checkboxDisabled, Theme.key_checkboxCheck);
         checkBox.setChecked(c.selected, false);
+        candidateChecks.add(checkBox);
         row.addView(checkBox, LayoutHelper.createLinear(24, 24, 8, 0, 0, 0));
 
         row.setOnClickListener(v -> {
-            if (applying) {
-                return;
-            }
+            if (!canEditSelection(v, bound)) return;
             c.selected = !c.selected;
             checkBox.setChecked(c.selected, true);
             updateSortButton();
@@ -317,32 +401,38 @@ public class ChatSorterBottomSheet extends BottomSheet {
     }
 
     private void updateSortButton() {
+        // A queued tap belongs to the scan and selection the user saw.
+        sortActionButton.cancelPendingInputEvents();
         int sel = countSelected();
+        if (clearSelectionButton != null) {
+            clearSelectionButton.setEnabled(sel > 0 && !applying);
+            clearSelectionButton.setTextColor(CustomUiDrawHelper.readableText(Theme.getColor(clearSelectionButton.isEnabled()
+                    ? Theme.key_featuredStickers_addButton : Theme.key_dialogTextGray3), Theme.getColor(Theme.key_windowBackgroundGray)));
+        }
         int accent = Theme.getColor(Theme.key_featuredStickers_addButton);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(10));
         if (sel > 0 && !applying) {
             bg.setColor(accent);
             sortActionButton.setText(LocaleController.formatString(R.string.ChatSorterActionBtn, sel));
-            sortActionButton.setAlpha(1f);
             sortActionButton.setEnabled(true);
         } else {
             bg.setColor(Theme.getColor(Theme.key_windowBackgroundGray));
-            sortActionButton.setTextColor(Theme.getColor(Theme.key_dialogTextGray3));
+            sortActionButton.setTextColor(CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray3),
+                    Theme.getColor(Theme.key_windowBackgroundGray)));
             sortActionButton.setText(applying
                     ? LocaleController.getString(R.string.ChatSorterWorking)
                     : LocaleController.getString(R.string.ChatSorterNothingSelected));
-            sortActionButton.setAlpha(0.75f);
             sortActionButton.setEnabled(false);
         }
         if (sel > 0 && !applying) {
-            sortActionButton.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));
+            sortActionButton.setTextColor(CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_featuredStickers_buttonText), accent));
         }
         sortActionButton.setBackground(bg);
     }
 
     private void onSortClicked() {
-        if (applying) {
+        if (!canEditSelection(sortActionButton, candidates)) {
             return;
         }
         ArrayList<Long> selectedIds = new ArrayList<>();
@@ -360,7 +450,7 @@ public class ChatSorterBottomSheet extends BottomSheet {
         SmartChatSorter.applySorting(parentFragment, selectedIds, muteEnabled, hideFromMainEnabled, result -> {
             AndroidUtilities.runOnUIThread(() -> {
                 applying = false;
-                if (parentFragment.getParentActivity() != null && result != null && result.sortedCount > 0) {
+                if (result != null && result.sortedCount > 0 && hasCurrentOwner(sortActionButton)) {
                     String msg = result.folderLimitReached
                             ? LocaleController.formatString(R.string.ChatSorterDoneArchiveOnlyToast, result.sortedCount)
                             : LocaleController.formatString(R.string.ChatSorterDoneToast, result.sortedCount, LocaleController.getString(R.string.ChatSorterFolderName));

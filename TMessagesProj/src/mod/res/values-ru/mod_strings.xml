@@ -70,6 +70,7 @@
     <string name="ChatSorterModeSmart">Умно</string>
     <string name="ChatSorterModeStrict">Строго</string>
     <string name="ChatSorterFoundSub">Найдено каналов: %1$d</string>
+    <string name="ChatSorterClearSelection">Снять выделение</string>
     <string name="ChatSorterEmptySub">Редких каналов не найдено</string>
     <string name="ChatSorterEmptyText">В этом режиме подходящих каналов нет. Попробуйте другой режим выше.</string>
     <string name="ChatSorterOptionMute">Отключить уведомления</string>
@@ -114,7 +115,10 @@
     <string name="ModSectionToolsInfo">Центр управления также открывается долгим нажатием на вкладку «Настройки» или из меню ⋮. Экран «Профили» открывается долгим нажатием на «Профиль».</string>
     <string name="ModFeatureSorterCount">В папке: %1$d</string>
     <string name="CustomStudioSearch">Поиск по оформлению</string>
-    <string name="CustomStudioNoResults">Настройка не найдена. Попробуйте другое название.</string>
+    <string name="CustomStudioNoResults">Нет совпадений.\nПопробуйте другое слово или раздел.</string>
+    <string name="CustomStudioSearchTooLong">Запрос слишком длинный.\nСократите его.</string>
+    <string name="CustomStudioSearchResults">Результаты поиска настроек</string>
+    <string name="CustomStudioSearchRequiresCustom">Требуется кастомный режим</string>
     <string name="CustomStudioSearchCustomHint">Включите кастомный режим, чтобы перейти к этой настройке.</string>
     <string name="CustomStudioTitle">Студия интерфейса</string>
     <string name="CustomStudioSectionTitle">Оформление</string>
@@ -137,6 +141,7 @@
     <string name="CustomStudioBasicNoticeTitle">Базовый вид</string>
     <string name="CustomStudioBasicNoticeBody">Ваши стили сохранены. Включите свой режим, чтобы настроить кнопки, панели и чаты.</string>
     <string name="CustomStudioEnableCustomBtn">Включить кастомный режим</string>
+    <string name="CustomStudioEnableCustomShort">Включить</string>
     <string name="CustomStudioManual">Свой стиль</string>
     <string name="CustomStudioPresetsHeader">Готовые стили</string>
     <string name="CustomStudioPresetLiquid">Жидкое стекло</string>

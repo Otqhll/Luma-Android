@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="CustomStudioImportTooLong">Profile text is too long. Paste only the profile copied from Studio.</string>
+    <string name="CustomStudioImportLimit">Over the limit: %1$d / %2$d</string>
+    <string name="CustomStudioImportCheck">Check</string>
+    <string name="CustomStudioImportReady">Valid profile: %1$s</string>
+    <string name="CustomStudioImportEmpty">Paste a profile copied from Studio.</string>
+    <string name="CustomStudioImportIncomplete">This profile is incomplete. Copy the entire profile.</string>
+    <string name="CustomStudioImportVersion">This profile version is not supported.</string>
+    <string name="CustomStudioImportStyle">This interface mode or style is not supported.</string>
+</resources>

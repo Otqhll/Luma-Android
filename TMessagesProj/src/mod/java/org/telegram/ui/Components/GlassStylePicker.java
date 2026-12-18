@@ -7,14 +7,19 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.GradientDrawable;
-import android.text.TextUtils;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.text.Layout;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
 import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -39,6 +44,8 @@ public final class GlassStylePicker extends HorizontalScrollView {
     private final ImageView[] thumbnails = new ImageView[LABELS.length];
     private final AtomicInteger generation = new AtomicInteger();
     private final LinearLayout row;
+    private final LinearLayout[] tiles = new LinearLayout[LABELS.length];
+    private final int[] widths = new int[LABELS.length];
     private int selected;
 
     public static String styleName(int style) {
@@ -48,12 +55,17 @@ public final class GlassStylePicker extends HorizontalScrollView {
     public GlassStylePicker(Context context, int initial, int accent, int surface, Utilities.Callback<Integer> onSelect) {
         super(context);
         setHorizontalScrollBarEnabled(false);
-        setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+        setFocusable(false);
+        setFillViewport(true);
+        // Keep logical style IDs separate from the visual order, including on Telegram's RTL opt-out.
+        setLayoutDirection(LAYOUT_DIRECTION_LTR);
         row = new LinearLayout(context);
+        row.setGravity(Gravity.CENTER_HORIZONTAL);
         addView(row);
         selected = Math.max(0, Math.min(initial, LABELS.length - 1));
         int ring = CustomUiDrawHelper.ensureContrast(accent, surface, 3);
         int active = CustomUiDrawHelper.readableText(accent, surface);
+        int focus = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText), surface);
         int idle = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText), surface);
         for (int i = 0; i < LABELS.length; i++) {
             final int index = i;
@@ -61,6 +73,7 @@ public final class GlassStylePicker extends HorizontalScrollView {
             GradientDrawable border = new GradientDrawable();
             border.setCornerRadius(dp(15));
             frame.setBackground(border);
+            frame.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             frame.setPadding(dp(4), dp(4), dp(4), dp(4));
             ImageView image = thumbnails[i] = new ImageView(context);
             image.setBackground(Theme.createRoundRectDrawable(dp(11), Theme.getColor(Theme.key_windowBackgroundGray)));
@@ -72,17 +85,29 @@ public final class GlassStylePicker extends HorizontalScrollView {
             check.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             check.setColorFilter(CustomUiDrawHelper.contrastText(ring), PorterDuff.Mode.SRC_IN);
             check.setBackground(Theme.createRoundRectDrawable(dp(10), ring));
-            frame.addView(check, LayoutHelper.createFrame(20, 20, Gravity.TOP | Gravity.END, 3, 3, 3, 0));
+            frame.addView(check, LayoutHelper.createFrame(20, 20, Gravity.TOP | LayoutHelper.getAbsoluteGravityEnd(), 3, 3, 3, 0));
 
             TextView label = new TextView(context);
             label.setText(styleName(i));
-            label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             label.setTypeface(AndroidUtilities.bold());
             label.setGravity(Gravity.CENTER_HORIZONTAL);
-            label.setMaxLines(2);
-            label.setEllipsize(TextUtils.TruncateAt.END);
+            int width = (int) Math.ceil(Layout.getDesiredWidth(label.getText(), label.getPaint()));
+            widths[i] = Math.max(dp(76) + 2 * dp(4), width + 2 * dp(6));
             label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            LinearLayout tile = new LinearLayout(context) {
+            LinearLayout tile = tiles[i] = new LinearLayout(context) {
+                @Override
+                public CharSequence getAccessibilityClassName() {
+                    return RadioButton.class.getName();
+                }
+
+                @Override
+                public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(info);
+                    info.setCheckable(true);
+                    info.setChecked(isSelected());
+                }
+
                 @Override
                 public void setSelected(boolean value) {
                     super.setSelected(value);
@@ -95,6 +120,22 @@ public final class GlassStylePicker extends HorizontalScrollView {
             tile.setGravity(Gravity.CENTER_HORIZONTAL);
             tile.setContentDescription(label.getText());
             tile.setFocusable(true);
+            tile.setId(View.generateViewId());
+            if (i > 0) {
+                tiles[i - 1].setNextFocusForwardId(tile.getId());
+                tile.setAccessibilityTraversalAfter(tiles[i - 1].getId());
+            }
+            tile.setPadding(dp(4), dp(4), dp(4), dp(4));
+            GradientDrawable outline = new GradientDrawable();
+            outline.setCornerRadius(dp(17));
+            outline.setStroke(dp(2), focus);
+            StateListDrawable states = new StateListDrawable();
+            states.addState(new int[]{android.R.attr.state_focused}, new InsetDrawable(outline, dp(1)));
+            tile.setForeground(states);
+            tile.setOnFocusChangeListener((v, focused) -> {
+                if (focused) center(v, false);
+            });
+            tile.setOnKeyListener((v, key, event) -> moveFocus(index, key, event));
             tile.addView(frame, LayoutHelper.createLinear(76, 76));
             tile.addView(label, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 3, 0, 0));
             tile.setSelected(i == selected);
@@ -104,27 +145,62 @@ public final class GlassStylePicker extends HorizontalScrollView {
                 CustomUiDrawHelper.performHaptic(v, false);
                 onSelect.run(index);
             });
-            row.addView(tile, LayoutHelper.createLinear(82, LayoutHelper.WRAP_CONTENT));
+            row.addView(tile, LocaleController.isRTL ? 0 : row.getChildCount(),
+                    LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
         }
+    }
+
+    private boolean moveFocus(int index, int key, KeyEvent event) {
+        if (event.getAction() != KeyEvent.ACTION_DOWN || event.isCanceled() || !event.hasNoModifiers()) return false;
+        int direction = LocaleController.isRTL ? -1 : 1;
+        int target;
+        if (key == KeyEvent.KEYCODE_DPAD_LEFT) target = index - direction;
+        else if (key == KeyEvent.KEYCODE_DPAD_RIGHT) target = index + direction;
+        else if (key == KeyEvent.KEYCODE_MOVE_HOME) target = 0;
+        else if (key == KeyEvent.KEYCODE_MOVE_END) target = tiles.length - 1;
+        else return false;
+        return target >= 0 && target < tiles.length && tiles[target].requestFocus();
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        // Long localized labels should not force all six thumbnails to occupy the same extra space.
+        int limit = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED
+                ? Integer.MAX_VALUE : MeasureSpec.getSize(widthSpec);
+        for (int i = 0; i < tiles.length; i++) {
+            tiles[i].getLayoutParams().width = Math.min(widths[i], limit);
+        }
+        super.onMeasure(widthSpec, heightSpec);
     }
 
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed, l, t, r, b);
-        if (changed) centerSelection(false);
+        if (changed) revealCurrent();
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility == VISIBLE && row != null && row.getChildCount() == LABELS.length) revealCurrent();
+    }
+
+    private void revealCurrent() {
+        View focus = row.findFocus();
+        center(focus == null ? tiles[selected] : focus, false);
     }
 
     /** Reflect a programmatic update without firing the user's selection callback. */
     public void setSelectedStyle(int style, boolean animated) {
-        if (style == selected || style < 0 || style >= row.getChildCount()) return;
-        row.getChildAt(selected).setSelected(false);
+        if (style == selected || style < 0 || style >= tiles.length) return;
+        tiles[selected].setSelected(false);
         selected = style;
-        row.getChildAt(selected).setSelected(true);
-        centerSelection(animated);
+        tiles[selected].setSelected(true);
+        center(tiles[selected], animated);
     }
 
-    private void centerSelection(boolean animated) {
-        View tile = row.getChildAt(selected);
+    private void center(View tile, boolean animated) {
+        if (tile.getWidth() == 0 || getWidth() == 0) return;
         int x = tile.getLeft() - (getWidth() - tile.getWidth()) / 2;
         if (animated) smoothScrollTo(x, 0);
         else scrollTo(x, 0);

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="MainBgApplySaveError">Wallpaper wasn’t saved.</string>
+    <string name="MainBgDraftInUse">Finish choosing wallpaper in the other window.</string>
+</resources>

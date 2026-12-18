@@ -3,12 +3,15 @@ package org.telegram.ui.Components;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
+import android.os.Build;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -21,44 +24,53 @@ import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 
 /** Settings shown in both the control center and the customization screen. */
-public final class AppearanceRow extends LinearLayout {
+public final class AppearanceRow extends FrameLayout {
+    private final int titleRes;
     private final ImageView icon;
     private final TextView title;
     private final TextView detail;
     private final ImageView arrow;
     private final Switch toggle;
+    private static final int ICON_WIDTH = 32, SWITCH_WIDTH = 37;
+    private static final int ICON_GAP = 10, CONTROL_GAP = 8;
+    private final Paint focusRing = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final boolean rtl = LocaleController.isRTL;
 
     public AppearanceRow(Context context, int iconRes, int titleRes, Switch toggle, Runnable action) {
         super(context);
+        this.titleRes = titleRes;
         this.toggle = toggle;
-        setGravity(Gravity.CENTER_VERTICAL);
         setPadding(dp(12), dp(8), dp(12), dp(8));
         setMinimumHeight(dp(54));
         setFocusable(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setScreenReaderFocusable(true);
+        focusRing.setStyle(Paint.Style.STROKE);
+        focusRing.setStrokeWidth(dp(2));
         setOnClickListener(v -> action.run());
         icon = new ImageView(context);
         icon.setImageResource(iconRes);
         icon.setPadding(dp(5), dp(5), dp(5), dp(5));
-        addView(icon, LayoutHelper.createLinear(32, 32));
+        addView(icon, LayoutHelper.createFrame(ICON_WIDTH, ICON_WIDTH, LayoutHelper.getAbsoluteGravityStart() | Gravity.CENTER_VERTICAL));
 
         LinearLayout column = new LinearLayout(context);
-        column.setOrientation(VERTICAL);
-        column.setPaddingRelative(dp(10), 0, dp(8), 0);
+        column.setOrientation(LinearLayout.VERTICAL);
         title = new TextView(context);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f);
+        title.setGravity(LayoutHelper.getAbsoluteGravityStart());
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         title.setText(LocaleController.getString(titleRes));
         column.addView(title);
         detail = new TextView(context);
-        detail.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        detail.setGravity(LayoutHelper.getAbsoluteGravityStart());
+        detail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         detail.setVisibility(GONE);
         column.addView(detail, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 0));
-        addView(column, new LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
+        addView(column, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
 
         if (toggle == null) {
             arrow = new ImageView(context);
             arrow.setImageResource(R.drawable.msg_arrowright);
-            if (LocaleController.isRTL) arrow.setScaleX(-1);
-            addView(arrow, LayoutHelper.createLinear(20, 20));
+            if (rtl) arrow.setScaleX(-1);
+            addView(arrow, LayoutHelper.createFrame(20, 20));
         } else {
             arrow = null;
             toggle.setColors(Theme.key_switchTrack, Theme.key_switchTrackChecked,
@@ -66,12 +78,53 @@ public final class AppearanceRow extends LinearLayout {
             toggle.setClickable(false);
             toggle.setFocusable(false);
             toggle.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            addView(toggle, LayoutHelper.createLinear(37, 20));
+            addView(toggle, LayoutHelper.createFrame(SWITCH_WIDTH, 20));
         }
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        // At large font sizes, give the hint the whole row instead of squeezing it into
+        // a few letters per line. Keep the action beside the first line of the title.
+        int innerWidth = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+        // Use the same threshold for switches and links so icons line up within a card.
+        int reserved = dp(ICON_WIDTH + ICON_GAP + SWITCH_WIDTH + CONTROL_GAP);
+        boolean compact = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED
+                && innerWidth - reserved < 7 * title.getTextSize();
+        icon.getLayoutParams().width = compact ? 0 : dp(ICON_WIDTH);
+        LayoutParams control = (LayoutParams) (toggle == null ? arrow : toggle).getLayoutParams();
+        boolean besideTitle = compact && detail.getVisibility() == VISIBLE;
+        control.gravity = LayoutHelper.getAbsoluteGravityEnd() | (besideTitle ? Gravity.TOP : Gravity.CENTER_VERTICAL);
+        control.topMargin = besideTitle ? Math.max(0, (title.getLineHeight() - control.height) / 2) : 0;
+        int start = compact ? 0 : dp(ICON_WIDTH + ICON_GAP);
+        int end = control.width + dp(CONTROL_GAP);
+        setInsets(title, start, end);
+        setInsets(detail, start, compact ? 0 : end);
+        super.onMeasure(widthSpec, heightSpec);
+    }
+
+    private void setInsets(TextView text, int start, int end) {
+        // Telegram handles RTL itself, even when framework layout mirroring is disabled.
+        MarginLayoutParams params = (MarginLayoutParams) text.getLayoutParams();
+        params.leftMargin = rtl ? end : start;
+        params.rightMargin = rtl ? start : end;
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        if (!isFocused() || isInTouchMode()) return;
+        focusRing.setColor(title.getCurrentTextColor());
+        canvas.drawRoundRect(dp(3), dp(3), getWidth() - dp(3), getHeight() - dp(3),
+                dp(12), dp(12), focusRing);
     }
 
     public String getSearchTitle() {
         return title.getText().toString();
+    }
+
+    public int getSearchTitleRes() {
+        return titleRes;
     }
 
     public void setDetail(CharSequence value) {

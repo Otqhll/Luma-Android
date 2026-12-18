@@ -10,6 +10,30 @@ import static org.junit.Assert.*;
 
 public class ModResetSelectionTest {
     @Test
+    public void reviewSnapshotIsIndependentOfLateCheckboxUpdates() {
+        ModResetSelection picker = new ModResetSelection();
+        picker.groups.add(ModResetGroup.CHAT);
+        picker.toggleSlot(0);
+        picker.dock = true;
+        ModResetSelection review = picker.snapshot();
+        picker.groups.clear();
+        picker.groups.add(ModResetGroup.WALLPAPER);
+        picker.toggleSlot(0);
+        picker.toggleSlot(1);
+        picker.dock = false;
+        picker.masking = true;
+
+        assertEquals(EnumSet.of(ModResetGroup.CHAT), review.groups);
+        assertTrue(review.slot(0));
+        assertFalse(review.slot(1));
+        assertTrue(review.dock);
+        assertFalse(review.masking);
+        ModResetSelection second = picker.snapshot();
+        picker.masking = false;
+        assertTrue(second.masking);
+    }
+
+    @Test
     public void selectAllPreservesEveryProfileAndPrivacy() {
         ModResetSelection selection = new ModResetSelection();
         EnumSet<ModResetGroup> available = EnumSet.allOf(ModResetGroup.class);

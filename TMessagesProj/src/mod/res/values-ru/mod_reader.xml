@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModReaderFind">Поиск в сообщении</string>
+    <string name="ModReaderPrevious">Предыдущее совпадение</string>
+    <string name="ModReaderNext">Следующее совпадение</string>
+    <string name="ModReaderClear">Очистить поиск</string>
+    <string name="ModReaderMatch">Совпадение %1$d из %2$d</string>
+    <string name="ModReaderEmpty">Совпадений нет</string>
+    <string name="ModReaderLong">Введите не больше %1$d символов.</string>
+    <string name="ModReaderFirst">Первое совпадение</string>
+    <string name="ModReaderLast">Последнее совпадение</string>
+</resources>

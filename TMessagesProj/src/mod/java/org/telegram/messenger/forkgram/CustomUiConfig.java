@@ -6,7 +6,6 @@ import android.content.SharedPreferences;
 
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.SharedConfig;
@@ -2391,8 +2390,14 @@ public class CustomUiConfig {
         public final int preset;
         public final int accent;
 
-        private SavedStyle(String name, JSONObject profile) {
-            this.name = name;
+        // Conflict checks must still compare the original stored name of an older profile.
+        private final String storedName, raw;
+
+        private SavedStyle(String name, String raw) throws org.json.JSONException {
+            this.name = LocalStyleLabel.clean(name);
+            this.storedName = name;
+            this.raw = raw;
+            JSONObject profile = new JSONObject(raw);
             preset = profile.optInt("preset", PRESET_MANUAL);
             accent = profile.optInt("accent", 0);
         }
@@ -2403,10 +2408,19 @@ public class CustomUiConfig {
         String raw = prefs().getString(P_USER_SLOT_PREFIX + slot, null);
         if (raw == null) return null;
         try {
-            return new SavedStyle(prefs().getString(P_SLOT_NAME_PREFIX + slot, ""), new JSONObject(raw));
+            return new SavedStyle(prefs().getString(P_SLOT_NAME_PREFIX + slot, ""), raw);
         } catch (org.json.JSONException ignored) {
             return null;
         }
+    }
+
+    /** A label, accent and preset alone cannot distinguish two custom styles. */
+    public static boolean isCurrentSavedStyle(int slot, SavedStyle expected) {
+        if (slot < 0 || slot >= USER_SLOT_COUNT) return false;
+        if (expected == null) return getSavedStyle(slot) == null;
+        SharedPreferences storage = prefs();
+        return expected.raw.equals(storage.getString(P_USER_SLOT_PREFIX + slot, null))
+                && expected.storedName.equals(storage.getString(P_SLOT_NAME_PREFIX + slot, ""));
     }
 
     public static boolean hasSlotSettings(int slot) {
@@ -2427,13 +2441,13 @@ public class CustomUiConfig {
         String json = exportProfileJson();
         if (json == null || json.length() <= 4) return false;
         prefs().edit().putString(P_USER_SLOT_PREFIX + slot, json)
-                .putString(P_SLOT_NAME_PREFIX + slot, name.trim()).apply();
+                .putString(P_SLOT_NAME_PREFIX + slot, LocalStyleLabel.clean(name)).apply();
         return true;
     }
 
     public static void renameUserSlot(int slot, String name) {
         if (slot < 0 || slot >= USER_SLOT_COUNT) return;
-        prefs().edit().putString(P_SLOT_NAME_PREFIX + slot, name.trim()).apply();
+        prefs().edit().putString(P_SLOT_NAME_PREFIX + slot, LocalStyleLabel.clean(name)).apply();
     }
 
     public static boolean loadUserSlot(int slot) {
@@ -2479,228 +2493,267 @@ public class CustomUiConfig {
 
     public static String exportProfileJson() {
         ensureInit();
-        try {
-            JSONObject j = new JSONObject();
-            j.put("v", 1);
-            j.put("mode", interfaceMode);
-            j.put("preset", activePreset);
-            j.put("accent", accentOverride);
-            j.put("cornerScale", cornerScalePct);
-            j.put("bounce", pressBounceLevel);
-            j.put("sheen", glassSpecularSheen);
-            j.put("haptic", hapticLevel);
+        return snapshotProfile().serialize();
+    }
 
-            j.put("fabShape", fabShape);
-            j.put("fabStyle", fabStyle);
-            j.put("fabRadius", fabCornerRadiusDp);
-            j.put("fabSize", fabSizeDp);
-            j.put("fabIconScale", fabIconScalePct);
-            j.put("fabAlpha", fabGlassAlphaPct);
-            j.put("fabBorder", fabBorderWidthTenths);
-            j.put("fabHideStories", fabHideStoriesSub);
+    private static ProfileJsonEnvelope snapshotProfile() {
+        ProfileJsonEnvelope j = new ProfileJsonEnvelope();
+        j.put("v", ProfileJsonEnvelope.VERSION);
+        j.put("mode", interfaceMode);
+        j.put("preset", activePreset);
+        j.put("accent", accentOverride);
+        j.put("cornerScale", cornerScalePct);
+        j.put("bounce", pressBounceLevel);
+        j.put("sheen", glassSpecularSheen);
+        j.put("haptic", hapticLevel);
 
-            j.put("hdrStyle", headerStyle);
-            j.put("hdrBtnStyle", headerButtonStyle);
-            j.put("hdrBtnRadius", headerButtonRadiusDp);
-            j.put("hdrCenter", headerTitleCenter);
-            j.put("hdrHairline", headerHairline);
+        j.put("fabShape", fabShape);
+        j.put("fabStyle", fabStyle);
+        j.put("fabRadius", fabCornerRadiusDp);
+        j.put("fabSize", fabSizeDp);
+        j.put("fabIconScale", fabIconScalePct);
+        j.put("fabAlpha", fabGlassAlphaPct);
+        j.put("fabBorder", fabBorderWidthTenths);
+        j.put("fabHideStories", fabHideStoriesSub);
 
-            j.put("dockStyle", dockStyle);
-            j.put("dockRadius", dockCornerRadiusDp);
-            j.put("dockOpacity", dockOpacityPct);
-            j.put("dockBottom", dockBottomMarginDp);
-            j.put("dockHeight", dockHeightDp);
-            j.put("dockBorder", dockBorderStrength);
-            j.put("dockInd", dockIndicatorStyle);
-            j.put("dockLabels", dockLabelMode);
-            j.put("dockIconScale", dockIconScalePct);
-            j.put("dockBounce", dockTabScaleBounce);
+        j.put("hdrStyle", headerStyle);
+        j.put("hdrBtnStyle", headerButtonStyle);
+        j.put("hdrBtnRadius", headerButtonRadiusDp);
+        j.put("hdrCenter", headerTitleCenter);
+        j.put("hdrHairline", headerHairline);
 
-            j.put("rowStyle", chatRowStyle);
-            j.put("rowRadius", chatRowRadiusDp);
-            j.put("rowMarginH", chatRowMarginHDp);
-            j.put("rowGapV", chatRowGapVDp);
-            j.put("rowOpacity", chatRowOpacityPct);
-            j.put("rowDivider", chatRowDividerMode);
-            j.put("avatarShape", chatAvatarShape);
-            j.put("avatarRing", chatAvatarRing);
-            j.put("badgeStyle", unreadBadgeStyle);
-            j.put("badgeRadius", unreadBadgeRadiusDp);
-            j.put("pinnedAccent", pinnedRowAccent);
-            j.put("folderRadius", folderCardRadiusDp);
-            j.put("folderTilt", folderTiltPct);
-            j.put("folderOpacity", folderOpacityPct);
+        j.put("dockStyle", dockStyle);
+        j.put("dockRadius", dockCornerRadiusDp);
+        j.put("dockOpacity", dockOpacityPct);
+        j.put("dockBottom", dockBottomMarginDp);
+        j.put("dockHeight", dockHeightDp);
+        j.put("dockBorder", dockBorderStrength);
+        j.put("dockInd", dockIndicatorStyle);
+        j.put("dockLabels", dockLabelMode);
+        j.put("dockIconScale", dockIconScalePct);
+        j.put("dockBounce", dockTabScaleBounce);
 
-            j.put("bubbleRad", bubbleRadiusDp);
-            j.put("bubbleInAlpha", bubbleIncomingAlphaPct);
-            j.put("bubbleOutAlpha", bubbleOutgoingAlphaPct);
-            j.put("bubbleRim", bubbleGlassRim);
-            j.put("bubbleRimStr", bubbleRimStrength);
-            j.put("compStyle", composerStyle);
-            j.put("compRadius", composerRadiusDp);
-            j.put("compOpacity", composerOpacityPct);
-            j.put("sendShape", sendButtonShape);
-            j.put("sendStyle", sendButtonStyle);
-            j.put("compSideBtn", composerSideButtonStyle);
+        j.put("rowStyle", chatRowStyle);
+        j.put("rowRadius", chatRowRadiusDp);
+        j.put("rowMarginH", chatRowMarginHDp);
+        j.put("rowGapV", chatRowGapVDp);
+        j.put("rowOpacity", chatRowOpacityPct);
+        j.put("rowDivider", chatRowDividerMode);
+        j.put("avatarShape", chatAvatarShape);
+        j.put("avatarRing", chatAvatarRing);
+        j.put("badgeStyle", unreadBadgeStyle);
+        j.put("badgeRadius", unreadBadgeRadiusDp);
+        j.put("pinnedAccent", pinnedRowAccent);
+        j.put("folderRadius", folderCardRadiusDp);
+        j.put("folderTilt", folderTiltPct);
+        j.put("folderOpacity", folderOpacityPct);
 
-            j.put("wpSwipe", wpSwipeEnabled);
-            j.put("wpIntensity", wpSwipeIntensityPct);
-            j.put("wpRipples", wpTouchRipples);
-            j.put("wpSpring", wpSpringInertia);
-            j.put("wpSysFwd", wpSystemForward);
-            j.put("wpChatPar", wpChatParallax);
-            j.put("wpGyro", wpGyroTilt);
-            j.put("wpSyncChats", wpSyncToChats);
-            j.put("rowDensity", chatRowDensity);
-            j.put("rowShadow", chatRowShadow);
-            j.put("swStyle", switchStyle);
-            j.put("inlineBtn", inlineButtonStyle);
-            j.put("secFab", secondaryFabAction);
-            j.put("profStyle", profileBtnStyle);
-            j.put("profRad", profileBtnRadiusDp);
-            j.put("reactStyle", reactionPillStyle);
-            j.put("svcStyle", servicePillStyle);
-            j.put("alertStyle", alertBtnStyle);
-            j.put("popupRim", popupGlassRim);
-            j.put("sheetHandle", sheetDragHandle);
-            j.put("uiSpeed", uiAnimSpeedPct);
-            j.put("wpSpeed", wpAnimSpeedPct);
-            j.put("wpTint", wpThemeTintPct);
-            j.put("wpTouchFx", wpTouchEffectStyle);
-            j.put("searchStyle", searchBarStyle);
-            j.put("waveStyle", waveformStyle);
-            j.put("pinBarStyle", pinnedBarStyle);
-            j.put("bulStyle", bulletinStyle);
-            j.put("repBarStyle", replyBarStyle);
-            j.put("bubGlow", bubbleShadowGlow);
-            j.put("wpInvert", wpParallaxInvert);
-            j.put("setIconStyle", settingsIconStyle);
-            j.put("onlineDot", onlineDotStyle);
-            j.put("prismRim", glassPrismRim);
-            return j.toString();
-        } catch (Throwable e) {
-            FileLog.e(e);
-            return "{}";
+        j.put("bubbleRad", bubbleRadiusDp);
+        j.put("bubbleInAlpha", bubbleIncomingAlphaPct);
+        j.put("bubbleOutAlpha", bubbleOutgoingAlphaPct);
+        j.put("bubbleRim", bubbleGlassRim);
+        j.put("bubbleRimStr", bubbleRimStrength);
+        j.put("compStyle", composerStyle);
+        j.put("compRadius", composerRadiusDp);
+        j.put("compOpacity", composerOpacityPct);
+        j.put("sendShape", sendButtonShape);
+        j.put("sendStyle", sendButtonStyle);
+        j.put("compSideBtn", composerSideButtonStyle);
+
+        j.put("wpSwipe", wpSwipeEnabled);
+        j.put("wpIntensity", wpSwipeIntensityPct);
+        j.put("wpRipples", wpTouchRipples);
+        j.put("wpSpring", wpSpringInertia);
+        j.put("wpSysFwd", wpSystemForward);
+        j.put("wpChatPar", wpChatParallax);
+        j.put("wpGyro", wpGyroTilt);
+        j.put("wpSyncChats", wpSyncToChats);
+        j.put("rowDensity", chatRowDensity);
+        j.put("rowShadow", chatRowShadow);
+        j.put("swStyle", switchStyle);
+        j.put("inlineBtn", inlineButtonStyle);
+        j.put("secFab", secondaryFabAction);
+        j.put("profStyle", profileBtnStyle);
+        j.put("profRad", profileBtnRadiusDp);
+        j.put("reactStyle", reactionPillStyle);
+        j.put("svcStyle", servicePillStyle);
+        j.put("alertStyle", alertBtnStyle);
+        j.put("popupRim", popupGlassRim);
+        j.put("sheetHandle", sheetDragHandle);
+        j.put("uiSpeed", uiAnimSpeedPct);
+        j.put("wpSpeed", wpAnimSpeedPct);
+        j.put("wpTint", wpThemeTintPct);
+        j.put("wpTouchFx", wpTouchEffectStyle);
+        j.put("searchStyle", searchBarStyle);
+        j.put("waveStyle", waveformStyle);
+        j.put("pinBarStyle", pinnedBarStyle);
+        j.put("bulStyle", bulletinStyle);
+        j.put("repBarStyle", replyBarStyle);
+        j.put("bubGlow", bubbleShadowGlow);
+        j.put("wpInvert", wpParallaxInvert);
+        j.put("setIconStyle", settingsIconStyle);
+        j.put("onlineDot", onlineDotStyle);
+        j.put("prismRim", glassPrismRim);
+        return j;
+    }
+
+    /** Same UTF-16 length as the Android editor and profile reader. */
+    public static final int PROFILE_TEXT_LIMIT = ProfileJsonEnvelope.MAX_CHARS;
+
+    public enum ProfileImportResult {
+        APPLIED, INVALID, TOO_LONG, EMPTY, INCOMPLETE, UNSUPPORTED_VERSION, UNSUPPORTED_STYLE, READY
+    }
+
+    /** Only validated style identifiers and a count are exposed to the UI, never the pasted text. */
+    public static final class ProfilePreview {
+        public final ProfileImportResult result;
+        public final int mode;
+        public final int preset;
+        public final int skippedFields;
+        private final ProfileJsonEnvelope settings;
+
+        private ProfilePreview(ProfileImportResult result, ProfileJsonEnvelope settings) {
+            this.result = result;
+            this.settings = settings;
+            mode = settings == null ? -1 : settings.optInt("mode", -1);
+            preset = settings == null ? -1 : settings.optInt("preset", -1);
+            skippedFields = settings == null ? 0 : settings.skippedFields();
         }
     }
 
     public static boolean importProfileJson(String raw) {
-        if (raw == null || raw.trim().isEmpty()) {
-            return false;
+        return importProfileFromText(raw) == ProfileImportResult.APPLIED;
+    }
+
+    /** Pure inspection: no preference initialization, notifications, or edits. */
+    public static ProfilePreview previewProfileFromText(CharSequence raw) {
+        if (ProfileJsonEnvelope.isTooLong(raw)) return new ProfilePreview(ProfileImportResult.TOO_LONG, null);
+        if (ProfileJsonEnvelope.isBlank(raw)) return new ProfilePreview(ProfileImportResult.EMPTY, null);
+
+        // Only the field types in this snapshot are used as the schema.
+        ProfileJsonEnvelope j = ProfileJsonEnvelope.read(raw, snapshotProfile());
+        if (j == null) return new ProfilePreview(ProfileImportResult.INVALID, null);
+        if (j.optInt("v", ProfileJsonEnvelope.VERSION) != ProfileJsonEnvelope.VERSION) {
+            return new ProfilePreview(ProfileImportResult.UNSUPPORTED_VERSION, null);
         }
+        if (!j.has("mode") || !j.has("preset")) {
+            return new ProfilePreview(ProfileImportResult.INCOMPLETE, null);
+        }
+        if (!j.intInRange("mode", MODE_BASIC, MODE_CUSTOM)
+                || !j.intInRange("preset", PRESET_LIQUID_GLASS, PRESET_MANUAL)) {
+            return new ProfilePreview(ProfileImportResult.UNSUPPORTED_STYLE, null);
+        }
+        return new ProfilePreview(ProfileImportResult.READY, j);
+    }
+
+    public static ProfileImportResult importProfileFromText(CharSequence raw) {
+        // Always validate the current text; a previous preview may already be out of date.
+        ProfilePreview preview = previewProfileFromText(raw);
+        if (preview.result != ProfileImportResult.READY) return preview.result;
+        ProfileJsonEnvelope j = preview.settings;
         ensureInit();
-        try {
-            JSONObject j = new JSONObject(raw.trim());
-            // Validate the profile envelope before touching any live setting.
-            if ((j.has("v") && j.optInt("v", -1) != 1) || !(j.opt("mode") instanceof Number)
-                    || !(j.opt("preset") instanceof Number)) {
-                return false;
-            }
-            interfaceMode = clamp(j.optInt("mode", MODE_CUSTOM), MODE_BASIC, MODE_CUSTOM);
-            activePreset = clamp(j.optInt("preset", PRESET_MANUAL), PRESET_LIQUID_GLASS, PRESET_MANUAL);
-            accentOverride = j.optInt("accent", accentOverride);
-            cornerScalePct = clamp(j.optInt("cornerScale", cornerScalePct), 60, 140);
-            pressBounceLevel = clamp(j.optInt("bounce", pressBounceLevel), BOUNCE_OFF, BOUNCE_ELASTIC);
-            glassSpecularSheen = j.optBoolean("sheen", glassSpecularSheen);
-            hapticLevel = clamp(j.optInt("haptic", hapticLevel), 0, 2);
+        interfaceMode = j.optInt("mode", MODE_CUSTOM);
+        activePreset = j.optInt("preset", PRESET_MANUAL);
+        accentOverride = j.optInt("accent", accentOverride);
+        cornerScalePct = clamp(j.optInt("cornerScale", cornerScalePct), 60, 140);
+        pressBounceLevel = clamp(j.optInt("bounce", pressBounceLevel), BOUNCE_OFF, BOUNCE_ELASTIC);
+        glassSpecularSheen = j.optBoolean("sheen", glassSpecularSheen);
+        hapticLevel = clamp(j.optInt("haptic", hapticLevel), 0, 2);
 
-            fabShape = clamp(j.optInt("fabShape", fabShape), SHAPE_CIRCLE, SHAPE_CUT_CORNER);
-            fabStyle = clamp(j.optInt("fabStyle", fabStyle), BTN_STYLE_SOLID, BTN_STYLE_GLOWING);
-            fabCornerRadiusDp = clamp(j.optInt("fabRadius", fabCornerRadiusDp), 6, 28);
-            fabSizeDp = clamp(j.optInt("fabSize", fabSizeDp), 44, 64);
-            fabIconScalePct = clamp(j.optInt("fabIconScale", fabIconScalePct), 75, 125);
-            fabGlassAlphaPct = clamp(j.optInt("fabAlpha", fabGlassAlphaPct), 35, 100);
-            fabBorderWidthTenths = clamp(j.optInt("fabBorder", fabBorderWidthTenths), 0, 25);
-            fabHideStoriesSub = j.optBoolean("fabHideStories", fabHideStoriesSub);
+        fabShape = clamp(j.optInt("fabShape", fabShape), SHAPE_CIRCLE, SHAPE_CUT_CORNER);
+        fabStyle = clamp(j.optInt("fabStyle", fabStyle), BTN_STYLE_SOLID, BTN_STYLE_GLOWING);
+        fabCornerRadiusDp = clamp(j.optInt("fabRadius", fabCornerRadiusDp), 6, 28);
+        fabSizeDp = clamp(j.optInt("fabSize", fabSizeDp), 44, 64);
+        fabIconScalePct = clamp(j.optInt("fabIconScale", fabIconScalePct), 75, 125);
+        fabGlassAlphaPct = clamp(j.optInt("fabAlpha", fabGlassAlphaPct), 35, 100);
+        fabBorderWidthTenths = clamp(j.optInt("fabBorder", fabBorderWidthTenths), 0, 25);
 
-            headerStyle = clamp(j.optInt("hdrStyle", headerStyle), HEADER_STYLE_NATIVE, HEADER_STYLE_FROSTED_BAR);
-            headerButtonStyle = clamp(j.optInt("hdrBtnStyle", headerButtonStyle), ICON_BTN_BARE, ICON_BTN_SOFT_TINT);
-            headerButtonRadiusDp = clamp(j.optInt("hdrBtnRadius", headerButtonRadiusDp), 6, 22);
-            headerTitleCenter = j.optBoolean("hdrCenter", headerTitleCenter);
-            headerHairline = j.optBoolean("hdrHairline", headerHairline);
+        headerStyle = clamp(j.optInt("hdrStyle", headerStyle), HEADER_STYLE_NATIVE, HEADER_STYLE_FROSTED_BAR);
+        headerButtonStyle = clamp(j.optInt("hdrBtnStyle", headerButtonStyle), ICON_BTN_BARE, ICON_BTN_SOFT_TINT);
+        headerButtonRadiusDp = clamp(j.optInt("hdrBtnRadius", headerButtonRadiusDp), 6, 22);
+        headerTitleCenter = j.optBoolean("hdrCenter", headerTitleCenter);
+        headerHairline = j.optBoolean("hdrHairline", headerHairline);
 
-            dockStyle = clamp(j.optInt("dockStyle", dockStyle), DOCK_STYLE_GLASS_PILL, DOCK_STYLE_CONTOUR_GLASS);
-            dockCornerRadiusDp = clamp(j.optInt("dockRadius", dockCornerRadiusDp), 0, 34);
-            dockOpacityPct = clamp(j.optInt("dockOpacity", dockOpacityPct), 30, 100);
-            dockBottomMarginDp = clamp(j.optInt("dockBottom", dockBottomMarginDp), 0, 20);
-            dockHeightDp = clamp(j.optInt("dockHeight", dockHeightDp), 46, 64);
-            dockBorderStrength = clamp(j.optInt("dockBorder", dockBorderStrength), 0, 5);
-            dockIndicatorStyle = clamp(j.optInt("dockInd", dockIndicatorStyle), TAB_IND_SOFT_PILL, TAB_IND_NONE);
-            dockLabelMode = clamp(j.optInt("dockLabels", dockLabelMode), DOCK_LABELS_ALWAYS, DOCK_LABELS_ICONS_ONLY);
-            dockIconScalePct = clamp(j.optInt("dockIconScale", dockIconScalePct), 80, 125);
-            dockTabScaleBounce = j.optBoolean("dockBounce", dockTabScaleBounce);
+        dockStyle = clamp(j.optInt("dockStyle", dockStyle), DOCK_STYLE_GLASS_PILL, DOCK_STYLE_CONTOUR_GLASS);
+        dockCornerRadiusDp = clamp(j.optInt("dockRadius", dockCornerRadiusDp), 0, 34);
+        dockOpacityPct = clamp(j.optInt("dockOpacity", dockOpacityPct), 30, 100);
+        dockBottomMarginDp = clamp(j.optInt("dockBottom", dockBottomMarginDp), 0, 20);
+        dockHeightDp = clamp(j.optInt("dockHeight", dockHeightDp), 46, 64);
+        dockBorderStrength = clamp(j.optInt("dockBorder", dockBorderStrength), 0, 5);
+        dockIndicatorStyle = clamp(j.optInt("dockInd", dockIndicatorStyle), TAB_IND_SOFT_PILL, TAB_IND_NONE);
+        dockLabelMode = clamp(j.optInt("dockLabels", dockLabelMode), DOCK_LABELS_ALWAYS, DOCK_LABELS_ICONS_ONLY);
+        dockIconScalePct = clamp(j.optInt("dockIconScale", dockIconScalePct), 80, 125);
+        dockTabScaleBounce = j.optBoolean("dockBounce", dockTabScaleBounce);
 
-            chatRowStyle = clamp(j.optInt("rowStyle", chatRowStyle), ROW_STYLE_CLASSIC, ROW_STYLE_AIRY_MINIMAL);
-            chatRowRadiusDp = clamp(j.optInt("rowRadius", chatRowRadiusDp), 6, 26);
-            chatRowMarginHDp = clamp(j.optInt("rowMarginH", chatRowMarginHDp), 0, 16);
-            chatRowGapVDp = clamp(j.optInt("rowGapV", chatRowGapVDp), 0, 8);
-            chatRowOpacityPct = clamp(j.optInt("rowOpacity", chatRowOpacityPct), 20, 100);
-            chatRowDividerMode = clamp(j.optInt("rowDivider", chatRowDividerMode), DIVIDER_DEFAULT, DIVIDER_HIDDEN);
-            chatAvatarShape = clamp(j.optInt("avatarShape", chatAvatarShape), AVATAR_FOLLOW_SYSTEM, AVATAR_SOFT_SQUARE);
-            chatAvatarRing = j.optBoolean("avatarRing", chatAvatarRing);
-            unreadBadgeStyle = clamp(j.optInt("badgeStyle", unreadBadgeStyle), BADGE_CLASSIC_PILL, BADGE_SOFT_TINT);
-            unreadBadgeRadiusDp = clamp(j.optInt("badgeRadius", unreadBadgeRadiusDp), 4, 14);
-            pinnedRowAccent = j.optBoolean("pinnedAccent", pinnedRowAccent);
-            folderCardRadiusDp = clamp(j.optInt("folderRadius", folderCardRadiusDp), 8, 24);
-            folderTiltPct = clamp(j.optInt("folderTilt", folderTiltPct), 0, 150);
-            folderOpacityPct = clamp(j.optInt("folderOpacity", folderOpacityPct), 30, 100);
+        chatRowStyle = clamp(j.optInt("rowStyle", chatRowStyle), ROW_STYLE_CLASSIC, ROW_STYLE_AIRY_MINIMAL);
+        chatRowRadiusDp = clamp(j.optInt("rowRadius", chatRowRadiusDp), 6, 26);
+        chatRowMarginHDp = clamp(j.optInt("rowMarginH", chatRowMarginHDp), 0, 16);
+        chatRowGapVDp = clamp(j.optInt("rowGapV", chatRowGapVDp), 0, 8);
+        chatRowOpacityPct = clamp(j.optInt("rowOpacity", chatRowOpacityPct), 20, 100);
+        chatRowDividerMode = clamp(j.optInt("rowDivider", chatRowDividerMode), DIVIDER_DEFAULT, DIVIDER_HIDDEN);
+        chatAvatarShape = clamp(j.optInt("avatarShape", chatAvatarShape), AVATAR_FOLLOW_SYSTEM, AVATAR_SOFT_SQUARE);
+        chatAvatarRing = j.optBoolean("avatarRing", chatAvatarRing);
+        unreadBadgeStyle = clamp(j.optInt("badgeStyle", unreadBadgeStyle), BADGE_CLASSIC_PILL, BADGE_SOFT_TINT);
+        unreadBadgeRadiusDp = clamp(j.optInt("badgeRadius", unreadBadgeRadiusDp), 4, 14);
+        pinnedRowAccent = j.optBoolean("pinnedAccent", pinnedRowAccent);
+        folderCardRadiusDp = clamp(j.optInt("folderRadius", folderCardRadiusDp), 8, 24);
+        folderTiltPct = clamp(j.optInt("folderTilt", folderTiltPct), 0, 150);
+        folderOpacityPct = clamp(j.optInt("folderOpacity", folderOpacityPct), 30, 100);
 
-            bubbleRadiusDp = clamp(j.optInt("bubbleRad", bubbleRadiusDp), 4, 26);
-            bubbleIncomingAlphaPct = clamp(j.optInt("bubbleInAlpha", bubbleIncomingAlphaPct), 40, 100);
-            bubbleOutgoingAlphaPct = clamp(j.optInt("bubbleOutAlpha", bubbleOutgoingAlphaPct), 40, 100);
-            bubbleGlassRim = j.optBoolean("bubbleRim", bubbleGlassRim);
-            bubbleRimStrength = clamp(j.optInt("bubbleRimStr", bubbleRimStrength), 1, 5);
-            composerStyle = clamp(j.optInt("compStyle", composerStyle), COMPOSER_STANDARD, COMPOSER_SOFT_CARD);
-            composerRadiusDp = clamp(j.optInt("compRadius", composerRadiusDp), 10, 28);
-            composerOpacityPct = clamp(j.optInt("compOpacity", composerOpacityPct), 35, 100);
-            sendButtonShape = clamp(j.optInt("sendShape", sendButtonShape), SHAPE_CIRCLE, SHAPE_SOFT_PILL);
-            sendButtonStyle = clamp(j.optInt("sendStyle", sendButtonStyle), BTN_STYLE_SOLID, BTN_STYLE_GLOWING);
-            composerSideButtonStyle = clamp(j.optInt("compSideBtn", composerSideButtonStyle), ICON_BTN_BARE, ICON_BTN_SOFT_TINT);
+        bubbleRadiusDp = clamp(j.optInt("bubbleRad", bubbleRadiusDp), 4, 26);
+        bubbleIncomingAlphaPct = clamp(j.optInt("bubbleInAlpha", bubbleIncomingAlphaPct), 40, 100);
+        bubbleOutgoingAlphaPct = clamp(j.optInt("bubbleOutAlpha", bubbleOutgoingAlphaPct), 40, 100);
+        bubbleGlassRim = j.optBoolean("bubbleRim", bubbleGlassRim);
+        bubbleRimStrength = clamp(j.optInt("bubbleRimStr", bubbleRimStrength), 1, 5);
+        composerStyle = clamp(j.optInt("compStyle", composerStyle), COMPOSER_STANDARD, COMPOSER_SOFT_CARD);
+        composerRadiusDp = clamp(j.optInt("compRadius", composerRadiusDp), 10, 28);
+        composerOpacityPct = clamp(j.optInt("compOpacity", composerOpacityPct), 35, 100);
+        sendButtonShape = clamp(j.optInt("sendShape", sendButtonShape), SHAPE_CIRCLE, SHAPE_SOFT_PILL);
+        sendButtonStyle = clamp(j.optInt("sendStyle", sendButtonStyle), BTN_STYLE_SOLID, BTN_STYLE_GLOWING);
+        composerSideButtonStyle = clamp(j.optInt("compSideBtn", composerSideButtonStyle), ICON_BTN_BARE, ICON_BTN_SOFT_TINT);
 
-            wpSwipeEnabled = j.optBoolean("wpSwipe", wpSwipeEnabled);
-            wpSwipeIntensityPct = clamp(j.optInt("wpIntensity", wpSwipeIntensityPct), 0, 200);
-            wpTouchRipples = j.optBoolean("wpRipples", wpTouchRipples);
-            wpSpringInertia = j.optBoolean("wpSpring", wpSpringInertia);
-            wpSystemForward = j.optBoolean("wpSysFwd", wpSystemForward);
-            wpChatParallax = j.optBoolean("wpChatPar", wpChatParallax);
-            wpGyroTilt = j.optBoolean("wpGyro", wpGyroTilt);
-            wpSyncToChats = j.optBoolean("wpSyncChats", wpSyncToChats);
-            chatRowDensity = clamp(j.optInt("rowDensity", chatRowDensity), DENSITY_COMPACT, DENSITY_SPACIOUS);
-            chatRowShadow = j.optBoolean("rowShadow", chatRowShadow);
-            switchStyle = clamp(j.optInt("swStyle", switchStyle), SWITCH_CLASSIC, SWITCH_GLOWING);
-            inlineButtonStyle = clamp(j.optInt("inlineBtn", inlineButtonStyle), INLINE_BTN_NATIVE, INLINE_BTN_SOFT_CAPSULE);
-            secondaryFabAction = clamp(j.optInt("secFab", fabHideStoriesSub ? SEC_FAB_HIDDEN : secondaryFabAction), SEC_FAB_STORIES, SEC_FAB_HIDDEN);
-            fabHideStoriesSub = (secondaryFabAction == SEC_FAB_HIDDEN);
-            profileBtnStyle = clamp(j.optInt("profStyle", profileBtnStyle), PROFILE_BTN_NATIVE, PROFILE_BTN_SOFT_PILL);
-            profileBtnRadiusDp = clamp(j.optInt("profRad", profileBtnRadiusDp), 8, 28);
-            reactionPillStyle = clamp(j.optInt("reactStyle", reactionPillStyle), REACTION_NATIVE, REACTION_SQUIRCLE);
-            servicePillStyle = clamp(j.optInt("svcStyle", servicePillStyle), SERVICE_PILL_NATIVE, SERVICE_PILL_SOFT_CAPSULE);
-            alertBtnStyle = clamp(j.optInt("alertStyle", alertBtnStyle), ALERT_BTN_NATIVE, ALERT_BTN_OUTLINED);
-            popupGlassRim = j.optBoolean("popupRim", popupGlassRim);
-            sheetDragHandle = j.optBoolean("sheetHandle", sheetDragHandle);
-            uiAnimSpeedPct = clamp(j.optInt("uiSpeed", uiAnimSpeedPct), 50, 150);
-            wpAnimSpeedPct = clamp(j.optInt("wpSpeed", wpAnimSpeedPct), 25, 200);
-            wpThemeTintPct = clamp(j.optInt("wpTint", wpThemeTintPct), 0, 80);
-            wpTouchEffectStyle = clamp(j.optInt("wpTouchFx", wpTouchRipples ? WP_TOUCH_RIPPLES_SPARKS : WP_TOUCH_OFF), WP_TOUCH_OFF, WP_TOUCH_PRISM_RING);
-            wpTouchRipples = (wpTouchEffectStyle != WP_TOUCH_OFF);
-            searchBarStyle = clamp(j.optInt("searchStyle", searchBarStyle), SEARCH_BAR_NATIVE, SEARCH_BAR_SOFT_CARD);
-            waveformStyle = clamp(j.optInt("waveStyle", waveformStyle), WAVEFORM_NATIVE, WAVEFORM_ACCENT_GLOW);
-            pinnedBarStyle = clamp(j.optInt("pinBarStyle", pinnedBarStyle), PINNED_BAR_NATIVE, PINNED_BAR_SOFT_PILL);
-            bulletinStyle = clamp(j.optInt("bulStyle", bulletinStyle), BULLETIN_NATIVE, BULLETIN_SOFT_TINT);
-            replyBarStyle = clamp(j.optInt("repBarStyle", replyBarStyle), REPLY_BAR_NATIVE, REPLY_BAR_GLASS_FRAME);
-            bubbleShadowGlow = j.optBoolean("bubGlow", bubbleShadowGlow);
-            wpParallaxInvert = j.optBoolean("wpInvert", wpParallaxInvert);
-            settingsIconStyle = clamp(j.optInt("setIconStyle", settingsIconStyle), SETTINGS_ICON_NATIVE, SETTINGS_ICON_SOFT_TINT);
-            onlineDotStyle = clamp(j.optInt("onlineDot", onlineDotStyle), ONLINE_DOT_NATIVE, ONLINE_DOT_ACCENT);
-            glassPrismRim = j.optBoolean("prismRim", glassPrismRim);
+        wpSwipeEnabled = j.optBoolean("wpSwipe", wpSwipeEnabled);
+        wpSwipeIntensityPct = clamp(j.optInt("wpIntensity", wpSwipeIntensityPct), 0, 200);
+        wpSpringInertia = j.optBoolean("wpSpring", wpSpringInertia);
+        wpSystemForward = j.optBoolean("wpSysFwd", wpSystemForward);
+        wpChatParallax = j.optBoolean("wpChatPar", wpChatParallax);
+        wpGyroTilt = j.optBoolean("wpGyro", wpGyroTilt);
+        wpSyncToChats = j.optBoolean("wpSyncChats", wpSyncToChats);
+        chatRowDensity = clamp(j.optInt("rowDensity", chatRowDensity), DENSITY_COMPACT, DENSITY_SPACIOUS);
+        chatRowShadow = j.optBoolean("rowShadow", chatRowShadow);
+        switchStyle = clamp(j.optInt("swStyle", switchStyle), SWITCH_CLASSIC, SWITCH_GLOWING);
+        inlineButtonStyle = clamp(j.optInt("inlineBtn", inlineButtonStyle), INLINE_BTN_NATIVE, INLINE_BTN_SOFT_CAPSULE);
+        secondaryFabAction = clamp(ProfileStyleCompatibility.secondaryAction(
+                j, secondaryFabAction, SEC_FAB_HIDDEN, SEC_FAB_STORIES), SEC_FAB_STORIES, SEC_FAB_HIDDEN);
+        fabHideStoriesSub = (secondaryFabAction == SEC_FAB_HIDDEN);
+        profileBtnStyle = clamp(j.optInt("profStyle", profileBtnStyle), PROFILE_BTN_NATIVE, PROFILE_BTN_SOFT_PILL);
+        profileBtnRadiusDp = clamp(j.optInt("profRad", profileBtnRadiusDp), 8, 28);
+        reactionPillStyle = clamp(j.optInt("reactStyle", reactionPillStyle), REACTION_NATIVE, REACTION_SQUIRCLE);
+        servicePillStyle = clamp(j.optInt("svcStyle", servicePillStyle), SERVICE_PILL_NATIVE, SERVICE_PILL_SOFT_CAPSULE);
+        alertBtnStyle = clamp(j.optInt("alertStyle", alertBtnStyle), ALERT_BTN_NATIVE, ALERT_BTN_OUTLINED);
+        popupGlassRim = j.optBoolean("popupRim", popupGlassRim);
+        sheetDragHandle = j.optBoolean("sheetHandle", sheetDragHandle);
+        uiAnimSpeedPct = clamp(j.optInt("uiSpeed", uiAnimSpeedPct), 50, 150);
+        wpAnimSpeedPct = clamp(j.optInt("wpSpeed", wpAnimSpeedPct), 25, 200);
+        wpThemeTintPct = clamp(j.optInt("wpTint", wpThemeTintPct), 0, 80);
+        ProfileStyleCompatibility.TouchEffect touch = ProfileStyleCompatibility.wallpaperTouch(
+                j, wpTouchEffectStyle, wpTouchRipples, WP_TOUCH_OFF, WP_TOUCH_RIPPLES_SPARKS, WP_TOUCH_PRISM_RING);
+        wpTouchEffectStyle = touch.style;
+        wpTouchRipples = touch.enabled;
+        searchBarStyle = clamp(j.optInt("searchStyle", searchBarStyle), SEARCH_BAR_NATIVE, SEARCH_BAR_SOFT_CARD);
+        waveformStyle = clamp(j.optInt("waveStyle", waveformStyle), WAVEFORM_NATIVE, WAVEFORM_ACCENT_GLOW);
+        pinnedBarStyle = clamp(j.optInt("pinBarStyle", pinnedBarStyle), PINNED_BAR_NATIVE, PINNED_BAR_SOFT_PILL);
+        bulletinStyle = clamp(j.optInt("bulStyle", bulletinStyle), BULLETIN_NATIVE, BULLETIN_SOFT_TINT);
+        replyBarStyle = clamp(j.optInt("repBarStyle", replyBarStyle), REPLY_BAR_NATIVE, REPLY_BAR_GLASS_FRAME);
+        bubbleShadowGlow = j.optBoolean("bubGlow", bubbleShadowGlow);
+        wpParallaxInvert = j.optBoolean("wpInvert", wpParallaxInvert);
+        settingsIconStyle = clamp(j.optInt("setIconStyle", settingsIconStyle), SETTINGS_ICON_NATIVE, SETTINGS_ICON_SOFT_TINT);
+        onlineDotStyle = clamp(j.optInt("onlineDot", onlineDotStyle), ONLINE_DOT_NATIVE, ONLINE_DOT_ACCENT);
+        glassPrismRim = j.optBoolean("prismRim", glassPrismRim);
 
-            persistAll();
-            syncBubbleRadiusWithTelegram();
-            notifyChanged();
-            return true;
-        } catch (org.json.JSONException ignored) {
-            // Parser errors may include the pasted text. Keep it out of diagnostics.
-            return false;
-        }
+        persistAll();
+        syncBubbleRadiusWithTelegram();
+        notifyChanged();
+        return ProfileImportResult.APPLIED;
     }
 }

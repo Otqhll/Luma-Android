@@ -15,6 +15,16 @@ public final class ModResetSelection {
     public boolean dock, masking;
     private final BitSet slots = new BitSet(SLOT_COUNT);
 
+    /** The review screen must apply only the entries it actually displayed. */
+    public ModResetSelection snapshot() {
+        ModResetSelection copy = new ModResetSelection();
+        copy.groups.addAll(groups);
+        copy.slots.or(slots);
+        copy.dock = dock;
+        copy.masking = masking;
+        return copy;
+    }
+
     public boolean isEmpty() {
         return groups.isEmpty() && !dock && !masking && slots.isEmpty();
     }

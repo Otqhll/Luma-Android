@@ -11,6 +11,38 @@ public class WallpaperDraftTest {
     private final WallpaperDraft draft = new WallpaperDraft(initial);
 
     @Test
+    public void onlyUnsavedMediaReservesTheSlot() {
+        WallpaperDraft.MediaSlot slot = new WallpaperDraft.MediaSlot();
+        WallpaperDraft other = new WallpaperDraft(initial);
+        assertTrue(slot.acquire(draft));
+        draft.blur = 9;
+        draft.beginImport();
+        assertTrue(slot.acquire(other));
+        assertTrue(slot.acquire(draft));
+        draft.selectSource(3, true);
+        assertFalse(slot.acquire(other));
+        assertTrue(slot.acquire(draft));
+        draft.selectSource(2, false);
+        assertTrue(slot.acquire(other));
+    }
+
+    @Test
+    public void staleOwnerCannotReleaseAnotherPreview() {
+        WallpaperDraft.MediaSlot slot = new WallpaperDraft.MediaSlot();
+        WallpaperDraft other = new WallpaperDraft(initial);
+        assertTrue(slot.acquire(draft));
+        draft.selectSource(1, true);
+        assertFalse(slot.release(other));
+        assertTrue(slot.release(draft));
+        assertTrue(slot.acquire(other));
+        other.selectSource(2, true);
+        assertFalse(slot.release(draft));
+        assertFalse(slot.acquire(draft));
+        assertTrue(slot.release(other));
+        assertFalse(slot.release(other));
+    }
+
+    @Test
     public void backRequiresConfirmationOnlyForChanges() {
         assertFalse(draft.hasChanges());
         draft.transparency = 4;

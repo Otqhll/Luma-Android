@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModSearchSuggestion">Возможно, «%1$s»?</string>
+    <!-- Локальные ключевые слова, не видны в интерфейсе. Разделяйте слова пробелами. -->
+    <string name="ModSearchMusicKeywords">плеер проигрыватель очередь трек плейлист аудио muzika плейлисты избранные сортировка порядок треков сохранить</string>
+    <string name="ModSearchWallpaperKeywords">обои заставка изображение картинки</string>
+    <string name="ModSearchBackgroundKeywords">прозрачный размытие блюр</string>
+    <string name="ModSearchStudioKeywords">студия интерфейс оформление дизайн тема</string>
+    <string name="ModSearchKeepAwakeKeywords">таймаут тайм-аут дисплей сон экран</string>
+    <string name="ModSearchLinkCardKeywords">предпросмотр карточка сайт миниатюра</string>
+    <string name="ModSearchPeerIdKeywords">идентификатор айди uid peer</string>
+    <string name="ModSearchDoubleTapKeywords">даблтап двойной тап жест</string>
+    <string name="ModSearchChatOrderKeywords">порядок чатов приоритет</string>
+    <string name="ModSearchHapticsKeywords">haptic вибрация вибро тактильность</string>
+    <string name="ModSearchDockKeywords">док dock навигация таббар табы меню</string>
+    <string name="ModSearchHeaderKeywords">хедер header тулбар панель аппбар</string>
+    <string name="ModSearchComposerKeywords">композер composer редактор набора ввод текста</string>
+    <string name="ModSearchWaveformKeywords">waveform волноформа осциллограмма аудио</string>
+    <string name="ModSearchGyroKeywords">gyro гироскоп датчик поворот наклон</string>
+    <string name="ModSearchBlurKeywords">blur блюр размытость размытие расфокус</string>
+    <string name="ModSearchCarouselKeywords">карусель папки вкладки колесо прокрутка</string>
+    <string name="ModSearchBadgeKeywords">бейдж бэдж счётчик значок</string>
+    <string name="ModSearchAccentKeywords">палитра оттенок тема тон</string>
+    <string name="ModSearchChatToolsKeywords">черновик черновики черновика замена заменить найти и заменить выделение раскладка регистр отмена дата даты календарь вчера номер id пустые строки абзацы поиск первая первое совпадение</string>
+    <string name="ModSearchReaderKeywords">читалка чтение читать крупный крупным шрифтом поиск по тексту совпадения статистика символы слова копирование текст</string>
+</resources>

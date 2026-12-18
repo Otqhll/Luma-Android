@@ -89,7 +89,7 @@ public class MainScreenBackground {
     private static volatile boolean systemWallpaperWindowActive = false;
 
     public static String getClientTitle() {
-        String custom = prefs().getString(PREF_CLIENT_TITLE, null);
+        String custom = LocalStyleLabel.clean(getCustomClientTitleRaw());
         if (!TextUtils.isEmpty(custom)) {
             return custom;
         }
@@ -103,7 +103,7 @@ public class MainScreenBackground {
     }
 
     public static void setClientTitle(String title) {
-        String trimmed = title != null ? title.trim() : "";
+        String trimmed = LocalStyleLabel.clean(title);
         SharedPreferences.Editor ed = prefs().edit();
         if (TextUtils.isEmpty(trimmed)) {
             ed.remove(PREF_CLIENT_TITLE);
@@ -239,16 +239,18 @@ public class MainScreenBackground {
         return dir;
     }
 
-    public static void clearApkCacheDir() {
+    /** Preserve only the last accepted item in this private cache until its replacement succeeds. */
+    static File pruneApkCacheDir() {
         File dir = getApkCacheDir();
+        File previous = getImportedApkFile();
+        if (!dir.equals(previous.getParentFile()) || !previous.isFile()) previous = null;
         File[] files = dir.listFiles();
         if (files != null) {
-            for (File f : files) {
-                if (f != null && f.isFile()) {
-                    f.delete();
-                }
+            for (File file : files) {
+                if (file != null && !file.equals(previous) && file.isFile()) file.delete();
             }
         }
+        return previous;
     }
 
     public static File getImportedApkFile() {
@@ -488,32 +490,30 @@ public class MainScreenBackground {
         return clampStep(getTransparencyStep()) / (float) MAX_STEP;
     }
 
-    public static void saveConfig(int source, int blurStep, int transparencyStep, int style, boolean zoom, boolean hasNewDraftPhoto) {
-        saveConfig(source, blurStep, transparencyStep, style, zoom, isFolderCarouselEnabled(), hasNewDraftPhoto);
+    public static boolean saveConfig(int source, int blurStep, int transparencyStep, int style, boolean zoom, boolean hasNewMedia) {
+        return saveConfig(source, blurStep, transparencyStep, style, zoom, isFolderCarouselEnabled(), hasNewMedia);
     }
 
-    public static void saveConfig(int source, int blurStep, int transparencyStep, int style, boolean zoom, boolean folderCarousel, boolean hasNewDraftPhoto) {
-        saveConfig(source, blurStep, transparencyStep, style, zoom, folderCarousel, isAutoHideBarsEnabled(), hasNewDraftPhoto);
+    public static boolean saveConfig(int source, int blurStep, int transparencyStep, int style, boolean zoom, boolean folderCarousel, boolean hasNewMedia) {
+        return saveConfig(source, blurStep, transparencyStep, style, zoom, folderCarousel, isAutoHideBarsEnabled(), hasNewMedia);
     }
 
-    public static void saveConfig(int source, int blurStep, int transparencyStep, int style, boolean zoom, boolean folderCarousel, boolean autoHideBars, boolean hasNewDraftPhoto) {
-        if (hasNewDraftPhoto && source == SOURCE_CUSTOM_PHOTO) {
-            commitDraftPhoto();
+    public static boolean saveConfig(int source, int blurStep, int transparencyStep, int style, boolean zoom, boolean folderCarousel, boolean autoHideBars, boolean hasNewMedia) {
+        if (hasNewMedia && source == SOURCE_CUSTOM_PHOTO) {
+            if (!WallpaperDraftCommit.replace(getDraftPhotoFile(), getCustomPhotoFile())) return false;
             discardDraftVideo();
             discardDraftApkArt();
-        } else if (hasNewDraftPhoto && source == SOURCE_LIVE_VIDEO) {
-            commitDraftVideo();
+        } else if (hasNewMedia && source == SOURCE_LIVE_VIDEO) {
+            if (!WallpaperDraftCommit.replace(getDraftLiveVideoFile(), getLiveVideoFile())) return false;
             discardDraftPhoto();
             discardDraftApkArt();
-        } else if (hasNewDraftPhoto && source == SOURCE_LIVE_APK_ART) {
-            commitDraftApkArt();
+        } else if (hasNewMedia && source == SOURCE_LIVE_APK_ART) {
+            if (!WallpaperDraftCommit.replace(getDraftApkArtFile(), getApkArtFile())) return false;
             discardDraftPhoto();
             discardDraftVideo();
-        } else {
-            discardDraftPhoto();
-            discardDraftVideo();
-            discardDraftApkArt();
         }
+        // A settings-only save can be made from a different editor. Its
+        // close handler cleans up only the files belonging to that editor.
         long newVersion = System.currentTimeMillis();
         prefs().edit()
                 .putInt(PREF_SOURCE, resolveSource(source))
@@ -527,6 +527,7 @@ public class MainScreenBackground {
                 .apply();
         invalidateCache();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
+        return true;
     }
 
     public static void invalidateCache() {
@@ -537,53 +538,47 @@ public class MainScreenBackground {
         }
     }
 
-    public static void saveDraftPhotoFromUri(Uri uri, Utilities.Callback<Bitmap> onLoaded) {
+    public interface DraftImportOwner {
+        boolean isCurrent();
+    }
+
+    // Only the UI thread can decide which preview still belongs to the editor.
+    // Keep each worker's bytes separate until the matching preview can be shown.
+    private static void deliverDraftImport(File part, File draft, Bitmap preview,
+                                           DraftImportOwner owner, Utilities.Callback<Bitmap> onLoaded) {
+        AndroidUtilities.runOnUIThread(() -> {
+            boolean published = false;
+            try {
+                if (onLoaded == null || !owner.isCurrent()) return;
+                published = preview != null && part != null && WallpaperDraftCommit.replace(part, draft);
+                onLoaded.run(published ? preview : null);
+            } finally {
+                if (!published && part != null) part.delete();
+            }
+        });
+    }
+
+    public static void saveDraftPhotoFromUri(Uri uri, DraftImportOwner owner, Utilities.Callback<Bitmap> onLoaded) {
         Utilities.globalQueue.postRunnable(() -> {
+            File draft = getDraftPhotoFile();
+            File part = null;
             Bitmap loaded = null;
             try {
                 loaded = ImageLoader.loadBitmap(null, uri, 1440, 1440, true);
                 if (loaded != null) {
-                    File draft = getDraftPhotoFile();
-                    File tmp = new File(draft.getParentFile(), DRAFT_FILE_NAME + ".tmp");
-                    try (FileOutputStream out = new FileOutputStream(tmp)) {
-                        loaded.compress(Bitmap.CompressFormat.JPEG, 92, out);
+                    part = File.createTempFile("lw_photo_", ".jpg", draft.getParentFile());
+                    try (FileOutputStream out = new FileOutputStream(part)) {
+                        // A failed encoder may have produced partial bytes.
+                        if (!loaded.compress(Bitmap.CompressFormat.JPEG, 92, out)) loaded = null;
                         out.flush();
-                    }
-                    if (!tmp.renameTo(draft)) {
-                        copyFile(tmp, draft);
-                        tmp.delete();
                     }
                 }
             } catch (Throwable e) {
                 FileLog.e(e);
                 loaded = null;
             }
-            Bitmap result = loaded;
-            AndroidUtilities.runOnUIThread(() -> {
-                if (onLoaded != null) {
-                    onLoaded.run(result);
-                }
-            });
+            deliverDraftImport(part, draft, loaded, owner, onLoaded);
         });
-    }
-
-    private static void commitDraftPhoto() {
-        File draft = getDraftPhotoFile();
-        if (!draft.exists()) {
-            return;
-        }
-        File target = getCustomPhotoFile();
-        if (target.exists()) {
-            target.delete();
-        }
-        if (!draft.renameTo(target)) {
-            try {
-                copyFile(draft, target);
-            } catch (Throwable e) {
-                FileLog.e(e);
-            }
-            draft.delete();
-        }
     }
 
     public static void discardDraftPhoto() {
@@ -607,44 +602,6 @@ public class MainScreenBackground {
         }
     }
 
-    private static void commitDraftApkArt() {
-        File draft = getDraftApkArtFile();
-        if (!draft.exists()) {
-            return;
-        }
-        File target = getApkArtFile();
-        if (target.exists()) {
-            target.delete();
-        }
-        if (!draft.renameTo(target)) {
-            try {
-                copyFile(draft, target);
-            } catch (Throwable e) {
-                FileLog.e(e);
-            }
-            draft.delete();
-        }
-    }
-
-    private static void commitDraftVideo() {
-        File draft = getDraftLiveVideoFile();
-        if (!draft.exists()) {
-            return;
-        }
-        File target = getLiveVideoFile();
-        if (target.exists()) {
-            target.delete();
-        }
-        if (!draft.renameTo(target)) {
-            try {
-                copyFile(draft, target);
-            } catch (Throwable e) {
-                FileLog.e(e);
-            }
-            draft.delete();
-        }
-    }
-
     public static boolean isVideoUri(Context context, Uri uri) {
         if (uri == null) {
             return false;
@@ -663,21 +620,22 @@ public class MainScreenBackground {
         return path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mov") || path.endsWith(".mkv") || path.endsWith(".m4v");
     }
 
-    public static void saveDraftVideoFromUri(Context context, Uri uri, Utilities.Callback<Bitmap> onLoaded) {
+    public static void saveDraftVideoFromUri(Context context, Uri uri, DraftImportOwner owner, Utilities.Callback<Bitmap> onLoaded) {
         Utilities.globalQueue.postRunnable(() -> {
-            Bitmap thumb = null;
-            boolean ok = false;
             File draft = getDraftLiveVideoFile();
-            File tmp = new File(draft.getParentFile(), DRAFT_LIVE_VIDEO_FILE_NAME + ".tmp");
+            File part = null;
+            Bitmap thumb = null;
             try {
                 ContentResolver cr = (context != null ? context : ApplicationLoader.applicationContext).getContentResolver();
+                part = File.createTempFile("lw_video_", ".mp4", draft.getParentFile());
+                long total = 0;
                 try (InputStream in = cr.openInputStream(uri);
-                     OutputStream out = new FileOutputStream(tmp)) {
+                     OutputStream out = new FileOutputStream(part)) {
                     if (in != null) {
                         byte[] buf = new byte[32768];
-                        long total = 0;
                         int len;
-                        while ((len = in.read(buf)) > 0) {
+                        while ((len = in.read(buf)) != -1) {
+                            if (len == 0) throw new IOException("Incomplete video stream");
                             total += len;
                             if (total > MAX_VIDEO_IMPORT_BYTES) {
                                 throw new IllegalStateException("Video exceeds limit");
@@ -685,37 +643,19 @@ public class MainScreenBackground {
                             out.write(buf, 0, len);
                         }
                         out.flush();
-                        ok = total > 0;
                     }
                 }
-                if (ok) {
-                    if (draft.exists()) {
-                        draft.delete();
-                    }
-                    if (!tmp.renameTo(draft)) {
-                        copyFile(tmp, draft);
-                        tmp.delete();
-                    }
-                    thumb = extractVideoFirstFrame(draft);
+                if (total > 0) {
+                    thumb = extractVideoFirstFrame(part);
                     if (thumb == null) {
                         thumb = createPresetBitmap(SOURCE_PRESET_MOUNTAINS, 360, 640);
                     }
-                } else if (tmp.exists()) {
-                    tmp.delete();
                 }
             } catch (Throwable e) {
                 FileLog.e(e);
-                if (tmp.exists()) {
-                    tmp.delete();
-                }
                 thumb = null;
             }
-            Bitmap result = ok ? thumb : null;
-            AndroidUtilities.runOnUIThread(() -> {
-                if (onLoaded != null) {
-                    onLoaded.run(result);
-                }
-            });
+            deliverDraftImport(part, draft, thumb, owner, onLoaded);
         });
     }
 
@@ -739,18 +679,6 @@ public class MainScreenBackground {
                 retriever.release();
             } catch (Throwable ignored) {
             }
-        }
-    }
-
-    private static void copyFile(File src, File dst) throws Exception {
-        try (InputStream in = new java.io.FileInputStream(src);
-             OutputStream out = new FileOutputStream(dst)) {
-            byte[] buf = new byte[8192];
-            int len;
-            while ((len = in.read(buf)) > 0) {
-                out.write(buf, 0, len);
-            }
-            out.flush();
         }
     }
 

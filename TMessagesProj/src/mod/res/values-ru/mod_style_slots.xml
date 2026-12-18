@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="CustomStudioSlotChanged">Список стилей обновлён. Повторите выбор.</string>
+    <string name="ModResetStyleChanged">Сброс отменён: выбранный стиль изменился.</string>
+    <string name="CustomStudioClientTitleChanged">Заголовок изменился. Откройте его заново.</string>
+    <string name="ModResetHomeChanged">Сброс отменён: заголовок изменился.</string>
+    <string name="CustomStudioCopyFailed">Не удалось скопировать стиль.</string>
+</resources>

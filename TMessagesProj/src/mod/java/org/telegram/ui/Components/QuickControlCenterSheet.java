@@ -9,6 +9,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
+import android.text.Layout;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextUtils;
@@ -16,6 +21,7 @@ import android.text.style.RelativeSizeSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -49,6 +55,7 @@ import org.telegram.ui.MainScreenStyleActivity;
 import org.telegram.ui.ProxyListActivity;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 
 /**
  * Native Telegram Quick Control Center BottomSheet with theme-consistent toggles,
@@ -60,7 +67,7 @@ public class QuickControlCenterSheet extends BottomSheet {
     private final Switch proxySwitch;
     private final Switch privacySwitch;
     private final LinearLayout privacyFields;
-    private final ArrayList<Utilities.Callback<Boolean>> privacyBindings = new ArrayList<>();
+    private final EnumMap<ModPrivacy.Field, Switch> privacyBindings = new EnumMap<>(ModPrivacy.Field.class);
     private final Switch nightSwitch;
     private final Switch soundSwitch;
     private final TextView clearCacheBtn;
@@ -71,12 +78,14 @@ public class QuickControlCenterSheet extends BottomSheet {
     private final int secondary = readableText(Theme.getColor(Theme.key_dialogTextGray3), surface);
     private long cachedTempBytes;
     private boolean clearingCache;
+    private AlertDialog cacheConfirmation;
 
     public QuickControlCenterSheet(BaseFragment fragment) {
         super(fragment.getParentActivity(), false);
         parentFragment = fragment;
         Context context = fragment.getParentActivity();
         fixNavigationBar();
+        DialogCapturePolicy.inherit(this, context);
 
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -86,6 +95,7 @@ public class QuickControlCenterSheet extends BottomSheet {
         LinearLayout header = horizontal(context);
         TextView title = label(context, R.string.ControlCenterTitle, 20, primary);
         title.setTypeface(AndroidUtilities.bold());
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) title.setAccessibilityHeading(true);
         header.addView(title, weighted());
         ImageView close = new ImageView(context);
         close.setImageResource(R.drawable.ic_close_white);
@@ -93,6 +103,8 @@ public class QuickControlCenterSheet extends BottomSheet {
         close.setColorFilter(secondary, PorterDuff.Mode.SRC_IN);
         close.setContentDescription(LocaleController.getString(R.string.Close));
         close.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector)));
+        close.setFocusable(true);
+        close.setForeground(focusOutline(secondary));
         close.setOnClickListener(v -> dismiss());
         header.addView(close, LayoutHelper.createLinear(48, 48));
         root.addView(header, fullWidth(0, 8));
@@ -102,7 +114,8 @@ public class QuickControlCenterSheet extends BottomSheet {
         boolean locked = ModPrivacy.isLocked();
         View privacyRow = actionRow(context, R.drawable.msg_secret, R.string.ControlCenterStealth,
                 locked ? R.string.ModPrivacyLocked : R.string.ModPrivacyHint, privacySwitch, () -> {
-                    ModPrivacy.setEnabled(!ModPrivacy.hideSensitiveData());
+                    if (!canChangePrivacy()) return;
+                    ModPrivacy.setEnabled(!privacySwitch.isChecked());
                     refreshPrivacy(true);
                 });
         privacyRow.setEnabled(!locked);
@@ -122,6 +135,7 @@ public class QuickControlCenterSheet extends BottomSheet {
         View proxyRow = actionRow(context, R.drawable.wallet_globe, R.string.ControlCenterProxy,
                 R.string.ControlCenterProxyHint, proxySwitch, this::toggleOrOpenProxy);
         proxyRow.setOnLongClickListener(v -> {
+            if (!canUseControls()) return true;
             dismiss();
             parentFragment.presentFragment(new ProxyListActivity());
             return true;
@@ -145,6 +159,7 @@ public class QuickControlCenterSheet extends BottomSheet {
 
         LinearLayout appearance = section(context);
         InterfaceModeSelector modes = new InterfaceModeSelector(context, mode -> {
+            if (!canUseControls()) return;
             CustomUiConfig.setInterfaceMode(mode);
             updateAppearance();
         });
@@ -161,15 +176,15 @@ public class QuickControlCenterSheet extends BottomSheet {
         addTransparencyControl(appearance);
         root.addView(appearance, fullWidth(0, 14));
 
-        LinearLayout actions = horizontal(context);
+        LinearLayout actions = horizontal(context, 8, 1.3f);
         clearCacheBtn = button(context, R.string.ControlCenterClearCache, 14);
         clearCacheBtn.setMinHeight(dp(54));
         clearCacheBtn.setOnClickListener(v -> confirmAndClearTempCache());
-        actions.addView(clearCacheBtn, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1.3f));
-        actions.addView(new View(context), LayoutHelper.createLinear(8, 1));
+        actions.addView(clearCacheBtn, weighted());
         TextView storage = button(context, R.string.ControlCenterStorage, 14);
         storage.setMinHeight(dp(54));
         storage.setOnClickListener(v -> {
+            if (!canUseControls()) return;
             dismiss();
             parentFragment.presentFragment(new CacheControlActivity());
         });
@@ -200,7 +215,76 @@ public class QuickControlCenterSheet extends BottomSheet {
     }
 
     private static LinearLayout horizontal(Context context) {
-        LinearLayout row = new LinearLayout(context);
+        return horizontal(context, 0, 1f);
+    }
+
+    /** Headers stay horizontal. Groups of buttons stack if their labels would no longer fit. */
+    private static LinearLayout horizontal(Context context, int gapDp, float firstWeight) {
+        LinearLayout row = new LinearLayout(context) {
+            private float unitWidth;
+
+            @Override
+            public void onViewAdded(View child) {
+                super.onViewAdded(child);
+                if (gapDp == 0 || !(child instanceof TextView text)) return;
+                // Measure the stable label, not later cache sizes or temporary loading text.
+                float width = Layout.getDesiredWidth(text.getText(), text.getPaint())
+                        + text.getPaddingLeft() + text.getPaddingRight();
+                int index = getChildCount() - 1;
+                unitWidth = Math.max(unitWidth, Math.max(dp(48), width) / (index == 0 ? firstWeight : 1f));
+                if (index > 0) {
+                    View previous = getChildAt(index - 1);
+                    previous.setNextFocusForwardId(child.getId());
+                    child.setAccessibilityTraversalAfter(previous.getId());
+                }
+            }
+
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                if (gapDp == 0 && getChildCount() == 2 && getChildAt(1) instanceof TextView value) {
+                    // The percentage can move below its label. Reserve 100% to avoid jumps while dragging.
+                    TextView title = (TextView) getChildAt(0);
+                    int width = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+                    boolean stack = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED
+                            && width < Math.ceil(Layout.getDesiredWidth(title.getText(), title.getPaint())) + value.getMinWidth();
+                    setOrientation(stack ? VERTICAL : HORIZONTAL);
+                    LayoutParams caption = (LayoutParams) title.getLayoutParams();
+                    caption.width = stack ? LayoutHelper.MATCH_PARENT : 0;
+                    caption.weight = stack ? 0f : 1f;
+                    value.getLayoutParams().width = stack ? LayoutHelper.MATCH_PARENT : LayoutHelper.WRAP_CONTENT;
+                    value.setGravity((stack ? LayoutHelper.getAbsoluteGravityStart() : LayoutHelper.getAbsoluteGravityEnd())
+                            | Gravity.CENTER_VERTICAL);
+                } else if (gapDp > 0 && getChildCount() > 1) {
+                    int gap = dp(gapDp);
+                    int others = getChildCount() - 1;
+                    int width = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+                    boolean stack = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED
+                            && width < Math.ceil(unitWidth * (firstWeight + others)) + gap * others;
+                    setOrientation(stack ? VERTICAL : HORIZONTAL);
+                    boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+                    for (int i = 0; i < getChildCount(); i++) {
+                        LayoutParams params = (LayoutParams) getChildAt(i).getLayoutParams();
+                        params.width = stack ? LayoutHelper.MATCH_PARENT : 0;
+                        params.weight = stack ? 0 : i == 0 ? firstWeight : 1f;
+                        int inset = i == 0 ? 0 : gap;
+                        params.setMargins(!stack && !rtl ? inset : 0, stack ? inset : 0, !stack && rtl ? inset : 0, 0);
+                    }
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+
+            @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                super.onLayout(changed, left, top, right, bottom);
+                if (getOrientation() == HORIZONTAL && LocaleController.isRTL != (getLayoutDirection() == LAYOUT_DIRECTION_RTL)) {
+                    for (int i = 0; i < getChildCount(); i++) {
+                        View child = getChildAt(i);
+                        child.offsetLeftAndRight(getWidth() - child.getLeft() - child.getRight());
+                    }
+                }
+            }
+        };
+        row.setBaselineAligned(false);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         return row;
@@ -218,13 +302,23 @@ public class QuickControlCenterSheet extends BottomSheet {
         TextView text = new TextView(context);
         text.setText(LocaleController.getString(textId));
         text.setTextColor(color);
-        text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size);
-        text.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        text.setGravity(LayoutHelper.getAbsoluteGravityStart() | Gravity.CENTER_VERTICAL);
         return text;
     }
 
     private TextView button(Context context, int textId, float size) {
-        TextView text = label(context, textId, size, primary);
+        TextView text = new TextView(context) {
+            @Override
+            public CharSequence getAccessibilityClassName() {
+                return Button.class.getName();
+            }
+        };
+        text.setId(View.generateViewId());
+        text.setFocusable(true);
+        text.setText(LocaleController.getString(textId));
+        text.setTextColor(primary);
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
         text.setTypeface(AndroidUtilities.bold());
         text.setGravity(Gravity.CENTER);
         text.setMinHeight(dp(48));
@@ -232,8 +326,19 @@ public class QuickControlCenterSheet extends BottomSheet {
         return text;
     }
 
+    private static StateListDrawable focusOutline(int color) {
+        GradientDrawable ring = new GradientDrawable();
+        ring.setCornerRadius(dp(10));
+        ring.setStroke(dp(2), color);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_enabled, android.R.attr.state_focused},
+                new InsetDrawable(ring, dp(2)));
+        return states;
+    }
+
     private static void styleButton(TextView button, int fill, int text) {
         button.setTextColor(text);
+        button.setForeground(focusOutline(text));
         button.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(13), fill,
                 ColorUtils.setAlphaComponent(text, 32), Color.WHITE));
     }
@@ -247,7 +352,9 @@ public class QuickControlCenterSheet extends BottomSheet {
     }
 
     private View actionRow(Context context, int iconRes, int title, int hint, Switch toggle, Runnable action) {
-        AppearanceRow row = new AppearanceRow(context, iconRes, title, toggle, action);
+        AppearanceRow row = new AppearanceRow(context, iconRes, title, toggle, () -> {
+            if (canUseControls()) action.run();
+        });
         if (hint != 0) row.setDetail(LocaleController.getString(hint));
         accentBindings.add(accent -> row.refresh(accent, surface, primary, secondary));
         return row;
@@ -268,7 +375,7 @@ public class QuickControlCenterSheet extends BottomSheet {
 
     private void addProfiles(LinearLayout parent) {
         Context context = parent.getContext();
-        LinearLayout slots = horizontal(context);
+        LinearLayout slots = horizontal(context, 6, 1f);
         slots.setPadding(dp(5), 0, dp(5), 0);
         for (int i = 0; i < CustomUiConfig.USER_SLOT_COUNT; i++) {
             CustomUiConfig.SavedStyle saved = CustomUiConfig.getSavedStyle(i);
@@ -284,6 +391,12 @@ public class QuickControlCenterSheet extends BottomSheet {
                 styleButton(choice, fill, readableText(tint, fill));
             });
             choice.setOnClickListener(v -> {
+                if (!canUseControls()) return;
+                if (!CustomUiConfig.isCurrentSavedStyle(slot, saved)) {
+                    dismiss();
+                    Toast.makeText(context, LocaleController.getString(R.string.CustomStudioSlotChanged), Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 CustomUiDrawHelper.performHaptic(v, false);
                 if (CustomUiConfig.loadUserSlot(slot)) {
                     updateAppearance();
@@ -292,9 +405,7 @@ public class QuickControlCenterSheet extends BottomSheet {
                     Toast.makeText(context, LocaleController.getString(R.string.CustomStudioSlotError), Toast.LENGTH_SHORT).show();
                 }
             });
-            LinearLayout.LayoutParams params = weighted();
-            if (slots.getChildCount() > 0) params.setMarginStart(dp(6));
-            slots.addView(choice, params);
+            slots.addView(choice, weighted());
         }
         if (slots.getChildCount() > 0) parent.addView(slots, fullWidth(0, 4));
     }
@@ -312,13 +423,15 @@ public class QuickControlCenterSheet extends BottomSheet {
         int step = MainScreenBackground.getTransparencyStep();
         TextView value = new TextView(context);
         value.setText(percent(step));
-        value.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         value.setTypeface(AndroidUtilities.bold());
-        header.addView(value);
+        value.setMinWidth((int) Math.ceil(Layout.getDesiredWidth(percent(MainScreenBackground.MAX_STEP), value.getPaint())) + dp(8));
+        header.addView(value, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
         parent.addView(header, fullWidth(0, 0));
 
         GlassBlurHelper.GlassSteppedSlider slider = new GlassBlurHelper.GlassSteppedSlider(
                 context, MainScreenBackground.MAX_STEP, step, next -> {
+                    if (!canUseControls()) return;
                     value.setText(percent(next));
                     MainScreenBackground.setTransparencyStep(next);
                 });
@@ -363,18 +476,46 @@ public class QuickControlCenterSheet extends BottomSheet {
         });
     }
 
+    @Override
+    public void onDismissAnimationStart() {
+        super.onDismissAnimationStart();
+        if (cacheConfirmation != null) cacheConfirmation.dismiss();
+    }
+
+    private boolean isControlCenterActive(Activity owner) {
+        return !isDismissed() && isShowing() && !parentFragment.isFinished && !parentFragment.isPaused()
+                && owner != null && owner == parentFragment.getParentActivity() && owner == AndroidUtilities.findActivity(getContext())
+                && !owner.isFinishing() && !owner.isDestroyed();
+    }
+
+    private boolean canUseControls() {
+        return isControlCenterActive(parentFragment.getParentActivity())
+                && (cacheConfirmation == null || !cacheConfirmation.isShowing());
+    }
+
+    private boolean isCachePromptActive(Activity owner) {
+        return !clearingCache && cachedTempBytes > 0 && isControlCenterActive(owner);
+    }
+
     private void confirmAndClearTempCache() {
-        if (clearingCache || parentFragment.getParentActivity() == null) {
-            return;
-        }
         Activity act = parentFragment.getParentActivity();
+        if (!isCachePromptActive(act) || (cacheConfirmation != null && cacheConfirmation.isShowing())) return;
         AlertDialog.Builder b = new AlertDialog.Builder(act);
         b.setTitle(LocaleController.getString(R.string.ControlCenterClearCache));
         String sizeStr = AndroidUtilities.formatFileSize(Math.max(0L, cachedTempBytes));
         b.setMessage(LocaleController.formatString(R.string.ControlCenterClearCacheConfirm, sizeStr));
         b.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
-        b.setPositiveButton(LocaleController.getString(R.string.ClearButton), (dialog, which) -> performClearTempCache());
-        b.show();
+        b.setPositiveButton(LocaleController.getString(R.string.ClearButton), (dialog, which) -> {
+            if (dialog == cacheConfirmation && !dialog.isDismissed() && dialog.isShowing() && isCachePromptActive(act)) {
+                performClearTempCache();
+            }
+        });
+        b.setOnPreDismissListener(dialog -> {
+            if (dialog == cacheConfirmation) cacheConfirmation = null;
+        });
+        cacheConfirmation = b.create();
+        DialogCapturePolicy.inherit(cacheConfirmation, act, DialogCapturePolicy.protectedSource(clearCacheBtn));
+        cacheConfirmation.show();
     }
 
     private void performClearTempCache() {
@@ -403,18 +544,42 @@ public class QuickControlCenterSheet extends BottomSheet {
         Context context = privacyFields.getContext();
         Switch toggle = new Switch(context);
         View row = actionRow(context, icon, title, 0, toggle, () -> {
+            if (!canChangePrivacy()) return;
             ModPrivacy.toggle(field);
             refreshPrivacy(true);
         });
         privacyFields.addView(row, fullWidth(0, 0));
-        privacyBindings.add(animated -> toggle.setChecked(field.selected(), animated));
+        privacyBindings.put(field, toggle);
+    }
+
+    private boolean canChangePrivacy() {
+        boolean enabled = ModPrivacy.hideSensitiveData();
+        boolean current = !ModPrivacy.isLocked() && privacySwitch.isChecked() == enabled;
+        if (current && enabled) {
+            // Clearing the last masked field also clears the master switch.
+            for (ModPrivacy.Field field : privacyBindings.keySet()) {
+                if (privacyBindings.get(field).isChecked() != field.selected()) {
+                    current = false;
+                    break;
+                }
+            }
+        }
+        if (!current) {
+            // Refresh after already queued taps, not between two stale clicks.
+            privacySwitch.post(() -> {
+                if (canUseControls()) refreshPrivacy(false);
+            });
+        }
+        return current;
     }
 
     private void refreshPrivacy(boolean animated) {
         boolean enabled = ModPrivacy.hideSensitiveData();
         privacySwitch.setChecked(enabled, animated);
         privacyFields.setVisibility(enabled && !ModPrivacy.isLocked() ? View.VISIBLE : View.GONE);
-        for (Utilities.Callback<Boolean> binding : privacyBindings) binding.run(animated);
+        for (ModPrivacy.Field field : privacyBindings.keySet()) {
+            privacyBindings.get(field).setChecked(field.selected(), animated);
+        }
     }
 
     private boolean isProxyActive() {

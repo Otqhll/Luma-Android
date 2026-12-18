@@ -56,6 +56,7 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CustomUiDrawHelper;
+import org.telegram.ui.Components.DialogCapturePolicy;
 import org.telegram.ui.Components.GlassBlurHelper;
 import org.telegram.ui.Components.GlassStylePicker;
 import org.telegram.ui.Components.LayoutHelper;
@@ -81,7 +82,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     private WallpaperLayout wallpaperLayout;
     private ActionBarMenuItem previewToggle;
 
-    private boolean openPickerOnResume;
+    private boolean openPickerWhenVisible;
     private boolean sliderInteracting = false;
 
     private WallpaperDraft draft;
@@ -108,9 +109,9 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         this(false);
     }
 
-    public MainScreenStyleActivity(boolean openPickerOnResume) {
+    public MainScreenStyleActivity(boolean openPickerWhenVisible) {
         super();
-        this.openPickerOnResume = openPickerOnResume;
+        this.openPickerWhenVisible = openPickerWhenVisible;
     }
 
     @Override
@@ -126,25 +127,60 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             return false;
         }
         if (draft == null || !draft.hasChanges()) return true;
-        if (invoked && getParentActivity() != null && !isFinishing() && getVisibleDialog() == null) {
-            showDialog(new AlertDialog.Builder(getParentActivity())
+        if (invoked && !applying && isWallpaperEditorActive() && getVisibleDialog() == null) {
+            Activity owner = getParentActivity();
+            AlertDialog prompt = new AlertDialog.Builder(owner)
                     .setTitle(LocaleController.getString(R.string.MainBgApplyPrompt))
                     .setMessage(LocaleController.getString(R.string.MainBgDiscardHint))
-                    .setPositiveButton(LocaleController.getString(R.string.MainBgApply), (dialog, which) -> applyDraft())
+                    .setPositiveButton(LocaleController.getString(R.string.MainBgApply), (dialog, which) -> {
+                        if (isActiveDraftDialog(dialog)) applyDraft();
+                    })
                     .setNegativeButton(LocaleController.getString(R.string.MainBgCancel), null)
-                    .setNeutralButton(LocaleController.getString(R.string.MainBgDiscard), (dialog, which) -> finishFragment())
-                    .create());
+                    .setNeutralButton(LocaleController.getString(R.string.MainBgDiscard), (dialog, which) -> {
+                        if (isActiveDraftDialog(dialog)) {
+                            // Drop the reservation and invalidate any pending import
+                            // before the closing animation can expose another editor.
+                            draft.selectSource(draft.source, false);
+                            finishFragment();
+                        }
+                    })
+                    .create();
+            DialogCapturePolicy.inherit(prompt, owner);
+            showDialog(prompt);
         }
         return false;
     }
 
+    private boolean isActiveDraftDialog(AlertDialog dialog) {
+        // A queued click can run before the closing animation detaches the dialog.
+        return !dialog.isDismissed() && dialog.isShowing() && !applying && isWallpaperEditorActive()
+                && AndroidUtilities.findActivity(dialog.getContext()) == getParentActivity();
+    }
+
+    private boolean isWallpaperEditorActive() {
+        Activity owner = getParentActivity();
+        return !isPaused() && !isFinished && !isFinishing()
+                && owner != null && !owner.isFinishing() && !owner.isDestroyed();
+    }
+
     private void applyDraft() {
-        if (applying || isFinishing()) return;
+        if (applying || !isWallpaperEditorActive()) return;
         applying = true;
-        if (draft.hasChanges()) {
-            MainScreenBackground.saveConfig(draft.source, draft.blur, draft.transparency, draft.style,
-                    draft.zoom, draft.folderCarousel, draft.autoHideBars, draft.newMedia);
+        // A slider drag or navigation animation can delay the settings event.
+        // Merge untouched fields before saveConfig writes the full snapshot.
+        draft.refresh(savedSettings());
+        if (draft.hasChanges() && !MainScreenBackground.saveConfig(draft.source, draft.blur, draft.transparency,
+                draft.style, draft.zoom, draft.folderCarousel, draft.autoHideBars, draft.newMedia)) {
+            applying = false;
+            Activity activity = getParentActivity();
+            if (activity != null) {
+                Toast.makeText(activity, LocaleController.getString(R.string.MainBgApplySaveError), Toast.LENGTH_LONG).show();
+            }
+            return;
         }
+        // The promoted file no longer belongs to the preview. Another window
+        // may resume before our closing animation calls onFragmentDestroy.
+        if (draft.newMedia) WallpaperDraft.MEDIA_FILES.release(draft);
         finishFragment();
     }
 
@@ -156,12 +192,17 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
 
     @Override
     public boolean onFragmentCreate() {
+        // The same fragment can be presented again while opening as a sheet.
+        if (draft != null) return !isFinished;
+        if (!super.onFragmentCreate()) return false;
         draft = new WallpaperDraft(savedSettings());
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.mainScreenBgChangedFork);
-        MainScreenBackground.discardDraftPhoto();
-        MainScreenBackground.discardDraftVideo();
-        MainScreenBackground.discardDraftApkArt();
-        return super.onFragmentCreate();
+        if (WallpaperDraft.MEDIA_FILES.acquire(draft)) {
+            MainScreenBackground.discardDraftPhoto();
+            MainScreenBackground.discardDraftVideo();
+            MainScreenBackground.discardDraftApkArt();
+        }
+        return true;
     }
 
     @Override
@@ -171,9 +212,15 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         if (previewCard != null) {
             previewCard.setPlaybackActive(true);
         }
-        if (openPickerOnResume) {
-            openPickerOnResume = false;
-            AndroidUtilities.runOnUIThread(this::showBackgroundSourcePicker, 120);
+    }
+
+    @Override
+    public void onBecomeFullyVisible() {
+        super.onBecomeFullyVisible();
+        if (openPickerWhenVisible) {
+            // showDialog rejects a request during the opening transition.
+            openPickerWhenVisible = false;
+            showBackgroundSourcePicker();
         }
     }
 
@@ -194,9 +241,11 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         if (previewCard != null) {
             previewCard.releaseLiveVideo();
         }
-        MainScreenBackground.discardDraftPhoto();
-        MainScreenBackground.discardDraftVideo();
-        MainScreenBackground.discardDraftApkArt();
+        if (WallpaperDraft.MEDIA_FILES.release(draft)) {
+            MainScreenBackground.discardDraftPhoto();
+            MainScreenBackground.discardDraftVideo();
+            MainScreenBackground.discardDraftApkArt();
+        }
     }
 
     @Override
@@ -589,11 +638,8 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     }
 
     private void showBackgroundSourcePicker() {
-        Activity activity = getParentActivity();
-        if (activity == null || isFinished || isFinishing() || isPaused() || getVisibleDialog() != null) {
-            return;
-        }
-        showDialog(new BackgroundSourcePickerSheet(activity));
+        if (applying || !isWallpaperEditorActive() || getVisibleDialog() != null) return;
+        showDialog(new BackgroundSourcePickerSheet(getParentActivity()));
     }
 
     private void openGalleryPicker() {
@@ -657,14 +703,24 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         if (requestCode != REQUEST_PICK_LIVE_APK && requestCode != REQUEST_PICK_LIVE_VIDEO
                 && requestCode != REQUEST_PICK_BACKGROUND) return;
         int request = draft.beginImport();
+        // Picker results can arrive before onResume; only a closed or superseded editor is stale.
+        MainScreenBackground.DraftImportOwner owner = () -> {
+            Activity activity = getParentActivity();
+            if (!draft.isCurrentImport(request) || applying || isFinished || isFinishing()
+                    || activity == null || activity.isFinishing() || activity.isDestroyed()) return false;
+            if (WallpaperDraft.MEDIA_FILES.acquire(draft)) return true;
+            Toast.makeText(activity, LocaleController.getString(R.string.MainBgDraftInUse), Toast.LENGTH_SHORT).show();
+            return false;
+        };
+        // Check before reading as well as right before publishing the chosen file.
+        if (!owner.isCurrent()) return;
         Uri uri = data.getData();
         if (requestCode == REQUEST_PICK_LIVE_APK) {
             Activity act = getParentActivity();
             if (act != null) {
                 Toast.makeText(act, LocaleController.getString(R.string.MainBgApkImporting), Toast.LENGTH_SHORT).show();
             }
-            LiveWallpaperApkImporter.importApkFromUri(act, uri, res -> {
-                if (!draft.isCurrentImport(request) || isFinished || isFinishing()) return;
+            LiveWallpaperApkImporter.importApkFromUri(act, uri, owner, res -> {
                 if (res != null && res.success) {
                     if (res.hasEmbeddedVideo) {
                         previewMedia(MainScreenBackground.SOURCE_LIVE_VIDEO, res.previewBitmap);
@@ -679,8 +735,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 }
             });
         } else if (requestCode == REQUEST_PICK_LIVE_VIDEO || (requestCode == REQUEST_PICK_BACKGROUND && MainScreenBackground.isVideoUri(getParentActivity(), uri))) {
-            MainScreenBackground.saveDraftVideoFromUri(getParentActivity(), uri, thumb -> {
-                if (!draft.isCurrentImport(request) || isFinished || isFinishing()) return;
+            MainScreenBackground.saveDraftVideoFromUri(getParentActivity(), uri, owner, thumb -> {
                 if (thumb != null) {
                     previewMedia(MainScreenBackground.SOURCE_LIVE_VIDEO, thumb);
                 } else if (getParentActivity() != null) {
@@ -688,8 +743,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 }
             });
         } else if (requestCode == REQUEST_PICK_BACKGROUND) {
-            MainScreenBackground.saveDraftPhotoFromUri(uri, bitmap -> {
-                if (!draft.isCurrentImport(request) || isFinished || isFinishing()) return;
+            MainScreenBackground.saveDraftPhotoFromUri(uri, owner, bitmap -> {
                 if (bitmap != null) {
                     previewMedia(MainScreenBackground.SOURCE_CUSTOM_PHOTO, bitmap);
                 } else if (getParentActivity() != null) {
@@ -838,9 +892,15 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
      */
     private class BackgroundSourcePickerSheet extends BottomSheet {
 
+        private boolean acceptsSelection() {
+            return !isDismissed() && isShowing() && !applying && isWallpaperEditorActive()
+                    && getParentActivity() == AndroidUtilities.findActivity(getContext());
+        }
+
         BackgroundSourcePickerSheet(Context context) {
             super(context, false);
             fixNavigationBar();
+            DialogCapturePolicy.inherit(this, context);
 
             int textPrimary = Theme.getColor(Theme.key_dialogTextBlack);
             int surface = Theme.getColor(Theme.key_dialogBackground);
@@ -867,6 +927,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             root.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
 
             root.addView(new WallpaperGallery(context, draft.source, accent, source -> {
+                if (!acceptsSelection()) return;
                 selectSource(source);
                 dismiss();
             }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 12));
@@ -938,6 +999,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             pickSysBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
             pickSysBtn.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ROUNDRECT_6DP));
             pickSysBtn.setOnClickListener(v -> {
+                if (!acceptsSelection()) return;
                 selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
                 dismiss();
                 LiveWallpaperApkImporter.openSystemLiveWallpaperChooser(getParentActivity());
@@ -947,6 +1009,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             sysRow.addView(pickSysBtn, buttonLayout);
 
             sysRow.setOnClickListener(v -> {
+                if (!acceptsSelection()) return;
                 selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
                 dismiss();
             });
@@ -1010,7 +1073,9 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 col.addView(stv);
             }
             row.addView(col, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
-            row.setOnClickListener(v -> onClick.run());
+            row.setOnClickListener(v -> {
+                if (acceptsSelection()) onClick.run();
+            });
             return row;
         }
     }

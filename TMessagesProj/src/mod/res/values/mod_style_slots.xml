@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="CustomStudioSlotChanged">Saved styles changed. Choose again.</string>
+    <string name="ModResetStyleChanged">Reset canceled. A selected style has changed.</string>
+    <string name="CustomStudioClientTitleChanged">Title changed. Reopen to edit the latest version.</string>
+    <string name="ModResetHomeChanged">Reset canceled. The header title changed.</string>
+    <string name="CustomStudioCopyFailed">Could not copy the style.</string>
+</resources>

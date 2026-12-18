@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="CustomStudioImportSkipped">Неизвестные поля (%1$d) будут пропущены.</string>
+</resources>

@@ -6,23 +6,33 @@ import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.text.Collator;
+import java.text.Normalizer;
+import java.util.AbstractList;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.RandomAccess;
 import java.util.Set;
 import java.util.function.IntFunction;
+import java.util.regex.Pattern;
 
 /** No paths, account identifiers or Telegram objects in the presentation model. */
 public final class MusicCatalog {
     public enum Shelf { ALL, LIKED, FILES, BOTS, FOCUS, ENERGY, AUDIUS, APPLE }
     public static final long MAX_TRACK = 64L * 1024 * 1024;
     public static final long MAX_LIBRARY = 512L * 1024 * 1024;
+    private static final Pattern LOCAL_DIGEST = Pattern.compile("[0-9a-f]{64}");
+    private static final Pattern QUERY_SEPARATOR = Pattern.compile("[\\s–—-]+");
+    private static final Pattern LATIN_ACCENTS = Pattern.compile("(?<=[a-z])\\p{M}+");
+    private static final String EN_KEYS = "`qwertyuiop[]asdfghjkl;'zxcvbnm,.";
+    private static final String RU_KEYS = "ёйцукенгшщзхъфывапролджэячсмитьбю";
 
     public static class Track {
         public final String key, title, artist;
         public final int duration, resource;
         public final Shelf source;
-        private final String keywords;
+        private final String keywords, folded;
 
         public Track(String key, String title, String artist, int duration, Shelf source, int resource) {
             this.key = key;
@@ -32,6 +42,8 @@ public final class MusicCatalog {
             this.source = source;
             this.resource = resource;
             keywords = normalize(title + " " + artist);
+            // Local metadata is indexed once. Never send or rewrite a service query.
+            folded = source == Shelf.AUDIUS || source == Shelf.APPLE ? keywords : foldAccents(keywords);
         }
     }
 
@@ -40,34 +52,163 @@ public final class MusicCatalog {
     }
 
     private static String[] queryWords(String query) {
-        return normalize(query).split("[\\s–—-]+");
+        return QUERY_SEPARATOR.split(normalize(query));
     }
 
     private static boolean matches(Track track, String[] words) {
+        return matches(track.keywords, words);
+    }
+
+    private static boolean matches(String keywords, String[] words) {
         for (String word : words) {
-            if (!track.keywords.contains(word)) return false;
+            if (!keywords.contains(word)) return false;
         }
         return true;
     }
 
-    /** Keep the original playback indices, including when the queue is shuffled. */
+    /** A read-only view of the original playback indices, including when the queue is shuffled. */
     public static List<Integer> queuePositions(List<Track> queue, String query) {
+        int count = queue.size();
         String[] words = queryWords(query);
-        ArrayList<Integer> positions = new ArrayList<>();
-        for (int i = 0; i < queue.size(); i++) {
-            if (matches(queue.get(i), words)) positions.add(i);
+        if (words.length == 0 || (words.length == 1 && words[0].isEmpty())) {
+            return new QueuePositions(null, count);
         }
-        return positions;
+        int[] offsets = null;
+        int found = 0, index = 0;
+        for (Track track : queue) {
+            if (matches(track, words)) {
+                if (offsets == null && index != found) {
+                    // Consecutive hits at the start do not need to store their indices.
+                    offsets = new int[Math.min(count, Math.max(16, found + 1))];
+                    for (int i = 0; i < found; i++) offsets[i] = i;
+                }
+                if (offsets != null) {
+                    if (found == offsets.length) {
+                        int extra = Math.min(count - found, Math.max(1, found / 2));
+                        offsets = Arrays.copyOf(offsets, found + extra);
+                    }
+                    offsets[found] = index;
+                }
+                found++;
+            }
+            index++;
+        }
+        return new QueuePositions(offsets, found);
+    }
+
+    private static final class QueuePositions extends AbstractList<Integer> implements RandomAccess {
+        private final int[] offsets;
+        private final int size;
+
+        QueuePositions(int[] offsets, int size) {
+            this.offsets = offsets;
+            this.size = size;
+        }
+
+        int indexAt(int index) {
+            return offsets == null ? index : offsets[index];
+        }
+
+        @Override public Integer get(int index) {
+            if (index < 0 || index >= size) throw new IndexOutOfBoundsException();
+            return indexAt(index);
+        }
+
+        @Override public int size() {
+            return size;
+        }
+    }
+
+    private static boolean onShelf(Track track, Set<String> likes, Shelf shelf) {
+        return shelf == Shelf.LIKED ? likes.contains(track.key) : shelf == Shelf.ALL || track.source == shelf;
     }
 
     public static List<Track> filter(List<Track> tracks, Set<String> likes, Shelf shelf, String query) {
         String[] words = queryWords(query);
         ArrayList<Track> result = new ArrayList<>();
         for (Track track : tracks) {
-            if (shelf == Shelf.LIKED ? !likes.contains(track.key) : shelf != Shelf.ALL && track.source != shelf) continue;
+            if (!onShelf(track, likes, shelf)) continue;
             if (matches(track, words)) result.add(track);
         }
         return result;
+    }
+
+    public enum Match { DIRECT, ACCENTS, KEYBOARD }
+    public record LocalResults(List<Track> tracks, Match match, String correctedQuery) {}
+
+    /** Only the local library uses alternatives. Exact results are never reordered or widened. */
+    public static LocalResults searchLocal(List<Track> tracks, Set<String> likes, Shelf shelf, String query) {
+        List<Track> direct = filter(tracks, likes, shelf, query);
+        if (!direct.isEmpty() || tracks.isEmpty() || query.length() < 2 || query.length() > 96
+                || shelf == Shelf.AUDIUS || shelf == Shelf.APPLE) {
+            return new LocalResults(direct, Match.DIRECT, null);
+        }
+        String raw = query.trim().toLowerCase(Locale.ROOT);
+        String[] plain = queryWords(foldAccents(raw));
+        String corrected = otherKeyboard(raw);
+        String[] other = corrected == null ? null : queryWords(corrected);
+        List<Track> accentHits = new ArrayList<>(), keyboardHits = new ArrayList<>();
+        for (Track track : tracks) {
+            if (track.source == Shelf.AUDIUS || track.source == Shelf.APPLE || !onShelf(track, likes, shelf)) continue;
+            if (matches(track.folded, plain)) accentHits.add(track);
+            else if (accentHits.isEmpty() && other != null && matches(track.folded, other)) keyboardHits.add(track);
+        }
+        if (!accentHits.isEmpty()) return new LocalResults(accentHits, Match.ACCENTS, null);
+        if (!keyboardHits.isEmpty()) return new LocalResults(keyboardHits, Match.KEYBOARD, corrected);
+        return new LocalResults(direct, Match.DIRECT, null);
+    }
+
+    private static String foldAccents(String value) {
+        // No Unicode normalization or regex allocation for plain EN/RU.
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < 128 || (c >= 'а' && c <= 'я')) continue;
+            // Keep marks on non-Latin bases; Cyrillic й must not turn into и.
+            String decomposed = Normalizer.normalize(value, Normalizer.Form.NFD);
+            String plain = LATIN_ACCENTS.matcher(decomposed).replaceAll("");
+            String folded = Normalizer.normalize(plain, Normalizer.Form.NFC).replace('ё', 'е');
+            return value.equals(folded) ? value : folded;
+        }
+        return value;
+    }
+
+    private static String otherKeyboard(String raw) {
+        StringBuilder text = new StringBuilder(raw.length());
+        boolean latin = false, russian = false;
+        int letters = 0;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            int index;
+            if ((index = EN_KEYS.indexOf(c)) >= 0) {
+                if (russian) return null;
+                latin = true;
+                if (c >= 'a' && c <= 'z') letters++;
+                text.append(RU_KEYS.charAt(index));
+            } else if ((index = RU_KEYS.indexOf(c)) >= 0) {
+                if (latin) return null;
+                russian = true;
+                letters++;
+                text.append(EN_KEYS.charAt(index));
+            } else if (c == ' ' || c == '-' || c == '–' || c == '—' || (c >= '0' && c <= '9')) {
+                text.append(c);
+            } else {
+                return null;
+            }
+        }
+        return letters >= 3 ? text.toString() : null;
+    }
+
+    /** Restore the visible track by playback key after an edit, or keep the nearest surviving row. */
+    public static int restoreQueuePosition(List<Track> queue, List<Integer> positions,
+                                           String anchorKey, int previousPosition) {
+        if (positions.isEmpty()) return -1;
+        if (anchorKey != null) {
+            for (int i = 0; i < positions.size(); i++) {
+                int index = positions instanceof QueuePositions fast ? fast.indexAt(i) : positions.get(i);
+                if (anchorKey.equals(queue.get(index).key)) return i;
+            }
+        }
+        return Math.max(0, Math.min(previousPosition, positions.size() - 1));
     }
 
     public enum Sort { ORIGINAL, TITLE, ARTIST, LONGEST, SHORTEST }
@@ -114,7 +255,7 @@ public final class MusicCatalog {
     }
 
     static boolean isDigest(String key) {
-        return key != null && key.matches("[0-9a-f]{64}");
+        return key != null && LOCAL_DIGEST.matcher(key).matches();
     }
 
     // Enforce the bound on bytes actually read. A document provider need not report an accurate size.

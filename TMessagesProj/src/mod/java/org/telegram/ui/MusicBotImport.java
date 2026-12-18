@@ -2,6 +2,8 @@ package org.telegram.ui;
 
 import static org.telegram.messenger.LocaleController.getString;
 
+import android.app.Activity;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.FileLoader;
@@ -32,13 +34,15 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
     }
 
     private void choose(int title, ArrayList<String> labels, java.util.function.IntConsumer action) {
-        if (host.getParentActivity() == null || !host.available()) return;
-        AlertDialog dialog = new AlertDialog.Builder(host.getParentActivity(), host.getResourceProvider())
+        Activity owner = host.getParentActivity();
+        if (owner == null || !host.available()) return;
+        AlertDialog dialog = new AlertDialog.Builder(owner, host.getResourceProvider())
                 .setTitle(getString(title))
                 .setItems(labels.toArray(new String[0]), (d, index) -> {
-                    if (host.available()) action.accept(index);
+                    if (d instanceof AlertDialog current && ModDialogChoices.acceptsClick(host, owner, account, current)
+                            && host.available()) action.accept(index);
                 }).setNegativeButton(getString(R.string.Cancel), null).create();
-        DialogCapturePolicy.inherit(dialog, host.getParentActivity());
+        DialogCapturePolicy.inherit(dialog, owner);
         host.showDialog(dialog);
     }
 

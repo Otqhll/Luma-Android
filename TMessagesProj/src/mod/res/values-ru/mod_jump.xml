@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModQuickDates">Быстрые даты</string>
+    <string name="ModQuickDatesShort">Даты</string>
+    <string name="ModQuickYesterday">Вчера · %1$s</string>
+    <string name="ModQuickWeek">7 дней назад · %1$s</string>
+    <string name="ModQuickMonth">30 дней назад · %1$s</string>
+    <string name="ModEnterDate">Ввести дату</string>
+    <string name="ModDateExample">ДД.ММ.ГГГГ</string>
+    <string name="ModDateInvalid">Введите дату не позже сегодняшней: ДД.ММ.ГГГГ, ДДММГГГГ или ГГГГ-ММ-ДД.</string>
+    <string name="ModMessageNumberInvalid">Введите ID сообщения от 1 до 2147483647 без пробелов и других знаков.</string>
+</resources>

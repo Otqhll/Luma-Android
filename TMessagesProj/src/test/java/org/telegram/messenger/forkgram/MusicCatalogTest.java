@@ -55,6 +55,99 @@ public class MusicCatalogTest {
         assertEquals(List.of(song), MusicCatalog.filter(List.of(song), Set.of(), Shelf.ALL, "звезды все"));
     }
 
+    @Test public void ordinaryMatchesAlwaysWinIncludingExistingYoRules() {
+        Track accent = new Track("1", "Café", "Night", 54000, Shelf.FILES, 0);
+        Track plain = new Track("2", "Cafe", "Night", 54000, Shelf.FILES, 0);
+        Track direct = new Track("3", "Rbyj", "", 54000, Shelf.FILES, 0);
+        Track other = new Track("4", "Кино", "", 54000, Shelf.FILES, 0);
+        Track song = new Track("5", "Всё", "Звёзды", 50000, Shelf.FILES, 0);
+        List<Track> all = List.of(accent, plain, direct, other, song);
+        for (String query : List.of("cafe", "café", "RBYJ", "звезды все", "", "-")) {
+            MusicCatalog.LocalResults hits = MusicCatalog.searchLocal(all, Set.of(), Shelf.ALL, query);
+            assertEquals(MusicCatalog.Match.DIRECT, hits.match());
+            assertEquals(MusicCatalog.filter(all, Set.of(), Shelf.ALL, query), hits.tracks());
+            assertNull(hits.correctedQuery());
+        }
+    }
+
+    @Test public void localSearchToleratesLatinAccentsAndDecomposedLabelsWithoutChangingMetadata() {
+        Track album = new Track("1", "Café", "Beyoncé", 54000, Shelf.FILES, 0);
+        Track other = new Track("2", "Café", "Beyoncé", 54000, Shelf.FILES, 0);
+        MusicCatalog.LocalResults hits = MusicCatalog.searchLocal(
+                List.of(other, album, mix), Set.of(), Shelf.ALL, "beyonce CAFE");
+        assertEquals(MusicCatalog.Match.ACCENTS, hits.match());
+        assertEquals(List.of(other, album), hits.tracks());
+        assertSame(album, hits.tracks().get(1));
+        assertEquals("Café", album.title);
+        assertEquals("Beyoncé", album.artist);
+        assertEquals(List.of(mix), MusicCatalog.searchLocal(tracks, Set.of(), Shelf.ALL, "RÁIN").tracks());
+    }
+
+    @Test public void localFoldingDoesNotDiscardCyrillicShortIOrUnrelatedMarks() {
+        Track sea = new Track("1", "Май", "Море", 100, Shelf.FILES, 0);
+        Track japanese = new Track("2", "か", "", 100, Shelf.FILES, 0);
+        List<Track> all = List.of(sea, japanese);
+        assertTrue(MusicCatalog.searchLocal(all, Set.of(), Shelf.ALL, "маи").tracks().isEmpty());
+        assertTrue(MusicCatalog.searchLocal(all, Set.of(), Shelf.ALL, "が").tracks().isEmpty());
+    }
+
+    @Test public void wrongWholeKeyboardIsSuggestedBothWaysInSavedOrder() {
+        MusicCatalog.LocalResults ru = MusicCatalog.searchLocal(tracks, Set.of(), Shelf.ALL, " UJHJL ");
+        assertEquals(MusicCatalog.Match.KEYBOARD, ru.match());
+        assertEquals("город", ru.correctedQuery());
+        assertEquals(List.of(file, bot), ru.tracks());
+        assertEquals(List.of(file), MusicCatalog.searchLocal(tracks, Set.of(), Shelf.ALL, "pbvf—ujhjl").tracks());
+        MusicCatalog.LocalResults en = MusicCatalog.searchLocal(tracks, Set.of(), Shelf.ALL, "СШЕН");
+        assertEquals(MusicCatalog.Match.KEYBOARD, en.match());
+        assertEquals("city", en.correctedQuery());
+        assertEquals(List.of(bot), en.tracks());
+        assertTrue(MusicCatalog.queuePositions(tracks, "ujhjl").isEmpty());
+        assertTrue(MusicCatalog.filter(tracks, Set.of(), Shelf.ALL, "ujhjl").isEmpty());
+    }
+
+    @Test public void keyboardAlternativesStayOnTheSelectedShelf() {
+        assertEquals(List.of(bot), MusicCatalog.searchLocal(tracks, Set.of("bot"), Shelf.LIKED, "ujhjl").tracks());
+        assertEquals(List.of(file), MusicCatalog.searchLocal(tracks, Set.of(), Shelf.FILES, "ujhjl").tracks());
+        assertEquals(List.of(bot), MusicCatalog.searchLocal(tracks, Set.of(), Shelf.BOTS, "ujhjl").tracks());
+        assertTrue(MusicCatalog.searchLocal(tracks, Set.of(), Shelf.ENERGY, "ujhjl").tracks().isEmpty());
+        assertTrue(MusicCatalog.searchLocal(tracks, Set.of(), Shelf.LIKED, "ujhjl").tracks().isEmpty());
+    }
+
+    @Test public void alternateSpellingWinsBeforeAnUnrelatedKeyboardHit() {
+        Track accent = new Track("1", "Rbyj́", "Live", 100, Shelf.FILES, 0);
+        Track keyboard = new Track("2", "Кино", "", 100, Shelf.FILES, 0);
+        Track different = new Track("3", "Rbyĵ", "", 100, Shelf.FILES, 0);
+        MusicCatalog.LocalResults hits = MusicCatalog.searchLocal(
+                List.of(keyboard, different), Set.of(), Shelf.ALL, "rbyj");
+        assertEquals(List.of(different), hits.tracks());
+        assertEquals(MusicCatalog.Match.ACCENTS, hits.match());
+        assertEquals(MusicCatalog.Match.DIRECT, MusicCatalog.searchLocal(
+                List.of(accent, keyboard, different), Set.of(), Shelf.ALL, "rbyj").match());
+    }
+
+    @Test public void noKeyboardGuessForBriefMixedOrExcessiveRequests() {
+        Track city = new Track("1", "город", "", 100, Shelf.FILES, 0);
+        List<Track> one = List.of(city);
+        for (String query : List.of("uj", "ujhод", "ujhjl...", "ujhjl!", "ujhjl" + " ".repeat(100))) {
+            MusicCatalog.LocalResults hits = MusicCatalog.searchLocal(one, Set.of(), Shelf.ALL, query);
+            assertTrue(query, hits.tracks().isEmpty());
+            assertEquals(MusicCatalog.Match.DIRECT, hits.match());
+            assertNull(hits.correctedQuery());
+        }
+    }
+
+    @Test public void providerResultsDoNotAcquireLocalAlternatives() {
+        Track preview = new Track("apple", "Café", "Город", 100, Shelf.APPLE, 0);
+        Track online = new Track("audius", "Café", "Город", 100, Shelf.AUDIUS, 0);
+        List<Track> remote = List.of(preview, online);
+        for (Shelf shelf : List.of(Shelf.ALL, Shelf.AUDIUS, Shelf.APPLE)) {
+            for (String query : List.of("cafe", "ujhjl")) {
+                assertTrue(MusicCatalog.searchLocal(remote, Set.of(), shelf, query).tracks().isEmpty());
+            }
+        }
+        assertEquals(List.of(preview), MusicCatalog.searchLocal(remote, Set.of(), Shelf.APPLE, "café").tracks());
+    }
+
     @Test public void queueSearchKeepsPlaybackPositionsAndDistinctTracksWithIdenticalLabels() {
         Track other = new Track("other", "City", "Город", 12000, Shelf.FILES, 0);
         List<Track> shuffled = List.of(mix, bot, file, other);
@@ -74,6 +167,59 @@ public class MusicCatalogTest {
         assertEquals(List.of(1), MusicCatalog.queuePositions(queue, "звезды-все"));
         assertEquals(List.of(2), MusicCatalog.queuePositions(queue, "FOCUS after rain"));
         assertTrue(MusicCatalog.queuePositions(List.of(), "").isEmpty());
+    }
+
+    @Test public void queuePositionSnapshotsHandleRangesAndGapsWithoutChangingOrder() {
+        List<Track> queue = new java.util.ArrayList<>(List.of(file, bot, mix, file));
+        List<Integer> range = MusicCatalog.queuePositions(queue, " — - – ");
+        assertEquals(List.of(0, 1, 2, 3), range);
+        assertTrue(range instanceof java.util.RandomAccess);
+        assertThrows(UnsupportedOperationException.class, () -> range.set(0, 9));
+        assertThrows(IndexOutOfBoundsException.class, () -> range.get(4));
+
+        List<Integer> prefix = MusicCatalog.queuePositions(queue.subList(0, 3), "город");
+        List<Integer> gaps = MusicCatalog.queuePositions(queue, "город");
+        assertEquals(List.of(0, 1), prefix);
+        assertEquals(List.of(0, 1, 3), gaps);
+        assertTrue(gaps instanceof java.util.RandomAccess);
+        assertThrows(UnsupportedOperationException.class, () -> gaps.add(23));
+        assertThrows(IndexOutOfBoundsException.class, () -> gaps.get(-1));
+        assertEquals(List.of(2), MusicCatalog.queuePositions(queue, "focus"));
+        assertEquals(List.of(), MusicCatalog.queuePositions(queue, "none"));
+
+        queue.clear();
+        assertEquals(List.of(0, 1, 3), gaps);
+        assertEquals(List.of(0, 1, 2, 3), range);
+    }
+
+    @Test public void broaderQueuePositionSnapshotsKeepEveryOriginalPlaybackIndex() {
+        List<Track> queue = new java.util.ArrayList<>();
+        for (int i = 0; i < 2048; i++) {
+            queue.add(new Track("item-" + i, "Море", i % 3 == 0 ? "Звёзды" : "Туман", 1000, Shelf.FILES, 0));
+        }
+        List<Track> unmodified = List.copyOf(queue);
+        List<Integer> hits = MusicCatalog.queuePositions(queue, "море — звезды");
+        assertEquals(683, hits.size());
+        for (int i = 0; i < hits.size(); i++) assertEquals(3 * i, (int) hits.get(i));
+        assertEquals(681, MusicCatalog.restoreQueuePosition(queue, hits, "item-2043", 0));
+        assertEquals(682, MusicCatalog.restoreQueuePosition(queue, hits, "missing", 4000));
+        assertEquals(unmodified, queue);
+    }
+
+    @Test public void queueAnchorFollowsTheTrackAfterMovesEvenWithIdenticalLabels() {
+        Track sameLabel = new Track("other", bot.title, bot.artist, bot.duration, bot.source, 0);
+        List<Track> moved = List.of(sameLabel, mix, file, bot);
+        List<Integer> matches = MusicCatalog.queuePositions(moved, "city");
+        assertEquals(List.of(0, 3), matches);
+        assertEquals(1, MusicCatalog.restoreQueuePosition(moved, matches, bot.key, 0));
+        assertEquals(0, MusicCatalog.restoreQueuePosition(moved, matches, sameLabel.key, 1));
+    }
+
+    @Test public void queueAnchorClampsAfterRemovalAndHandlesNoResults() {
+        assertEquals(1, MusicCatalog.restoreQueuePosition(tracks, List.of(0, 2), bot.key, 1));
+        assertEquals(1, MusicCatalog.restoreQueuePosition(tracks, List.of(0, 2), "missing", 8));
+        assertEquals(0, MusicCatalog.restoreQueuePosition(tracks, List.of(0, 2), null, -1));
+        assertEquals(-1, MusicCatalog.restoreQueuePosition(tracks, List.of(), bot.key, 2));
     }
 
     @Test public void favoritesAreScopedToTheSuppliedLibrary() {

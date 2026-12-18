@@ -2,6 +2,7 @@
 <resources>
     <string name="ModSettingsTitle">Mod settings</string>
     <string name="ModSettingsSearch">Search mod settings</string>
+    <string name="ModSettingsRecent">Recent</string>
     <string name="ModSettingsSubtitle">Privacy, notifications, appearance and tools</string>
     <string name="ModQuickAccess">Quick access</string>
     <string name="ModResetTitle">Reset by category</string>
@@ -72,4 +73,5 @@
     <string name="ModResetProfiles">Profiles layout</string>
     <string name="ModResetMasking">Reset data masking</string>
     <string name="ModResetMaskingWarning">Your name, photo, phone number and username will be visible again in Luma settings and profiles. Telegram privacy settings will stay unchanged.</string>
+    <string name="ModResetMaskingChanged">Reset canceled. Data masking has changed. Check your selection again.</string>
 </resources>

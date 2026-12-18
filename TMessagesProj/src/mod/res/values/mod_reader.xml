@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModReaderFind">Find in message</string>
+    <string name="ModReaderPrevious">Previous match</string>
+    <string name="ModReaderNext">Next match</string>
+    <string name="ModReaderClear">Clear search</string>
+    <string name="ModReaderMatch">Match %1$d of %2$d</string>
+    <string name="ModReaderEmpty">No matches</string>
+    <string name="ModReaderLong">Search for up to %1$d characters.</string>
+    <string name="ModReaderFirst">First match</string>
+    <string name="ModReaderLast">Last match</string>
+</resources>

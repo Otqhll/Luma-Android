@@ -5,13 +5,17 @@ import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Dialog;
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Rect;
 import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -66,6 +70,14 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private final LinearLayout[] pages = new LinearLayout[SECTION_TITLES.length];
     private OptionSelector sections;
     private ScrollView scroll;
+    private StudioSearchList searchResults;
+    private final StudioSearchList.FindShortcut findShortcut = new StudioSearchList.FindShortcut(
+            () -> !isPaused() && !isFinishing() && isLastFragment(),
+            () -> {
+                if (searchResults == null) actionBar.openSearchField(false);
+                else searchResults.focusQuery();
+            });
+    private int searchSession;
     private AppearanceRow quickControls, profileGallery;
     private int currentSection;
 
@@ -136,6 +148,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
 
     @Override
     public View createView(Context context) {
+        searchResults = null;
+        searchSession++;
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
         actionBar.setTitle(getString(R.string.ModSettingsTitle));
@@ -151,7 +165,13 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         cards.clear();
         notes.clear();
         optionSwitches.clear();
-        LinearLayout root = new LinearLayout(context);
+        LinearLayout root = new LinearLayout(context) {
+            @Override
+            public boolean dispatchKeyEvent(KeyEvent event) {
+                if (fragmentView == this && findShortcut.handle(this, event)) return true;
+                return super.dispatchKeyEvent(event);
+            }
+        };
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         sections = new OptionSelector(context, this::selectSection, SECTION_TITLES);
@@ -205,7 +225,23 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 () -> presentFragment(new CustomInterfaceStudioActivity()));
         modes = new InterfaceModeSelector(context, CustomUiConfig::setInterfaceMode);
         appearance.addView(modes, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 10, 4, 10, 4));
-        categories = new LinearLayout(context);
+        categories = new LinearLayout(context) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                // Both pairs share a breakpoint. Keep the same buttons, focus and recent-search IDs.
+                boolean stack = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED
+                        && !shortcutsFit((MeasureSpec.getSize(widthSpec) - dp(6)) / 2);
+                for (int i = 0; i < getChildCount(); i++) {
+                    LinearLayout line = (LinearLayout) getChildAt(i);
+                    if (stack == (line.getOrientation() == VERTICAL)) continue;
+                    line.setOrientation(stack ? VERTICAL : HORIZONTAL);
+                    for (int j = 0; j < line.getChildCount(); j++) {
+                        if (line.getChildAt(j) instanceof TextView view) sizeShortcut(view, stack);
+                    }
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         categories.setOrientation(LinearLayout.VERTICAL);
         addShortcuts(R.string.CustomStudioCatButtons, CustomInterfaceStudioActivity.CAT_BUTTONS,
                 R.string.CustomStudioCatPanels, CustomInterfaceStudioActivity.CAT_PANELS);
@@ -255,7 +291,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
 
         LinearLayout tools = section(pages[2], R.string.ModSectionTools);
         row(tools, R.drawable.msg_filled_data_music, R.string.ModMusicTitle, null,
-                () -> presentFragment(new MusicFolderActivity(currentAccount))).setDetail(getString(R.string.ModMusicSubtitle));
+                () -> presentFragment(new MusicFolderActivity(currentAccount))).setDetail(getString(R.string.ModMusicLibraryHint));
         sorter = row(tools, R.drawable.msg_viewchats, R.string.ChatSorterTitle, null, () -> {
             if (getParentActivity() != null) showDialog(new ChatSorterBottomSheet(this));
         });
@@ -278,41 +314,56 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private void setupSearch(LinearLayout root, LinearLayout content) {
         ActionBarMenuItem search = actionBar.createMenu().addItem(MENU_SEARCH, R.drawable.outline_header_search)
                 .setIsSearchField(true);
+        search.setFocusable(true);
+        search.setOnKeyListener(findShortcut);
         String hint = getString(R.string.ModSettingsSearch);
+        search.setSearchFieldHint(LocaleController.getString(R.string.Search));
+        EditText input = search.getSearchField();
         search.setContentDescription(hint);
-        search.setSearchFieldHint(hint);
+        StudioSearchList.configureInput(input);
+        SettingsSearchIndex.Recents recents = new SettingsSearchIndex.Recents(getString(R.string.ModSettingsRecent));
         search.setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
-            private StudioSearchList results;
 
             @Override
             public void onSearchExpand() {
-                SettingsSearchIndex index = new SettingsSearchIndex();
+                searchSession++;
+                SettingsSearchIndex index = new SettingsSearchIndex(recents);
                 for (int i = 0; i < pages.length; i++) indexSection(index, i, content);
-                int accent = CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton));
-                results = new StudioSearchList(root.getContext(), accent, index);
+                searchResults = new StudioSearchList(root.getContext(), accentColor(), index);
+                searchResults.bindInput(input, findShortcut);
                 sections.setVisibility(View.GONE);
                 scroll.setVisibility(View.GONE);
-                root.addView(results, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
+                root.addView(searchResults, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
             }
 
             @Override
             public void onTextChanged(EditText editText) {
-                if (results != null) results.search(editText.getText().toString());
+                if (searchResults != null) searchResults.search(editText.getText());
             }
 
             @Override
             public void onSearchPressed(EditText editText) {
-                if (results != null) results.submit();
+                if (searchResults != null) searchResults.submit();
             }
 
             @Override
             public void onSearchCollapse() {
-                if (results != null) root.removeView(results);
-                results = null;
+                StudioSearchList closedResults = searchResults;
+                searchResults = null;
+                if (closedResults != null) {
+                    int closedSession = searchSession;
+                    closedResults.finishSearch(search, () -> searchSession == closedSession);
+                    root.removeView(closedResults);
+                }
                 sections.setVisibility(View.VISIBLE);
                 scroll.setVisibility(View.VISIBLE);
             }
         });
+    }
+
+    private static int searchKey(View row) {
+        if (row.getId() == View.NO_ID) row.setId(View.generateViewId());
+        return row.getId();
     }
 
     private void indexSection(SettingsSearchIndex index, int page, LinearLayout content) {
@@ -323,16 +374,17 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             for (int i = 1; i < card.getChildCount(); i++) {
                 View item = card.getChildAt(i);
                 if (item.getVisibility() != View.VISIBLE) continue;
-                if (item instanceof AppearanceRow) {
-                    index.addSetting(((AppearanceRow) item).getSearchTitle(), tab, group,
-                            () -> revealSetting(page, content, item));
+                if (item instanceof AppearanceRow row) {
+                    index.addSetting(searchKey(row), row.getSearchTitle(), tab, group,
+                            SettingsSearchAliases.forTitle(row.getSearchTitleRes()),
+                            () -> revealSetting(page, content, row));
                 } else if (item == modes) {
-                    index.addSetting(getString(R.string.CustomStudioModeRow), tab, group,
-                            () -> revealSetting(page, content, modes.getChildAt(CustomUiConfig.getInterfaceMode())));
+                    index.addSetting(searchKey(modes), getString(R.string.CustomStudioModeRow), tab, group, "",
+                            () -> revealSetting(page, content, modes.findViewWithTag(CustomUiConfig.getInterfaceMode())));
                 } else if (item == categories) {
                     for (TextView shortcut : shortcuts) {
                         if (shortcut.getVisibility() != View.VISIBLE) continue;
-                        index.addSetting(shortcut.getText().toString(), tab, group,
+                        index.addSetting(searchKey(shortcut), shortcut.getText().toString(), tab, group, "",
                                 () -> revealSetting(page, content, shortcut));
                     }
                 }
@@ -340,12 +392,19 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         }
     }
 
+    private static int accentColor() {
+        return CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton));
+    }
+
     // Reveal the original control. A search result must never change a setting or run an action.
     private void revealSetting(int page, LinearLayout content, View target) {
+        if (searchResults == null) return;
+        int session = searchSession;
         actionBar.closeSearchField();
         selectSection(page);
         AndroidUtilities.doOnPreDraw(content, () -> {
-            if (currentSection != page || target == null || !target.isShown()) return;
+            if (session != searchSession || searchResults != null || currentSection != page
+                    || target == null || !target.isShown()) return;
             Rect bounds = new Rect();
             target.getDrawingRect(bounds);
             content.offsetDescendantRectToMyCoords(target, bounds);
@@ -370,8 +429,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
 
     private void refreshSections() {
         int surface = Theme.getColor(Theme.key_windowBackgroundWhite);
-        sections.refresh(currentSection, CustomUiConfig.getEffectiveAccent(
-                Theme.getColor(Theme.key_featuredStickers_addButton)), surface);
+        sections.refresh(currentSection, accentColor(), surface);
     }
 
     private AppearanceRow option(LinearLayout group, PersonalOption option, int icon, int label) {
@@ -406,7 +464,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         card.setPadding(0, dp(12), 0, dp(4));
         TextView heading = new TextView(context);
         heading.setText(getString(title));
-        heading.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+        heading.setGravity(LayoutHelper.getAbsoluteGravityStart());
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         heading.setTypeface(AndroidUtilities.bold());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) heading.setAccessibilityHeading(true);
         card.addView(heading, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 14, 0, 14, 4));
@@ -418,7 +477,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private TextView note(LinearLayout content, int text) {
         TextView note = new TextView(content.getContext());
         note.setText(getString(text));
-        note.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        note.setGravity(LayoutHelper.getAbsoluteGravityStart());
+        note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         content.addView(note, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 10, 7, 10, 0));
         notes.add(note);
         return note;
@@ -431,23 +491,75 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         return row;
     }
 
-    private void addShortcuts(int leftTitle, int leftCategory, int rightTitle, int rightCategory) {
-        LinearLayout line = new LinearLayout(categories.getContext());
-        line.addView(shortcut(leftTitle, leftCategory), new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1));
-        line.addView(new View(line.getContext()), LayoutHelper.createLinear(6, 1));
-        line.addView(shortcut(rightTitle, rightCategory), new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1));
+    private void addShortcuts(int firstTitle, int firstCategory, int secondTitle, int secondCategory) {
+        TextView first = shortcut(firstTitle, firstCategory);
+        TextView second = shortcut(secondTitle, secondCategory);
+        LinearLayout line = new LinearLayout(categories.getContext()) {
+            @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                super.onLayout(changed, left, top, right, bottom);
+                // Telegram may mirror independently of Android's layout direction.
+                if (getOrientation() == HORIZONTAL && LocaleController.isRTL != (getLayoutDirection() == LAYOUT_DIRECTION_RTL)) {
+                    for (int i = 0; i < getChildCount(); i++) {
+                        View child = getChildAt(i);
+                        child.offsetLeftAndRight(getWidth() - child.getLeft() - child.getRight());
+                    }
+                }
+            }
+        };
+        line.setBaselineAligned(false);
+        line.addView(first, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1));
+        line.addView(new View(line.getContext()), LayoutHelper.createLinear(6, 6));
+        line.addView(second, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1));
         categories.addView(line, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 2));
     }
 
+    private boolean shortcutsFit(int width) {
+        for (TextView view : shortcuts) {
+            float textWidth = view.getPaint().measureText(view.getText().toString());
+            if (textWidth + view.getPaddingLeft() + view.getPaddingRight() > width) return false;
+        }
+        return true;
+    }
+
+    private static void sizeShortcut(TextView view, boolean stack) {
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) view.getLayoutParams();
+        params.width = stack ? LayoutHelper.MATCH_PARENT : 0;
+        params.weight = stack ? 0 : 1;
+    }
+
     private TextView shortcut(int title, int category) {
-        TextView view = new TextView(categories.getContext());
+        TextView view = new TextView(categories.getContext()) {
+            private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                if (!isFocused() || isInTouchMode()) return;
+                ring.setStyle(Paint.Style.STROKE);
+                ring.setStrokeWidth(dp(2));
+                ring.setColor(getCurrentTextColor());
+                canvas.drawRoundRect(dp(3), dp(3), getWidth() - dp(3), getHeight() - dp(3),
+                        dp(10), dp(10), ring);
+            }
+
+            @Override
+            public CharSequence getAccessibilityClassName() {
+                return Button.class.getName();
+            }
+        };
         view.setText(getString(title));
         view.setGravity(Gravity.CENTER);
         view.setMinHeight(dp(48));
         view.setFocusable(true);
         view.setTypeface(AndroidUtilities.bold());
-        view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         view.setPadding(dp(6), dp(6), dp(6), dp(6));
+        if (!shortcuts.isEmpty()) {
+            TextView previous = shortcuts.get(shortcuts.size() - 1);
+            previous.setNextFocusForwardId(searchKey(view));
+            view.setAccessibilityTraversalAfter(searchKey(previous));
+        }
         view.setOnClickListener(v -> presentFragment(CustomInterfaceStudioActivity.forCategory(category)));
         shortcuts.add(view);
         return view;
@@ -459,9 +571,9 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         int primary = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
         int gray = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
         int secondary = CustomUiDrawHelper.readableText(gray, surface);
-        int accent = ColorUtils.setAlphaComponent(CustomUiConfig.getEffectiveAccent(
-                Theme.getColor(Theme.key_featuredStickers_addButton)), 255);
+        int accent = ColorUtils.setAlphaComponent(accentColor(), 255);
         fragmentView.setBackgroundColor(base);
+        if (searchResults != null) searchResults.refreshColors(accent);
         refreshSections();
         refreshOptions();
         for (LinearLayout card : cards) {

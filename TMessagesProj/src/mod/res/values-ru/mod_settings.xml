@@ -2,6 +2,7 @@
 <resources>
     <string name="ModSettingsTitle">Настройки мода</string>
     <string name="ModSettingsSearch">Поиск по настройкам мода</string>
+    <string name="ModSettingsRecent">Недавно</string>
     <string name="ModSettingsSubtitle">Приватность, уведомления, оформление и инструменты</string>
     <string name="ModQuickAccess">Быстрый доступ</string>
     <string name="ModResetTitle">Сброс по разделам</string>
@@ -72,4 +73,5 @@
     <string name="ModResetProfiles">Вид экрана «Профили»</string>
     <string name="ModResetMasking">Сбросить скрытие данных</string>
     <string name="ModResetMaskingWarning">В настройках и профилях Luma снова будут видны имя, фото, номер телефона и имя пользователя. Настройки приватности Telegram не изменятся.</string>
+    <string name="ModResetMaskingChanged">Сброс отменён: настройки скрытия данных изменились. Проверьте выбор.</string>
 </resources>
