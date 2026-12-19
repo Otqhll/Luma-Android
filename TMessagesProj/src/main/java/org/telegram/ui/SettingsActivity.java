@@ -349,7 +349,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         listView.adapter.setApplyBackground(false);
         listView.setSections();
         listView.setSectionsDrawBackground(true);
-        settingsBackdrop.bindSections(listView);
+        settingsBackdrop.bindSections(listView, false);
         BaseFragmentSimpleGlass.setListViewParams(listView, 0, 0, dp(12), additionNavigationBarHeight);
         listView.setClipToPadding(false);
         listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -516,10 +516,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         final SettingsWallpaperStyle style = new SettingsWallpaperStyle(listView, subtitleView);
         wallpaperStyle = style;
         settingsBackdrop.setLumaWallpaperListener(active -> {
-            if (wallpaperStyle == style && style.setActive(active)) {
+            if (wallpaperStyle != style) return;
+            final boolean layoutChanged = style.setActive(active);
+            if (style.setTransparency(active ? SettingsBackdrop.getCardTransparency() : 0) || layoutChanged) {
                 style.updateSubtitleColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText), getResourceProvider());
-                applySettingsListInsets(settingsTopInset, navigationBarHeight);
             }
+            if (layoutChanged) applySettingsListInsets(settingsTopInset, navigationBarHeight);
         });
         ViewCompat.setOnApplyWindowInsetsListener(contentView, this::onApplyWindowInsets);
         return fragmentView = contentView;

@@ -194,11 +194,34 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         return MainScreenBackground.isPhoto(syncedSource) && ChatGlassStyle.getStyle() != MainScreenBackground.STYLE_NORMAL;
     }
 
+    private boolean usesHomeChannelWallpaper() {
+        return isWallpaperChannel() && syncedSource != MainScreenBackground.SOURCE_NONE;
+    }
+
+    private int wallpaperStyle(boolean home) {
+        return home ? MainScreenBackground.getStyle() : ChatGlassStyle.getStyle();
+    }
+
+    private int wallpaperBlur(boolean home) {
+        return home ? MainScreenBackground.getBlurStep() : ChatGlassStyle.getBlurStep();
+    }
+
+    private int syncedVideoBlur() {
+        return usesHomeChannelWallpaper() || ChatGlassStyle.getStyle() == MainScreenBackground.STYLE_NORMAL
+                ? MainScreenBackground.getBlurStep() : 0;
+    }
+
+    private int legacyBackgroundBlur() {
+        // Home photos, video, scenes and the system window already apply their chosen blur.
+        return chatGlassStyleEnabled && !usesHomeChannelWallpaper()
+                && !MainScreenBackground.isProceduralLive(syncedSource) && !hasChatPhotoGlass()
+                ? ChatGlassStyle.getBlurStep() : 0;
+    }
+
     public void updateChatGlassStyle() {
         syncedSource = selectedWallpaper();
         if (backgroundView instanceof BackgroundView view) view.syncVideo();
-        boolean live = MainScreenBackground.isProceduralLive(syncedSource);
-        updateBackgroundBlur(chatGlassStyleEnabled && !live && !hasChatPhotoGlass() ? ChatGlassStyle.getBlurStep() : 0);
+        updateBackgroundBlur(legacyBackgroundBlur());
         if (backgroundView != null) {
             checkLayerType();
             checkMotion();
@@ -275,8 +298,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     video = new LiveVideoBackdropView(getContext());
                     addView(video, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
                 }
-                int blur = ChatGlassStyle.getStyle() == MainScreenBackground.STYLE_NORMAL ? MainScreenBackground.getBlurStep() : 0;
-                video.setVideoConfig(MainScreenBackground.getLiveVideoFile(), MainScreenBackground.isZoom(), blur);
+                video.setVideoConfig(MainScreenBackground.getLiveVideoFile(), MainScreenBackground.isZoom(), syncedVideoBlur());
                 video.setPlaybackActive(getVisibility() == VISIBLE);
             } else if (video != null) {
                 video.releasePlayer();
@@ -312,10 +334,11 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     if (source == MainScreenBackground.SOURCE_LIVE_APK_ART) {
                         chatLiveRenderer.prepareArtwork(false, MainScreenBackground.getVersion(), sceneReady);
                     }
-                    int blurStep = ChatGlassStyle.getBlurStep();
+                    boolean home = usesHomeChannelWallpaper();
+                    int blurStep = wallpaperBlur(home);
                     chatLiveRenderer.drawProceduralBaseOnly(
-                            canvas, bw, bh, source, blurStep, ChatGlassStyle.getStyle(), MainScreenBackground.isZoom(),
-                            AndroidUtilities.dpf2(blurStep * 7.2f), sceneReady
+                            canvas, bw, bh, source, blurStep, wallpaperStyle(home), MainScreenBackground.isZoom(),
+                            home ? 0f : AndroidUtilities.dpf2(blurStep * 7.2f), sceneReady
                     );
                     if (!paused && isShown() && getWindowVisibility() == VISIBLE
                             && LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
@@ -332,8 +355,16 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                 if (MainScreenBackground.isSystemLiveWallpaper(source)) return;
                 if (chatLiveRenderer == null) chatLiveRenderer = new LiveWallpaperRenderer();
                 boolean moving = chatLiveRenderer.stepPhysics();
-                MainScreenBackground.drawChatPhoto(canvas, getWidth(), getHeight(), source,
-                        chatLiveRenderer.cameraX(), chatLiveRenderer.cameraY(), sceneReady);
+                if (usesHomeChannelWallpaper()) {
+                    float x = chatLiveRenderer.cameraX(), y = chatLiveRenderer.cameraY();
+                    MainScreenBackground.drawBackgroundWithParallax(canvas, getWidth(), getHeight(), source, x, y, sceneReady);
+                    if (MainScreenBackground.isPhoto(source)) {
+                        MainScreenBackground.positionGlass(canvas, getWidth(), getHeight(), wallpaperStyle(true), x, y);
+                    }
+                } else {
+                    MainScreenBackground.drawChatPhoto(canvas, getWidth(), getHeight(), source,
+                            chatLiveRenderer.cameraX(), chatLiveRenderer.cameraY(), sceneReady);
+                }
                 if (video != null) video.setSwipeState(chatLiveRenderer.cameraX(), chatLiveRenderer.cameraY(),
                         chatLiveRenderer.getVelocityX(), chatLiveRenderer.getVelocityY());
                 if (!paused && isShown() && getWindowVisibility() == VISIBLE) {
@@ -843,8 +874,10 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         boolean result = super.drawChild(canvas, child, drawingTime);
         if (chatGlassStyleEnabled && child == backgroundView && backgroundView != null && backgroundView.getVisibility() == VISIBLE) {
-            // Synced photos already have the chat blur and glass, aligned with the crop.
-            int glassStyle = hasChatPhotoGlass() ? MainScreenBackground.STYLE_NORMAL : ChatGlassStyle.getStyle();
+            // Synced photos already have the material overlay aligned with the crop.
+            final boolean home = usesHomeChannelWallpaper();
+            final boolean finishedPhoto = home ? MainScreenBackground.isPhoto(syncedSource) : hasChatPhotoGlass();
+            int glassStyle = finishedPhoto ? MainScreenBackground.STYLE_NORMAL : wallpaperStyle(home);
             boolean drawRipples = chatLiveRenderer != null && CustomUiConfig.isWallpaperTouchRipplesEnabled() && chatLiveRenderer.hasActiveEffects();
             if (glassStyle > MainScreenBackground.STYLE_NORMAL || drawRipples) {
                 canvas.save();

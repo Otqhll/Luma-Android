@@ -1,6 +1,7 @@
 package org.telegram.ui;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -17,6 +18,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.MainScreenBackground;
@@ -31,6 +33,24 @@ import java.lang.ref.WeakReference;
 
 /** Shared, non-interactive wallpaper layer beneath settings content. */
 final class SettingsBackdrop extends FrameLayout implements NotificationCenter.NotificationCenterDelegate {
+    private static final String CARD_TRANSPARENCY_PREF = "luma_settings_card_transparency_pct";
+
+    static int getCardTransparency() {
+        try {
+            return SettingsCardTransparency.clamp(MessagesController.getGlobalMainSettings()
+                    .getInt(CARD_TRANSPARENCY_PREF, 0));
+        } catch (ClassCastException ignored) {
+            return 0;
+        }
+    }
+
+    static void setCardTransparency(int percent) {
+        final int clamped = SettingsCardTransparency.clamp(percent);
+        if (clamped == getCardTransparency()) return;
+        MessagesController.getGlobalMainSettings().edit()
+                .putInt(CARD_TRANSPARENCY_PREF, clamped).apply();
+    }
+
     private static WeakReference<Drawable> snapshotSource = new WeakReference<>(null);
     private static Bitmap nativeSnapshot;
     private static int snapshotWidth, snapshotHeight;
@@ -42,6 +62,12 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
     private final Runnable backdropReady = this::invalidate;
     private DialogsBackdrop backdrop;
     private RecyclerListView sections;
+    private boolean managesSectionTransparency;
+    private int sectionTransparency;
+    private final SharedPreferences.OnSharedPreferenceChangeListener transparencyListener = (prefs, key) -> {
+        if (CARD_TRANSPARENCY_PREF.equals(key)) refreshSectionTransparency();
+    };
+
     private org.telegram.messenger.Utilities.Callback<Boolean> lumaWallpaperListener;
     private final WallpaperSpring scrollSpring = new WallpaperSpring();
     private long scrollFrameAt;
@@ -71,8 +97,19 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
     }
 
     void bindSections(RecyclerListView list) {
-        if (sections == list) return;
-        if (sections != null) sections.removeOnScrollListener(sectionMotion);
+        bindSections(list, true);
+    }
+
+    void bindSections(RecyclerListView list, boolean manageTransparency) {
+        if (sections == list && managesSectionTransparency == manageTransparency) return;
+        if (sections != null) {
+            sections.removeOnScrollListener(sectionMotion);
+            if (managesSectionTransparency && sectionTransparency != 0) {
+                sections.setSectionsBackgroundDrawer(null);
+            }
+        }
+        sectionTransparency = 0;
+        managesSectionTransparency = manageTransparency;
         sections = list;
         if (sections != null && isAttachedToWindow()) sections.addOnScrollListener(sectionMotion);
         refresh();
@@ -153,11 +190,29 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
                     && !MainScreenBackground.isSystemLiveWallpaper(source);
             sections.setSectionsDrawBackground(!hasWallpaper);
         }
-        if (lumaWallpaperListener != null) {
-            lumaWallpaperListener.run(source != MainScreenBackground.SOURCE_NONE
-                    && !MainScreenBackground.isSystemLiveWallpaper(source));
-        }
+        refreshSectionTransparency();
         invalidate();
+    }
+
+    private void refreshSectionTransparency() {
+        final boolean hasLumaWallpaper = source != MainScreenBackground.SOURCE_NONE
+                && !MainScreenBackground.isSystemLiveWallpaper(source);
+        if (managesSectionTransparency && sections != null) {
+            final int percent = hasLumaWallpaper ? getCardTransparency() : 0;
+            if (sectionTransparency != percent) {
+                final boolean replaceDrawer = (sectionTransparency == 0) != (percent == 0);
+                sectionTransparency = percent;
+                if (replaceDrawer) {
+                    final RecyclerListView list = sections;
+                    list.setSectionsBackgroundDrawer(percent == 0 ? null
+                            : (canvas, rect, top, bottom, alpha) -> list.drawBackgroundRect(canvas, rect,
+                                    top, bottom, alpha * SettingsCardTransparency.opacity(sectionTransparency)));
+                } else {
+                    sections.invalidate();
+                }
+            }
+        }
+        if (lumaWallpaperListener != null) lumaWallpaperListener.run(hasLumaWallpaper);
     }
 
     @Override protected void onAttachedToWindow() {
@@ -167,6 +222,7 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         center.addObserver(this, NotificationCenter.mainScreenBgChangedFork);
         center.addObserver(this, NotificationCenter.didSetNewWallpapper);
         center.addObserver(this, NotificationCenter.didSetNewTheme);
+        MessagesController.getGlobalMainSettings().registerOnSharedPreferenceChangeListener(transparencyListener);
         refresh();
     }
 
@@ -177,6 +233,7 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         center.removeObserver(this, NotificationCenter.mainScreenBgChangedFork);
         center.removeObserver(this, NotificationCenter.didSetNewWallpapper);
         center.removeObserver(this, NotificationCenter.didSetNewTheme);
+        MessagesController.getGlobalMainSettings().unregisterOnSharedPreferenceChangeListener(transparencyListener);
         if (backdrop != null) {
             backdrop.release();
             backdrop.configure(MainScreenBackground.SOURCE_NONE, false);

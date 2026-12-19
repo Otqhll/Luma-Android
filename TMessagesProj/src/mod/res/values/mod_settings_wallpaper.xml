@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaSettingsTransparencyLabel">Settings card transparency</string>
+    <string name="LumaSettingsTransparencyValue">%1$d%%</string>
+    <string name="LumaSettingsTransparencyHint">Applies immediately to settings cards when a Luma wallpaper is active. The home screen is unchanged.</string>
+</resources>

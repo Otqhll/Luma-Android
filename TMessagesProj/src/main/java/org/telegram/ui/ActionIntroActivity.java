@@ -44,6 +44,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.LocationController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -617,7 +618,10 @@ public class ActionIntroActivity extends BaseFragment implements LocationControl
                 if (user == null) {
                     user = userConfig.getCurrentUser();
                 }
-                if (user != null) {
+                if (ModPrivacy.hideSensitivePhone()) {
+                    // This dismiss action must not re-display a number hidden on the previous screen.
+                    subtitleTextView.setText(LocaleController.getString(R.string.Cancel));
+                } else if (user != null) {
                     subtitleTextView.setText(LocaleController.formatString("PhoneNumberKeepButton", R.string.PhoneNumberKeepButton, PhoneFormat.getInstance().format("+" + user.phone)));
                 }
                 subtitleTextView.setOnClickListener(v -> getParentLayout().closeLastFragment(true));

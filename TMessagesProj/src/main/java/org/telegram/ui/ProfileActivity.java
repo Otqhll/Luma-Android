@@ -3273,6 +3273,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         BulletinFactory.of(ProfileActivity.this).createCopyBulletin(getString(R.string.ModPeerIdCopied)).show();
                     }
                 } else if (id == copy_link_profile) {
+                    if (hideOwnMainProfileUsername()) return;
                     TLRPC.User user = getMessagesController().getUser(userId);
                     if (AndroidUtilities.addToClipboard(getMessagesController().linkPrefix + "/" + UserObject.getPublicUsername(user))) {
                         BulletinFactory.of(ProfileActivity.this).createCopyLinkBulletin().show();
@@ -8008,7 +8009,27 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         presentFragment(fragment);
     }
 
+    private boolean isOwnMainProfile() {
+        return hasMainTabs && myProfile && userId != 0 && userId == getUserConfig().getClientUserId();
+    }
+
+    private boolean hideOwnMainProfilePhone() {
+        return isOwnMainProfile() && ModPrivacy.hideSensitivePhone();
+    }
+
+    private boolean hideOwnMainProfileUsername() {
+        return isOwnMainProfile() && ModPrivacy.hideSensitiveUsername();
+    }
+
+    private boolean isMaskedOwnMainProfileRow(int position) {
+        if (position < 0) return false;
+        return (position == phoneRow || position == numberRow) && hideOwnMainProfilePhone()
+                || (position == usernameRow || position == setUsernameRow) && hideOwnMainProfileUsername();
+    }
+
     private boolean processOnClickOrPress(final int position, final View view, final float x, final float y) {
+        // Keep the explicit edit action but do not expose the real value in the profile menu.
+        if (isMaskedOwnMainProfileRow(position)) return editRow(view, position);
         if (position == usernameRow || position == setUsernameRow) {
             final String username;
             final TLRPC.TL_username usernameObj;
@@ -8094,6 +8115,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     input.username = usernameObj.username;
                     req.collectible = input;
                     int reqId = getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                        if (hideOwnMainProfileUsername()) return;
                         if (res instanceof TL_fragment.TL_collectibleInfo) {
                             TLObject obj;
                             if (userId != 0) {
@@ -8137,6 +8159,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 final TL_fragment.TL_getCollectibleInfo req = new TL_fragment.TL_getCollectibleInfo();
                 req.collectible = input;
                 int reqId = getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                    if (hideOwnMainProfilePhone()) return;
                     if (res instanceof TL_fragment.TL_collectibleInfo) {
                         FragmentUsernameBottomSheet.open(getContext(), FragmentUsernameBottomSheet.TYPE_PHONE, phone, user, (TL_fragment.TL_collectibleInfo) res, getResourceProvider());
                     } else {
@@ -8165,6 +8188,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 if (!isFragmentPhoneNumber) {
                     o.add(R.drawable.msg_calls_regular, getString(R.string.Call), () -> {
+                        if (hideOwnMainProfilePhone()) return;
                         try {
                             Intent intent = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:+" + user.phone));
                             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -8176,6 +8200,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
             }
             o.add(R.drawable.msg_copy, getString(R.string.Copy), () -> {
+                if (hideOwnMainProfilePhone()) return;
                 try {
                     android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ApplicationLoader.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE);
                     android.content.ClipData clip = android.content.ClipData.newPlainText("label", "+" + user.phone);
@@ -9942,6 +9967,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (userId != 0) {
                 if (infoChanged) {
                     updateProfileData(true);
+                }
+                if (isOwnMainProfile() && (mask & MessagesController.UPDATE_MASK_NAME) != 0) {
+                    // Local privacy preferences announce UPDATE_MASK_NAME for all fields.
+                    if (listAdapter != null) {
+                        for (int position : new int[] {phoneRow, numberRow, usernameRow, setUsernameRow}) {
+                            if (position >= 0 && position < listAdapter.getItemCount()) {
+                                listAdapter.notifyItemChanged(position);
+                            }
+                        }
+                    }
+                    updateItemsUsername();
                 }
                 if ((mask & MessagesController.UPDATE_MASK_PHONE) != 0) {
                     if (listView != null) {
@@ -12423,7 +12459,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 getFileLoader().loadFile(imageLocation, user, null, FileLoader.PRIORITY_LOW, 1);
             }
 
-            CharSequence newString = UserObject.getUserName(user);
+            // The stock display name may fall back to the phone number for a nameless account.
+            CharSequence newString = isOwnMainProfile() ? ModPrivacy.getAccountName(currentAccount, user)
+                    : UserObject.getUserName(user);
             String newString2;
             boolean hiddenStatusButton = false;
             if (user.id == getUserConfig().getClientUserId()) {
@@ -14393,6 +14431,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
                             containsGift = !myProfile && today && !getMessagesController().premiumPurchaseBlocked();
                         }
+                    } else if ((position == phoneRow || position == numberRow) && hideOwnMainProfilePhone()) {
+                        isFragmentPhoneNumber = false;
+                        detailCell.setTextAndValue(getString(R.string.AccountGalleryPhoneHidden), getString(
+                                position == numberRow ? R.string.TapToChangePhone : R.string.PhoneMobile), position == numberRow);
+                        if (position == numberRow) detailCell.setContentDescriptionValueFirst(false);
                     } else if (position == phoneRow) {
                         String text;
                         TLRPC.User user = getMessagesController().getUser(userId);
@@ -14429,6 +14472,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             getString(R.string.ProfileNotesInfo),
                             false
                         );
+                    } else if ((position == usernameRow || position == setUsernameRow) && hideOwnMainProfileUsername()) {
+                        detailCell.setTextAndValue("—", getString(R.string.Username), position == setUsernameRow);
+                        if (position == setUsernameRow) detailCell.setContentDescriptionValueFirst(true);
                     } else if (position == usernameRow) {
                         String username = null;
                         CharSequence text;
@@ -15165,6 +15211,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             span = new ClickableSpan() {
                 @Override
                 public void onClick(@NonNull View view) {
+                    if (hideOwnMainProfileUsername()) return;
                     if (!usernameObj.editable) {
                         if (loadingSpan == this) return;
                         setLoadingSpan(this);
@@ -15174,6 +15221,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         req.collectible = input;
                         int reqId = getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                             setLoadingSpan(null);
+                            if (hideOwnMainProfileUsername()) return;
                             if (res instanceof TL_fragment.TL_collectibleInfo) {
                                 TLObject obj;
                                 if (userId != 0) {
@@ -16413,6 +16461,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private void onTextDetailCellImageClicked(View view) {
         View parent = (View) view.getParent();
         if (parent.getTag() != null && ((int) parent.getTag()) == usernameRow) {
+            if (hideOwnMainProfileUsername()) return;
             Bundle args = new Bundle();
             args.putLong("chat_id", chatId);
             args.putLong("user_id", userId);
@@ -17228,12 +17277,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             textToCopy = userFull.business_location.address;
             copyButton = getString(R.string.ProfileLocationCopy);
             copiedText = getString(R.string.BusinessLocationCopied);
-        } else if (position == usernameRow) {
+        } else if (position == usernameRow && !hideOwnMainProfileUsername()) {
             textToCopy = UserObject.getPublicUsername(user);
             if (textToCopy != null) textToCopy = "@" + textToCopy;
             copyButton = getString(R.string.ProfileCopyUsername);
             copiedText = getString(R.string.UsernameCopied);
-        } else if (position == phoneRow) {
+        } else if (position == phoneRow && !hideOwnMainProfilePhone()) {
             textToCopy = user.phone;
             copiedText = getString(R.string.PhoneCopied);
         } else if (position == birthdayRow) {
@@ -17261,6 +17310,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             final String text = textToCopy;
             final String copied = copiedText;
             itemOptions.add(R.drawable.msg_copy, copyButton, () -> {
+                if (isMaskedOwnMainProfileRow(position)) return;
                 if (AndroidUtilities.addToClipboard(text)) {
                     BulletinFactory.of(ProfileActivity.this).createCopyBulletin(copied).show();
                 }
@@ -17465,7 +17515,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         final boolean hasUsername = UserObject.getPublicUsername(user) != null;
         setUsernameItem.setIcon(hasUsername ? R.drawable.menu_username_change : R.drawable.menu_username_set);
         setUsernameItem.setText(hasUsername ? getString(R.string.ProfileUsernameEdit) : getString(R.string.ProfileUsernameSet));
-        linkItem.setVisibility(UserObject.getPublicUsername(user) != null ? View.VISIBLE : View.GONE);
+        linkItem.setVisibility(hasUsername && !hideOwnMainProfileUsername() ? View.VISIBLE : View.GONE);
     }
 
     private void updateEditColorIcon() {

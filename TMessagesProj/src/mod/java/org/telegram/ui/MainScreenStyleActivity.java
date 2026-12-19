@@ -474,6 +474,39 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         transparencySlider.setOnTouchStateListener(this::setSliderInteracting);
         panel.addView(transparencySlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 8));
 
+        // A separate control: the home backdrop's transparency remains unchanged.
+        final int cardTransparency = SettingsBackdrop.getCardTransparency();
+        LinearLayout cardTransparencyHeader = new LinearLayout(context);
+        cardTransparencyHeader.setOrientation(LinearLayout.HORIZONTAL);
+        cardTransparencyHeader.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        TextView cardTransparencyLabel = new TextView(context);
+        cardTransparencyLabel.setText(LocaleController.getString(R.string.LumaSettingsTransparencyLabel));
+        cardTransparencyLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        skin.bind(cardTransparencyLabel, (v, p) -> v.setTextColor(p.surfaceText()));
+        cardTransparencyHeader.addView(cardTransparencyLabel, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
+        TextView cardTransparencyValue = new TextView(context);
+        cardTransparencyValue.setText(LocaleController.formatString(R.string.LumaSettingsTransparencyValue, cardTransparency));
+        cardTransparencyValue.setTypeface(AndroidUtilities.bold());
+        cardTransparencyValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        skin.bind(cardTransparencyValue, (v, p) -> v.setTextColor(p.surfaceAccent()));
+        cardTransparencyHeader.addView(cardTransparencyValue);
+        panel.addView(cardTransparencyHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 0));
+
+        GlassBlurHelper.GlassSteppedSlider cardTransparencySlider = new GlassBlurHelper.GlassSteppedSlider(context,
+                0, SettingsCardTransparency.MAX_PERCENT, SettingsCardTransparency.STEP_PERCENT, cardTransparency, value -> {
+                    cardTransparencyValue.setText(LocaleController.formatString(R.string.LumaSettingsTransparencyValue, value));
+                    SettingsBackdrop.setCardTransparency(value);
+                });
+        cardTransparencySlider.setContentDescription(cardTransparencyLabel.getText());
+        skin.bind(cardTransparencySlider, MainScreenStyleActivity::styleSlider);
+        cardTransparencySlider.setOnTouchStateListener(this::setSliderInteracting);
+        panel.addView(cardTransparencySlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 0));
+        TextView cardTransparencyHint = new TextView(context);
+        cardTransparencyHint.setText(LocaleController.getString(R.string.LumaSettingsTransparencyHint));
+        cardTransparencyHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        skin.bind(cardTransparencyHint, (v, p) -> v.setTextColor(p.surfaceSecondary()));
+        panel.addView(cardTransparencyHint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
+
         TextView styleLabel = new TextView(context);
         styleLabel.setText(LocaleController.getString(R.string.MainBgStyleHeader));
         skin.bind(styleLabel, (v, p) -> v.setTextColor(p.surfaceText()));

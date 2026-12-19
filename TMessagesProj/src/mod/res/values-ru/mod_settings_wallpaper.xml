@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaSettingsTransparencyLabel">Прозрачность карточек настроек</string>
+    <string name="LumaSettingsTransparencyValue">%1$d%%</string>
+    <string name="LumaSettingsTransparencyHint">Применяется сразу к карточкам настроек с обоями Luma. Главный экран не меняется.</string>
+</resources>

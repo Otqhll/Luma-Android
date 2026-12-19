@@ -86,6 +86,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private int searchSession;
     private AppearanceRow quickControls, profileGallery;
     private SettingsBackdrop settingsBackdrop;
+    private int settingsCardTransparency;
     private boolean settingsBackdropVisible;
     private int currentSection;
     private final LumaVisibilityRows visibility = new LumaVisibilityRows();
@@ -196,6 +197,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         setHasOwnBackground(true);
         final android.widget.FrameLayout host = new android.widget.FrameLayout(context);
         settingsBackdrop = SettingsBackdrop.add(this, host, true);
+        settingsCardTransparency = 0;
         LinearLayout root = new LinearLayout(context) {
             @Override
             public boolean dispatchKeyEvent(KeyEvent event) {
@@ -394,6 +396,15 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         });
         selectSection(currentSection);
         refreshAppearance();
+        settingsBackdrop.setLumaWallpaperListener(active -> {
+            if (fragmentView != host) return;
+            final int percent = active ? SettingsBackdrop.getCardTransparency() : 0;
+            if (settingsCardTransparency != percent) {
+                settingsCardTransparency = percent;
+                refreshCardSurfaces(Theme.getColor(Theme.key_windowBackgroundWhite),
+                        Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            }
+        });
         refreshBackground(false);
         refreshGlass();
         refreshSorter();
@@ -759,11 +770,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         if (searchResults != null) searchResults.refreshColors(accent);
         refreshSections();
         refreshOptions();
-        managementCard.setBackground(Theme.createRoundRectDrawable(dp(18), surface));
-        for (LinearLayout card : cards) {
-            card.setBackground(Theme.createRoundRectDrawable(dp(18), surface));
-            ((TextView) card.getChildAt(0)).setTextColor(primary);
-        }
+        refreshCardSurfaces(surface, primary);
         for (TextView note : notes) note.setTextColor(CustomUiDrawHelper.readableText(gray, base));
         for (AppearanceRow row : rows) row.refresh(accent, surface, primary, secondary);
         modes.refresh(accent, base);
@@ -777,6 +784,15 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             shortcut.setTextColor(ink);
             shortcut.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(12), tint,
                     Theme.getColor(Theme.key_listSelector), Color.WHITE));
+        }
+    }
+
+    private void refreshCardSurfaces(int surface, int primary) {
+        final int cardColor = SettingsCardTransparency.color(surface, settingsCardTransparency);
+        managementCard.setBackground(Theme.createRoundRectDrawable(dp(18), cardColor));
+        for (LinearLayout card : cards) {
+            card.setBackground(Theme.createRoundRectDrawable(dp(18), cardColor));
+            ((TextView) card.getChildAt(0)).setTextColor(primary);
         }
     }
 

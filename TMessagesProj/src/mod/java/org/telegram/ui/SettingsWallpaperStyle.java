@@ -30,6 +30,7 @@ final class SettingsWallpaperStyle implements RecyclerView.OnChildAttachStateCha
     private final GradientDrawable capsule = new GradientDrawable();
     private final Utilities.Callback5<android.graphics.Canvas, android.graphics.RectF, Float, Float, Float> sectionDrawer;
     private boolean active;
+    private int transparency;
 
     SettingsWallpaperStyle(UniversalRecyclerView list, TextView subtitle) {
         this.list = list;
@@ -45,7 +46,8 @@ final class SettingsWallpaperStyle implements RecyclerView.OnChildAttachStateCha
         paddingRight = subtitle.getPaddingRight();
         paddingBottom = subtitle.getPaddingBottom();
         capsule.setCornerRadius(dp(12));
-        sectionDrawer = list::drawBackgroundRect;
+        sectionDrawer = (canvas, rect, top, bottom, alpha) -> list.drawBackgroundRect(canvas, rect,
+                top, bottom, alpha * SettingsCardTransparency.opacity(transparency));
         list.addOnChildAttachStateChangeListener(this);
     }
 
@@ -74,9 +76,16 @@ final class SettingsWallpaperStyle implements RecyclerView.OnChildAttachStateCha
 
     boolean isActive() { return active; }
 
+    boolean setTransparency(int percent) {
+        if (transparency == percent) return false;
+        transparency = percent;
+        if (active) list.invalidate();
+        return true;
+    }
+
     void updateSubtitleColor(int stockColor, Theme.ResourcesProvider provider) {
         final int surface = Theme.getColor(Theme.key_windowBackgroundWhite, provider) | 0xff000000;
-        capsule.setColor(surface);
+        capsule.setColor(SettingsCardTransparency.color(surface, active ? transparency : 0));
         subtitle.setTextColor(active ? readableSecondary(stockColor, surface) : stockColor);
     }
 
