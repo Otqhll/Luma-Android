@@ -68,7 +68,7 @@ final class LumaVisibilityRows {
         if (label == R.string.ModConfirmGif) return "ModConfirmGif";
         if (label == R.string.ModRemoveOneRecentEmoji) return "ModRemoveOneRecentEmoji";
         if (label == R.string.ModMusicTitle) return "ModMusicTitle";
-        if (label == R.string.LumaLocalAssistantTitle) return "LumaLocalAssistantTitle";
+        if (label == R.string.LumaCloudAssistantTitle) return "LumaLocalAssistantTitle";
         if (label == R.string.ModMusicTitleSwipe) return "ModMusicTitleSwipe";
         if (label == R.string.ChatSorterTitle) return "ChatSorterTitle";
         if (label == R.string.ModReviewBots) return "ModReviewBots";

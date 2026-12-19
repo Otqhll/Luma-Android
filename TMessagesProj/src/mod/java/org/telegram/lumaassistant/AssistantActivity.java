@@ -46,9 +46,29 @@ import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Standalone, foreground-only local prompt screen; no chat context, state saving, or send actions. */
+/** Standalone assistant. Only explicitly confirmed cloud prompts leave this screen. */
 public final class AssistantActivity extends BaseFragment {
-    private enum Work { IDLE, DOWNLOAD, DELETE, GENERATE }
+    private enum Work { IDLE, DOWNLOAD, DELETE, GENERATE, CLOUD }
+    private static final int CLOUD_PROMPT_CHARS = 4_000;
+    // Keep at most two complete earlier turns plus the new user message.
+    private static final int CLOUD_HISTORY = 4;
+
+    private final boolean cloud;
+    private final ArrayList<WorkerAssistantClient.Message> cloudHistory = new ArrayList<>();
+    private long historyUserId;
+    private WorkerAssistantClient.Call cloudCall;
+    private Runnable cloudTimeout;
+    private ExecutorService cloudWorker;
+    private Button offline;
+
+    public AssistantActivity(int account) {
+        this(account, true);
+    }
+
+    private AssistantActivity(int account, boolean cloud) {
+        setCurrentAccount(account);
+        this.cloud = cloud;
+    }
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
@@ -87,14 +107,18 @@ public final class AssistantActivity extends BaseFragment {
 
     @Override public View createView(Context context) {
         palettePainters.clear();
-        final Context app = context.getApplicationContext();
-        modelStore = new ModelStore(app.getNoBackupFilesDir());
-        deviceIssue = LocalTextEngine.deviceIssue(app, ModelSpec.LITE);
-        supported = deviceIssue == null;
-        installed = modelStore.installedCandidate();
-        if (downloadChoice == null) downloadChoice = installed == null ? ModelSpec.LITE : installed;
+        if (cloud) {
+            supported = true;
+        } else {
+            final Context app = context.getApplicationContext();
+            modelStore = new ModelStore(app.getNoBackupFilesDir());
+            deviceIssue = LocalTextEngine.deviceIssue(app, ModelSpec.LITE);
+            supported = deviceIssue == null;
+            installed = modelStore.installedCandidate();
+            if (downloadChoice == null) downloadChoice = installed == null ? ModelSpec.LITE : installed;
+        }
 
-        actionBar.setTitle(getString(R.string.LumaLocalAssistantTitle));
+        actionBar.setTitle(getString(cloud ? R.string.LumaCloudAssistantTitle : R.string.LumaLocalAssistantTitle));
         actionBar.setBackButtonDrawable(new BackDrawable(false));
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override public void onItemClick(int id) {
@@ -115,35 +139,48 @@ public final class AssistantActivity extends BaseFragment {
         content.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         scroll.addView(content, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout introduction = card(content, R.string.LumaLocalAssistantPrivateTitle, 0);
-        add(introduction, paragraph(context, R.string.LumaLocalAssistantPrivacy), 6);
+        if (cloud) {
+            LinearLayout introduction = card(content, R.string.LumaCloudAssistantIntro, 0);
+            TextView disclosure = paragraph(context, 0);
+            disclosure.setText(cloudDisclosure());
+            add(introduction, disclosure, 6);
+            offline = action(context, R.string.LumaLocalAssistantTitle, false, () -> {
+                if (canUseScreen() && work == Work.IDLE) {
+                    presentFragment(new AssistantActivity(getCurrentAccount(), false));
+                }
+            });
+            add(introduction, offline, 8);
+        } else {
+            LinearLayout introduction = card(content, R.string.LumaLocalAssistantPrivateTitle, 0);
+            add(introduction, paragraph(context, R.string.LumaLocalAssistantPrivacy), 6);
 
-        LinearLayout model = card(content, R.string.LumaLocalAssistantModelTitle, 10);
-        status = paragraph(context, 0);
-        paintWithTheme(() -> status.setTextColor(surfaceText()));
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        add(model, status, 6);
-        installedSummary = paragraph(context, 0);
-        paintWithTheme(() -> installedSummary.setTextColor(surfaceText()));
-        add(model, installedSummary, 6);
-        modelChoice = action(context, R.string.LumaLocalAssistantChooseModel, false, this::chooseModel);
-        add(model, modelChoice, 10);
-        modelSummary = paragraph(context, 0);
-        modelSummary.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        add(model, modelSummary, 6);
-        add(model, paragraph(context, R.string.LumaLocalAssistantSource), 6);
-        download = action(context, R.string.LumaLocalAssistantDownload, true, this::downloadModel);
-        remove = action(context, R.string.LumaLocalAssistantDelete, false, this::confirmDeleteModel);
-        downloadStop = action(context, R.string.LumaLocalAssistantStopDownload, false, this::stopCurrent);
-        add(model, download, 10);
-        add(model, remove, 6);
+            LinearLayout model = card(content, R.string.LumaLocalAssistantModelTitle, 10);
+            status = paragraph(context, 0);
+            paintWithTheme(() -> status.setTextColor(surfaceText()));
+            status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            add(model, status, 6);
+            installedSummary = paragraph(context, 0);
+            paintWithTheme(() -> installedSummary.setTextColor(surfaceText()));
+            add(model, installedSummary, 6);
+            modelChoice = action(context, R.string.LumaLocalAssistantChooseModel, false, this::chooseModel);
+            add(model, modelChoice, 10);
+            modelSummary = paragraph(context, 0);
+            modelSummary.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            add(model, modelSummary, 6);
+            add(model, paragraph(context, R.string.LumaLocalAssistantSource), 6);
+            download = action(context, R.string.LumaLocalAssistantDownload, true, this::downloadModel);
+            remove = action(context, R.string.LumaLocalAssistantDelete, false, this::confirmDeleteModel);
+            downloadStop = action(context, R.string.LumaLocalAssistantStopDownload, false, this::stopCurrent);
+            add(model, download, 10);
+            add(model, remove, 6);
 
-        progress = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setMax(100);
-        progress.setContentDescription(getString(R.string.LumaLocalAssistantDownloadProgress));
-        paintWithTheme(() -> progress.setProgressTintList(ColorStateList.valueOf(accentOnSurface())));
-        add(model, progress, 4);
-        add(model, downloadStop, 6);
+            progress = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
+            progress.setMax(100);
+            progress.setContentDescription(getString(R.string.LumaLocalAssistantDownloadProgress));
+            paintWithTheme(() -> progress.setProgressTintList(ColorStateList.valueOf(accentOnSurface())));
+            add(model, progress, 4);
+            add(model, downloadStop, 6);
+        }
 
         LinearLayout entry = card(content, R.string.LumaLocalAssistantPromptTitle, 10);
         TextView promptHeading = (TextView) entry.getChildAt(0);
@@ -180,7 +217,7 @@ public final class AssistantActivity extends BaseFragment {
         promptHeading.setLabelFor(prompt.getId());
         add(entry, prompt, 5);
 
-        add(entry, paragraph(context, R.string.LumaLocalAssistantExampleHint), 8);
+        add(entry, paragraph(context, cloud ? R.string.LumaCloudAssistantExampleHint : R.string.LumaLocalAssistantExampleHint), 8);
         LinearLayout exampleRow = new LinearLayout(context);
         final var configuration = context.getResources().getConfiguration();
         boolean stack = configuration.fontScale >= 1.3f || configuration.screenWidthDp < 350;
@@ -190,9 +227,10 @@ public final class AssistantActivity extends BaseFragment {
         addExample(context, exampleRow, stack, 1, R.string.LumaLocalAssistantExampleIdeas, R.string.LumaLocalAssistantExampleIdeasText);
         addExample(context, exampleRow, stack, 2, R.string.LumaLocalAssistantExampleRewrite, R.string.LumaLocalAssistantExampleRewriteText);
 
-        generate = action(context, R.string.LumaLocalAssistantGenerate, true, this::generateAnswer);
+        generate = action(context, cloud ? R.string.LumaCloudAssistantSend : R.string.LumaLocalAssistantGenerate,
+                true, cloud ? this::confirmCloudSend : this::generateAnswer);
         generationStop = action(context, R.string.LumaLocalAssistantStopAnswer, false, this::stopCurrent);
-        clear = action(context, R.string.LumaLocalAssistantClear, false, () -> {
+        clear = action(context, cloud ? R.string.LumaCloudAssistantClear : R.string.LumaLocalAssistantClear, false, () -> {
             clearText();
             setGenerationStatus(0);
         });
@@ -213,7 +251,7 @@ public final class AssistantActivity extends BaseFragment {
         add(answer, generationStatus, 6);
         generationProgress = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
         generationProgress.setIndeterminate(true);
-        generationProgress.setContentDescription(getString(R.string.LumaLocalAssistantWorking));
+        generationProgress.setContentDescription(getString(cloud ? R.string.LumaCloudAssistantWorking : R.string.LumaLocalAssistantWorking));
         paintWithTheme(() -> generationProgress.setIndeterminateTintList(ColorStateList.valueOf(accentOnSurface())));
         add(answer, generationProgress, 4);
         result = paragraph(context, 0);
@@ -333,7 +371,7 @@ public final class AssistantActivity extends BaseFragment {
         if (!canUseScreen() || !supported || work != Work.IDLE || prompt == null || prompt.length() != 0) return;
         prompt.setText(getString(example));
         prompt.setSelection(prompt.length());
-        setGenerationStatus(R.string.LumaLocalAssistantExampleInserted);
+        setGenerationStatus(cloud ? R.string.LumaCloudAssistantExampleInserted : R.string.LumaLocalAssistantExampleInserted);
     }
 
     private static void add(LinearLayout parent, View child, int marginTop) {
@@ -364,14 +402,28 @@ public final class AssistantActivity extends BaseFragment {
         if (prompt == null || generate == null || clear == null) return;
         boolean idle = work == Work.IDLE;
         boolean empty = prompt.length() == 0;
-        generate.setEnabled(idle && supported && haveModel && !empty);
-        clear.setEnabled(idle && (!empty || hasAnswer));
+        generate.setEnabled(idle && supported && (cloud || haveModel) && !empty);
+        clear.setEnabled(idle && (!empty || hasAnswer || (cloud && !cloudHistory.isEmpty())));
         for (Button example : examples) {
             if (example != null) example.setEnabled(supported && idle && empty);
         }
     }
 
     private void render() {
+        if (cloud) {
+            if (prompt == null) return;
+            if (promptCharLimit != CLOUD_PROMPT_CHARS) {
+                promptCharLimit = CLOUD_PROMPT_CHARS;
+                prompt.setFilters(new InputFilter[] { new InputFilter.LengthFilter(CLOUD_PROMPT_CHARS) });
+            }
+            boolean waiting = work == Work.CLOUD;
+            prompt.setEnabled(!waiting);
+            offline.setEnabled(!waiting);
+            generationStop.setVisibility(waiting ? View.VISIBLE : View.GONE);
+            generationProgress.setVisibility(waiting ? View.VISIBLE : View.GONE);
+            refreshEntryControls();
+            return;
+        }
         if (status == null) return;
         final boolean idle = work == Work.IDLE;
         installed = modelStore.installedCandidate();
@@ -544,6 +596,110 @@ public final class AssistantActivity extends BaseFragment {
         });
     }
 
+    private static String cloudDisclosure() {
+        return localized(R.string.LumaCloudAssistantPrivacy, WorkerAssistantClient.ENDPOINT);
+    }
+
+    private void confirmCloudSend() {
+        if (!canUseScreen() || work != Work.IDLE) return;
+        if (prompt.getText().toString().trim().isEmpty()) {
+            setGenerationStatus(R.string.LumaLocalAssistantEnterPrompt);
+            return;
+        }
+        AndroidUtilities.hideKeyboard(prompt);
+        showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(getString(R.string.LumaCloudAssistantConfirmTitle))
+                .setMessage(cloudDisclosure())
+                .setNegativeButton(getString(R.string.Cancel), null)
+                .setPositiveButton(getString(R.string.LumaCloudAssistantSend), (dialog, which) -> sendCloudPrompt())
+                .create());
+    }
+
+    private void sendCloudPrompt() {
+        if (!canUseScreen() || work != Work.IDLE) return;
+        final String text = prompt.getText().toString().trim();
+        if (text.isEmpty()) return;
+        final int account = getCurrentAccount();
+        final long userId = getUserConfig().getClientUserId();
+        if (historyUserId != userId) cloudHistory.clear();
+        historyUserId = userId;
+        final WorkerAssistantClient.Message userMessage = new WorkerAssistantClient.Message("user", text);
+        final ArrayList<WorkerAssistantClient.Message> messages = new ArrayList<>(cloudHistory);
+        messages.add(userMessage);
+        final WorkerAssistantClient.Call call = WorkerAssistantClient.newCall(userId, messages);
+        final long ticket = ++epoch;
+        cloudCall = call;
+        work = Work.CLOUD;
+        hasAnswer = false;
+        result.setText("");
+        setGenerationStatus(R.string.LumaCloudAssistantWorking);
+        render();
+        cloudTimeout = () -> {
+            if (ticket != epoch || destroyed || work != Work.CLOUD) return;
+            cancelCloud();
+            finishCloud(ticket, account, userId, userMessage,
+                    new WorkerAssistantClient.Result(WorkerAssistantClient.TIMEOUT, null, null));
+        };
+        ui.postDelayed(cloudTimeout, WorkerAssistantClient.TIMEOUT_MILLIS);
+        if (cloudWorker == null) cloudWorker = Executors.newSingleThreadExecutor();
+        cloudWorker.execute(() -> {
+            final WorkerAssistantClient.Result response = call.execute();
+            ui.post(() -> finishCloud(ticket, account, userId, userMessage, response));
+        });
+    }
+
+    private void finishCloud(long ticket, int account, long userId, WorkerAssistantClient.Message userMessage,
+            WorkerAssistantClient.Result response) {
+        if (ticket != epoch || destroyed || work != Work.CLOUD) return;
+        cloudCall = null;
+        clearCloudTimeout();
+        work = Work.IDLE;
+        if (!canUseScreen() || getCurrentAccount() != account || getUserConfig().getClientUserId() != userId) {
+            clearText();
+            setGenerationStatus(0);
+        } else if (response.status() == 200) {
+            cloudHistory.add(userMessage);
+            cloudHistory.add(new WorkerAssistantClient.Message("assistant", response.reply()));
+            while (cloudHistory.size() > CLOUD_HISTORY) cloudHistory.remove(0);
+            hasAnswer = true;
+            prompt.setText("");
+            result.setText(response.reply());
+            setGenerationStatus(R.string.LumaCloudAssistantDone);
+        } else {
+            result.setText(getString(R.string.LumaLocalAssistantResultEmpty));
+            if (response.error() != null && !response.error().isEmpty()) {
+                // Plain text only; never render server messages as HTML, links, or logs.
+                generationStatus.setText(response.error());
+                generationStatus.setVisibility(View.VISIBLE);
+            } else {
+                setGenerationStatus(switch (response.status()) {
+                    case 429 -> R.string.LumaCloudAssistantLimit;
+                    case WorkerAssistantClient.TIMEOUT -> R.string.LumaCloudAssistantTimeout;
+                    case WorkerAssistantClient.NETWORK_ERROR -> R.string.LumaCloudAssistantNetwork;
+                    case WorkerAssistantClient.INVALID_RESPONSE -> R.string.LumaCloudAssistantEmpty;
+                    case WorkerAssistantClient.CANCELED -> R.string.LumaLocalAssistantStopped;
+                    default -> R.string.LumaCloudAssistantFailed;
+                });
+            }
+        }
+        render();
+    }
+
+    private void clearCloudTimeout() {
+        if (cloudTimeout != null) {
+            ui.removeCallbacks(cloudTimeout);
+            cloudTimeout = null;
+        }
+    }
+
+    private void cancelCloud() {
+        clearCloudTimeout();
+        if (cloudCall != null) {
+            cloudCall.cancel();
+            cloudCall = null;
+        }
+    }
+
     private void generateAnswer() {
         if (!canUseScreen() || work != Work.IDLE || !supported) return;
         final ModelSpec spec = modelStore.installedCandidate();
@@ -607,7 +763,14 @@ public final class AssistantActivity extends BaseFragment {
     }
 
     private void stopCurrent() {
-        if (work == Work.DOWNLOAD && cancellation != null) {
+        if (work == Work.CLOUD) {
+            ++epoch;
+            cancelCloud();
+            work = Work.IDLE;
+            result.setText(getString(R.string.LumaLocalAssistantResultEmpty));
+            setGenerationStatus(R.string.LumaLocalAssistantStopped);
+            render();
+        } else if (work == Work.DOWNLOAD && cancellation != null) {
             if (cancellation.cancel()) {
                 setStatus(R.string.LumaLocalAssistantStopping);
             } else if (cancellation.isCommitting()) {
@@ -641,6 +804,8 @@ public final class AssistantActivity extends BaseFragment {
     }
 
     private void clearText() {
+        cloudHistory.clear();
+        historyUserId = 0;
         hasAnswer = false;
         if (prompt != null) prompt.setText("");
         if (result != null) result.setText(getString(R.string.LumaLocalAssistantResultEmpty));
@@ -649,14 +814,17 @@ public final class AssistantActivity extends BaseFragment {
 
     @Override public void onResume() {
         super.onResume();
-        if (work == Work.IDLE && status != null) {
+        if (cloud) {
+            render();
+        } else if (work == Work.IDLE && status != null) {
             setInitialStatus();
             render();
         }
     }
 
     @Override public void onPause() {
-        // Leaving the standalone tool never schedules a download restart or preserves prompt text.
+        // Leaving the standalone tool never schedules a retry or preserves prompt text.
+        cancelCloud();
         if (cancellation != null) cancellation.cancel();
         if (inference != null) inference.cancel();
         inference = null;
@@ -671,6 +839,8 @@ public final class AssistantActivity extends BaseFragment {
     @Override public void onFragmentDestroy() {
         destroyed = true;
         ++epoch;
+        cancelCloud();
+        if (cloudWorker != null) cloudWorker.shutdownNow();
         if (cancellation != null) cancellation.cancel();
         if (inference != null) inference.cancel();
         if (engine != null) engine.close();

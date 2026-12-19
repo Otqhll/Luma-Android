@@ -365,8 +365,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 .setDetail(getString(R.string.ModRemoveOneRecentEmojiInfo));
 
         LinearLayout tools = section(pages[2], R.string.ModSectionTools);
-        row(tools, R.drawable.msg_info, R.string.LumaLocalAssistantTitle, null,
-                () -> presentFragment(new AssistantActivity()));
+        row(tools, R.drawable.msg_info, R.string.LumaCloudAssistantTitle, null,
+                () -> presentFragment(new AssistantActivity(getCurrentAccount())));
         row(tools, R.drawable.msg_filled_data_music, R.string.ModMusicTitle, null,
                 () -> presentFragment(new MusicFolderActivity(currentAccount))).setDetail(getString(R.string.ModMusicLibraryHint));
         option(tools, PersonalOption.MUSIC_TITLE_SWIPE, R.drawable.msg_filled_data_music, R.string.ModMusicTitleSwipe)

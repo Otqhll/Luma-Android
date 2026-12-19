@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaCloudAssistantTitle">Онлайн-ассистент</string>
+    <string name="LumaCloudAssistantIntro">Ответы с сервера</string>
+    <string name="LumaCloudAssistantPrivacy">После подтверждения Luma отправит этот запрос, до четырёх предыдущих реплик этого ассистента и ID твоего аккаунта Telegram на %1$s. Сервер использует ID для дневного лимита. Чаты и контакты не прикрепляются. Не вводи личные данные и сообщения из Telegram. При выходе Luma очистит этот диалог.</string>
+    <string name="LumaCloudAssistantSend">Отправить на сервер</string>
+    <string name="LumaCloudAssistantClear">Очистить диалог</string>
+    <string name="LumaCloudAssistantConfirmTitle">Отправить данные серверу ИИ?</string>
+    <string name="LumaCloudAssistantWorking">Жду ответа от сервера…</string>
+    <string name="LumaCloudAssistantDone">Ответ с сервера. Он может содержать ошибки.</string>
+    <string name="LumaCloudAssistantLimit">Дневной лимит в 10 запросов исчерпан. Попробуй завтра.</string>
+    <string name="LumaCloudAssistantTimeout">Сервер не ответил вовремя. Проверь интернет и попробуй снова.</string>
+    <string name="LumaCloudAssistantNetwork">Не удалось связаться с сервером ИИ. Проверь интернет.</string>
+    <string name="LumaCloudAssistantEmpty">Сервер ИИ не вернул текст ответа.</string>
+    <string name="LumaCloudAssistantFailed">Сервер ИИ не обработал запрос. Попробуй позже.</string>
+    <string name="LumaCloudAssistantExampleHint">Пример заполняет пустое поле. Без подтверждения ничего не отправится.</string>
+    <string name="LumaCloudAssistantExampleInserted">Пример добавлен. Можешь изменить его или отправить.</string>
+</resources>
