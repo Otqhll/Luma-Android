@@ -382,6 +382,7 @@ public final class AssistantActivity extends BaseFragment {
     }
 
     private void setInitialStatus() {
+        if (cloud) return; // The online screen does not initialize the offline model store.
         if (!supported) setStatus(inferenceError(deviceIssue));
         else if (modelStore.installedCandidate() != null) setStatus(R.string.LumaLocalAssistantModelReady);
         else if (modelStore.hasModelFile()) setStatus(R.string.LumaLocalAssistantBadModel);
