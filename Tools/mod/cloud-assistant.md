@@ -1,15 +1,24 @@
-# Luma online assistant
+# Qwen in Luma
 
-Open **Settings → Mod settings → tools → Online assistant**. Type an original test prompt such as “2 + 2 = ?”, tap **Send to server**, and read and confirm the disclosure. The answer appears in the same screen. No model download is needed. The separate **Offline assistant** button keeps the local model option and never falls back to the network for inference.
+Open **Mod settings → Tools → Qwen**. The first send asks for permission. Cancelling leaves the draft in place and sends nothing. Permission is shared by the two modes for that account and can be reset from the overflow menu with **Ask before the next request**. Logging out clears the account preferences.
 
-The client sends JSON over HTTPS to the configured Cloudflare Worker only after confirmation, with no provider credentials. It sends the active account's ID as a string for the server's daily quota (empty if unavailable), up to two previous successful prompt/answer pairs and the new prompt, and `max_tokens: 512`. It never attaches Telegram chats, contacts, media or clipboard contents. Clear the conversation or leave the screen to clear the app's in-memory history. This does not erase data already sent. Do not type private or Telegram-derived content.
+**Chat** keeps up to 12 separate conversations in memory. Tap **+** for a new conversation and use the title or the menu to switch chats. Each request includes the last two completed turns in the current conversation and the new message. A normal reply is displayed as text, even when it contains valid settings JSON. Leaving the assistant or changing accounts clears the conversations.
 
-The Worker reserves up to ten requests per UTC day per submitted Telegram ID, with a shared guest bucket when no ID is available. The ID is not authentication. The Worker stores only a daily keyed digest and a counter, and does not forward the ID to the model.
+**Set up Luma** is a separate conversation for direct changes. Each request contains a system message with the goal, the allowed keys and their types and ranges, followed by the current user request. No chat history, saved profile, or current setting values are included. Ask for several changes together, for example “Set the transparency of settings cards to 100% and enable Luma animations”. Changes take effect immediately. **Undo** restores the previous values if they have not been edited since. The dock visibility switch is account-specific. Other appearance settings apply across accounts on the device.
 
-To smoke test manually, confirm that a short prompt returns text and the loading indicator stops. Back out before confirming and check nothing is sent. Turn off network and check that a pending send ends with a connection or timeout message. Test quota and malformed responses using synthetic fixtures rather than spending production quota. This feature does not send anything to a Telegram conversation.
+The HTTPS Worker receives the current Telegram ID as a string for the daily request limit, or an empty string in guest mode. Both modes use a 512-token reply limit. Telegram chats, contacts, files and clipboard data are never attached. Do not enter sensitive information. Clearing local history does not remove data already sent.
 
-### Chats and the settings wizard
+## Settings protocol
 
-- In the online assistant, **New chat** opens another conversation, and the current chat label opens the chat switcher. Messages are shown as separate user and Qwen turns. Use **Delete current chat** to remove a thread. Only the latest two completed turns from that thread are sent with the new prompt. Chat history stays in RAM while the screen remains open; closing the assistant or switching accounts clears it.
-- **Set up with AI** is separate from chats. It sends a one-off request and setup instructions with no chat history. Supported edits are compact unread counters, hiding home-screen stories, and compact chat stickers. The wizard validates the suggestion against those three choices and shows the old and new values before it can apply anything. These appearance settings apply to the device, not one Telegram account. Ordinary model replies cannot apply settings.
-- Smoke test: open two chats, send unrelated prompts, confirm that switching restores each transcript, and check that the settings wizard applies nothing on Cancel. Confirming a suggested appearance change should match the existing mod settings switch.
+- `AssistantSettingsProposal` builds the system message and validates replies from the same catalog. A reply is one flat JSON object, for example `{"settingsTransparency":100,"lumaMotion":true}`. Empty, truncated, duplicate, unknown, mistyped and out-of-range entries invalidate the entire reply.
+- `AssistantSettingsBridge` checks the local snapshot before applying changes. A preset is applied before individual overrides. Visual overrides can enable custom mode. Existing settings APIs handle the profile, personal switches, glass, wallpaper and navigation preferences. Imported media, account administration, masks, credentials, saved slots and resets are outside the protocol. Only manual controls can turn off call, GIF and sticker confirmations, re-enable link previews or return phone sharing to its checked default.
+- `AssistantSettingsSummary` produces the local receipt. Neither a server error nor a model claim is used as evidence that settings changed.
+- Stop, pause, lock and account changes invalidate pending work. There is no automatic retry or offline inference.
+
+## Device checks
+
+1. Cancel first use and check for zero requests. Accept a send, reopen Qwen, and verify that the next send goes straight through. Reset permission and verify the prompt reappears.
+2. Start two chats, change modes, and return to the first chat. Confirm that settings requests and answers never leak into its history.
+3. With a Luma wallpaper active, try 0%, 25%, 50% and 100% card transparency. Text and controls should stay visible as the card background disappears. Check the original value after Undo.
+4. Toggle **Luma animations** in Appearance. Compare opening chats, popup menus, sheets, lists and dialogs. Verify that turning off animations in the system or Telegram, or enabling power saving, disables the enhanced curves.
+5. Interrupt a setup request, change accounts, and try a malformed response using a test fixture. No interrupted or invalid request should change preferences.

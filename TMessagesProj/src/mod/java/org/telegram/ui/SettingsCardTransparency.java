@@ -1,8 +1,8 @@
 package org.telegram.ui;
 
-/** Keeps settings text readable: even at the highest setting the card remains 75% opaque. */
+/** Transparency changes the card background only, leaving labels and controls opaque. */
 final class SettingsCardTransparency {
-    static final int MAX_PERCENT = 25;
+    static final int MAX_PERCENT = 100;
     static final int STEP_PERCENT = 5;
 
     private SettingsCardTransparency() {}

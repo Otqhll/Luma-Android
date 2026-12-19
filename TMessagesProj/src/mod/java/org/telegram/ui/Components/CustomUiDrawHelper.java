@@ -20,7 +20,8 @@ import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 
-import org.telegram.messenger.SharedConfig;
+import org.telegram.lumamotion.PressMotion;
+import org.telegram.lumastyle.AuraPalette;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 
@@ -346,6 +347,9 @@ public class CustomUiDrawHelper {
         if (btnStyle == CustomUiConfig.BTN_STYLE_GLASS) {
             return isDark ? 0xFFFFFFFF : CustomUiConfig.getEffectiveAccent(accentColor);
         }
+        if (btnStyle == CustomUiConfig.BTN_STYLE_SOLID && CustomUiConfig.getAccentOverride() != 0) {
+            return contrastText(CustomUiConfig.getEffectiveAccent(accentColor));
+        }
         return defaultIconColor;
     }
 
@@ -439,8 +443,15 @@ public class CustomUiDrawHelper {
             return;
         }
         int effAccent = CustomUiConfig.getEffectiveAccent(accentColor);
-        int prismCol = shiftHue(effAccent, 48f);
         int baseAlpha = Math.round(255 * Math.max(0.15f, Math.min(1f, opacityPct / 100f)));
+        if (!outlined && CustomUiConfig.isCustomMode() && CustomUiConfig.isTonalCards()) {
+            int color = AuraPalette.surface(fillColor, effAccent, isDark, pinnedHighlight);
+            fillPaint.setShader(null);
+            fillPaint.setColor(ColorUtils.setAlphaComponent(color, baseAlpha));
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint);
+            return;
+        }
+        int prismCol = shiftHue(effAccent, 48f);
 
         // Two-tier volumetric elevation shadow behind floating glass cards
         if (CustomUiConfig.isChatRowShadow()) {
@@ -692,39 +703,7 @@ public class CustomUiDrawHelper {
      * Applies smooth spring-like press bounce scaling to any button View when Custom Mode bounce is enabled.
      */
     public static void applyPressBounce(@NonNull View view, boolean pressed) {
-        if (!CustomUiConfig.isCustomMode() || !SharedConfig.animationsEnabled()) {
-            if (!pressed && (view.getScaleX() != 1f || view.getScaleY() != 1f)) {
-                view.animate().cancel();
-                view.setScaleX(1f);
-                view.setScaleY(1f);
-            }
-            return;
-        }
-        float targetScale = pressed ? CustomUiConfig.getEffectivePressScale() : 1f;
-        if (targetScale == 1f && Math.abs(view.getScaleX() - 1f) < 0.002f) {
-            return;
-        }
-        float speedScale = CustomUiConfig.getUiAnimDurationScale();
-        view.animate().cancel();
-        if (pressed) {
-            view.animate()
-                    .scaleX(targetScale)
-                    .scaleY(targetScale)
-                    .setDuration(Math.max(45, Math.round(95 * speedScale)))
-                    .setInterpolator(CubicBezierInterpolator.EASE_OUT)
-                    .start();
-        } else {
-            int bounceLvl = CustomUiConfig.getPressBounceLevel();
-            long baseDur = bounceLvl >= CustomUiConfig.BOUNCE_ELASTIC ? 260 : 190;
-            view.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(Math.max(80, Math.round(baseDur * speedScale)))
-                    .setInterpolator(bounceLvl >= CustomUiConfig.BOUNCE_SNAPPY
-                            ? CubicBezierInterpolator.EASE_OUT_BACK
-                            : CubicBezierInterpolator.EASE_OUT_QUINT)
-                    .start();
-        }
+        PressMotion.update(view, pressed);
     }
 
     /**

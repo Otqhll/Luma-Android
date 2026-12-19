@@ -1,5 +1,7 @@
 package org.telegram.ui.Components;
 
+import org.telegram.lumamotion.LumaMotion;
+
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
@@ -23,7 +25,7 @@ import java.util.List;
 public class DialogsItemAnimator extends SimpleItemAnimator {
     private static final boolean DEBUG = false;
 
-    private static TimeInterpolator sDefaultInterpolator = new DecelerateInterpolator();
+    private static TimeInterpolator sDefaultInterpolator = LumaMotion.list(new DecelerateInterpolator());
 
     private ArrayList<ViewHolder> mPendingRemovals = new ArrayList<>();
     private ArrayList<ViewHolder> mPendingAdditions = new ArrayList<>();

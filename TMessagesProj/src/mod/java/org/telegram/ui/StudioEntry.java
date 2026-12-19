@@ -19,8 +19,13 @@ enum StudioEntry {
 
     ACCENT(CAT_STYLES, R.string.CustomStudioAccentHeader),
 
+    SYSTEM_ACCENT(ACCENT, R.string.LumaSystemAccent),
+    TONAL_CARDS(ACCENT, R.string.LumaTonalCards),
+
     EFFECTS(CAT_STYLES, R.string.CustomStudioMicroHeader),
     CORNER_SCALE(EFFECTS, R.string.CustomStudioCornerScale),
+    LUMA_MOTION(EFFECTS, R.string.LumaMotionTitle),
+    MOTION_STYLE(EFFECTS, R.string.LumaMotionStyle),
     ANIM_SPEED(EFFECTS, R.string.CustomStudioAnimSpeed),
     PRESS_BOUNCE(EFFECTS, R.string.CustomStudioPressBounce),
     GLASS_SHEEN(EFFECTS, R.string.CustomStudioGlassSheen),

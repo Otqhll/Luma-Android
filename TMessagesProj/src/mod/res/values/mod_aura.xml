@@ -1,0 +1,9 @@
+<resources>
+    <string name="LumaAuraTitle">Aura</string>
+    <string name="LumaAuraSearch">Aura Pixel OS Material You Android themes</string>
+    <string name="LumaSystemAccent">Android palette</string>
+    <string name="LumaSystemAccentHint">Follow the system accent. Pick a swatch to use your own color.</string>
+    <string name="LumaSystemAccentLegacy">Use light or dark lilac on Android versions before 12.</string>
+    <string name="LumaTonalCards">Tinted cards</string>
+    <string name="LumaTonalCardsHint">Give cards a flat, soft shade of the accent color.</string>
+</resources>

@@ -24,6 +24,22 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.*;
 
 public class WorkerAssistantClientTest {
+    @Test public void settingsCallSendsOnlyTrustedSystemCatalogAndCurrentRequest() throws Exception {
+        FakeConnection mock = fake(200, "{\"reply\":\"{}\"}");
+        String text = "Сделай настройки прозрачными";
+        WorkerAssistantClient.Call call = new WorkerAssistantClient.Call(42,
+                WorkerAssistantClient.settingsRequest(text), () -> mock, 28_000);
+        assertEquals(200, call.execute().status());
+        JsonArray messages = JsonParser.parseString(mock.output.toString("UTF-8"))
+                .getAsJsonObject().getAsJsonArray("messages");
+        assertEquals(2, messages.size());
+        JsonObject instruction = messages.get(0).getAsJsonObject();
+        assertEquals("system", instruction.get("role").getAsString());
+        assertEquals(AssistantSettingsProposal.SYSTEM_PROMPT, instruction.get("content").getAsString());
+        assertEquals("user", messages.get(1).getAsJsonObject().get("role").getAsString());
+        assertEquals(text, messages.get(1).getAsJsonObject().get("content").getAsString());
+    }
+
     @Test
     public void postsCurrentIdAndLatestSixMessagesUsingJson() throws Exception {
         List<WorkerAssistantClient.Message> history = new ArrayList<>();

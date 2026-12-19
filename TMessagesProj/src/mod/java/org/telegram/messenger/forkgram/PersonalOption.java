@@ -5,6 +5,7 @@ import static org.telegram.messenger.forkgram.ModPreferenceKeys.*;
 import android.content.SharedPreferences;
 
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.R;
 
 /** Global switches shared by the mod screen and the Telegram entry points. */
 public enum PersonalOption {
@@ -64,6 +65,38 @@ public enum PersonalOption {
                 editor.apply();
             }
         });
+    }
+
+    public int label() {
+        return switch (this) {
+            case MUSIC_TITLE_SWIPE -> R.string.ModMusicTitleSwipe;
+            case HOME_DOWNLOADS_SHORTCUT -> R.string.ModHomeDownloadsShortcut;
+            case HOME_ARCHIVE_SHORTCUT -> R.string.ModHomeArchiveShortcut;
+            case HIDE_HOME_STORIES -> R.string.ModHideHomeStories;
+            case HIDE_HOME_COMPOSE -> R.string.ModHideHomeCompose;
+            case TAP_ONLY_FOLDERS -> R.string.ModTapOnlyFolders;
+            case COMPACT_UNREAD_BADGES -> R.string.ModCompactUnreadBadges;
+            case COMPACT_CHAT_STICKERS -> R.string.ModCompactChatStickers;
+            case FIRST_MESSAGE -> R.string.ModFirstMessage;
+            case COPY_PEER_ID -> R.string.ModCopyPeerId;
+            case MESSAGE_SECONDS -> R.string.ModMessageSeconds;
+            case CONTACT_PHONE_SHARE_UNCHECKED -> R.string.ModContactPhoneShareUnchecked;
+            case CONFIRM_CALLS -> R.string.ModConfirmCalls;
+            case BLOCK_DOUBLE_TAP -> R.string.ModBlockDoubleTap;
+            case BLOCK_NEXT_SWIPE -> R.string.ModBlockNextSwipe;
+            case MESSAGE_DETAILS -> R.string.ModMessageDetails;
+            case QUICK_ACCESS -> R.string.ModChatShortcuts;
+            case HIDE_KEYBOARD_SCROLL -> R.string.ModScrollKeyboard;
+            case KEEP_CHAT_AWAKE -> R.string.ModKeepChatAwake;
+            case NO_LINK_PREVIEWS -> R.string.ModNoPreviews;
+            case REMOVE_ONE_RECENT_EMOJI -> R.string.ModRemoveOneRecentEmoji;
+            case CONFIRM_STICKER -> R.string.ModConfirmSticker;
+            case CONFIRM_GIF -> R.string.ModConfirmGif;
+            case PROFILE_CARDS -> R.string.ModProfilesCards;
+            case FAST_NOTIFICATIONS -> R.string.ModFastNotifications;
+            case CHANNEL_WALLPAPER -> R.string.ModChannelWallpaper;
+            case GIFT_ANIMATIONS -> R.string.ModGiftAnimations;
+        };
     }
 
     public boolean enabled() {

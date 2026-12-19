@@ -32,6 +32,8 @@ final class SettingsSearchAliases {
             R.string.MainBgFolderCarousel, R.string.ModSearchCarouselKeywords,
             R.string.CustomStudioFoldersHeader, R.string.ModSearchCarouselKeywords,
             R.string.CustomStudioUnreadBadgeStyle, R.string.ModSearchBadgeKeywords,
+            R.string.CustomStudioPresetsHeader, R.string.LumaAuraSearch,
+            R.string.LumaMotionStyle, R.string.LumaMotionSearch,
             R.string.CustomStudioAccentHeader, R.string.ModSearchAccentKeywords
     };
 

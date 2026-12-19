@@ -16,7 +16,7 @@ fetch_test_library org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar \
     66fdef91e9739348df7a096aa384a5685f4e875584cce89386a7a47251c4d8e9
 fetch_test_library com/google/code/gson/gson/2.11.0/gson-2.11.0.jar \
     57928d6e5a6edeb2abd3770a8f95ba44dce45f3b23b7a9dc2b309c581552a78b
-mapfile -t tests < <(find src/test/java/org/telegram/ui src/test/java/org/telegram/messenger/forkgram src/test/java/org/telegram/lumaassistant \
+mapfile -t tests < <(find src/test/java/org/telegram/ui src/test/java/org/telegram/messenger/forkgram src/test/java/org/telegram/lumaassistant src/test/java/org/telegram/lumamotion \
     -name '*Test.java' -type f | LC_ALL=C sort)
 javac --release 17 -proc:none -encoding UTF-8 -cp "$work/*" -sourcepath src/mod/java \
     -d "$work/classes" "${tests[@]}"

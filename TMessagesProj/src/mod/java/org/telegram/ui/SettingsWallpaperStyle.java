@@ -106,8 +106,12 @@ final class SettingsWallpaperStyle implements RecyclerView.OnChildAttachStateCha
         final int darkest = ColorUtils.compositeColors(card, Color.BLACK);
         final int lightest = ColorUtils.compositeColors(card, Color.WHITE);
         final int original = ColorUtils.compositeColors(color, opaqueSurface);
-        final boolean darkInk = ColorUtils.calculateContrast(Color.BLACK, darkest)
-                >= ColorUtils.calculateContrast(Color.WHITE, lightest);
+        // Very transparent cards can span both extremes. Follow the theme then, so
+        // a dark wallpaper in night mode does not suddenly get black labels at 100%.
+        double darkContrast = ColorUtils.calculateContrast(Color.BLACK, darkest);
+        double lightContrast = ColorUtils.calculateContrast(Color.WHITE, lightest);
+        final boolean darkInk = Math.max(darkContrast, lightContrast) < 3
+                ? ColorUtils.calculateLuminance(opaqueSurface) > 0.18 : darkContrast >= lightContrast;
         final int target = darkInk ? Color.BLACK : Color.WHITE;
         final int worst = darkInk ? darkest : lightest;
         final double limit = Math.min(4.5, ColorUtils.calculateContrast(target, worst));

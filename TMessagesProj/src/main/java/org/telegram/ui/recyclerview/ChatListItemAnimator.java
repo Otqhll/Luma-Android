@@ -1,5 +1,7 @@
 package org.telegram.ui.recyclerview;
 
+import org.telegram.lumamotion.LumaMotion;
+
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
@@ -71,7 +73,7 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
         this.resourcesProvider = resourcesProvider;
         this.activity = activity;
         this.recyclerListView = listView;
-        translationInterpolator = DEFAULT_INTERPOLATOR;
+        translationInterpolator = LumaMotion.list(DEFAULT_INTERPOLATOR);
         alwaysCreateMoveAnimationIfPossible = true;
         setSupportsChangeAnimations(false);
     }
@@ -1524,6 +1526,7 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
         } else {
             animatorSet.setStartDelay(currentDelay);
             animatorSet.setDuration(DEFAULT_DURATION);
+            LumaMotion.tune(animatorSet, true);
         }
 
         animatorSet.addListener(new AnimatorListenerAdapter() {

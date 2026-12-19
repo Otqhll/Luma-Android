@@ -1,0 +1,9 @@
+<resources>
+    <string name="LumaAuraTitle">Аура</string>
+    <string name="LumaAuraSearch">Аура Aura Pixel OS Пиксель Material You Android темы</string>
+    <string name="LumaSystemAccent">Палитра Android</string>
+    <string name="LumaSystemAccentHint">Цвет меняется вместе с системным. Чтобы задать свой, выберите оттенок ниже.</string>
+    <string name="LumaSystemAccentLegacy">На Android до версии 12 используется сиреневый оттенок под светлую или тёмную тему.</string>
+    <string name="LumaTonalCards">Тонированные карточки</string>
+    <string name="LumaTonalCardsHint">Однотонная заливка с лёгким оттенком выбранного цвета.</string>
+</resources>

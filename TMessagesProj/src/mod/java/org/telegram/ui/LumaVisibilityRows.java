@@ -68,11 +68,13 @@ final class LumaVisibilityRows {
         if (label == R.string.ModConfirmGif) return "ModConfirmGif";
         if (label == R.string.ModRemoveOneRecentEmoji) return "ModRemoveOneRecentEmoji";
         if (label == R.string.ModMusicTitle) return "ModMusicTitle";
+        // Preserve the original visibility key across the Qwen migration.
         if (label == R.string.LumaCloudAssistantTitle) return "LumaLocalAssistantTitle";
         if (label == R.string.ModMusicTitleSwipe) return "ModMusicTitleSwipe";
         if (label == R.string.ChatSorterTitle) return "ChatSorterTitle";
         if (label == R.string.ModReviewBots) return "ModReviewBots";
         if (label == R.string.ModResetTitle) return "ModResetTitle";
+        if (label == R.string.LumaMotionTitle) return "LumaMotionTitle";
         if (label == R.string.CustomStudioModeRow) return "CustomStudioModeRow";
         if (label == R.string.CustomStudioCatButtons) return "CustomStudioCatButtons";
         if (label == R.string.CustomStudioCatPanels) return "CustomStudioCatPanels";
