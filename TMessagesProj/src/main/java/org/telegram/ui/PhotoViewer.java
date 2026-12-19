@@ -5835,17 +5835,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     loopItem.setEnabledByColor(playerLooping, 0xFFFFFFFF, 0xFF73B4EC);
                     loopItem.setSelectorColor(playerLooping ? 0x0F73B4EC : 0x0fffffff);
                 } else if (id == gallery_menu_copy_avatar_date) {
-                    int date = profilePhotoDate(currentIndex);
-                    if (isVisible && date > 0) {
-                        LocaleController locale = LocaleController.getInstance();
-                        long when = date * 1000L;
-                        String value = locale.getChatFullDate().format(when) + " · "
-                                + locale.getFormatterDayWithSeconds().format(when);
-                        if (AndroidUtilities.addToClipboard(value)) {
-                            BulletinFactory.of(containerView, resourcesProvider)
-                                    .createCopyBulletin(getString(R.string.ModProfilePhotoDateCopied)).show();
-                        }
-                    }
+                    if (isVisible) LumaProfilePhotoActions.copyDate(containerView, resourcesProvider, profilePhotoDate(currentIndex));
                 } else if (id == gallery_menu_report) {
                     TLRPC.Photo photo = null;
                     if (currentFileLocation != null && currentFileLocation.photo != null) {
@@ -13973,12 +13963,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     private int profilePhotoDate(int index) {
-        if (avatarsDialogId == 0 || isEvent || index < 0 || index >= imagesArrLocations.size()
-                || MessagesController.getInstance(currentAccount).isPeerNoForwards(avatarsDialogId)) {
-            return 0;
-        }
-        ImageLocation location = imagesArrLocations.get(index);
-        return location != null && location.photo != null ? location.photo.date : 0;
+        return LumaProfilePhotoActions.visibleDate(currentAccount, avatarsDialogId, isEvent, imagesArrLocations, index);
     }
 
     private boolean isCurrentAvatarSet() {

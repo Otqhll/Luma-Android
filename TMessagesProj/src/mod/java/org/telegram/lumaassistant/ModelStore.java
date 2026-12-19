@@ -137,13 +137,15 @@ public final class ModelStore {
         boolean success = false;
         try {
             checkCanceled(canceled);
-            if (!hasModel()) throw new Failure(Problem.INTEGRITY);
+            if (!destination.isFile()) throw new Failure(Problem.INTEGRITY);
             Stamp stamp = Stamp.of(destination);
+            if (stamp.length != ModelSpec.BYTES) throw new Failure(Problem.INTEGRITY);
             Stamp previous = verified;
             if (previous == null || !stamp.matches(previous)) {
                 MessageDigest digest = sha256();
                 long count = 0;
-                try (InputStream input = new BufferedInputStream(new FileInputStream(destination), BUFFER_BYTES)) {
+                // Already read into a fixed-size buffer below; avoid a second unused read buffer.
+                try (InputStream input = new FileInputStream(destination)) {
                     byte[] buffer = new byte[BUFFER_BYTES];
                     for (int n; (n = input.read(buffer)) != -1;) {
                         checkCanceled(canceled);

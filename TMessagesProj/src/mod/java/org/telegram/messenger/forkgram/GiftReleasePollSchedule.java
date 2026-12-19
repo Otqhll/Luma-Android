@@ -12,6 +12,13 @@ final class GiftReleasePollSchedule {
         return Math.max(Math.max(0, cadence), Math.max(serverWaitRemaining, retry));
     }
 
+    /** Follow native catalog freshness without adding another whole-minute timer when it is still fresh. */
+    static long nativeFreshnessDelay(boolean loaded, long nowWall, long verifiedWall) {
+        if (!loaded || verifiedWall <= 0) return 0;
+        long age = Math.max(0, nowWall - verifiedWall);
+        return Math.max(0, INTERVAL - age);
+    }
+
     static long retryDelay(int failures) {
         int shift = Math.min(3, Math.max(0, failures - 1));
         return Math.min(15 * INTERVAL, (2 * INTERVAL) << shift);

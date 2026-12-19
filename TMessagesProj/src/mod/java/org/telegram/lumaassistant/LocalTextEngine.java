@@ -15,11 +15,11 @@ import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession;
 import java.io.File;
 import java.io.IOException;
 import java.util.Objects;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -33,11 +33,14 @@ public final class LocalTextEngine implements AutoCloseable {
     private static final long MIN_AVAILABLE_BYTES = 1800L * 1024 * 1024;
 
     private static final AtomicReference<Task> ACTIVE = new AtomicReference<>();
-    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "Luma local inference");
-        thread.setDaemon(true);
-        return thread;
-    });
+    // No persistent idle thread. ACTIVE protects JNI and bounds this queue to a single
+    // handoff submitted after the previous run has released the model and engine.
+    private static final ThreadPoolExecutor WORKER = new ThreadPoolExecutor(
+            0, 1, 15, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1), runnable -> {
+                Thread thread = new Thread(runnable, "Luma local inference");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     public enum Reason {
         UNSUPPORTED_DEVICE,
@@ -57,15 +60,26 @@ public final class LocalTextEngine implements AutoCloseable {
     public static final class Task {
         private final AtomicBoolean cancelled = new AtomicBoolean();
         private final AtomicReference<Listener> listener;
-        private Runnable watchdog;
+        private final AtomicReference<CountDownLatch> cancelWake = new AtomicReference<>();
+        private final AtomicReference<Runnable> watchdog = new AtomicReference<>();
+        private final Handler main;
 
-        private Task(Listener listener) {
+        private Task(Handler main, Listener listener) {
+            this.main = main;
             this.listener = new AtomicReference<>(listener);
         }
 
         public void cancel() {
             cancelled.set(true);
             listener.set(null);
+            removeWatchdog();
+            CountDownLatch wake = cancelWake.get();
+            if (wake != null) wake.countDown();
+        }
+
+        private void removeWatchdog() {
+            Runnable posted = watchdog.getAndSet(null);
+            if (posted != null) main.removeCallbacks(posted);
         }
 
         private boolean cancelled() {
@@ -93,6 +107,10 @@ public final class LocalTextEngine implements AutoCloseable {
 
     /** Static device compatibility; does not reject a temporary lack of free RAM. */
     public static boolean isSupportedDevice(Context context) {
+        return supportsRuntime() && hasSupportedMemory(memory(context));
+    }
+
+    private static boolean supportsRuntime() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !Process.is64Bit()) return false;
         boolean arm64 = false;
         for (String abi : Build.SUPPORTED_64_BIT_ABIS) {
@@ -101,9 +119,11 @@ public final class LocalTextEngine implements AutoCloseable {
                 break;
             }
         }
-        if (!arm64) return false;
-        ActivityManager.MemoryInfo memory = memory(context);
-        return memory != null && memory.totalMem >= MIN_TOTAL_BYTES;
+        return arm64;
+    }
+
+    private static boolean hasSupportedMemory(ActivityManager.MemoryInfo info) {
+        return info != null && info.totalMem >= MIN_TOTAL_BYTES;
     }
 
     private static ActivityManager.MemoryInfo memory(Context context) {
@@ -116,7 +136,7 @@ public final class LocalTextEngine implements AutoCloseable {
 
     /** Call on main. The file argument identifies the installed model; no arbitrary paths get loaded. */
     public synchronized Task generate(File model, String prompt, Listener listener) {
-        Task task = new Task(Objects.requireNonNull(listener));
+        Task task = new Task(main, Objects.requireNonNull(listener));
         if (closed) {
             task.cancel();
             return task;
@@ -134,8 +154,9 @@ public final class LocalTextEngine implements AutoCloseable {
             return task;
         }
         ownTask = task;
-        task.watchdog = () -> timeOut(task);
-        main.postDelayed(task.watchdog, GENERATION_TIMEOUT_MS);
+        Runnable watchdog = () -> timeOut(task);
+        task.watchdog.set(watchdog);
+        main.postDelayed(watchdog, GENERATION_TIMEOUT_MS);
         WORKER.execute(() -> run(task, prompt));
         return task;
     }
@@ -172,8 +193,10 @@ public final class LocalTextEngine implements AutoCloseable {
     private record Result(String text, Reason error) {}
 
     private Result infer(Task task, String prompt) throws IOException {
+        if (task.cancelled()) return new Result(null, Reason.INFERENCE_FAILED);
+        if (!supportsRuntime()) return new Result(null, Reason.UNSUPPORTED_DEVICE);
         ActivityManager.MemoryInfo info = memory(appContext);
-        if (!isSupportedDevice(appContext) || info == null || info.lowMemory || info.availMem < MIN_AVAILABLE_BYTES) {
+        if (!hasSupportedMemory(info) || info.lowMemory || info.availMem < MIN_AVAILABLE_BYTES) {
             return new Result(null, Reason.UNSUPPORTED_DEVICE);
         }
         // ModelStore checks byte length + publisher SHA-256, then holds a read lease until JNI closes.
@@ -206,13 +229,23 @@ public final class LocalTextEngine implements AutoCloseable {
         }
     }
 
-    // Poll native completion rather than cancelling the Future: the runtime must release its
-    // own graph lock before its session, model and verified read lease can be safely closed.
+    // Wake on completion or cancellation, then wait for the SDK's own completion signal.
+    // Never cancel its Future: doing so could unlock our model lease before JNI finishes.
     private static String await(LlmInferenceSession session, Task task) {
         ListenableFuture<String> future = session.generateResponseAsync();
-        boolean cancellationRequested = false;
+        CountDownLatch wake = new CountDownLatch(1);
+        task.cancelWake.set(wake);
+        if (task.cancelled()) wake.countDown();
+        future.addListener(wake::countDown, Runnable::run);
         boolean interrupted = false;
+        boolean cancellationRequested = false;
         try {
+            try {
+                wake.await();
+            } catch (InterruptedException error) {
+                interrupted = true;
+                task.cancel();
+            }
             while (true) {
                 if (task.cancelled() && !cancellationRequested) {
                     cancellationRequested = true;
@@ -225,9 +258,7 @@ public final class LocalTextEngine implements AutoCloseable {
                     }
                 }
                 try {
-                    return future.get(120, TimeUnit.MILLISECONDS);
-                } catch (TimeoutException ignored) {
-                    // Check whether the UI requested cancellation before waiting again.
+                    return future.get();
                 } catch (InterruptedException error) {
                     interrupted = true;
                     task.cancel();
@@ -236,6 +267,7 @@ public final class LocalTextEngine implements AutoCloseable {
                 }
             }
         } finally {
+            task.cancelWake.compareAndSet(wake, null);
             if (interrupted) Thread.currentThread().interrupt();
         }
     }
@@ -245,6 +277,7 @@ public final class LocalTextEngine implements AutoCloseable {
     }
 
     private void timeOut(Task task) {
+        task.removeWatchdog();
         synchronized (this) {
             if (closed || ownTask != task || task.cancelled()) return;
             ownTask = null;
@@ -257,16 +290,9 @@ public final class LocalTextEngine implements AutoCloseable {
         }
     }
 
-    private void removeWatchdog(Task task) {
-        if (task.watchdog != null) {
-            main.removeCallbacks(task.watchdog);
-            task.watchdog = null;
-        }
-    }
-
     private void post(Task task, String text, Reason error) {
+        task.removeWatchdog();
         main.post(() -> {
-            removeWatchdog(task);
             synchronized (LocalTextEngine.this) {
                 if (ownTask == task) ownTask = null;
                 if (closed) {
@@ -284,7 +310,6 @@ public final class LocalTextEngine implements AutoCloseable {
         closed = true;
         if (ownTask != null) {
             ownTask.cancel();
-            removeWatchdog(ownTask);
             ownTask = null;
         }
     }

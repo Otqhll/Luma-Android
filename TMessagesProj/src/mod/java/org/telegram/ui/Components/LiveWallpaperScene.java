@@ -116,10 +116,19 @@ final class LiveWallpaperScene {
 
             float sweepX = w * (0.5f + 0.42f * (float) Math.sin(timeSec * 0.38f + parallaxX * 1.3f));
             float sweepY = h * (0.36f + 0.14f * (float) Math.cos(timeSec * 0.31f + parallaxY * 1.3f));
-            orbPaint.setShader(new RadialGradient(sweepX, sweepY, Math.max(w, h) * 0.52f,
-                    new int[]{0x2CFFFFFF, 0x1488C6FF, 0x00000000},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            canvas.drawRect(0, 0, w, h, orbPaint);
+            if (orbPaint.getShader() == null) {
+                orbPaint.setShader(new RadialGradient(0f, 0f, 1f,
+                        new int[]{0x2CFFFFFF, 0x1488C6FF, 0x00000000},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            }
+            // Transform the canvas, not the shader: keep the same native gradient across frames.
+            final float radius = Math.max(w, h) * .52f;
+            final int glow = canvas.save();
+            canvas.translate(sweepX, sweepY);
+            canvas.scale(radius, radius);
+            canvas.drawRect(-sweepX / radius, -sweepY / radius,
+                    (w - sweepX) / radius, (h - sweepY) / radius, orbPaint);
+            canvas.restoreToCount(glow);
 
             drawStarfield(canvas, w, h, parallaxX * w * 0.15f, parallaxY * h * 0.12f);
         } else {

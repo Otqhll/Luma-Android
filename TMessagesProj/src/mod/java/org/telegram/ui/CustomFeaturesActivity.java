@@ -107,6 +107,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         center.addObserver(this, NotificationCenter.chatGlassStyleChangedFork);
         center.addObserver(this, NotificationCenter.customUiStyleChangedFork);
         getNotificationCenter().addObserver(this, NotificationCenter.lumaGiftReleaseStatusChanged);
+        getNotificationCenter().addObserver(this, NotificationCenter.didUpdateConnectionState);
         return super.onFragmentCreate();
     }
 
@@ -117,6 +118,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         center.removeObserver(this, NotificationCenter.chatGlassStyleChangedFork);
         center.removeObserver(this, NotificationCenter.customUiStyleChangedFork);
         getNotificationCenter().removeObserver(this, NotificationCenter.lumaGiftReleaseStatusChanged);
+        getNotificationCenter().removeObserver(this, NotificationCenter.didUpdateConnectionState);
         super.onFragmentDestroy();
     }
 
@@ -151,7 +153,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (fragmentView == null || isPaused()) return;
-        if (id == NotificationCenter.lumaGiftReleaseStatusChanged) {
+        if (id == NotificationCenter.lumaGiftReleaseStatusChanged || id == NotificationCenter.didUpdateConnectionState) {
             if (account == currentAccount) refreshGiftAlerts();
         } else if (id == NotificationCenter.mainScreenBgChangedFork) {
             refreshBackground(SharedConfig.animationsEnabled());

@@ -2883,7 +2883,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private boolean isMainScreenBgActive() {
-        return isMainScreenBgSupported() && MainScreenBackground.isActive();
+        return isMainScreenBgSupported() && (backdrop == null ? MainScreenBackground.isActive()
+                : backdrop.configuredSource() != MainScreenBackground.SOURCE_NONE);
     }
 
     private boolean canShowBackdrop() {
@@ -2892,7 +2893,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private int visibleBackdropSource() {
-        return canShowBackdrop() ? MainScreenBackground.getSource() : MainScreenBackground.SOURCE_NONE;
+        if (!canShowBackdrop()) return MainScreenBackground.SOURCE_NONE;
+        return backdrop == null ? MainScreenBackground.getSource() : backdrop.configuredSource();
     }
 
     private boolean canTrackWallpaperSwipe() {

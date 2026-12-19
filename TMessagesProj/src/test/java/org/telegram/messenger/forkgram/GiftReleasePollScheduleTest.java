@@ -16,6 +16,13 @@ public class GiftReleasePollScheduleTest {
         assertEquals(30_000, GiftReleasePollSchedule.delay(90_000, 60_000, 0, 0));
     }
 
+    @Test public void waitsOnlyForTheRestOfTheNativeCacheMinute() {
+        assertEquals(1, GiftReleasePollSchedule.nativeFreshnessDelay(true, 69_999, 10_000));
+        assertEquals(0, GiftReleasePollSchedule.nativeFreshnessDelay(true, 70_000, 10_000));
+        assertEquals(60_000, GiftReleasePollSchedule.nativeFreshnessDelay(true, 9_000, 10_000));
+        assertEquals(0, GiftReleasePollSchedule.nativeFreshnessDelay(false, 20_000, 10_000));
+    }
+
     @Test public void transientFailuresBackOffAndCap() {
         assertEquals(120_000, GiftReleasePollSchedule.retryDelay(1));
         assertEquals(240_000, GiftReleasePollSchedule.retryDelay(2));

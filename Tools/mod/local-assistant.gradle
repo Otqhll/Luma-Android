@@ -1,0 +1,4 @@
+// Offline assistant runtime only. The model is not packaged into the APK.
+dependencies {
+    implementation 'com.google.mediapipe:tasks-genai:0.10.32'
+}

@@ -7,11 +7,14 @@
     <string name="ModGiftAlertsResetChanged">Gift alerts changed. Review the current settings before resetting.</string>
     <string name="ModGiftAlertsStoreUnavailable">Gift sales are unavailable for this account. No gift checks will run.</string>
     <string name="ModGiftAlertsBatch">New gift types on sale: %1$d. Open the gift catalog to view them.</string>
-    <string name="ModGiftAlertsPending">Waiting for Telegram to confirm the catalog. The first check is silent.</string>
-    <string name="ModGiftAlertsChecked">Last checked: %1$s. Checks about once a minute while Luma is open and unlocked.</string>
+    <string name="ModGiftAlertsPending">Waiting for a first catalog check. It won’t send an alert.</string>
+    <string name="ModGiftAlertsChecked">Last verified with Telegram: %1$s.</string>
     <string name="ModGiftAlertsWait">Telegram has paused checks. Next check no earlier than %1$s.</string>
     <string name="ModGiftAlertsSuspended">Alerts are on in Luma, but Android has muted them. Open Android settings to restore alerts without clearing the gift history.</string>
     <string name="ModGiftAlertsDisable">Turn off and clear history</string>
-    <string name="ModGiftAlertsChecking">Waiting for Telegram to confirm the next catalog update.</string>
+    <string name="ModGiftAlertsChecking">Waiting for the next check while Luma is open and unlocked.</string>
     <string name="ModGiftAlertsRetry">Could not check the catalog. Retry no earlier than %1$s.</string>
+    <string name="ModGiftAlertsNoVerification">Telegram has not yet verified the catalog in this session.</string>
+    <string name="ModGiftAlertsOffline">Waiting for a connection. No checks while offline.</string>
+    <string name="ModGiftAlertsNotificationsPaused">Paused: Android notifications are blocked. Tap to open options.</string>
 </resources>

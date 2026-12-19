@@ -180,9 +180,22 @@ public final class GiftReleaseAlerts {
         }
         // Never enqueue a background/offline request or invalidate the native hash/cache. The
         // normal loader keeps a single request in flight and its transport enforces flood waits.
-        lastTick[account] = Math.max(1L, now);
         if (canNotify(false) && storeAvailable(account) && ApplicationLoader.isNetworkOnline()) {
-            StarsController.getInstance(account).loadStarGifts();
+            final StarsController catalog = StarsController.getInstance(account);
+            if (!catalog.giftsLoading) {
+                long nativeDelay = GiftReleasePollSchedule.nativeFreshnessDelay(catalog.giftsLoaded,
+                        System.currentTimeMillis(), catalog.giftsRemoteTime);
+                if (nativeDelay > 0) {
+                    AndroidUtilities.runOnUIThread(tick, nativeDelay);
+                    return;
+                }
+                lastTick[account] = Math.max(1L, now);
+                catalog.loadStarGifts();
+            } else {
+                lastTick[account] = Math.max(1L, now);
+            }
+        } else {
+            lastTick[account] = Math.max(1L, now);
         }
         AndroidUtilities.runOnUIThread(tick, GiftReleasePollSchedule.INTERVAL);
     }
@@ -261,8 +274,21 @@ public final class GiftReleaseAlerts {
 
     public static long nextAllowedAt(int account) {
         if (!enabled(account)) return 0;
-        long remaining = remainingWait(account, SystemClock.elapsedRealtime());
-        return remaining > 0 ? System.currentTimeMillis() + remaining : 0;
+        long nowWall = System.currentTimeMillis();
+        long remaining;
+        long currentOwner = UserConfig.getInstance(account).getClientUserId();
+        if (slotOwner[account] == currentOwner && elapsedNotBefore[account] != 0) {
+            remaining = Math.max(0, elapsedNotBefore[account] - SystemClock.elapsedRealtime());
+        } else {
+            // Status is a read-only snapshot, not an entry point for the transport wait clock.
+            try {
+                long savedUntil = prefs(account).getLong(WAIT, 0);
+                remaining = Math.min(1000L * Integer.MAX_VALUE, Math.max(0, savedUntil - nowWall));
+            } catch (ClassCastException corruptWait) {
+                remaining = INVALID_WAIT_FALLBACK;
+            }
+        }
+        return remaining > 0 ? nowWall + remaining : 0;
     }
 
     public static long nextRetryAt(int account) {

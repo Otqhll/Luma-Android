@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.widget.Toast;
 
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
@@ -29,15 +30,26 @@ final class GiftReleaseSettings {
 
     static String detail(int account, boolean watching) {
         if (!watching || !allowsSettings(account)) return getString(R.string.ModGiftAlertsHint);
-        if (!GiftReleaseAlerts.storeAvailable(account)) return getString(R.string.ModGiftAlertsStoreUnavailable);
-        if (!GiftReleaseAlerts.canNotify(false)) return getString(R.string.ModGiftAlertsSuspended);
-        long until = GiftReleaseAlerts.nextAllowedAt(account);
-        if (until > 0) return LocaleController.formatString(R.string.ModGiftAlertsWait, LocaleController.formatDateTime(until / 1000, true));
-        long retry = GiftReleaseAlerts.nextRetryAt(account);
-        if (retry > 0) return LocaleController.formatString(R.string.ModGiftAlertsRetry, LocaleController.formatDateTime(retry / 1000, true));
         long last = GiftReleaseAlerts.lastVerified(account);
-        return last == 0 ? getString(GiftReleaseAlerts.hasBaseline(account) ? R.string.ModGiftAlertsChecking : R.string.ModGiftAlertsPending)
-                : LocaleController.formatString(R.string.ModGiftAlertsChecked, LocaleController.formatDateTime(last / 1000, true));
+        String verification = last == 0 ? getString(R.string.ModGiftAlertsNoVerification)
+                : LocaleController.formatString(R.string.ModGiftAlertsChecked,
+                LocaleController.formatDateTime(last / 1000, true));
+        return verification + "\n" + waitingReason(account);
+    }
+
+    private static String waitingReason(int account) {
+        if (!GiftReleaseAlerts.storeAvailable(account)) return getString(R.string.ModGiftAlertsStoreUnavailable);
+        if (!GiftReleaseAlerts.canNotify(false)) return getString(R.string.ModGiftAlertsNotificationsPaused);
+        if (!ApplicationLoader.isNetworkOnline()) return getString(R.string.ModGiftAlertsOffline);
+
+        long until = GiftReleaseAlerts.nextAllowedAt(account);
+        long retry = GiftReleaseAlerts.nextRetryAt(account);
+        // Report the later gate if both are active; it is a lower bound, not an appointment.
+        if (retry > until) return LocaleController.formatString(R.string.ModGiftAlertsRetry,
+                LocaleController.formatDateTime(retry / 1000, true));
+        if (until > 0) return LocaleController.formatString(R.string.ModGiftAlertsWait,
+                LocaleController.formatDateTime(until / 1000, true));
+        return getString(GiftReleaseAlerts.hasBaseline(account) ? R.string.ModGiftAlertsChecking : R.string.ModGiftAlertsPending);
     }
 
     static void toggle(BaseFragment host) {

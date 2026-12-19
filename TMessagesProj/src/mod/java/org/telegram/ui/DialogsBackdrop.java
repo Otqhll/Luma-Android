@@ -126,18 +126,30 @@ final class DialogsBackdrop {
         else host.invalidate();
     }
 
+    int configuredSource() {
+        return source;
+    }
+
+    private boolean allowsMotionInputs() {
+        return source != MainScreenBackground.SOURCE_NONE && CustomUiConfig.isWallpaperSwipeEnabled()
+                && LiveWallpaperRenderer.areMotionAnimationsEnabled();
+    }
+
     void scroll(int dy) {
+        if (dy == 0 || !allowsMotionInputs()) return;
         renderer.addScrollParallaxY(dy / (float) dp(920));
         invalidateBackdrop();
     }
 
     void moveFolders(float position, float delta) {
+        if (!allowsMotionInputs()) return;
         renderer.setTargetParallaxX(position);
         renderer.addSwipeImpulse(delta * 1.35f, 0f);
         invalidateBackdrop();
     }
 
     void moveTabs(float position, int count) {
+        if (count < 2 || !allowsMotionInputs()) return;
         float normalized = position / (count - 1) * 2f - 1f;
         renderer.setTargetParallaxX(normalized);
         renderer.addSwipeImpulse((normalized - renderer.getParallaxX()) * 1.1f, 0f);
@@ -163,7 +175,7 @@ final class DialogsBackdrop {
             canvas.drawColor(fragment.getThemedColor(Theme.key_windowBackgroundWhite));
         } else if (system && glassCapture) {
             // The system wallpaper belongs to a different window.
-            MainScreenBackground.drawBackground(canvas, host.getWidth(), host.getHeight(), backdropReady);
+            MainScreenBackground.drawBackground(canvas, host.getWidth(), host.getHeight(), source, backdropReady);
         } else {
             final boolean moving = !glassCapture && renderer.stepPhysics();
             final boolean video = MainScreenBackground.isLiveVideo(source) && videoView.getVisibility() == View.VISIBLE;
@@ -181,7 +193,7 @@ final class DialogsBackdrop {
                 px = renderer.cameraX();
                 py = renderer.cameraY();
                 MainScreenBackground.drawBackgroundWithParallax(canvas, host.getWidth(), host.getHeight(),
-                        px, py, backdropReady);
+                        source, px, py, backdropReady);
             }
             renderer.drawInteractiveSwipeOverlay(canvas, host.getWidth(), host.getHeight());
             if (playing && !glassCapture && host.isShown()) {

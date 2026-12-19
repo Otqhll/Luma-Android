@@ -103,8 +103,8 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         scrollFrameAt = 0;
     }
 
-    private float updateScrollMotion() {
-        if (!allowsScrollMotion() || !isShown() || getWindowVisibility() != View.VISIBLE || playing) {
+    private float updateScrollMotion(boolean allowed) {
+        if (!allowed || !isShown() || getWindowVisibility() != View.VISIBLE || playing) {
             clearScrollMotion();
             return 0f;
         }
@@ -183,9 +183,10 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         final int width = getWidth(), height = getHeight();
         if (width <= 0 || height <= 0) return;
         final int surface = fragment.getThemedColor(Theme.key_windowBackgroundGray);
-        final float scroll = updateScrollMotion();
+        final boolean scrollAllowed = !playing && allowsScrollMotion();
+        final float scroll = updateScrollMotion(scrollAllowed);
         if (source == MainScreenBackground.SOURCE_NONE) {
-            if (nativeWallpaper == null || !drawNativeWallpaper(canvas, width, height, scroll)) {
+            if (nativeWallpaper == null || !drawNativeWallpaper(canvas, width, height, scroll, scrollAllowed)) {
                 canvas.drawColor(surface);
                 return;
             }
@@ -199,7 +200,7 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         } else {
             // Keep photos and passive video stills independent of chat viewport dimensions.
             canvas.drawColor(surface);
-            MainScreenBackground.drawSettingsBackground(canvas, width, height, scroll, backdropReady);
+            MainScreenBackground.drawSettingsBackground(canvas, width, height, source, scroll, backdropReady);
             final Theme.ResourcesProvider provider = fragment.getResourceProvider();
             MainScreenBackground.drawWallpaperFinish(canvas, getContext(), width, height, surface,
                     provider != null ? provider.isDark() : Theme.isCurrentThemeDark(),
@@ -210,7 +211,7 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         canvas.drawColor((surface & 0x00ffffff) | 0x38000000);
     }
 
-    private boolean drawNativeWallpaper(Canvas canvas, int width, int height, float scroll) {
+    private boolean drawNativeWallpaper(Canvas canvas, int width, int height, float scroll, boolean scrollAllowed) {
         if (nativeWallpaper instanceof ColorDrawable) {
             canvas.drawColor(((ColorDrawable) nativeWallpaper).getColor());
             return true;
@@ -224,7 +225,7 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         if (bitmap == null || bitmap.isRecycled()
                 || !canvas.isHardwareAccelerated() && android.os.Build.VERSION.SDK_INT >= 26
                 && bitmap.getConfig() == Bitmap.Config.HARDWARE) return false;
-        final float overscan = allowsScrollMotion() ? .025f : 0f;
+        final float overscan = scrollAllowed ? .025f : 0f;
         final float scale = Math.max(width / (float) bitmap.getWidth(), height / (float) bitmap.getHeight()) * (1f + 2f * overscan);
         final float scaledW = bitmap.getWidth() * scale, scaledH = bitmap.getHeight() * scale;
         final float left = (width - scaledW) * .5f;

@@ -180,7 +180,7 @@ public class MainScreenBackground {
     private static final Object LOCK = new Object();
     private static final class BackdropCache {
         Bitmap bitmap;
-        String key, pending;
+        BackdropRenderKey key, pending;
         java.util.ArrayList<Runnable> pendingCallbacks;
     }
     private static final BackdropCache home = new BackdropCache();
@@ -715,13 +715,13 @@ public class MainScreenBackground {
         }
     }
 
-    public static void drawBackground(Canvas canvas, int width, int height, Runnable invalidateCallback) {
-        drawBackgroundWithParallax(canvas, width, height, 0f, 0f, invalidateCallback);
+    public static void drawBackground(Canvas canvas, int width, int height, int source, Runnable invalidateCallback) {
+        drawBackgroundWithParallax(canvas, width, height, source, 0f, 0f, invalidateCallback);
     }
 
     /** A separate shared cache keeps differently sized settings and chat surfaces from invalidating each other. */
-    public static void drawSettingsBackground(Canvas canvas, int width, int height, float scrollParallax, Runnable invalidateCallback) {
-        drawPhoto(canvas, width, height, 0f, scrollParallax, invalidateCallback, getStyle(), getBlurStep(), settings);
+    public static void drawSettingsBackground(Canvas canvas, int width, int height, int source, float scrollParallax, Runnable invalidateCallback) {
+        drawPhoto(canvas, width, height, source, 0f, scrollParallax, invalidateCallback, getStyle(), getBlurStep(), settings);
     }
 
     /** Keep a fixed crop while a swipe settles, with enough space to pan in either direction. */
@@ -735,8 +735,8 @@ public class MainScreenBackground {
         target.set(x, y, x + w, y + h);
     }
 
-    public static void drawBackgroundWithParallax(Canvas canvas, int width, int height, float parallaxX, float parallaxY, Runnable invalidateCallback) {
-        drawPhoto(canvas, width, height, parallaxX, parallaxY, invalidateCallback, getStyle(), getBlurStep(), home);
+    public static void drawBackgroundWithParallax(Canvas canvas, int width, int height, int source, float parallaxX, float parallaxY, Runnable invalidateCallback) {
+        drawPhoto(canvas, width, height, source, parallaxX, parallaxY, invalidateCallback, getStyle(), getBlurStep(), home);
     }
 
     public static boolean isPhoto(int source) {
@@ -744,24 +744,24 @@ public class MainScreenBackground {
     }
 
     public static void drawChatPhoto(Canvas canvas, int width, int height, float px, float py, Runnable ready) {
+        drawChatPhoto(canvas, width, height, getSource(), px, py, ready);
+    }
+
+    public static void drawChatPhoto(Canvas canvas, int width, int height, int source, float px, float py, Runnable ready) {
         int style = ChatGlassStyle.getStyle();
         // Keep the home wallpaper intact for chats that inherit it, including animated transitions.
-        if (style == STYLE_NORMAL || !isPhoto(getSource())) {
-            drawBackgroundWithParallax(canvas, width, height, px, py, ready);
+        if (style == STYLE_NORMAL || !isPhoto(source)) {
+            drawBackgroundWithParallax(canvas, width, height, source, px, py, ready);
             if (style == STYLE_NORMAL) positionGlass(canvas, width, height, getStyle(), px, py);
         } else {
-            drawPhoto(canvas, width, height, px, py, ready, style, ChatGlassStyle.getBlurStep(), chat);
+            drawPhoto(canvas, width, height, source, px, py, ready, style, ChatGlassStyle.getBlurStep(), chat);
             positionGlass(canvas, width, height, style, px, py);
         }
     }
 
-    private static void drawPhoto(Canvas canvas, int width, int height, float parallaxX, float parallaxY,
+    private static void drawPhoto(Canvas canvas, int width, int height, int source, float parallaxX, float parallaxY,
                                   Runnable invalidateCallback, int style, int blur, BackdropCache cache) {
-        if (width <= 0 || height <= 0) return;
-        int source = getSource();
-        if (source == SOURCE_NONE) {
-            return;
-        }
+        if (width <= 0 || height <= 0 || source == SOURCE_NONE) return;
         boolean zoom = isZoom();
         long version = getVersion();
 
@@ -771,19 +771,18 @@ public class MainScreenBackground {
         int renderW = Math.max(64, Math.round(width * scale));
         int renderH = Math.max(64, Math.round(height * scale));
 
-        String key = source + "_" + version + "_" + blur + "_" + style + "_" + zoom + "_" + renderW + "x" + renderH;
         Bitmap bmpToDraw;
-        boolean needRender = false;
+        BackdropRenderKey request = null;
         synchronized (LOCK) {
             bmpToDraw = cache.bitmap;
-            if (key.equals(cache.key)) {
+            if (BackdropRenderKey.matches(cache.key, source, version, blur, style, zoom, renderW, renderH)) {
                 cache.pending = null;
                 cache.pendingCallbacks = null;
             } else {
-                if (!key.equals(cache.pending)) {
-                    cache.pending = key;
+                if (!BackdropRenderKey.matches(cache.pending, source, version, blur, style, zoom, renderW, renderH)) {
+                    request = new BackdropRenderKey(source, version, blur, style, zoom, renderW, renderH);
+                    cache.pending = request;
                     cache.pendingCallbacks = null;
-                    needRender = true;
                 }
                 if (cache == settings && invalidateCallback != null) {
                     if (cache.pendingCallbacks == null) cache.pendingCallbacks = new java.util.ArrayList<>();
@@ -794,7 +793,8 @@ public class MainScreenBackground {
             }
         }
 
-        if (needRender) {
+        if (request != null) {
+            final BackdropRenderKey key = request;
             Utilities.globalQueue.postRunnable(() -> {
                 // The key instance also identifies this particular request, including A → B → A.
                 synchronized (LOCK) {

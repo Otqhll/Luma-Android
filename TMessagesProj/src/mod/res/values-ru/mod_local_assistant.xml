@@ -35,4 +35,15 @@
     <string name="LumaLocalAssistantFailed">Локальная модель не вернула ответ.</string>
     <string name="LumaLocalAssistantStopping">Останавливаю…</string>
     <string name="LumaLocalAssistantTimeout">Ответ занял слишком много времени. Запрошена отмена. Если помощник остаётся занят, перезапустите Luma.</string>
+    <string name="LumaLocalAssistantPrivateTitle">Только на устройстве</string>
+    <string name="LumaLocalAssistantStopDownload">Остановить скачивание</string>
+    <string name="LumaLocalAssistantStopAnswer">Остановить ответ</string>
+    <string name="LumaLocalAssistantExampleHint">Примеры заполняют только пустое поле. Можно изменить текст и отдельно запустить ответ.</string>
+    <string name="LumaLocalAssistantExamplePlan">План</string>
+    <string name="LumaLocalAssistantExampleIdeas">Идеи</string>
+    <string name="LumaLocalAssistantExampleRewrite">Правка</string>
+    <string name="LumaLocalAssistantExampleInserted">Пример добавлен. Измени его или нажми «Ответить на устройстве».</string>
+    <string name="LumaLocalAssistantExamplePlanText">Составь план похода на выходные: три шага подготовки и короткий список вещей.</string>
+    <string name="LumaLocalAssistantExampleIdeasText">Предложи три идеи для короткого рассказа о библиотеке будущего.</string>
+    <string name="LumaLocalAssistantExampleRewriteText">Перепиши яснее и короче: Мы перенесли встречу на пятницу, потому что во вторник не все могли прийти.</string>
 </resources>

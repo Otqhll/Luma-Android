@@ -2254,6 +2254,8 @@ public class StarsController {
     private boolean giftsCacheLoaded;
     public int giftsHash;
     public long giftsRemoteTime;
+    private final org.telegram.messenger.forkgram.GiftCatalogFreshness lumaGiftFreshness =
+            new org.telegram.messenger.forkgram.GiftCatalogFreshness();
     public final ArrayList<TL_stars.StarGift> gifts = new ArrayList<>();
     public final ArrayList<TL_stars.StarGift> sortedGifts = new ArrayList<>();
     public final ArrayList<TL_stars.StarGift> birthdaySortedGifts = new ArrayList<>();
@@ -2323,7 +2325,7 @@ public class StarsController {
                         saveStarGiftsCached(gifts, giftsHash, giftsRemoteTime);
                     } else {
                         // A minute-by-minute unchanged reply needs only a freshness timestamp.
-                        touchStarGiftsCache(giftsHash, giftsRemoteTime);
+                        lumaGiftFreshness.onUnchanged(currentAccount, giftsHash, giftsRemoteTime);
                     }
                     if (requestHash != 0 && requestHash == giftsHash) {
                         org.telegram.messenger.forkgram.GiftReleaseAlerts.confirmedUnchanged(currentAccount, releaseSession);
@@ -2400,23 +2402,6 @@ public class StarsController {
             });
         });
     }
-    private void touchStarGiftsCache(int hash, long time) {
-        final MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
-        storage.getStorageQueue().postRunnable(() -> {
-            SQLitePreparedStatement statement = null;
-            try {
-                statement = storage.getDatabase().executeFast("UPDATE star_gifts2 SET time = ? WHERE hash = ?");
-                statement.bindLong(1, time);
-                statement.bindLong(2, hash);
-                statement.step();
-            } catch (Exception e) {
-                FileLog.e(e);
-            } finally {
-                if (statement != null) statement.dispose();
-            }
-        });
-    }
-
     private void saveStarGiftsCached(ArrayList<TL_stars.StarGift> gifts, int hash, long time) {
         final MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
         storage.getStorageQueue().postRunnable(() -> {

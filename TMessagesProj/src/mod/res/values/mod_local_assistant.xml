@@ -35,4 +35,15 @@
     <string name="LumaLocalAssistantFailed">The local model did not return an answer.</string>
     <string name="LumaLocalAssistantStopping">Stopping…</string>
     <string name="LumaLocalAssistantTimeout">Generation took too long and cancellation was requested. If the assistant stays busy, restart Luma.</string>
+    <string name="LumaLocalAssistantPrivateTitle">Private, on-device</string>
+    <string name="LumaLocalAssistantStopDownload">Stop download</string>
+    <string name="LumaLocalAssistantStopAnswer">Stop answer</string>
+    <string name="LumaLocalAssistantExampleHint">Examples only fill an empty prompt. Edit it or press Generate when ready.</string>
+    <string name="LumaLocalAssistantExamplePlan">Plan</string>
+    <string name="LumaLocalAssistantExampleIdeas">Ideas</string>
+    <string name="LumaLocalAssistantExampleRewrite">Rewrite</string>
+    <string name="LumaLocalAssistantExampleInserted">Example added. Edit it or press Generate.</string>
+    <string name="LumaLocalAssistantExamplePlanText">Make a weekend hiking plan: three preparation steps and a short packing list.</string>
+    <string name="LumaLocalAssistantExampleIdeasText">Suggest three ideas for a short story about a library in the future.</string>
+    <string name="LumaLocalAssistantExampleRewriteText">Rewrite more clearly and briefly: We moved the meeting to Friday because not everyone was available Tuesday.</string>
 </resources>
