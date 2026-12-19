@@ -26,15 +26,16 @@ import javax.net.ssl.HttpsURLConnection;
 public final class ModelStore {
     private static final ReentrantReadWriteLock LOCK = new ReentrantReadWriteLock();
     private static final String DIRECTORY = "luma-assistant";
+    // Keep the installed Lite filename as the one legacy-compatible slot for all catalog models.
     private static final String FILE_NAME = "qwen25-05b-q8.task";
     private static final String TEMP_PREFIX = ".model-";
     private static final int BUFFER_BYTES = 64 * 1024;
     private static final int MAX_REDIRECTS = 5;
     private static final long FREE_MARGIN = 64L * 1024L * 1024L;
     private static final long MAX_DOWNLOAD_NANOS = TimeUnit.MINUTES.toNanos(30);
-    private static volatile Stamp verified;
+    private static volatile Verified verified;
 
-    public enum Problem { BUSY, STORAGE, NO_SPACE, NETWORK, INTEGRITY, CANCELED }
+    public enum Problem { BUSY, STORAGE, NO_SPACE, NETWORK, INTEGRITY, CANCELED, REPLACEMENT_CHANGED }
 
     public static final class Failure extends IOException {
         public final Problem problem;
@@ -58,28 +59,49 @@ public final class ModelStore {
     }
 
     /** Fast display hint only. The runtime must call openVerifiedModel before using the model. */
-    public boolean hasModel() {
-        return destination.isFile() && destination.length() == ModelSpec.BYTES;
+    public ModelSpec installedCandidate() {
+        return destination.isFile() ? ModelSpec.candidateForBytes(destination.length()) : null;
     }
 
     public boolean hasModelFile() {
-        return destination.isFile();
+        return destination.exists();
     }
 
-    public File download(BooleanSupplier canceled, IntConsumer progress) throws IOException {
+    /** Captures only the slot's local attributes. The UI obtains this before showing confirmation. */
+    public Replacement snapshotForReplacement() {
+        return new Replacement(Stamp.of(destination));
+    }
+
+    public static final class Replacement {
+        private final Stamp stamp;
+
+        private Replacement(Stamp stamp) {
+            this.stamp = stamp;
+        }
+
+        public boolean hasFile() {
+            return stamp.present;
+        }
+    }
+
+    File download(ModelSpec spec, Replacement snapshot, boolean replaceConfirmed,
+                  ModelDownloadGate gate, IntConsumer progress) throws IOException {
+        BooleanSupplier canceled = gate::isCanceled;
+        if (spec == null || spec.bytes <= 0 || spec.bytes > ModelSpec.MAX_BYTES) throw new Failure(Problem.INTEGRITY);
         if (!LOCK.writeLock().tryLock()) throw new Failure(Problem.BUSY);
         File temp = null;
         HttpsURLConnection connection = null;
         final long start = System.nanoTime();
         try {
             checkCanceled(canceled);
+            requireUnchanged(snapshot, replaceConfirmed);
             if (!directory.isDirectory() && !directory.mkdirs()) throw new Failure(Problem.STORAGE);
             deleteParts();
-            if (directory.getUsableSpace() < ModelSpec.BYTES + FREE_MARGIN) throw new Failure(Problem.NO_SPACE);
+            if (directory.getUsableSpace() < spec.bytes + FREE_MARGIN) throw new Failure(Problem.NO_SPACE);
 
-            connection = connect(new URL(ModelSpec.DOWNLOAD_URL), canceled);
+            connection = connect(new URL(spec.url), canceled);
             long contentLength = parseContentLength(connection.getHeaderField("Content-Length"));
-            if (contentLength != -1 && contentLength != ModelSpec.BYTES) throw new Failure(Problem.INTEGRITY);
+            if (contentLength != -1 && contentLength != spec.bytes) throw new Failure(Problem.INTEGRITY);
             String contentEncoding = connection.getHeaderField("Content-Encoding");
             if (contentEncoding != null && !"identity".equalsIgnoreCase(contentEncoding)) {
                 throw new Failure(Problem.INTEGRITY);
@@ -94,20 +116,28 @@ public final class ModelStore {
                 throw new Failure(Problem.NETWORK);
             }
             try (InputStream input = new BufferedInputStream(responseStream, BUFFER_BYTES)) {
-                copyVerified(input, temp, ModelSpec.BYTES, hex(ModelSpec.SHA256), canceled, progress, start);
+                copyVerified(input, temp, spec.bytes, hex(spec.sha256), canceled, progress, start);
             }
+            requireUnchanged(snapshot, replaceConfirmed);
             checkCanceled(canceled);
-            // Temp and destination are in the same private directory. Android's rename is atomic.
+            // Stop and commit race on one gate, not separate checks. Only the winner changes state.
+            if (!gate.beginCommit()) throw new Failure(Problem.CANCELED);
+            // Temp and destination share one app-private directory. The old model stays until atomic success.
             if (!temp.renameTo(destination)) throw new Failure(Problem.STORAGE);
-            verified = Stamp.of(destination);
+            verified = new Verified(spec, Stamp.of(destination));
             return destination;
         } catch (Failure e) {
+            if (gate.isCanceled()) throw new Failure(Problem.CANCELED);
             throw e;
         } catch (InterruptedIOException e) {
-            if (canceled.getAsBoolean() || Thread.currentThread().isInterrupted()) throw new Failure(Problem.CANCELED);
-            throw new Failure(Problem.NETWORK);
+            if (!gate.isCommitting() && (gate.isCanceled() || Thread.currentThread().isInterrupted())) {
+                throw new Failure(Problem.CANCELED);
+            }
+            throw new Failure(gate.isCommitting() ? Problem.STORAGE : Problem.NETWORK);
         } catch (IOException e) {
-            if (canceled.getAsBoolean() || Thread.currentThread().isInterrupted()) throw new Failure(Problem.CANCELED);
+            if (!gate.isCommitting() && (gate.isCanceled() || Thread.currentThread().isInterrupted())) {
+                throw new Failure(Problem.CANCELED);
+            }
             throw new Failure(connection == null ? Problem.NETWORK : Problem.STORAGE);
         } finally {
             if (connection != null) connection.disconnect();
@@ -116,10 +146,18 @@ public final class ModelStore {
         }
     }
 
+    private void requireUnchanged(Replacement snapshot, boolean confirmed) throws Failure {
+        Stamp current = Stamp.of(destination);
+        if (snapshot == null || !snapshot.stamp.matches(current) || (current.present && !confirmed)) {
+            throw new Failure(Problem.REPLACEMENT_CHANGED);
+        }
+    }
+
     /** Remove this one model and any abandoned partial downloads; never touches chats or other files. */
-    public void delete() throws IOException {
+    public void delete(Replacement snapshot) throws IOException {
         if (!LOCK.writeLock().tryLock()) throw new Failure(Problem.BUSY);
         try {
+            requireUnchanged(snapshot, true);
             if (destination.exists() && !destination.delete()) throw new Failure(Problem.STORAGE);
             verified = null;
             deleteParts();
@@ -132,16 +170,17 @@ public final class ModelStore {
      * Call on the worker thread and close the lease on that thread after native session/engine cleanup.
      * Hashes on cold start or if the private model's size/mtime changes.
      */
-    public ModelUse openVerifiedModel(BooleanSupplier canceled) throws IOException {
+    public ModelUse openVerifiedModel(ModelSpec spec, BooleanSupplier canceled) throws IOException {
+        if (spec == null) throw new Failure(Problem.INTEGRITY);
         if (!LOCK.readLock().tryLock()) throw new Failure(Problem.BUSY);
         boolean success = false;
         try {
             checkCanceled(canceled);
             if (!destination.isFile()) throw new Failure(Problem.INTEGRITY);
             Stamp stamp = Stamp.of(destination);
-            if (stamp.length != ModelSpec.BYTES) throw new Failure(Problem.INTEGRITY);
-            Stamp previous = verified;
-            if (previous == null || !stamp.matches(previous)) {
+            if (stamp.length != spec.bytes) throw new Failure(Problem.INTEGRITY);
+            Verified previous = verified;
+            if (previous == null || previous.spec != spec || !stamp.matches(previous.stamp)) {
                 MessageDigest digest = sha256();
                 long count = 0;
                 // Already read into a fixed-size buffer below; avoid a second unused read buffer.
@@ -150,13 +189,13 @@ public final class ModelStore {
                     for (int n; (n = input.read(buffer)) != -1;) {
                         checkCanceled(canceled);
                         count += n;
-                        if (count > ModelSpec.BYTES) throw new Failure(Problem.INTEGRITY);
+                        if (count > spec.bytes) throw new Failure(Problem.INTEGRITY);
                         digest.update(buffer, 0, n);
                     }
                 }
-                if (count != ModelSpec.BYTES || !MessageDigest.isEqual(digest.digest(), hex(ModelSpec.SHA256))
+                if (count != spec.bytes || !MessageDigest.isEqual(digest.digest(), hex(spec.sha256))
                         || !stamp.matches(Stamp.of(destination))) throw new Failure(Problem.INTEGRITY);
-                verified = stamp;
+                verified = new Verified(spec, stamp);
             }
             checkCanceled(canceled);
             ModelUse use = new ModelUse(destination);
@@ -319,23 +358,27 @@ public final class ModelStore {
         return result;
     }
 
+    private record Verified(ModelSpec spec, Stamp stamp) {}
+
     private static final class Stamp {
         private final File file;
+        private final boolean present;
         private final long modified;
         private final long length;
 
-        private Stamp(File file, long modified, long length) {
+        private Stamp(File file, boolean present, long modified, long length) {
             this.file = file;
+            this.present = present;
             this.modified = modified;
             this.length = length;
         }
 
         static Stamp of(File file) {
-            return new Stamp(file, file.lastModified(), file.length());
+            return new Stamp(file, file.exists(), file.lastModified(), file.length());
         }
 
         boolean matches(Stamp other) {
-            return file.equals(other.file) && modified == other.modified && length == other.length;
+            return file.equals(other.file) && present == other.present && modified == other.modified && length == other.length;
         }
     }
 }

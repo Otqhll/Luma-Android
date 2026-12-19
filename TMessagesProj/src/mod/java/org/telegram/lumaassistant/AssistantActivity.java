@@ -45,7 +45,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Standalone, foreground-only local prompt screen; no chat context, state saving, or send actions. */
 public final class AssistantActivity extends BaseFragment {
@@ -54,15 +53,22 @@ public final class AssistantActivity extends BaseFragment {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
     private ModelStore modelStore;
+    private ModelSpec downloadChoice;
+    private ModelSpec installed;
     private LocalTextEngine engine;
     private LocalTextEngine.Task inference;
-    private AtomicBoolean cancellation;
+    private ModelDownloadGate cancellation;
     private Work work = Work.IDLE;
     private long epoch;
     private boolean destroyed;
     private boolean supported;
+    private LocalTextEngine.Reason deviceIssue;
 
     private Button download;
+    private Button modelChoice;
+    private TextView modelSummary;
+    private TextView installedSummary;
+    private int promptCharLimit;
     private Button remove;
     private Button generate;
     private Button downloadStop;
@@ -83,7 +89,10 @@ public final class AssistantActivity extends BaseFragment {
         palettePainters.clear();
         final Context app = context.getApplicationContext();
         modelStore = new ModelStore(app.getNoBackupFilesDir());
-        supported = LocalTextEngine.isSupportedDevice(app);
+        deviceIssue = LocalTextEngine.deviceIssue(app, ModelSpec.LITE);
+        supported = deviceIssue == null;
+        installed = modelStore.installedCandidate();
+        if (downloadChoice == null) downloadChoice = installed == null ? ModelSpec.LITE : installed;
 
         actionBar.setTitle(getString(R.string.LumaLocalAssistantTitle));
         actionBar.setBackButtonDrawable(new BackDrawable(false));
@@ -114,8 +123,15 @@ public final class AssistantActivity extends BaseFragment {
         paintWithTheme(() -> status.setTextColor(surfaceText()));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(model, status, 6);
+        installedSummary = paragraph(context, 0);
+        paintWithTheme(() -> installedSummary.setTextColor(surfaceText()));
+        add(model, installedSummary, 6);
+        modelChoice = action(context, R.string.LumaLocalAssistantChooseModel, false, this::chooseModel);
+        add(model, modelChoice, 10);
+        modelSummary = paragraph(context, 0);
+        modelSummary.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        add(model, modelSummary, 6);
         add(model, paragraph(context, R.string.LumaLocalAssistantSource), 6);
-        add(model, paragraph(context, R.string.LumaLocalAssistantHardware), 8);
         download = action(context, R.string.LumaLocalAssistantDownload, true, this::downloadModel);
         remove = action(context, R.string.LumaLocalAssistantDelete, false, this::confirmDeleteModel);
         downloadStop = action(context, R.string.LumaLocalAssistantStopDownload, false, this::stopCurrent);
@@ -153,7 +169,7 @@ public final class AssistantActivity extends BaseFragment {
         prompt.setGravity(Gravity.TOP | Gravity.START);
         prompt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         prompt.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        prompt.setFilters(new InputFilter[] { new InputFilter.LengthFilter(LocalTextEngine.MAX_PROMPT_CHARS) });
+        promptCharLimit = 0;
         prompt.setSaveEnabled(false);
         prompt.setFreezesText(false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -328,8 +344,8 @@ public final class AssistantActivity extends BaseFragment {
     }
 
     private void setInitialStatus() {
-        if (!supported) setStatus(R.string.LumaLocalAssistantUnsupported);
-        else if (modelStore.hasModel()) setStatus(R.string.LumaLocalAssistantModelReady);
+        if (!supported) setStatus(inferenceError(deviceIssue));
+        else if (modelStore.installedCandidate() != null) setStatus(R.string.LumaLocalAssistantModelReady);
         else if (modelStore.hasModelFile()) setStatus(R.string.LumaLocalAssistantBadModel);
         else setStatus(R.string.LumaLocalAssistantNoModel);
     }
@@ -358,14 +374,34 @@ public final class AssistantActivity extends BaseFragment {
     private void render() {
         if (status == null) return;
         final boolean idle = work == Work.IDLE;
-        haveModel = modelStore.hasModel();
-        remove.setVisibility(modelStore.hasModelFile() ? View.VISIBLE : View.GONE);
+        installed = modelStore.installedCandidate();
+        haveModel = installed != null;
+        boolean anyFile = modelStore.hasModelFile();
+        installedSummary.setText(installed == null
+                ? getString(anyFile ? R.string.LumaLocalAssistantUnknownInstalled : R.string.LumaLocalAssistantNoInstalled)
+                : localized(R.string.LumaLocalAssistantInstalledChoice, name(installed)));
+        modelChoice.setText(localized(R.string.LumaLocalAssistantDownloadChoice, name(downloadChoice)));
+        modelChoice.setEnabled(idle && supported);
+        boolean compatible = getParentActivity() != null &&
+                LocalTextEngine.deviceIssue(getParentActivity().getApplicationContext(), downloadChoice) == null;
+        String description = getString(description(downloadChoice));
+        if (!compatible && supported) description += "\n" + getString(R.string.LumaLocalAssistantTierUnavailable);
+        modelSummary.setText(description);
+        remove.setVisibility(anyFile ? View.VISIBLE : View.GONE);
         remove.setEnabled(idle);
-        download.setVisibility(supported && !haveModel && work != Work.DOWNLOAD ? View.VISIBLE : View.GONE);
+        download.setVisibility(supported && compatible && installed != downloadChoice
+                && work != Work.DOWNLOAD ? View.VISIBLE : View.GONE);
         download.setEnabled(idle);
+        download.setText(localized(R.string.LumaLocalAssistantDownloadSize, getString(size(downloadChoice))));
+        final int chars = installed == null ? ModelSpec.LITE.promptChars : installed.promptChars;
+        if (chars != promptCharLimit) {
+            promptCharLimit = chars;
+            // Do not truncate an existing draft when switching to a smaller profile.
+            prompt.setFilters(new InputFilter[] { new InputFilter.LengthFilter(chars) });
+        }
         prompt.setEnabled(supported && idle);
         downloadStop.setVisibility(work == Work.DOWNLOAD ? View.VISIBLE : View.GONE);
-        downloadStop.setEnabled(cancellation == null || !cancellation.get());
+        downloadStop.setEnabled(cancellation == null || cancellation.isActive());
         generationStop.setVisibility(work == Work.GENERATE ? View.VISIBLE : View.GONE);
         progress.setVisibility(work == Work.DOWNLOAD ? View.VISIBLE : View.GONE);
         generationProgress.setVisibility(work == Work.GENERATE ? View.VISIBLE : View.GONE);
@@ -376,9 +412,64 @@ public final class AssistantActivity extends BaseFragment {
         return !destroyed && !isPaused && getParentActivity() != null && isLastFragment();
     }
 
+    private static String localized(int template, String value) {
+        return LocaleController.formatString(template, value);
+    }
+
+    private static String name(ModelSpec spec) {
+        return getString(switch (spec) {
+            case LITE -> R.string.LumaLocalAssistantLite;
+            case FLAGSHIP -> R.string.LumaLocalAssistantFlagship;
+            case ULTRA -> R.string.LumaLocalAssistantUltra;
+        });
+    }
+
+    private static int description(ModelSpec spec) {
+        return switch (spec) {
+            case LITE -> R.string.LumaLocalAssistantLiteDetail;
+            case FLAGSHIP -> R.string.LumaLocalAssistantFlagshipDetail;
+            case ULTRA -> R.string.LumaLocalAssistantUltraDetail;
+        };
+    }
+
+    private void chooseModel() {
+        if (!canUseScreen() || !supported || work != Work.IDLE) return;
+        ModelSpec[] options = ModelSpec.values();
+        CharSequence[] labels = new CharSequence[options.length];
+        for (int i = 0; i < options.length; i++) labels[i] = name(options[i]) + " · " + getString(size(options[i]));
+        showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(getString(R.string.LumaLocalAssistantChooseModel))
+                .setItems(labels, (dialog, index) -> {
+                    if (!canUseScreen() || work != Work.IDLE || index < 0 || index >= options.length) return;
+                    downloadChoice = options[index];
+                    render(); // Selection changes only this screen; no fetch, delete or runtime switch.
+                })
+                .setNegativeButton(getString(R.string.Cancel), null)
+                .create());
+    }
+
     private void downloadModel() {
-        if (!canUseScreen() || !supported || work != Work.IDLE || modelStore.hasModel()) return;
-        final AtomicBoolean token = new AtomicBoolean();
+        if (!canUseScreen() || !supported || work != Work.IDLE || modelStore.installedCandidate() == downloadChoice) return;
+        ModelSpec requested = downloadChoice;
+        ModelStore.Replacement snapshot = modelStore.snapshotForReplacement();
+        if (!snapshot.hasFile()) {
+            beginDownload(requested, snapshot, false);
+            return;
+        }
+        showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(getString(R.string.LumaLocalAssistantReplaceTitle))
+                .setMessage(localized(R.string.LumaLocalAssistantReplaceConfirm, name(requested)))
+                .setNegativeButton(getString(R.string.Cancel), null)
+                .setPositiveButton(getString(R.string.LumaLocalAssistantDownload), (dialog, which) ->
+                        beginDownload(requested, snapshot, true))
+                .create());
+    }
+
+    private void beginDownload(ModelSpec requested, ModelStore.Replacement snapshot, boolean confirmed) {
+        if (!canUseScreen() || work != Work.IDLE || downloadChoice != requested
+                || modelStore.installedCandidate() == requested
+                || LocalTextEngine.deviceIssue(getParentActivity().getApplicationContext(), requested) != null) return;
+        final ModelDownloadGate token = new ModelDownloadGate();
         final long ticket = ++epoch;
         final ModelStore store = modelStore;
         cancellation = token;
@@ -389,7 +480,7 @@ public final class AssistantActivity extends BaseFragment {
         fileWorker.execute(() -> {
             int outcome = R.string.LumaLocalAssistantModelReady;
             try {
-                store.download(token::get, percent -> ui.post(() -> {
+                store.download(requested, snapshot, confirmed, token, percent -> ui.post(() -> {
                     if (ticket == epoch && work == Work.DOWNLOAD && !destroyed) progress.setProgress(percent);
                 }));
             } catch (ModelStore.Failure error) {
@@ -410,20 +501,23 @@ public final class AssistantActivity extends BaseFragment {
             case CANCELED -> R.string.LumaLocalAssistantStopped;
             case NETWORK -> R.string.LumaLocalAssistantNetwork;
             case STORAGE -> R.string.LumaLocalAssistantStorage;
+            case REPLACEMENT_CHANGED -> R.string.LumaLocalAssistantModelChanged;
         };
     }
 
     private void confirmDeleteModel() {
         if (!canUseScreen() || work != Work.IDLE || !modelStore.hasModelFile()) return;
+        ModelStore.Replacement snapshot = modelStore.snapshotForReplacement();
+        if (!snapshot.hasFile()) return;
         showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
                 .setTitle(getString(R.string.LumaLocalAssistantDelete))
                 .setMessage(getString(R.string.LumaLocalAssistantDeleteConfirm))
                 .setNegativeButton(getString(R.string.Cancel), null)
-                .setPositiveButton(getString(R.string.Delete), (dialog, which) -> deleteModel())
+                .setPositiveButton(getString(R.string.Delete), (dialog, which) -> deleteModel(snapshot))
                 .create());
     }
 
-    private void deleteModel() {
+    private void deleteModel(ModelStore.Replacement snapshot) {
         if (!canUseScreen() || work != Work.IDLE) return;
         final long ticket = ++epoch;
         final ModelStore store = modelStore;
@@ -432,7 +526,7 @@ public final class AssistantActivity extends BaseFragment {
         fileWorker.execute(() -> {
             int outcome = R.string.LumaLocalAssistantNoModel;
             try {
-                store.delete();
+                store.delete(snapshot);
             } catch (ModelStore.Failure error) {
                 outcome = downloadError(error.problem);
             } catch (IOException | RuntimeException error) {
@@ -444,7 +538,9 @@ public final class AssistantActivity extends BaseFragment {
     }
 
     private void generateAnswer() {
-        if (!canUseScreen() || work != Work.IDLE || !supported || !modelStore.hasModel()) return;
+        if (!canUseScreen() || work != Work.IDLE || !supported) return;
+        final ModelSpec spec = modelStore.installedCandidate();
+        if (spec == null) return;
         final String text = prompt.getText().toString().trim();
         if (text.isEmpty()) {
             setGenerationStatus(R.string.LumaLocalAssistantEnterPrompt);
@@ -459,7 +555,7 @@ public final class AssistantActivity extends BaseFragment {
         render();
         try {
             if (engine == null) engine = new LocalTextEngine(getParentActivity().getApplicationContext());
-            LocalTextEngine.Task task = engine.generate(modelStore.modelFile(), text, new LocalTextEngine.Listener() {
+            LocalTextEngine.Task task = engine.generate(spec, text, new LocalTextEngine.Listener() {
                 @Override public void onResult(String text) {
                     if (ticket != epoch || destroyed || work != Work.GENERATE) return;
                     hasAnswer = true;
@@ -468,26 +564,48 @@ public final class AssistantActivity extends BaseFragment {
                 }
 
                 @Override public void onError(LocalTextEngine.Reason reason) {
-                    finishWork(ticket, switch (reason) {
-                        case UNSUPPORTED_DEVICE -> R.string.LumaLocalAssistantLowMemory;
-                        case MISSING_MODEL -> R.string.LumaLocalAssistantBadModel;
-                        case INVALID_PROMPT -> R.string.LumaLocalAssistantShorten;
-                        case BUSY -> R.string.LumaLocalAssistantBusy;
-                        case TIMEOUT -> R.string.LumaLocalAssistantTimeout;
-                        case INFERENCE_FAILED -> R.string.LumaLocalAssistantFailed;
-                    });
+                    finishWork(ticket, inferenceError(reason));
                 }
             });
             if (ticket == epoch && work == Work.GENERATE) inference = task;
-        } catch (RuntimeException | LinkageError error) {
-            finishWork(ticket, R.string.LumaLocalAssistantFailed);
+        } catch (LinkageError error) {
+            finishWork(ticket, inferenceError(LocalTextEngine.Reason.RUNTIME_LINK));
+        } catch (OutOfMemoryError error) {
+            finishWork(ticket, inferenceError(LocalTextEngine.Reason.AVAILABLE_MEMORY));
+        } catch (RuntimeException error) {
+            finishWork(ticket, inferenceError(LocalTextEngine.Reason.MODEL_ACCESS));
         }
+    }
+
+    private static int inferenceError(LocalTextEngine.Reason reason) {
+        return switch (reason) {
+            case ANDROID_VERSION -> R.string.LumaLocalAssistantNeedAndroid;
+            case APP_ABI -> R.string.LumaLocalAssistantNeedArm64;
+            case TOTAL_MEMORY -> R.string.LumaLocalAssistantNeedRam;
+            case MEMORY_INFO -> R.string.LumaLocalAssistantMemoryUnknown;
+            case AVAILABLE_MEMORY -> R.string.LumaLocalAssistantLowMemory;
+            case MODEL_ACCESS -> R.string.LumaLocalAssistantModelAccess;
+            case MISSING_MODEL -> R.string.LumaLocalAssistantBadModel;
+            case INVALID_PROMPT -> R.string.LumaLocalAssistantShorten;
+            case BUSY -> R.string.LumaLocalAssistantBusy;
+            case TIMEOUT -> R.string.LumaLocalAssistantTimeout;
+            case RUNTIME_LINK -> R.string.LumaLocalAssistantLink;
+            case NATIVE_ENGINE -> R.string.LumaLocalAssistantNativeEngine;
+            case NATIVE_SESSION -> R.string.LumaLocalAssistantNativeSession;
+            case TOKENIZER -> R.string.LumaLocalAssistantTokenizer;
+            case PREDICTION -> R.string.LumaLocalAssistantPrediction;
+            case EMPTY_RESULT -> R.string.LumaLocalAssistantFailed;
+            case RUNTIME_CLEANUP -> R.string.LumaLocalAssistantCleanup;
+        };
     }
 
     private void stopCurrent() {
         if (work == Work.DOWNLOAD && cancellation != null) {
-            cancellation.set(true);
-            setStatus(R.string.LumaLocalAssistantStopping);
+            if (cancellation.cancel()) {
+                setStatus(R.string.LumaLocalAssistantStopping);
+            } else if (cancellation.isCommitting()) {
+                setStatus(R.string.LumaLocalAssistantFinalizing);
+            }
             downloadStop.setEnabled(false);
         } else if (work == Work.GENERATE) {
             if (inference != null) inference.cancel();
@@ -532,7 +650,7 @@ public final class AssistantActivity extends BaseFragment {
 
     @Override public void onPause() {
         // Leaving the standalone tool never schedules a download restart or preserves prompt text.
-        if (cancellation != null) cancellation.set(true);
+        if (cancellation != null) cancellation.cancel();
         if (inference != null) inference.cancel();
         inference = null;
         cancellation = null;
@@ -546,7 +664,7 @@ public final class AssistantActivity extends BaseFragment {
     @Override public void onFragmentDestroy() {
         destroyed = true;
         ++epoch;
-        if (cancellation != null) cancellation.set(true);
+        if (cancellation != null) cancellation.cancel();
         if (inference != null) inference.cancel();
         if (engine != null) engine.close();
         fileWorker.shutdownNow();

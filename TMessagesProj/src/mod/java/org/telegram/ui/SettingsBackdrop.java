@@ -42,6 +42,7 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
     private final Runnable backdropReady = this::invalidate;
     private DialogsBackdrop backdrop;
     private RecyclerListView sections;
+    private org.telegram.messenger.Utilities.Callback<Boolean> lumaWallpaperListener;
     private final WallpaperSpring scrollSpring = new WallpaperSpring();
     private long scrollFrameAt;
     private final RecyclerView.OnScrollListener sectionMotion = new RecyclerView.OnScrollListener() {
@@ -74,6 +75,11 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         if (sections != null) sections.removeOnScrollListener(sectionMotion);
         sections = list;
         if (sections != null && isAttachedToWindow()) sections.addOnScrollListener(sectionMotion);
+        refresh();
+    }
+
+    void setLumaWallpaperListener(org.telegram.messenger.Utilities.Callback<Boolean> listener) {
+        lumaWallpaperListener = listener;
         refresh();
     }
 
@@ -146,6 +152,10 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
                     || source != MainScreenBackground.SOURCE_NONE
                     && !MainScreenBackground.isSystemLiveWallpaper(source);
             sections.setSectionsDrawBackground(!hasWallpaper);
+        }
+        if (lumaWallpaperListener != null) {
+            lumaWallpaperListener.run(source != MainScreenBackground.SOURCE_NONE
+                    && !MainScreenBackground.isSystemLiveWallpaper(source));
         }
         invalidate();
     }

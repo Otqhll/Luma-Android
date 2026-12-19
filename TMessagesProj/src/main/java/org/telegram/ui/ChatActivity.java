@@ -1106,6 +1106,7 @@ public class ChatActivity extends BaseFragment implements
     private int postponedScrollMinMessageId;
     private int postponedScrollToLastMessageQueryIndex;
     private int postponedScrollMessageId;
+    private LumaChatBookmark.Jump lumaBookmarkLoad;
     private boolean fakePostponedScroll;
     private boolean postponedScrollIsCanceled;
     private ChatActivityTextSelectionHelper textSelectionHelper;
@@ -1305,6 +1306,7 @@ public class ChatActivity extends BaseFragment implements
     public final static int OPTION_GIFT_ONCHAIN_OFFER_DECLINE = 119;
     private static final int OPTION_MOD_DETAILS = 120;
     private static final int OPTION_MOD_TEXT_DETAILS = 121;
+    private static final int OPTION_MOD_BOOKMARK = 122;
 
     private final static int[] allowedNotificationsDuringChatListAnimations = new int[]{
             NotificationCenter.messagesRead,
@@ -1709,6 +1711,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int fork_chat_glass_style = 199;
     private final static int mod_first_message = 200;
     private static final int mod_shortcuts = 201;
+    private static final int mod_bookmark = 202;
 
     private final static int attach_photo = 0;
     private final static int attach_gallery = 1;
@@ -4109,6 +4112,8 @@ public class ChatActivity extends BaseFragment implements
                     }
                 } else if (id == change_colors) {
                     showChatThemeBottomSheet();
+                } else if (id == mod_bookmark) {
+                    LumaChatBookmark.show(ChatActivity.this);
                 } else if (id == mod_shortcuts) {
                     if (canNavigateHistory() && PersonalOption.QUICK_ACCESS.enabled()) {
                         ChatShortcuts.show(ChatActivity.this);
@@ -4414,6 +4419,7 @@ public class ChatActivity extends BaseFragment implements
                 @Override
                 public void onShowSubMenu() {
                     updateScrimSourceBitmap();
+                    updateLumaBookmarkMenu();
                 }
 
                 @Override
@@ -4534,6 +4540,10 @@ public class ChatActivity extends BaseFragment implements
                 }
                 if (canNavigateHistory() && PersonalOption.QUICK_ACCESS.enabled()) {
                     headerItem.lazilyAddSubItem(mod_shortcuts, R.drawable.msg_list, getString(R.string.ModChatShortcuts));
+                }
+                if (canNavigateHistory()) {
+                    headerItem.lazilyAddSubItem(mod_bookmark, R.drawable.msg_saved, getString(R.string.LumaChatBookmarkTitle));
+                    updateLumaBookmarkMenu();
                 }
             }
             if (ChatObject.isBoostSupported(currentChat) && (getUserConfig().isPremium() || ChatObject.isBoosted(chatInfo) || ChatObject.hasAdminRights(currentChat))) {
@@ -13199,6 +13209,54 @@ public class ChatActivity extends BaseFragment implements
     boolean canNavigateHistory() {
         return chatMode == MODE_DEFAULT && !isSecretChat() && !isThreadChat() && !isReport()
                 && !isInsideContainer && !isInPreviewMode() && !ChatObject.isMonoForum(currentChat);
+    }
+
+    private void updateLumaBookmarkMenu() {
+        if (headerItem != null && headerItem.hasSubItem(mod_bookmark)) {
+            if (canUseLumaBookmarkPeer()) headerItem.showSubItem(mod_bookmark);
+            else headerItem.hideSubItem(mod_bookmark);
+        }
+    }
+
+    boolean canUseLumaBookmarkPeer() {
+        return LumaChatBookmark.allowsPeer(this, currentChat, currentUser, userInfo);
+    }
+
+    MessageObject lumaBookmarkLoadedMessage(int messageId) {
+        return messagesDict[0].get(messageId);
+    }
+
+    void jumpToLumaBookmark(int messageId) {
+        if (!LumaChatBookmark.active(this) || messageId <= 0 || LumaChatBookmark.stored(this) != messageId) return;
+        if (chatAdapter == null || chatListView == null || chatAdapter.isFiltered || searching
+                || waitingForGetDifference || getNotificationCenter().isAnimationInProgress()
+                || postponedScrollToLastMessageQueryIndex > 0 && !postponedScrollIsCanceled
+                || progressDialog != null && progressDialog.isShowing()) {
+            LumaChatBookmark.notice(this, R.string.LumaChatBookmarkUnavailable);
+            return;
+        }
+        MessageObject loaded = lumaBookmarkLoadedMessage(messageId);
+        if (loaded != null && !LumaChatBookmark.allowsMessage(this, loaded)) {
+            LumaChatBookmark.clearKnown(this, messageId);
+            LumaChatBookmark.notice(this, R.string.LumaChatBookmarkIneligible);
+            return;
+        }
+        // A stock cache-miss jump clears all pending history requests. Don't interrupt ordinary pagination.
+        if (loaded == null && !waitingForLoad.isEmpty()) {
+            LumaChatBookmark.notice(this, R.string.LumaChatBookmarkUnavailable);
+            return;
+        }
+        if (loaded != null && !chatAdapter.getMessages().contains(loaded)) {
+            LumaChatBookmark.notice(this, R.string.LumaChatBookmarkUnavailable);
+            return;
+        }
+        // Capture the stock load index beforehand, then retain it only if this tap started that load.
+        int queryIndex = lastLoadIndex;
+        scrollToMessageId(messageId, 0, true, 0, false, 0);
+        if (lastLoadIndex != queryIndex && postponedScrollToLastMessageQueryIndex == queryIndex
+                && postponedScrollMessageId == messageId) {
+            lumaBookmarkLoad = LumaChatBookmark.request(this, messageId, queryIndex);
+        }
     }
 
     public void jumpToDate(int date) {
@@ -21955,12 +22013,45 @@ public class ChatActivity extends BaseFragment implements
         int mode = (Integer) args[14];
         boolean isCache = (Boolean) args[3];
         boolean postponedScroll = postponedScrollToLastMessageQueryIndex > 0 && queryLoadIndex == postponedScrollToLastMessageQueryIndex;
+        ArrayList<MessageObject> messArr = (ArrayList<MessageObject>) args[2];
+        if (lumaBookmarkLoad != null && lumaBookmarkLoad.queryIndex() == queryLoadIndex) {
+            // Let the final native response resolve this request. A partial response must not consume the guard.
+            if (account != lumaBookmarkLoad.account() || doNotRemoveLoadIndex) return;
+            LumaChatBookmark.Jump jump = lumaBookmarkLoad;
+            lumaBookmarkLoad = null;
+            boolean current = postponedScroll && index >= 0 && !postponedScrollIsCanceled
+                    && account == jump.account() && mode == MODE_DEFAULT
+                    && ((Long) args[0]) == jump.dialog() && jump.message() == postponedScrollMessageId
+                    && chatAdapter != null && !chatAdapter.isFiltered && !searching && jump.isCurrent(this);
+            MessageObject exact = current ? jump.targetIn(messArr) : null;
+            if (!current || exact == null || !LumaChatBookmark.allowsMessage(this, exact)) {
+                waitingForLoad.remove((Integer) queryLoadIndex);
+                if (postponedScroll) {
+                    postponedScrollToLastMessageQueryIndex = 0;
+                    postponedScrollMessageId = 0;
+                    startLoadFromMessageId = 0;
+                    needSelectFromMessageId = false;
+                    if (progressDialog != null) progressDialog.dismiss();
+                    if (sideControlsButtonsLayout != null) resetProgressDialogLoading();
+                    showPinnedProgress(false);
+                }
+                if (current) {
+                    if (exact != null) {
+                        LumaChatBookmark.clearKnown(this, jump.message());
+                        LumaChatBookmark.notice(this, R.string.LumaChatBookmarkIneligible);
+                    } else {
+                        // Cache misses, missing access and network failures are not proof of deletion.
+                        LumaChatBookmark.notice(this, R.string.LumaChatBookmarkUnavailable);
+                    }
+                }
+                return;
+            }
+        }
         boolean fakePostponedScroll = this.fakePostponedScroll;
         this.fakePostponedScroll = false;
         if (postponedScroll) {
             postponedScrollToLastMessageQueryIndex = 0;
         }
-        ArrayList<MessageObject> messArr = (ArrayList<MessageObject>) args[2];
         layOutWidgetsForSideMenu(messArr);
 
         boolean universalNotify = false;
@@ -25401,6 +25492,7 @@ public class ChatActivity extends BaseFragment implements
             Long uid = (Long) args[0];
             if (currentUser != null && currentUser.id == uid) {
                 userInfo = (TLRPC.UserFull) args[1];
+                updateLumaBookmarkMenu();
                 updateGreetingLock();
                 updateGreetInfo();
                 updateBottomOverlay();
@@ -27893,6 +27985,16 @@ public class ChatActivity extends BaseFragment implements
             }
         } else if (channelId != 0) {
             return;
+        }
+        if (loadIndex == 0 && LumaChatBookmark.active(this)) {
+            int marker = LumaChatBookmark.stored(this);
+            if (marker > 0 && markAsDeletedMessages.contains(marker)) {
+                MessageObject marked = lumaBookmarkLoadedMessage(marker);
+                if (channelId != 0 && channelId == -dialog_id
+                        || marked != null && marked.getDialogId() == dialog_id && marked.currentAccount == currentAccount) {
+                    LumaChatBookmark.clearKnown(this, marker);
+                }
+            }
         }
         if (replyingMessageObject != null && markAsDeletedMessages.contains(replyingMessageObject.getId())) {
             replyingMessageObject = null;
@@ -35172,6 +35274,9 @@ public class ChatActivity extends BaseFragment implements
                 presentFragment(fragment);
                 break;
             }
+            case OPTION_MOD_BOOKMARK:
+                LumaChatBookmark.set(this, selectedObject);
+                break;
             case OPTION_MOD_DETAILS:
             case OPTION_MOD_TEXT_DETAILS:
                 MessageTools.show(this, selectedObject, option == OPTION_MOD_TEXT_DETAILS);
@@ -47996,6 +48101,14 @@ public class ChatActivity extends BaseFragment implements
                 options.add(OPTION_DELETE);
                 icons.add(deleteIconRes);
             }
+        }
+
+        if (groupedMessages == null && !noforwardsOrPaidMedia && !isEphemeral && LumaChatBookmark.canOffer(this, message)) {
+            int index = options.indexOf(OPTION_DELETE);
+            if (index < 0) index = options.size();
+            items.add(index, getString(R.string.LumaChatBookmarkSet));
+            options.add(index, OPTION_MOD_BOOKMARK);
+            icons.add(index, R.drawable.msg_saved);
         }
 
         if (chatMode == MODE_DEFAULT && !isReport() && !isInPreviewMode() && !isInsideContainer

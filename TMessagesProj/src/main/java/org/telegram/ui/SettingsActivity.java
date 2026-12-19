@@ -30,6 +30,7 @@ import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaCodecInfo;
@@ -235,6 +236,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private SettingsBackdrop settingsBackdrop;
+    private SettingsWallpaperStyle wallpaperStyle;
     private boolean settingsBackdropVisible;
 
     private boolean ignoreClearViews;
@@ -251,6 +253,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public View createView(Context context) {
+        wallpaperStyle = null;
         setHasOwnBackground(true);
         contentView = new SizeNotifierFrameLayout(context) {
             @Override
@@ -510,6 +513,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         updateActionBarFadeHeight(mSystemInsets.top);
         updateActionBarVisible(true, false);
 
+        final SettingsWallpaperStyle style = new SettingsWallpaperStyle(listView, subtitleView);
+        wallpaperStyle = style;
+        settingsBackdrop.setLumaWallpaperListener(active -> {
+            if (wallpaperStyle == style && style.setActive(active)) {
+                style.updateSubtitleColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText), getResourceProvider());
+                applySettingsListInsets(settingsTopInset, navigationBarHeight);
+            }
+        });
         ViewCompat.setOnApplyWindowInsetsListener(contentView, this::onApplyWindowInsets);
         return fragmentView = contentView;
     }
@@ -560,6 +571,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             sb.append("@").append(username);
         }
         subtitleView.setText(sb);
+        if (wallpaperStyle != null) wallpaperStyle.refreshSubtitleVisibility();
 
         versionView.setText(getVersionName());
     }
@@ -581,7 +593,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     public void updateColors() {
         shortcuts.updateColors(getResourceProvider());
         titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-        subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
+        final int subtitleColor = getThemedColor(Theme.key_windowBackgroundWhiteGrayText);
+        if (wallpaperStyle != null) wallpaperStyle.updateSubtitleColor(subtitleColor, getResourceProvider());
+        else subtitleView.setTextColor(subtitleColor);
         searchItem.updateColor();
         updateActionBarBackingColor();
 
@@ -1124,13 +1138,21 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     private int navigationBarHeight;
     private int additionNavigationBarHeight;
+    private int settingsTopInset;
+
+    private void applySettingsListInsets(int top, int bottom) {
+        final boolean withWallpaperDock = hasMainTabs && wallpaperStyle != null && wallpaperStyle.isActive();
+        BaseFragmentSimpleGlass.setListViewParams(listView, top, bottom, dp(12),
+                additionNavigationBarHeight + (withWallpaperDock ? dp(12) : 0));
+    }
 
     @NonNull
     private WindowInsetsCompat onApplyWindowInsets(@NonNull View v, @NonNull WindowInsetsCompat insets) {
         final Insets systemInsets = AndroidUtilities.getDefaultWindowInsets(insets, false);
         navigationBarHeight = systemInsets.bottom;
         updateActionBarFadeHeight(systemInsets.top);
-        BaseFragmentSimpleGlass.setListViewParams(listView, systemInsets.top, systemInsets.bottom, dp(12), additionNavigationBarHeight);
+        settingsTopInset = systemInsets.top;
+        applySettingsListInsets(systemInsets.top, systemInsets.bottom);
         return WindowInsetsCompat.CONSUMED;
     }
 
@@ -1334,7 +1356,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         private final TextView titleView;
         private final TextView subtitleView;
         private final TextView valueView;
+        private final Typeface stockSecondaryTypeface;
         private final boolean mini;
+        private boolean wallpaperVisuals;
         private boolean hasBackground = true;
 
         public SettingCell(Context context, Theme.ResourcesProvider resourcesProvider) {
@@ -1363,6 +1387,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             textLayout.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 0));
 
             subtitleView = new TextView(context);
+            stockSecondaryTypeface = subtitleView.getTypeface();
             subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
             textLayout.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
 
@@ -1383,7 +1408,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         @Override
         public void updateColors() {
             titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
-            subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider));
+            final int secondary = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider);
+            subtitleView.setTextColor(wallpaperVisuals ? SettingsWallpaperStyle.readableSecondary(secondary,
+                    Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)) : secondary);
             valueView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
             iconBackground.setDrawBorder(hasBackground && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark()));
         }
@@ -1392,6 +1419,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             colors.add(Theme.key_windowBackgroundWhiteBlackText);
             colors.add(Theme.key_windowBackgroundWhiteGrayText);
             colors.add(Theme.key_windowBackgroundWhiteBlueText);
+        }
+
+        void setWallpaperVisuals(boolean active) {
+            if (wallpaperVisuals == active) return;
+            wallpaperVisuals = active;
+            subtitleView.setTypeface(active ? SettingsWallpaperStyle.SECONDARY_WEIGHT : stockSecondaryTypeface);
+            updateColors();
         }
 
         private boolean twoLines;

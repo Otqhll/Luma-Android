@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaChatBookmarkTitle">Return here</string>
+    <string name="LumaChatBookmarkSet">Mark this spot</string>
+    <string name="LumaChatBookmarkSaved">Spot marked. Find it under Return here in this chat’s menu.</string>
+    <string name="LumaChatBookmarkEmpty">No spot marked. Long-press an eligible message and choose Mark this spot.</string>
+    <string name="LumaChatBookmarkLocal">This mark stays on this device. Opening it uses normal chat history.</string>
+    <string name="LumaChatBookmarkJump">Jump to marked message</string>
+    <string name="LumaChatBookmarkRemove">Remove mark</string>
+    <string name="LumaChatBookmarkRemoved">Mark removed.</string>
+    <string name="LumaChatBookmarkUnavailable">Could not open the marked message. The mark is kept; try again or remove it.</string>
+    <string name="LumaChatBookmarkIneligible">This message no longer supports marking. The mark was removed.</string>
+    <string name="LumaChatBookmarkLimit">The local mark limit is reached. Remove a mark from another chat first.</string>
+</resources>

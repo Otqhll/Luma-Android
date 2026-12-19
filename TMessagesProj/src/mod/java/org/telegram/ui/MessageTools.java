@@ -32,7 +32,7 @@ final class MessageTools {
         return PersonalOption.MESSAGE_DETAILS.enabled() && allowsMessageContentTools(host, item);
     }
 
-    private static boolean allowsMessageContentTools(ChatActivity host, MessageObject item) {
+    static boolean allowsMessageContentTools(ChatActivity host, MessageObject item) {
         Activity owner = host.getParentActivity();
         if (item == null || item.messageOwner == null || item.deleted || item.getId() <= 0
                 || owner == null || owner.isFinishing() || owner.isDestroyed() || host.isFinished || host.isPaused() || host.isRemovingFromStack()

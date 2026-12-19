@@ -131,6 +131,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
 
     private final CapsuleBlobDrawable capsuleBlobDrawable = new CapsuleBlobDrawable();
     private ImageView playButton;
+    private ImageView voiceRewindButton;
     private PlayPauseDrawable playPauseDrawable;
     private AudioPlayerAlert.ClippingTextViewSwitcher titleTextView;
     private AudioPlayerAlert.ClippingTextViewSwitcher subtitleTextView;
@@ -1181,6 +1182,9 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     }
 
     private void updateStyle(@Style int style, boolean force) {
+        if (style != STYLE_AUDIO_PLAYER && voiceRewindButton != null) {
+            voiceRewindButton.setVisibility(GONE);
+        }
         if (currentStyle == style && !force) {
             return;
         }
@@ -1483,6 +1487,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             globalObserversGroup = NotificationCenter.getGlobalInstance()
                 .createObserversGroup(this)
                 .add(NotificationCenter.messagePlayingSpeedChanged)
+                .add(NotificationCenter.passcodeDismissed)
                 .add(NotificationCenter.didStartedCall)
                 .add(NotificationCenter.didEndCall)
                 .add(NotificationCenter.webRtcSpeakerAmplitudeEvent)
@@ -1539,7 +1544,9 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.liveLocationsChanged) {
+        if (id == NotificationCenter.passcodeDismissed) {
+            if (currentStyle == STYLE_AUDIO_PLAYER) updateVoiceRewindButton(lastMessageObject);
+        } else if (id == NotificationCenter.liveLocationsChanged) {
             checkLiveLocation(false);
         } else if (id == NotificationCenter.liveStoryUpdated) {
             checkLiveStory(false);
@@ -1843,6 +1850,48 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         titleTextView.setText(stringBuilder, false);
     }
 
+    @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        if (width != oldWidth && voiceRewindButton != null && currentStyle == STYLE_AUDIO_PLAYER) {
+            updateVoiceRewindButton(lastMessageObject);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && currentStyle == STYLE_AUDIO_PLAYER) {
+            updateVoiceRewindButton(lastMessageObject);
+        }
+    }
+
+    private void updateVoiceRewindButton(MessageObject message) {
+        final boolean eligible = currentStyle == STYLE_AUDIO_PLAYER
+                && fragment instanceof ChatActivity
+                && org.telegram.ui.LumaVoiceRewind.isAvailable((ChatActivity) fragment, message);
+        final boolean show = eligible && (getWidth() == 0 || getWidth() >= dp(280));
+        if (eligible && voiceRewindButton == null) {
+            voiceRewindButton = org.telegram.ui.LumaVoiceRewind.createButton(
+                    getContext(), resourcesProvider, () -> {
+                        if (currentStyle == STYLE_AUDIO_PLAYER && isShown()
+                                && fragment instanceof ChatActivity) {
+                            org.telegram.ui.LumaVoiceRewind.rewind((ChatActivity) fragment, lastMessageObject);
+                        }
+                    });
+            // Keep the existing close/speed positions. Give the title room for the extra action.
+            addView(voiceRewindButton, LayoutHelper.createFrame(48, 36, Gravity.RIGHT | Gravity.TOP, 0, 0, 72, 0));
+        }
+        if (voiceRewindButton != null) {
+            final int visibility = show ? VISIBLE : GONE;
+            if (voiceRewindButton.getVisibility() != visibility) voiceRewindButton.setVisibility(visibility);
+        }
+        if (currentStyle == STYLE_AUDIO_PLAYER && message != null && (message.isVoice() || message.isRoundVideo())) {
+            int right = dp(show ? 92 : 44) + joinButtonWidth;
+            if (titleTextView.getPaddingRight() != right) titleTextView.setPadding(0, 0, right, 0);
+        }
+    }
+
     private void checkPlayer(boolean create) {
         if (visible && (currentStyle == STYLE_CONNECTING_GROUP_CALL || currentStyle == STYLE_ACTIVE_GROUP_CALL || (currentStyle == STYLE_INACTIVE_GROUP_CALL || currentStyle == STYLE_IMPORTING_MESSAGES) && !isPlayingVoice())) {
             return;
@@ -1856,6 +1905,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         }
         boolean wasVisible = visible;
         if (messageObject == null || messageObject.getId() == 0 || messageObject.isVideo()) {
+            updateVoiceRewindButton(null);
             lastMessageObject = null;
             boolean callAvailable = supportsCalls && VoIPService.getSharedInstance() != null && !VoIPService.getSharedInstance().isHangingUp() && VoIPService.getSharedInstance().getCallState() != VoIPService.STATE_WAITING_INCOMING && !GroupCallPip.isShowing();
             if (!isPlayingVoice() && !callAvailable && chatActivity != null && !GroupCallPip.isShowing()) {
@@ -2034,6 +2084,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 stringBuilder.setSpan(span, 0, messageObject.getMusicAuthor().length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
                 titleTextView.setText(stringBuilder, !create && wasVisible && isMusic);
             }
+            updateVoiceRewindButton(messageObject);
         }
     }
 

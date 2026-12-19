@@ -2,6 +2,7 @@ package org.telegram.lumaassistant;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -25,12 +26,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Runs one explicitly requested, stateless text prompt against the one verified local model. */
 public final class LocalTextEngine implements AutoCloseable {
-    public static final int MAX_PROMPT_CHARS = 2048;
-    private static final int MAX_PROMPT_TOKENS = 960;
-    private static final int MAX_CONTEXT_TOKENS = 1280;
-    private static final long GENERATION_TIMEOUT_MS = 90_000L;
-    private static final long MIN_TOTAL_BYTES = 5L * 1024 * 1024 * 1024;
-    private static final long MIN_AVAILABLE_BYTES = 1800L * 1024 * 1024;
+    public static final int MAX_PROMPT_CHARS = ModelSpec.MAX_PROMPT_CHARS;
 
     private static final AtomicReference<Task> ACTIVE = new AtomicReference<>();
     // No persistent idle thread. ACTIVE protects JNI and bounds this queue to a single
@@ -43,12 +39,23 @@ public final class LocalTextEngine implements AutoCloseable {
             });
 
     public enum Reason {
-        UNSUPPORTED_DEVICE,
+        ANDROID_VERSION,
+        APP_ABI,
+        TOTAL_MEMORY,
+        MEMORY_INFO,
+        AVAILABLE_MEMORY,
+        MODEL_ACCESS,
+        RUNTIME_LINK,
+        NATIVE_ENGINE,
+        NATIVE_SESSION,
+        TOKENIZER,
+        PREDICTION,
+        EMPTY_RESULT,
+        RUNTIME_CLEANUP,
         MISSING_MODEL,
         INVALID_PROMPT,
         BUSY,
-        TIMEOUT,
-        INFERENCE_FAILED
+        TIMEOUT
     }
 
     /** Results arrive on the Android main looper. No callbacks after cancellation or close. */
@@ -63,6 +70,8 @@ public final class LocalTextEngine implements AutoCloseable {
         private final AtomicReference<CountDownLatch> cancelWake = new AtomicReference<>();
         private final AtomicReference<Runnable> watchdog = new AtomicReference<>();
         private final Handler main;
+        // Worker-only. Never includes a model path, prompt, native error text or device identifiers.
+        private Reason failureStage = Reason.MEMORY_INFO;
 
         private Task(Handler main, Listener listener) {
             this.main = main;
@@ -105,13 +114,14 @@ public final class LocalTextEngine implements AutoCloseable {
         store = new ModelStore(appContext.getNoBackupFilesDir());
     }
 
-    /** Static device compatibility; does not reject a temporary lack of free RAM. */
-    public static boolean isSupportedDevice(Context context) {
-        return supportsRuntime() && hasSupportedMemory(memory(context));
+    /** Stable diagnostics: no device identifiers, model path, prompt, or exception text. */
+    public static Reason deviceIssue(Context context, ModelSpec spec) {
+        return deviceIssue(context, spec, false);
     }
 
-    private static boolean supportsRuntime() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !Process.is64Bit()) return false;
+    private static Reason deviceIssue(Context context, ModelSpec spec, boolean starting) {
+        int sdk = Build.VERSION.SDK_INT;
+        if (sdk < Build.VERSION_CODES.P) return Reason.ANDROID_VERSION;
         boolean arm64 = false;
         for (String abi : Build.SUPPORTED_64_BIT_ABIS) {
             if ("arm64-v8a".equals(abi)) {
@@ -119,11 +129,21 @@ public final class LocalTextEngine implements AutoCloseable {
                 break;
             }
         }
-        return arm64;
+        boolean app64 = Process.is64Bit();
+        if (!app64 || !arm64) return Reason.APP_ABI;
+        ActivityManager.MemoryInfo info = memory(context);
+        return memoryIssue(info != null, info == null ? 0 : info.totalMem,
+                info != null && info.lowMemory, info == null ? 0 : info.availMem, starting, spec);
     }
 
-    private static boolean hasSupportedMemory(ActivityManager.MemoryInfo info) {
-        return info != null && info.totalMem >= MIN_TOTAL_BYTES;
+    private static Reason memoryIssue(boolean hasInfo, long total, boolean low, long available, boolean starting,
+                                      ModelSpec spec) {
+        return switch (LocalDeviceCheck.memory(hasInfo, total, low, available, starting, spec)) {
+            case UNKNOWN -> Reason.MEMORY_INFO;
+            case TOTAL -> Reason.TOTAL_MEMORY;
+            case AVAILABLE -> Reason.AVAILABLE_MEMORY;
+            case READY -> null;
+        };
     }
 
     private static ActivityManager.MemoryInfo memory(Context context) {
@@ -134,18 +154,18 @@ public final class LocalTextEngine implements AutoCloseable {
         return info;
     }
 
-    /** Call on main. The file argument identifies the installed model; no arbitrary paths get loaded. */
-    public synchronized Task generate(File model, String prompt, Listener listener) {
+    /** Call on main. The immutable catalog selection identifies the expected installed model. */
+    public synchronized Task generate(ModelSpec spec, String prompt, Listener listener) {
         Task task = new Task(main, Objects.requireNonNull(listener));
         if (closed) {
             task.cancel();
             return task;
         }
-        if (!validPrompt(prompt)) {
+        if (!validPrompt(prompt) || spec != null && prompt.length() > spec.promptChars) {
             post(task, null, Reason.INVALID_PROMPT);
             return task;
         }
-        if (!store.modelFile().equals(model)) {
+        if (spec == null || store.installedCandidate() != spec) {
             post(task, null, Reason.MISSING_MODEL);
             return task;
         }
@@ -156,8 +176,8 @@ public final class LocalTextEngine implements AutoCloseable {
         ownTask = task;
         Runnable watchdog = () -> timeOut(task);
         task.watchdog.set(watchdog);
-        main.postDelayed(watchdog, GENERATION_TIMEOUT_MS);
-        WORKER.execute(() -> run(task, prompt));
+        main.postDelayed(watchdog, TimeUnit.SECONDS.toMillis(spec.watchdogSeconds));
+        WORKER.execute(() -> run(task, spec, prompt));
         return task;
     }
 
@@ -173,42 +193,49 @@ public final class LocalTextEngine implements AutoCloseable {
         return nonBlank;
     }
 
-    private void run(Task task, String prompt) {
+    private void run(Task task, ModelSpec spec, String prompt) {
         Result result;
         try {
-            result = infer(task, prompt);
+            result = infer(task, spec, prompt);
         } catch (ModelStore.Failure error) {
-            result = new Result(null, error.problem == ModelStore.Problem.BUSY ? Reason.BUSY : Reason.MISSING_MODEL);
+            result = new Result(null, switch (error.problem) {
+                case BUSY -> Reason.BUSY;
+                case INTEGRITY -> Reason.MISSING_MODEL;
+                default -> Reason.MODEL_ACCESS;
+            });
         } catch (IOException error) {
-            result = new Result(null, Reason.MISSING_MODEL);
-        } catch (RuntimeException | LinkageError | OutOfMemoryError error) {
-            // No diagnostic contains the prompt, output or model path.
-            result = new Result(null, Reason.INFERENCE_FAILED);
+            result = new Result(null, Reason.MODEL_ACCESS);
+        } catch (LinkageError error) {
+            result = new Result(null, Reason.RUNTIME_LINK);
+        } catch (OutOfMemoryError error) {
+            result = new Result(null, Reason.AVAILABLE_MEMORY);
+        } catch (RuntimeException error) {
+            result = new Result(null, task.failureStage);
         } finally {
             ACTIVE.compareAndSet(task, null);
         }
-        if (!task.cancelled()) post(task, result.text, result.error);
+        if (result != null && !task.cancelled()) post(task, result.text, result.error);
     }
 
     private record Result(String text, Reason error) {}
 
-    private Result infer(Task task, String prompt) throws IOException {
-        if (task.cancelled()) return new Result(null, Reason.INFERENCE_FAILED);
-        if (!supportsRuntime()) return new Result(null, Reason.UNSUPPORTED_DEVICE);
-        ActivityManager.MemoryInfo info = memory(appContext);
-        if (!hasSupportedMemory(info) || info.lowMemory || info.availMem < MIN_AVAILABLE_BYTES) {
-            return new Result(null, Reason.UNSUPPORTED_DEVICE);
-        }
+    private Result infer(Task task, ModelSpec spec, String prompt) throws IOException {
+        if (task.cancelled()) return null;
+        Reason device = deviceIssue(appContext, spec, true);
+        if (device != null) return new Result(null, device);
         // ModelStore checks byte length + publisher SHA-256, then holds a read lease until JNI closes.
-        try (ModelStore.ModelUse use = store.openVerifiedModel(task::cancelled)) {
-            if (task.cancelled()) return new Result(null, Reason.INFERENCE_FAILED);
+        task.failureStage = Reason.MODEL_ACCESS;
+        try (ModelStore.ModelUse use = store.openVerifiedModel(spec, task::cancelled)) {
+            if (task.cancelled()) return null;
+            task.failureStage = Reason.NATIVE_ENGINE;
             LlmInference.LlmInferenceOptions options = LlmInference.LlmInferenceOptions.builder()
                     .setModelPath(use.file().getAbsolutePath())
                     .setPreferredBackend(LlmInference.Backend.CPU)
-                    .setMaxTokens(MAX_CONTEXT_TOKENS)
+                    .setMaxTokens(spec.contextTokens)
                     .build();
-            try (LlmInference inference = LlmInference.createFromOptions(appContext, options)) {
-                if (task.cancelled()) return new Result(null, Reason.INFERENCE_FAILED);
+            try (LlmInference inference = LlmInference.createFromOptions(runtimeContext(spec), options)) {
+                if (task.cancelled()) return null;
+                task.failureStage = Reason.NATIVE_SESSION;
                 LlmInferenceSession.LlmInferenceSessionOptions sessionOptions =
                         LlmInferenceSession.LlmInferenceSessionOptions.builder()
                                 .setGraphOptions(GraphOptions.builder().build())
@@ -217,16 +244,33 @@ public final class LocalTextEngine implements AutoCloseable {
                                 .setTemperature(0.6f)
                                 .build();
                 try (LlmInferenceSession session = LlmInferenceSession.createFromOptions(inference, sessionOptions)) {
-                    if (session.sizeInTokens(prompt) > MAX_PROMPT_TOKENS) return new Result(null, Reason.INVALID_PROMPT);
-                    if (task.cancelled()) return new Result(null, Reason.INFERENCE_FAILED);
+                    task.failureStage = Reason.TOKENIZER;
+                    int promptTokens = session.sizeInTokens(prompt);
+                    if (promptTokens < 0) return new Result(null, Reason.TOKENIZER);
+                    if (promptTokens > spec.promptTokens) return new Result(null, Reason.INVALID_PROMPT);
+                    if (task.cancelled()) return null;
+                    task.failureStage = Reason.PREDICTION;
                     session.addQueryChunk(prompt);
-                    if (task.cancelled()) return new Result(null, Reason.INFERENCE_FAILED);
+                    if (task.cancelled()) return null;
                     String text = await(session, task);
-                    if (!validOutput(text)) return new Result(null, Reason.INFERENCE_FAILED);
+                    task.failureStage = Reason.RUNTIME_CLEANUP;
+                    if (!validOutput(text)) return new Result(null, Reason.EMPTY_RESULT);
                     return new Result(text.trim(), null);
                 }
             }
         }
+    }
+
+    private Context runtimeContext(ModelSpec spec) {
+        if (spec == ModelSpec.LITE) return appContext;
+        // The legacy model slot is reused. Do not mix path-derived MediaPipe cache entries across profiles.
+        File cache = new File(new File(appContext.getCacheDir(), "luma-assistant"), spec.cacheKey);
+        if (!cache.isDirectory() && !cache.mkdirs() && !cache.isDirectory()) throw new IllegalStateException();
+        return new ContextWrapper(appContext) {
+            @Override public File getCacheDir() {
+                return cache;
+            }
+        };
     }
 
     // Wake on completion or cancellation, then wait for the SDK's own completion signal.
@@ -263,7 +307,9 @@ public final class LocalTextEngine implements AutoCloseable {
                     interrupted = true;
                     task.cancel();
                 } catch (ExecutionException error) {
-                    return null;
+                    if (error.getCause() instanceof LinkageError) throw new LinkageError();
+                    if (error.getCause() instanceof OutOfMemoryError) throw new OutOfMemoryError();
+                    throw new IllegalStateException();
                 }
             }
         } finally {

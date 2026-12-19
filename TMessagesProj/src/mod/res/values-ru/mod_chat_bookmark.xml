@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaChatBookmarkTitle">Вернуться сюда</string>
+    <string name="LumaChatBookmarkSet">Отметить это место</string>
+    <string name="LumaChatBookmarkSaved">Место отмечено. Чтобы открыть его, нажмите «Вернуться сюда» в меню этого чата.</string>
+    <string name="LumaChatBookmarkEmpty">Отметки нет. Зажмите обычное сообщение и выберите «Отметить это место».</string>
+    <string name="LumaChatBookmarkLocal">Отметка хранится на этом устройстве. Переход использует обычную историю чата.</string>
+    <string name="LumaChatBookmarkJump">Перейти к отмеченному сообщению</string>
+    <string name="LumaChatBookmarkRemove">Убрать отметку</string>
+    <string name="LumaChatBookmarkRemoved">Отметка удалена.</string>
+    <string name="LumaChatBookmarkUnavailable">Не удалось открыть отмеченное сообщение. Отметка сохранена: попробуйте ещё раз или удалите её.</string>
+    <string name="LumaChatBookmarkIneligible">Это сообщение больше нельзя отмечать. Отметка удалена.</string>
+    <string name="LumaChatBookmarkLimit">Достигнут лимит отметок на устройстве. Сначала уберите отметку в другом чате.</string>
+</resources>

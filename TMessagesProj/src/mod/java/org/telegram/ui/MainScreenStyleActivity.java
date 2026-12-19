@@ -384,6 +384,27 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         choose.setOnClickListener(v -> showBackgroundSourcePicker());
         panel.addView(choose, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14));
 
+        TextView compare = new TextView(context);
+        compare.setFocusable(true);
+        compare.setText(LocaleController.getString(R.string.ModWallpaperCompareEntry));
+        compare.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        compare.setTypeface(AndroidUtilities.bold());
+        compare.setGravity(Gravity.CENTER);
+        compare.setMinHeight(dp(48));
+        compare.setPadding(dp(12), dp(8), dp(12), dp(8));
+        skin.bind(compare, (v, p) -> {
+            v.setTextColor(p.surfaceAccent());
+            v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14), p.page(), p.selector(), Color.WHITE));
+        });
+        compare.setOnClickListener(v -> {
+            final int source = MainScreenBackground.getSource();
+            final Bitmap cachedOriginal = draft != null && draft.source == source && !draft.newMedia
+                    && source != MainScreenBackground.SOURCE_NONE ? draftBaseBitmap : null;
+            presentFragment(new WallpaperComparisonActivity(source, MainScreenBackground.getTransparencyStep(),
+                    MainScreenBackground.getBlurStep(), MainScreenBackground.isZoom(), cachedOriginal));
+        });
+        panel.addView(compare, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14));
+
         // Blur slider row
         LinearLayout blurHeader = new LinearLayout(context);
         blurHeader.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
