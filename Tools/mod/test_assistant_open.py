@@ -73,6 +73,9 @@ public class AssistantOpenSmoke {
     boolean settings;
     ThreadFixture thread = new ThreadFixture();
     ArrayList<Runnable> colors = new ArrayList<>();
+    static int startEdge() { return Gravity.START; }
+    static int endEdge() { return Gravity.END; }
+    static void inlineIcons(TextView view, Object leading, Object trailing) { view.setCompoundDrawablesRelative(leading, null, trailing, null); }
     static int dp(int value) { return value; }
     static LayoutParams margins(int w, int s, int t, int e, int b) { return new LayoutParams(); }
     static TextView text(int size) { return new TextView(); }

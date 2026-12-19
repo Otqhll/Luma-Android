@@ -22,9 +22,33 @@ public final class SettingsActionInk {
 
     public record Colors(int fill, int ink, int accent) {}
 
+    /** The section decorator and its recycled menu rows must agree on one actual paint. */
+    public record Section(int fill, int title, int detail, int value) {}
+
     /** Use the chosen transparency unless neither light nor dark ink stays legible. */
     public static Colors resolve(int base, int text, int accent, int transparency) {
         final int solid = base | 0xff000000;
+        int alpha = readableAlpha(solid, transparency);
+        int darkest = over(solid, BLACK, alpha, 0), lightest = over(solid, WHITE, alpha, 254);
+        boolean darkInk = contrast(BLACK, darkest) >= contrast(WHITE, lightest);
+        int target = darkInk ? BLACK : WHITE, worst = darkInk ? darkest : lightest;
+        return new Colors((alpha << 24) | (solid & 0x00ffffff), ink(text, solid, worst, target),
+                ink(accent, solid, worst, target));
+    }
+
+    /** Keep native account-name ink legible as well as adjustable menu labels on the same section. */
+    public static Section section(int surface, int title, int detail, int value, int transparency) {
+        final int solid = surface | 0xff000000;
+        final int alpha = Math.max(readableAlpha(solid, transparency),
+                Math.round(255f * cardOpacity(solid, title, transparency)));
+        final int darkest = over(solid, BLACK, alpha, 0), lightest = over(solid, WHITE, alpha, 254);
+        final boolean darkInk = contrast(BLACK, darkest) >= contrast(WHITE, lightest);
+        final int target = darkInk ? BLACK : WHITE, worst = darkInk ? darkest : lightest;
+        return new Section((alpha << 24) | (solid & 0x00ffffff),
+                ink(title, solid, worst, target), ink(detail, solid, worst, target), ink(value, solid, worst, target));
+    }
+
+    private static int readableAlpha(int solid, int transparency) {
         int requested = 255 - Math.round(2.55f * Math.max(0, Math.min(100, transparency)));
         int low = requested, high = 255;
         while (low < high) {
@@ -33,12 +57,7 @@ public final class SettingsActionInk {
             else low = mid + 1;
         }
         // Keep a small margin for rounding differences in compositors.
-        int alpha = Math.min(255, low + (low > requested ? 2 : 0));
-        int darkest = over(solid, BLACK, alpha, 0), lightest = over(solid, WHITE, alpha, 254);
-        boolean darkInk = contrast(BLACK, darkest) >= contrast(WHITE, lightest);
-        int target = darkInk ? BLACK : WHITE, worst = darkInk ? darkest : lightest;
-        return new Colors((alpha << 24) | (solid & 0x00ffffff), ink(text, solid, worst, target),
-                ink(accent, solid, worst, target));
+        return Math.min(255, low + (low > requested ? 2 : 0));
     }
 
     /** Preserve existing theme text; the safest opacity at which it stays readable on any image. */

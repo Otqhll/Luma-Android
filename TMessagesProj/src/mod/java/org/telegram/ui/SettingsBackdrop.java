@@ -119,6 +119,11 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
         refresh();
     }
 
+    /** Subscribe to the layer actually being painted, including a non-default native wallpaper. */
+    void setSelectedWallpaperListener(org.telegram.messenger.Utilities.Callback<Boolean> listener) {
+        setLumaWallpaperListener(listener == null ? null : ignored -> listener.run(hasSelectedWallpaper()));
+    }
+
     void onContentScroll(int dy) {
         if (dy == 0 || !isAttachedToWindow() || !isShown()
                 || getWindowVisibility() != View.VISIBLE || !allowsScrollMotion()) return;

@@ -119,11 +119,12 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
         caption = label(R.string.ModChooseGift);
         caption.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         content.addView(caption, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 6));
-        HorizontalScrollView scroll = new HorizontalScrollView(context);
+        HorizontalScrollView scroll = new GiftRailScroller(context);
+        scroll.setFillViewport(true);
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.setHorizontalFadingEdgeEnabled(true);
         scroll.setFadingEdgeLength(dp(16));
-        strip = new LinearLayout(context);
+        strip = new GiftRail(context);
         scroll.addView(strip);
         content.addView(scroll, LayoutHelper.createLinear(MATCH, WRAP));
         clearGift = action(R.string.ModTryOnClearGift, false);
@@ -517,6 +518,52 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
             select(isSameGift(gift, current) ? null : gift);
         });
         strip.addView(item, LayoutHelper.createLinear(56, 56, 2, 4, 2, 4));
+    }
+
+    /** Android-native RTL when available; Telegram locales also work with the manifest default. */
+    private static final class GiftRail extends LinearLayout {
+        GiftRail(Context context) {
+            super(context);
+            setOrientation(HORIZONTAL);
+        }
+
+        @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            super.onLayout(changed, left, top, right, bottom);
+            if (!LocaleController.isRTL || getLayoutDirection() == LAYOUT_DIRECTION_RTL) return;
+            final int width = right - left;
+            for (int i = 0; i < getChildCount(); i++) {
+                final View gift = getChildAt(i);
+                final int physicalLeft = TryOnRailGeometry.mirror(width, gift.getLeft(), gift.getWidth());
+                gift.layout(physicalLeft, gift.getTop(), physicalLeft + gift.getWidth(), gift.getBottom());
+            }
+        }
+    }
+
+    private static final class GiftRailScroller extends HorizontalScrollView {
+        private int oldRange;
+
+        GiftRailScroller(Context context) {
+            super(context);
+        }
+
+        @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            final int before = getScrollX();
+            super.onLayout(changed, left, top, right, bottom);
+            if (getChildCount() == 0) {
+                oldRange = 0;
+                return;
+            }
+            final View strip = getChildAt(0);
+            final int range = strip.getVisibility() == GONE ? 0
+                    : Math.max(0, strip.getWidth() - getWidth());
+            if (LocaleController.isRTL && getLayoutDirection() != LAYOUT_DIRECTION_RTL
+                    && range != oldRange && strip.findFocus() == null) {
+                // Initial load starts at logical start (right); new catalog entries do not jump
+                // the user to the opposite end. Focused tiles retain Android's own scroll target.
+                scrollTo(TryOnRailGeometry.restoreLogicalStart(oldRange, before, range), 0);
+            }
+            oldRange = range;
+        }
     }
 
     /** A shape as well as color marks selection; the View also exposes its native selected state. */

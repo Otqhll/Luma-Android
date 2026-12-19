@@ -65,6 +65,37 @@ public class SettingsActionInkTest {
         assertTrue(SettingsActionInk.cardOpacity(light, text[1], 100) < .7f);
     }
 
+    @Test public void menuTextAndTintedValueShareActualSectionOnExtremePhotos() {
+        int[][] themes = {
+                {0xff1d2834, 0xfff0f3ff, 0xff717a87, 0xff6177dd},
+                {0xfff6f7fa, 0xff151820, 0xff818996, 0xff5476ee},
+                {0x66777676, 0x80565656, 0x66ffffff, 0x40ff33ff}
+        };
+        int[] photos = {0xffffffff, 0xff000000, 0xffbe7536, 0xff3d90b8, 0xff151820, 0xfff0f3ff};
+        for (int[] theme : themes) {
+            for (int percent = 0; percent <= 100; percent++) {
+                var menu = SettingsActionInk.section(theme[0], theme[1], theme[2], theme[3], percent);
+                for (int photo : photos) {
+                    for (int round : new int[]{0, 127, 254}) {
+                        int bg = composite(menu.fill(), photo, round);
+                        for (int text : new int[]{menu.title(), menu.detail(), menu.value()}) {
+                            assertTrue("contrast " + ratio(text, bg), ratio(text, bg) >= 4.5);
+                        }
+                    }
+                }
+            }
+        }
+        // A proper dark/light theme preserves useful glass at full slider, not an always-opaque card.
+        for (int i = 0; i < 2; i++) {
+            int[] t = themes[i];
+            var glass = SettingsActionInk.section(t[0], t[1], t[2], t[3], 100);
+            assertTrue((glass.fill() >>> 24) < 225);
+            var solid = SettingsActionInk.section(t[0], t[1], t[2], t[3], 0);
+            assertEquals(t[0], solid.fill());
+            assertEquals(t[1], solid.title());
+        }
+    }
+
     private static int composite(int a, int b, int rounding) {
         int result = 0xff000000;
         for (int shift : new int[]{16, 8, 0}) {

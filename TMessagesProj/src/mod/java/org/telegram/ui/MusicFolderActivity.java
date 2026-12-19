@@ -9,9 +9,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.ColorStateList;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
@@ -33,9 +31,11 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.EditorInfo;
 import android.widget.BaseAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -120,7 +120,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     private MusicTextStack.Clock time;
     private MusicTextStack now;
     private LinearLayout libraryWelcome;
-    private ImageView artwork;
+    private ImageView queueShortcut;
     private View controls;
     private ImageView play, shuffle, repeat, options, sort;
     private Sort order = Sort.ORIGINAL, playlistOrder = Sort.ORIGINAL;
@@ -181,11 +181,10 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 int width = MeasureSpec.getSize(widthSpec), height = MeasureSpec.getSize(heightSpec);
                 // Use the actual window, including split screen, rather than the device orientation.
-                arrangeMusicRows(head, filters, modes, panel, clock, width, height);
-                boolean compactLabels = width < dp(300) || height < dp(220);
-                int badgeVisibility = compactLabels ? View.GONE : View.VISIBLE;
-                if (artwork.getVisibility() != badgeVisibility) artwork.setVisibility(badgeVisibility);
-                now.setCondensed(height < dp(186));
+                int extraTextHeight = panel.getVisibility() == View.VISIBLE
+                        ? Math.max(0, now.expandedHeight() - dp(48)) : 0;
+                arrangeMusicRows(head, filters, modes, panel, clock, width, height, extraTextHeight);
+                now.setCondensed(height < dp(186) + extraTextHeight);
                 super.onMeasure(widthSpec, heightSpec);
             }
         };
@@ -205,15 +204,18 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     }
 
     private static void arrangeMusicRows(LinearLayout head, LinearLayout filters, View modes,
-                                         LinearLayout player, TextView clock, int width, int height) {
+                                         LinearLayout player, TextView clock, int width, int height, int extraTextHeight) {
         boolean wide = width >= dp(480);
-        boolean tiny = player.getVisibility() == View.VISIBLE && height < dp(wide ? 224 : 336);
+        boolean tiny = player.getVisibility() == View.VISIBLE && height < dp(wide ? 224 : 336) + extraTextHeight;
         boolean compact = !tiny && wide && height < dp(400);
         int orientation = compact ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL;
         // Reserve the search field, two playback rows and at least one full touch target in the list.
         int gap = Math.max(0, Math.min(dp(6), (height - dp(46) - 3 * dp(48)) / 4));
         boolean scrollModes = modes.getParent() == filters;
+        LinearLayout details = (LinearLayout) player.getChildAt(0);
+        int seekHeight = tiny || (!compact && height >= dp(440) + extraTextHeight) ? 48 : 32;
         if (head.getOrientation() == orientation && tiny == scrollModes
+                && details.getChildAt(1).getLayoutParams().height == dp(seekHeight)
                 && (!tiny || head.getPaddingTop() == gap)) return;
         // Only the source shortcuts scroll with the filters. Never detach the focused search field.
         if (tiny != scrollModes) {
@@ -246,7 +248,6 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         player.setGravity(Gravity.CENTER_VERTICAL);
         player.setPadding(dp(tiny ? 4 : 10), tiny ? gap : dp(8), dp(tiny ? 4 : 10), tiny ? gap : dp(6));
         player.setLayoutParams(LayoutHelper.createLinear(MATCH, WRAP, 10, tiny ? 0 : 4, 10, tiny ? 0 : 10));
-        LinearLayout details = (LinearLayout) player.getChildAt(0);
         details.setLayoutParams(compact
                 ? LayoutHelper.createLinear(0, WRAP, 1f) : LayoutHelper.createLinear(MATCH, WRAP));
         details.setOrientation(tiny ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -254,10 +255,11 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         details.getChildAt(0).setLayoutParams(tiny
                 ? LayoutHelper.createLinear(0, WRAP, 1f) : LayoutHelper.createLinear(MATCH, WRAP));
         details.getChildAt(1).setLayoutParams(tiny
-                ? LayoutHelper.createLinear(80, 48) : LayoutHelper.createLinear(MATCH, 32));
+                ? LayoutHelper.createLinear(80, 48) : LayoutHelper.createLinear(MATCH, seekHeight));
         player.getChildAt(1).setLayoutParams(LayoutHelper.createLinear(compact ? 240 : MATCH, 48));
         // A long duration at 200% font scale must not push the title or menu off screen.
-        clock.setLayoutParams(LayoutHelper.createLinear(0, WRAP, tiny ? .68f : .45f, 0, 0, 4, 0));
+        clock.setLayoutParams(LayoutHelper.createLinear(0, WRAP, tiny ? .68f : .45f,
+                LocaleController.isRTL ? 4 : 0, 0, LocaleController.isRTL ? 0 : 4, 0));
     }
 
     static EditText searchField(Context context) {
@@ -357,11 +359,9 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         TextView mixes = pageText(context, 19, true, false);
         mixes.setText(getString(R.string.ModMusicCurated));
         local.addView(mixes, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 10));
-        LinearLayout albums = new LinearLayout(context);
-        albums.addView(album(context, Shelf.FOCUS, R.string.ModMusicFocus, 0xff6147bc, 0xff253858),
-                LayoutHelper.createLinear(0, 116, 1f, 0, 0, 5, 0));
-        albums.addView(album(context, Shelf.ENERGY, R.string.ModMusicEnergy, 0xffb64037, 0xff632250),
-                LayoutHelper.createLinear(0, 116, 1f, 5, 0, 0, 0));
+        MusicMixShelf albums = new MusicMixShelf(context,
+                album(context, Shelf.FOCUS, R.string.ModMusicFocus, 0xff6147bc, 0xff253858),
+                album(context, Shelf.ENERGY, R.string.ModMusicEnergy, 0xffb64037, 0xff632250));
         local.addView(albums, LayoutHelper.createLinear(MATCH, WRAP));
 
         LinearLayout importCard = column(context);
@@ -380,23 +380,12 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         libraryWelcome.setVisibility(View.GONE);
         importCard.addView(libraryWelcome, LayoutHelper.createLinear(MATCH, WRAP));
 
-        LinearLayout actions = new LinearLayout(context);
         fromFile = action(context, R.string.ModMusicFromFile, R.drawable.msg_add, v -> pickAudio());
         fromBot = action(context, R.string.ModMusicFromBot, R.drawable.msg_bot, v -> bot.open());
         boolean rtl = LocaleController.isRTL;
-        skin.bind(fromFile, (v, p) -> {
-            boolean primary = v.isActivated();
-            v.setTextColor(primary ? p.onAccent() : p.surfaceText());
-            v.getCompoundDrawables()[rtl ? 2 : 0].mutate().setTint(primary ? p.onAccent() : p.surfaceAccent());
-            v.setBackground(roundedAction(12, primary ? p.accentFill() : softAccent(p.surface(), p.rawAccent()), p));
-        });
-        skin.bind(fromBot, (v, p) -> {
-            v.setTextColor(p.surfaceText());
-            v.getCompoundDrawables()[rtl ? 2 : 0].mutate().setTint(p.surfaceAccent());
-            v.setBackground(roundedAction(12, softAccent(p.surface(), p.rawAccent()), p));
-        });
-        actions.addView(fromFile, LayoutHelper.createLinear(0, WRAP, 1f, 0, 0, 4, 0));
-        actions.addView(fromBot, LayoutHelper.createLinear(0, WRAP, 1f, 4, 0, 0, 0));
+        skin.bind(fromFile, (v, p) -> paintImportAction(v, v.isActivated(), rtl, p));
+        skin.bind(fromBot, (v, p) -> paintImportAction(v, false, rtl, p));
+        MusicPairLayout<TextView> actions = MusicPairLayout.actions(context, rtl, fromFile, fromBot);
         importCard.addView(actions, LayoutHelper.createLinear(MATCH, WRAP));
         TextView hint = skin.bind(text(context, 12, Color.TRANSPARENT, false),
                 (v, p) -> v.setTextColor(p.surfaceSecondary()));
@@ -509,7 +498,22 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     }
 
     private static android.graphics.drawable.Drawable roundedAction(int radius, int fill, LumaScreenPalette p) {
-        return Theme.createSimpleSelectorRoundRectDrawable(dp(radius), fill, p.selector(), Color.WHITE);
+        // Selected and keyboard-focused are separate states. A faint theme ripple alone can make
+        // remote/keyboard focus disappear, especially on the solid now-playing card.
+        int backing = fill == Color.TRANSPARENT ? p.surface() : fill;
+        int edge = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), backing, 3.0);
+        StateListDrawable body = new StateListDrawable();
+        body.addState(new int[]{android.R.attr.state_focused}, controlShape(radius, fill, edge, 2));
+        body.addState(new int[0], controlShape(radius, fill, 0, 0));
+        return new RippleDrawable(ColorStateList.valueOf(p.selector()), body, controlShape(radius, Color.WHITE, 0, 0));
+    }
+
+    private static GradientDrawable controlShape(int radius, int fill, int edge, int stroke) {
+        GradientDrawable result = new GradientDrawable();
+        result.setColor(fill);
+        result.setCornerRadius(dp(radius));
+        if (stroke > 0) result.setStroke(dp(stroke), edge);
+        return result;
     }
 
     private static void limitSearch(EditText field, Shelf source) {
@@ -678,44 +682,15 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         return tracks.isEmpty() ? getString(R.string.ModMusicNone) : label(mode) + "  ·  " + tracks.size();
     }
 
-    private View album(Context context, Shelf type, int title, int start, int end) {
-        FrameLayout card = new FrameLayout(context);
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{start, end});
-        bg.setCornerRadius(dp(17));
-        card.setBackground(bg);
-        card.setClipToOutline(true);
-        View grooves = new View(context) {
-            final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            @Override protected void onDraw(Canvas canvas) {
-                float x = getWidth() * .84f, y = getHeight() * .25f;
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(0x990e1019);
-                canvas.drawCircle(x, y, dp(60), paint);
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(dp(1));
-                paint.setColor(0x33ffffff);
-                for (int r = 22; r <= 58; r += 4) canvas.drawCircle(x, y, dp(r), paint);
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(type == Shelf.FOCUS ? 0xffb7afff : 0xffffc582);
-                canvas.drawCircle(x, y, dp(18), paint);
-                paint.setColor(0xff17191f); // Physical spindle in the album illustration.
-                canvas.drawCircle(x, y, dp(4), paint);
-            }
-        };
-        card.addView(grooves, LayoutHelper.createFrame(MATCH, MATCH));
-        TextView name = text(context, 18, Color.WHITE, true);
-        name.setText(getString(title));
-        name.setShadowLayer(dp(4), 0, dp(1), 0xaa000000);
-        card.addView(name, LayoutHelper.createFrame(MATCH, WRAP, Gravity.BOTTOM, 12, 0, 8, 12));
-        ImageView launch = icon(context, R.drawable.ic_action_play, R.string.ModMusicSound, v -> {
-            select(type);
-            if (!tracks.isEmpty()) player.select(tracks, 0);
-        });
-        skin.bind(launch, (v, p) -> styleRoundButton(v, p, 22));
-        card.addView(launch, LayoutHelper.createFrame(42, 42, Gravity.TOP | Gravity.LEFT, 10, 10, 0, 0));
-        card.setOnClickListener(v -> select(type));
-        ModActionKeys.bind(card);
-        return card;
+    private MusicMixShelf.Card album(Context context, Shelf type, int title, int start, int end) {
+        String name = getString(title);
+        return new MusicMixShelf.Card(context, LocaleController.isRTL, start, end,
+                type == Shelf.FOCUS ? 0xffb7afff : 0xffffc582, R.drawable.ic_action_play, name,
+                LocaleController.formatString(R.string.ModMusicVisualOpenMix, name),
+                LocaleController.formatString(R.string.ModMusicVisualPlayMix, name), v -> select(type), v -> {
+                    select(type);
+                    if (!tracks.isEmpty()) player.select(tracks, 0);
+                });
     }
 
     private void select(Shelf type) {
@@ -976,29 +951,34 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         }
     }
 
-    private final class TrackRow extends LinearLayout {
+    private final class TrackRow extends MusicMetaRow {
         final TextView title, detail;
         final ImageView disc, like, more;
         Track item;
+        String secondary = "";
+        int playbackIcon;
         boolean liked;
         int revision;
 
         TrackRow(Context context) {
-            super(context);
+            super(context, LocaleController.isRTL);
             setFocusable(true);
             setGravity(Gravity.CENTER_VERTICAL);
             skin.bind(this, (v, p) -> insetMusicCard(v, roundedAction(12, p.surface(), p), 1));
             // The background's insets leave wallpaper visible without placing text over the image.
-            setPadding(dp(16), dp(7), dp(8), dp(7));
+            setLogicalPadding(dp(16), dp(7), dp(8), dp(7));
             disc = new ImageView(context);
-            addView(disc, LayoutHelper.createLinear(46, 46));
+            disc.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addPart(disc, LayoutHelper.createLinear(46, 46));
             LinearLayout labels = column(context);
             title = skin.bind(single(context, 16, Color.TRANSPARENT),
                     (v, p) -> v.setTextColor(v.isActivated() ? p.surfaceAccent() : p.surfaceText()));
             detail = skin.bind(single(context, 13, Color.TRANSPARENT), (v, p) -> v.setTextColor(p.surfaceSecondary()));
+            title.setGravity(LayoutHelper.getAbsoluteGravityStart());
+            detail.setGravity(LayoutHelper.getAbsoluteGravityStart());
             labels.addView(title);
             labels.addView(detail);
-            addView(labels, LayoutHelper.createLinear(0, WRAP, 1f, 12, 0, 2, 0));
+            addPart(labels, LayoutHelper.createLinear(0, WRAP, 1f, 12, 0, 2, 0));
             like = icon(context, R.drawable.photo_star, R.string.ModMusicLiked, v -> {
                 if (!canChangeLibrary() || mode != Shelf.ALL || revision != queryRevision || !tracks.contains(item)) return;
                 Track target = item;
@@ -1008,7 +988,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             });
             skin.bind(like, (v, p) -> {
                 v.setColorFilter(v.isActivated() ? p.surfaceAccent() : p.surfaceSecondary());
-                v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL));
+                v.setBackground(roundedAction(12, Color.TRANSPARENT, p));
             });
             like.setFocusable(true);
             like.setAccessibilityDelegate(new View.AccessibilityDelegate() {
@@ -1021,7 +1001,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
                     info.setChecked(liked);
                 }
             });
-            addView(like, LayoutHelper.createLinear(48, 48));
+            addPart(like, LayoutHelper.createLinear(48, 48));
             more = icon(context, R.drawable.ic_ab_other, R.string.AccDescrMoreOptions, v -> {
                 if (!acceptsPlayerInput(v) || revision != queryRevision || !tracks.contains(item)) return;
                 if (item instanceof OnlineMusicSearch.Song song) Browser.openUrl(getContext(), song.page);
@@ -1029,10 +1009,10 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             });
             skin.bind(more, (v, p) -> {
                 v.setColorFilter(p.surfaceText());
-                v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL));
+                v.setBackground(roundedAction(12, Color.TRANSPARENT, p));
             });
             more.setFocusable(true);
-            addView(more, LayoutHelper.createLinear(48, 48));
+            addPart(more, LayoutHelper.createLinear(48, 48));
             setOnLongClickListener(v -> {
                 if (!acceptsPlayerInput(v) || revision != queryRevision || item.source == Shelf.APPLE || !tracks.contains(item)) return false;
                 if (!player.fullTrack()) return false;
@@ -1052,12 +1032,37 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             ModActionKeys.bindLongPress(this);
         }
 
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            // Reserve a useful title column before spending 46dp on purely decorative art.
+            int actions = (like.getVisibility() == VISIBLE ? dp(48) : 0)
+                    + (more.getVisibility() == VISIBLE ? dp(48) : 0);
+            int afterArt = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight()
+                    - actions - dp(46) - dp(14);
+            boolean skipArt = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED
+                    && afterArt < Math.max(dp(108), Math.ceil(title.getTextSize() * 5));
+            int showArt = skipArt ? GONE : VISIBLE;
+            if (disc.getVisibility() != showArt) disc.setVisibility(showArt);
+            super.onMeasure(widthSpec, heightSpec);
+        }
+
         void updatePlayback() {
+            if (item == null) return;
             boolean active = player.current() != null && player.current().key.equals(item.key);
-            title.setActivated(active);
-            skin.update(title);
+            if (title.isActivated() != active) {
+                title.setActivated(active);
+                skin.update(title);
+            }
+            // Show the current track in words as well as color, including when artwork is hidden.
+            boolean playing = active && player.playing();
+            String next = active ? getString(playing ? (player.buffering() ? R.string.Loading : R.string.ModMusicVisualPlaying)
+                    : R.string.ModMusicVisualInPlayer) + " · " + secondary : secondary;
+            if (!TextUtils.equals(detail.getText(), next)) detail.setText(next);
             if (item.source != Shelf.APPLE) {
-                disc.setImageResource(active && player.playing() ? R.drawable.ic_action_pause : R.drawable.ic_action_play);
+                int icon = playing ? R.drawable.ic_action_pause : R.drawable.ic_action_play;
+                if (playbackIcon != icon) {
+                    disc.setImageResource(icon);
+                    playbackIcon = icon;
+                }
             }
         }
 
@@ -1078,9 +1083,8 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             revision = queryRevision;
             disc.setTag(track);
             liked = nextLiked;
-            updatePlayback();
             title.setText(item.title.isEmpty() ? getString(R.string.ModMusicTitle) : item.title);
-            detail.setText((item.artist.isEmpty() ? label(item.source) : item.artist) + "  ·  " + clock(item.duration));
+            secondary = (item.artist.isEmpty() ? label(item.source) : item.artist) + "  ·  " + clock(item.duration);
             disc.setColorFilter(Color.WHITE);
             disc.setBackground(Theme.createRoundRectDrawable(dp(10), switch (item.source) {
                 case FOCUS -> 0xff574595;
@@ -1104,12 +1108,14 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             disc.setScaleType(item.source == Shelf.APPLE ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.CENTER);
             disc.setClipToOutline(true);
             if (item instanceof OnlineMusicSearch.Song song && song.source == Shelf.APPLE) {
-                detail.setText(song.artist + "  ·  " + getString(song.stream == null
-                        ? R.string.ModMusicNoPreview : R.string.ModMusicPreview));
+                secondary = (song.artist.isEmpty() ? "" : song.artist + "  ·  ") + getString(song.stream == null
+                        ? R.string.ModMusicNoPreview : R.string.ModMusicPreview);
+                playbackIcon = 0; // A later local row must replace the asynchronously supplied cover.
                 disc.setImageResource(R.drawable.ic_action_play);
                 disc.clearColorFilter();
                 catalog.showCover(song, disc);
             }
+            updatePlayback();
         }
     }
 
@@ -1124,7 +1130,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         });
         return skin.bind(button, (v, p) -> {
             v.setColorFilter(v.isActivated() ? p.surfaceAccent() : p.surfaceSecondary());
-            v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL));
+            v.setBackground(roundedAction(12, Color.TRANSPARENT, p));
         });
     }
 
@@ -1153,30 +1159,57 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             v.setBackground(card);
         });
         panel.setPadding(dp(10), dp(8), dp(10), dp(6));
-        LinearLayout info = new LinearLayout(context);
+        MusicMetaRow info = new MusicMetaRow(context, LocaleController.isRTL) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                // In split-screen the player and transport can share one row. Only count the
+                // space available to this title, not the width of the whole activity.
+                int w = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+                int minimum = dp(114) + (int) Math.ceil(now.minimumTitleWidth() * 1.68);
+                int show = queueShortcut.isEnabled() && (MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED
+                        || w >= minimum) ? VISIBLE : GONE;
+                if (queueShortcut.getVisibility() != show) {
+                    if (show == GONE) {
+                        queueShortcut.cancelPendingInputEvents();
+                        queueShortcut.setPressed(false);
+                        if (!isInTouchMode() && queueShortcut.isFocused() && now.isFocusable()) now.requestFocus();
+                    }
+                    queueShortcut.setVisibility(show);
+                }
+                // Below this width even elapsed-only text would crowd out the track name.
+                // Keep the full time available through the seek control's accessibility node.
+                int free = w - dp(12) - (options.getVisibility() == VISIBLE ? dp(48) : 0)
+                        - (show == VISIBLE ? dp(54) : 0);
+                int clockVisibility = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED
+                        || free >= now.minimumTitleWidth() + time.minimumElapsedWidth() ? VISIBLE : GONE;
+                if (time.getVisibility() != clockVisibility) time.setVisibility(clockVisibility);
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         info.setGravity(Gravity.CENTER_VERTICAL);
-        artwork = new ImageView(context);
-        artwork.setImageResource(R.drawable.msg_filled_data_music);
-        artwork.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        artwork.setPadding(dp(9), dp(9), dp(9), dp(9));
-        artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        skin.bind(artwork, (v, p) -> {
+        queueShortcut = playerControl(context, R.drawable.msg_list, R.string.ModMusicVisualOpenQueue, () -> {
+            if (queueShortcut.isShown() && queueShortcut.isEnabled() && player.fullTrack()) showQueue();
+        });
+        queueShortcut.setEnabled(false);
+        queueShortcut.setFocusable(true);
+        ModActionKeys.bind(queueShortcut);
+        skin.bind(queueShortcut, (v, p) -> {
             int fill = softAccent(p.surface(), p.rawAccent());
             v.setColorFilter(CustomUiDrawHelper.readableText(p.surfaceAccent(), fill));
-            v.setBackground(Theme.createRoundRectDrawable(dp(12), fill));
+            v.setBackground(roundedAction(12, fill, p));
         });
-        info.addView(artwork, LayoutHelper.createLinear(40, 40, 2, 0, 4, 0));
+        info.addPart(queueShortcut, LayoutHelper.createLinear(48, 48, 2, 0, 4, 0));
         now = new MusicTextStack(context, 16, 13);
+        now.setPadding(dp(6), dp(2), dp(6), dp(2));
         skin.bind(now, (v, p) -> {
             v.colors(p.surfaceText(), p.surfaceSecondary());
             v.setBackground(roundedAction(10, p.surface(), p));
         });
         time = skin.bind(new MusicTextStack.Clock(context), (v, p) -> v.setTextColor(p.surfaceSecondary()));
         time.setGravity(LayoutHelper.getAbsoluteGravityEnd() | Gravity.CENTER_VERTICAL);
-        info.addView(now, LayoutHelper.createLinear(0, WRAP, 1f, 4, 0, 4, 0));
-        info.addView(time, LayoutHelper.createLinear(0, WRAP, .45f, 0, 0, 4, 0));
+        info.addPart(now, LayoutHelper.createLinear(0, WRAP, 1f, 4, 0, 4, 0));
+        info.addPart(time, LayoutHelper.createLinear(0, WRAP, .45f, 0, 0, 4, 0));
         options = playerControl(context, R.drawable.ic_ab_other, R.string.ModMusicPlayer, this::showPlayerMenu);
-        info.addView(options, LayoutHelper.createLinear(48, 48));
+        info.addPart(options, LayoutHelper.createLinear(48, 48));
         now.setOnClickListener(v -> {
             if (acceptsPlayerInput(v)) showPlayerMenu();
         });
@@ -1188,6 +1221,16 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         ModActionKeys.bind(now);
         details.addView(info, LayoutHelper.createLinear(MATCH, WRAP));
         seek = new SeekBar(context);
+        seek.setContentDescription(getString(R.string.ModMusicVisualSeek));
+        seek.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info); // Keep the native range and scroll actions.
+                if (time.getVisibility() == View.GONE && !TextUtils.isEmpty(time.getContentDescription())) {
+                    info.setContentDescription(LocaleController.formatString(
+                            R.string.ModMusicVisualSeekTime, time.getContentDescription()));
+                }
+            }
+        });
         skin.bind(seek, (v, p) -> {
             ColorStateList active = ColorStateList.valueOf(p.surfaceAccent());
             v.setProgressTintList(active);
@@ -1215,7 +1258,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
                 updateProgress();
             }
         });
-        details.addView(seek, LayoutHelper.createLinear(MATCH, 32));
+        details.addView(seek, LayoutHelper.createLinear(MATCH, 48));
         LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER);
         shuffle = playerControl(context, R.drawable.player_new_shuffle, R.string.ShuffleList, player::toggleShuffle);
@@ -2169,7 +2212,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             }
         }
 
-        private final class QueueRow extends LinearLayout {
+        private final class QueueRow extends MusicMetaRow {
             private final MusicTextStack label;
             private final ImageView options;
             private Track track;
@@ -2181,13 +2224,12 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             // Native View clicks remain available to touch, keyboard and accessibility.
             @SuppressLint("ClickableViewAccessibility")
             QueueRow(Context context) {
-                super(context);
+                super(context, LocaleController.isRTL);
                 setGravity(Gravity.CENTER_VERTICAL);
                 setMinimumHeight(dp(ROW_HEIGHT));
-                setPadding(dp(12), dp(4), dp(8), dp(4));
-                setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+                setLogicalPadding(dp(12), dp(4), dp(8), dp(4));
                 label = new MusicTextStack(context, 16, 13);
-                label.setPadding(dp(12), dp(4), dp(8), dp(4));
+                label.setPadding(dp(LocaleController.isRTL ? 8 : 12), dp(4), dp(LocaleController.isRTL ? 12 : 8), dp(4));
                 label.setFocusable(true);
                 label.setOnClickListener(v -> {
                     if (labelPress.matchesTrack()) play(track);
@@ -2195,13 +2237,13 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
                 label.setOnLongClickListener(v -> labelPress.matchesTrack() && edit(track));
                 label.setOnTouchListener(labelPress);
                 ModActionKeys.bindLongPress(label);
-                addView(label, LayoutHelper.createLinear(0, WRAP, 1f));
+                addPart(label, LayoutHelper.createLinear(0, WRAP, 1f));
                 options = dialogIcon(context, R.drawable.ic_ab_other, R.string.AccDescrMoreOptions, Theme.key_dialogIcon, v -> {
                     if (optionsPress.matchesTrack()) edit(track);
                 });
                 options.setOnTouchListener(optionsPress);
                 options.setFocusable(true);
-                addView(options, LayoutHelper.createLinear(48, 48));
+                addPart(options, LayoutHelper.createLinear(48, 48));
             }
 
             void bind(Track track, int number, boolean current) {
@@ -2216,7 +2258,11 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
 
             void updateCurrent(Track playing) {
                 boolean active = playing != null && playing.key.equals(track.key);
-                if (current != active) render(active);
+                if (current == active) return;
+                // The current row has no actions menu. Do not drop a keyboard user into the
+                // search field when playback advances to the row they were navigating.
+                if (active && !isInTouchMode() && options.isFocused()) label.requestFocus();
+                render(active);
             }
 
             private void render(boolean current) {
@@ -2224,15 +2270,13 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
                 String name = queueLabel(track);
                 String title = track.title.isEmpty() ? getString(R.string.ModMusicTitle) : track.title;
                 String source = track.artist.isEmpty() ? label(track.source) : track.artist;
-                String detail = current
-                        ? getString(R.string.ModMusicQueueCurrent) + " · " + source
-                        : LocaleController.formatString(R.string.ModMusicVisualQueueMeta, number, source);
-                label.bind(title, detail, current ? getString(R.string.ModMusicQueueCurrent) + ": " + name
-                        : LocaleController.formatString(R.string.ModMusicVisualQueueMeta, number, name));
+                int format = current ? R.string.ModMusicVisualCurrentAt : R.string.ModMusicVisualQueueMeta;
+                label.bind(title, LocaleController.formatString(format, number, source),
+                        LocaleController.formatString(format, number, name));
                 label.setSelected(current);
                 paintState();
                 options.setContentDescription(LocaleController.formatString(R.string.ModMusicQueueActionsAtPosition, name, number));
-                options.setVisibility(current || track.source == Shelf.APPLE ? INVISIBLE : VISIBLE);
+                options.setVisibility(current || track.source == Shelf.APPLE ? GONE : VISIBLE);
             }
 
             void paintState() {
@@ -2244,19 +2288,11 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
                                 getThemedColor(Theme.key_dialogTextBlack), fill),
                         CustomUiDrawHelper.readableText(getThemedColor(Theme.key_dialogTextGray), fill));
                 StateListDrawable body = new StateListDrawable();
-                body.addState(new int[]{android.R.attr.state_focused}, queueOutline(fill, accent, 2));
-                body.addState(new int[0], queueOutline(current ? fill : Color.TRANSPARENT, accent, 0));
+                body.addState(new int[]{android.R.attr.state_focused}, controlShape(12, fill, accent, 2));
+                body.addState(new int[0], controlShape(12, current ? fill : Color.TRANSPARENT, accent, 0));
                 label.setBackground(new RippleDrawable(
                         ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 36)),
-                        body, queueOutline(Color.WHITE, 0, 0)));
-            }
-
-            private GradientDrawable queueOutline(int fill, int edge, int stroke) {
-                GradientDrawable result = new GradientDrawable();
-                result.setColor(fill);
-                result.setCornerRadius(dp(12));
-                if (stroke > 0) result.setStroke(dp(stroke), edge);
-                return result;
+                        body, controlShape(12, Color.WHITE, 0, 0)));
             }
 
             private final class PressGuard implements OnTouchListener {
@@ -2289,7 +2325,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     }
 
     private void showQueue() {
-        if (!available() || isPaused()) return;
+        if (!available() || isPaused() || visibleQueue != null) return;
         List<Track> queue = player.queue();
         if (queue.isEmpty()) return;
         Context context = getParentActivity();
@@ -2341,6 +2377,11 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         controls.setVisibility(track == null ? View.GONE : View.VISIBLE);
         if (track != null) {
             boolean preview = track.source == Shelf.APPLE;
+            if (queueShortcut.isEnabled() == preview) {
+                if (preview && !queueShortcut.isInTouchMode() && queueShortcut.isFocused()) play.requestFocus();
+                queueShortcut.setEnabled(!preview);
+                ((View) queueShortcut.getParent()).requestLayout();
+            }
             options.setVisibility(preview ? View.GONE : View.VISIBLE);
             options.setActivated(player.sleepRemaining() != 0 || player.speed() != 1f);
             skin.update(options);
@@ -2466,6 +2507,16 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         view.setPadding(left, top, right, bottom);
     }
 
+    private static void paintImportAction(TextView button, boolean primary, boolean rtl, LumaScreenPalette p) {
+        int fill = primary ? p.accentFill() : softAccent(p.surface(), p.rawAccent());
+        int text = primary ? p.onAccent() : CustomUiDrawHelper.readableText(p.surfaceText(), fill);
+        int icon = primary ? p.onAccent() : CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0);
+        button.setTextColor(text);
+        android.graphics.drawable.Drawable glyph = button.getCompoundDrawables()[rtl ? 2 : 0];
+        if (glyph != null) glyph.mutate().setTint(icon);
+        button.setBackground(roundedAction(12, fill, p));
+    }
+
     private static int softAccent(int background, int accent) {
         return ColorUtils.blendARGB(background, accent, .13f);
     }
@@ -2543,7 +2594,8 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     }
 
     private static ImageView plainIcon(Context context, int image, int description, View.OnClickListener click) {
-        ImageView button = new ImageView(context);
+        ImageButton button = new ImageButton(context, null, 0);
+        button.setPadding(0, 0, 0, 0);
         button.setImageResource(image);
         button.setScaleType(ImageView.ScaleType.CENTER);
         button.setContentDescription(getString(description));
@@ -2557,7 +2609,10 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     }
 
     private TextView action(Context context, int title, int icon, View.OnClickListener click) {
-        TextView button = text(context, 15, Color.TRANSPARENT, true);
+        Button button = new Button(context, null, 0);
+        button.setAllCaps(false);
+        button.setTextSize(15);
+        button.setTypeface(AndroidUtilities.bold());
         button.setText(getString(title));
         button.setGravity(Gravity.CENTER);
         // The application can force RTL without Android's supportsRtl flag.

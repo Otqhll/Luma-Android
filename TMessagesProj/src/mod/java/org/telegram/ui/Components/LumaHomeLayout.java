@@ -28,6 +28,10 @@ public final class LumaHomeLayout {
         return Math.min(count - 1, (int) Math.ceil(reach / pitch(width, density, morph) + 0.5f));
     }
 
+    public static float indicatorPosition(float scroll, int count) {
+        return Math.max(0f, Math.min(scroll, Math.max(0, count - 1)));
+    }
+
     public static int indicatorCount(int count, float width, float density) {
         if (count < 2 || width < 40f * density || density <= 0f) return 0;
         final int fit = 1 + (int) ((width / density - 36f) / 9.5f);

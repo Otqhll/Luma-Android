@@ -34,6 +34,7 @@ import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.LumaScreenPalette;
 import org.telegram.ui.Components.CustomUiDrawHelper;
 
@@ -44,13 +45,18 @@ import java.util.List;
 final class AssistantChatView extends LinearLayout {
     private final AssistantActivity host;
     private final ScrollView scroll;
-    private final LinearLayout column, modes, thread, composer, scrollContent, notices;
-    private final TextView chat, setup, status, undo;
+    private final LinearLayout column, modes, thread, composer, scrollContent, notices, readingPane;
+    private final TextView chat, setup, status, undo, catchUp, ideas;
+    private final ArrayList<TextView> starters = new ArrayList<>(2);
+    // View-only state; no prompts or settings are persisted.
+    private View lastSpeaker, lastReply;
+    private String chosenStarter; // Only the localized preset, never a copy of user input.
+    private long shownIdentity, shownConversation;
     private final ImageButton send;
     private final EditText prompt;
     private final ArrayList<Runnable> colors = new ArrayList<>();
     private final AssistantViewport viewport = new AssistantViewport();
-    private boolean settings, busy, compact, shortLabels;
+    private boolean settings, busy, compact, shortLabels, catchUpQueued, hasHistory;
     private int page, ink, muted, accent, panel, edge, floatingInk, floatingMuted, floatingAccent;
     private boolean wallpaperVisible;
 
@@ -60,6 +66,9 @@ final class AssistantChatView extends LinearLayout {
         setOrientation(VERTICAL);
         setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
         setSaveEnabled(false);
+        // Telegram renders its own app language with android:supportsRtl="false" in release.
+        boolean reverseRows = LocaleController.isRTL && (context.getApplicationInfo().flags
+                & android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL) == 0;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             setImportantForContentCapture(IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
         }
@@ -83,11 +92,20 @@ final class AssistantChatView extends LinearLayout {
         chat = button(R.string.LumaCloudAssistantChatMode, () -> host.selectMode(false));
         setup = button(R.string.LumaCloudAssistantSettingsMode, () -> host.selectMode(true));
         modes.addView(chat, new LayoutParams(0, MATCH_PARENT, 1));
-        modes.addView(setup, new LayoutParams(0, MATCH_PARENT, 1));
+        modes.addView(setup, reverseRows ? 0 : modes.getChildCount(), new LayoutParams(0, MATCH_PARENT, 1));
+        chat.setId(View.generateViewId());
+        setup.setId(View.generateViewId());
+        chat.setAccessibilityTraversalBefore(setup.getId());
+        chat.setNextFocusForwardId(setup.getId());
         modes.setGravity(Gravity.CENTER_VERTICAL);
         column.addView(modes, margins(MATCH_PARENT, 16, 8, 16, 2));
 
-        scroll = new ScrollView(context);
+        scroll = new ScrollView(context) {
+            @Override protected void onScrollChanged(int x, int y, int oldX, int oldY) {
+                super.onScrollChanged(x, y, oldX, oldY);
+                updateCatchUp();
+            }
+        };
         scroll.setSaveEnabled(false);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
@@ -98,7 +116,17 @@ final class AssistantChatView extends LinearLayout {
         scrollContent.setOrientation(VERTICAL);
         scrollContent.addView(thread, new LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1));
         scroll.addView(scrollContent, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        column.addView(scroll, new LayoutParams(MATCH_PARENT, 0, 1));
+        readingPane = new LinearLayout(context);
+        readingPane.setOrientation(VERTICAL);
+        readingPane.addView(scroll, new LayoutParams(MATCH_PARENT, 0, 1));
+        catchUp = button(R.string.LumaCloudAssistantLatestReply, this::jumpToReply);
+        catchUp.setVisibility(GONE);
+        catchUp.setCompoundDrawablePadding(dp(6));
+        LayoutParams cue = margins(WRAP_CONTENT, 12, 0, 12, 0);
+        cue.gravity = endEdge();
+        readingPane.addView(catchUp, cue);
+        readingPane.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateCatchUp());
+        column.addView(readingPane, new LayoutParams(MATCH_PARENT, 0, 1));
 
         notices = new LinearLayout(context);
         notices.setOrientation(VERTICAL);
@@ -106,15 +134,17 @@ final class AssistantChatView extends LinearLayout {
         status = text(14);
         status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         status.setPaddingRelative(dp(12), dp(7), dp(12), dp(7));
+        status.setCompoundDrawablePadding(dp(8));
         status.setVisibility(GONE);
         notices.addView(status, margins(MATCH_PARENT, 16, 2, 16, 4));
         undo = button(R.string.LumaCloudAssistantUndo, host::undo);
         undo.setVisibility(GONE);
+        undo.setCompoundDrawablePadding(dp(8));
         notices.addView(undo, margins(WRAP_CONTENT, 16, 0, 16, 0));
 
         composer = new LinearLayout(context);
         composer.setGravity(Gravity.BOTTOM);
-        composer.setPaddingRelative(dp(16), dp(4), dp(4), dp(4));
+        inlinePadding(composer, dp(16), dp(4), dp(4), dp(4));
         prompt = new EditText(context) {
             @Override public boolean onTextContextMenuItem(int id) {
                 if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) return false;
@@ -125,10 +155,10 @@ final class AssistantChatView extends LinearLayout {
         };
         prompt.setBackground(null);
         prompt.setMinHeight(dp(48));
-        prompt.setPaddingRelative(0, dp(10), dp(6), dp(10));
+        inlinePadding(prompt, 0, dp(10), dp(6), dp(10));
         prompt.setTextSize(16);
         prompt.setMaxLines(4);
-        prompt.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        prompt.setGravity(Gravity.CENTER_VERTICAL | startEdge());
         prompt.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4000)});
         prompt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -140,10 +170,14 @@ final class AssistantChatView extends LinearLayout {
             prompt.setTextClassifier(TextClassifier.NO_OP);
         }
         composer.addView(prompt, new LayoutParams(0, WRAP_CONTENT, 1));
+        ideas = button(R.string.LumaCloudAssistantIdeasButton, this::showExamples);
+        ideas.setVisibility(GONE);
+        ideas.setContentDescription(getString(R.string.LumaCloudAssistantIdeasTitle));
+        composer.addView(ideas, reverseRows ? 0 : composer.getChildCount(), new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         send = new ImageButton(context);
         send.setPadding(dp(11), dp(11), dp(11), dp(11));
         send.setOnClickListener(v -> host.sendOrStop());
-        composer.addView(send, new LayoutParams(dp(48), dp(48)));
+        composer.addView(send, reverseRows ? 0 : composer.getChildCount(), new LayoutParams(dp(48), dp(48)));
         column.addView(composer, margins(MATCH_PARENT, 12, 6, 12, 12));
 
         // An ordinary Enter keeps the newline; a physical keyboard may explicitly send with Ctrl/⌘+Enter.
@@ -158,6 +192,7 @@ final class AssistantChatView extends LinearLayout {
         prompt.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (chosenStarter != null && !TextUtils.equals(chosenStarter, s)) chosenStarter = null;
                 if (!busy) host.draftChanged(s.toString());
                 updateSend();
             }
@@ -171,7 +206,7 @@ final class AssistantChatView extends LinearLayout {
         int maxLines = heightPx < dp(250) ? 1 : heightPx < dp(430) ? 2 : 4;
         if (prompt.getMaxLines() != maxLines) prompt.setMaxLines(maxLines);
         int verticalInset = dp(maxLines == 1 ? 6 : 10);
-        if (prompt.getPaddingTop() != verticalInset) prompt.setPaddingRelative(0, verticalInset, dp(6), verticalInset);
+        if (prompt.getPaddingTop() != verticalInset) inlinePadding(prompt, 0, verticalInset, dp(6), verticalInset);
         LayoutParams fieldSize = (LayoutParams) prompt.getLayoutParams();
         if (maxLines == 1) {
             android.graphics.Paint.FontMetricsInt font = prompt.getPaint().getFontMetricsInt();
@@ -180,9 +215,12 @@ final class AssistantChatView extends LinearLayout {
             fieldSize.height = WRAP_CONTENT;
         }
         float fontScale = getResources().getConfiguration().fontScale;
+        boolean showScrollHint = fontScale >= 1.5f || heightPx < dp(430);
+        if (scroll.isVerticalScrollBarEnabled() != showScrollHint) scroll.setVerticalScrollBarEnabled(showScrollHint);
         boolean narrow = widthPx < dp(410) && fontScale >= 1.5f;
         if (shortLabels != narrow) {
             shortLabels = narrow;
+            updatePromptHint();
             setup.setText(getString(narrow ? R.string.LumaCloudAssistantSetupCompact : R.string.LumaCloudAssistantSettingsMode));
             setup.setContentDescription(narrow ? getString(R.string.LumaCloudAssistantSettingsMode) : null);
             ((LayoutParams) chat.getLayoutParams()).weight = narrow ? .7f : 1f;
@@ -200,10 +238,22 @@ final class AssistantChatView extends LinearLayout {
         }
     }
 
+    private static int startEdge() { return LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT; }
+    private static int endEdge() { return LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT; }
+
+    private static void inlinePadding(View v, int start, int top, int end, int bottom) {
+        v.setPadding(LocaleController.isRTL ? end : start, top, LocaleController.isRTL ? start : end, bottom);
+    }
+
+    private static void inlineIcons(TextView v, Drawable leading, Drawable trailing) {
+        v.setCompoundDrawables(LocaleController.isRTL ? trailing : leading, null,
+                LocaleController.isRTL ? leading : trailing, null);
+    }
+
     private static LayoutParams margins(int width, int start, int top, int end, int bottom) {
         LayoutParams p = new LayoutParams(width, WRAP_CONTENT);
-        p.setMarginStart(dp(start));
-        p.setMarginEnd(dp(end));
+        p.leftMargin = dp(LocaleController.isRTL ? end : start);
+        p.rightMargin = dp(LocaleController.isRTL ? start : end);
         p.topMargin = dp(top);
         p.bottomMargin = dp(bottom);
         return p;
@@ -291,12 +341,23 @@ final class AssistantChatView extends LinearLayout {
         styleTab(setup, settings);
         int tint = ColorUtils.blendARGB(panel, palette.rawAccent(), .10f);
         undo.setBackground(control(tint, 14, tint, accent));
-        undo.setTextColor(CustomUiDrawHelper.readableText(accent, tint));
+        int undoInk = CustomUiDrawHelper.readableText(accent, tint);
+        undo.setTextColor(undoInk);
+        Drawable back = icon(R.drawable.chats_undo, 18, undoInk);
+        if (back != null) back.setAutoMirrored(true);
+        inlineIcons(undo, back, null);
+        int cueInk = CustomUiDrawHelper.readableText(accent, panel);
+        catchUp.setTextColor(cueInk);
+        catchUp.setBackground(control(panel, 22, edge, accent));
+        inlineIcons(catchUp, icon(R.drawable.msg_go_down, 18, cueInk), null);
         status.setBackground(pill(panel, 12));
         status.setTextColor(palette.surfaceSecondary());
+        inlineIcons(status, icon(busy ? R.drawable.msg_recent : R.drawable.msg_info, 16, palette.surfaceSecondary()), null);
         composer.setBackground(outlined(panel, 26, edge));
         prompt.setTextColor(palette.surfaceText());
         prompt.setHintTextColor(palette.surfaceSecondary());
+        ideas.setBackground(control(tint, 20, tint, accent));
+        ideas.setTextColor(CustomUiDrawHelper.readableText(accent, tint));
         send.setBackground(control(palette.accentFill(), 22, palette.accentFill(), palette.onAccent()));
         send.setColorFilter(palette.onAccent());
         for (Runnable painter : colors) painter.run();
@@ -313,15 +374,35 @@ final class AssistantChatView extends LinearLayout {
 
     void render(boolean settings, long conversationId, long identity, List<WorkerAssistantClient.Message> messages, String draft,
                 String pending, boolean canUndo) {
+        // Do not pull a person out of an older turn they chose to read while Qwen was working.
+        // Never carry this scroll target across an account, chat or mode switch.
+        boolean keepReading = this.settings == settings && identity == shownIdentity && conversationId == shownConversation
+                && busy && pending == null && !messages.isEmpty() && belowVisiblePane(lastSpeaker);
+        int readingY = scroll.getScrollY();
+        if (keepReading) {
+            // At the in-memory history cap a whole old turn can disappear as the reply arrives.
+            // Keep the surviving words in place, rather than jumping ahead by that turn's height.
+            int dropped = viewport.droppedPrefix(messages.get(0));
+            View survivor = dropped == 0 ? null : thread.getChildAt(dropped * 2);
+            if (survivor != null) readingY = Math.max(0, readingY - (survivor.getTop() - thread.getChildAt(0).getTop()));
+        }
+        if (settings != this.settings || identity != shownIdentity || conversationId != shownConversation || pending != null) {
+            chosenStarter = null;
+        }
         this.settings = settings;
+        shownIdentity = identity;
+        shownConversation = conversationId;
         busy = pending != null;
+        hasHistory = !messages.isEmpty();
         chat.setEnabled(!busy);
         setup.setEnabled(!busy);
         undo.setVisibility(settings && canUndo && !busy ? VISIBLE : GONE);
-        prompt.setHint(getString(settings ? R.string.LumaCloudAssistantSettingsHint : R.string.LumaCloudAssistantAsk));
+        updatePromptHint();
         prompt.setEnabled(!busy);
         send.setImageResource(busy ? R.drawable.msg_close : R.drawable.msg_send);
-        send.setContentDescription(getString(busy ? R.string.LumaCloudAssistantStop : R.string.LumaCloudAssistantSend));
+        String sendAction = getString(busy ? R.string.LumaCloudAssistantStop : R.string.LumaCloudAssistantSend);
+        send.setContentDescription(sendAction);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) send.setTooltipText(sendAction);
         String content = busy ? "" : draft;
         if (!content.contentEquals(prompt.getText())) {
             prompt.setText(content);
@@ -335,30 +416,109 @@ final class AssistantChatView extends LinearLayout {
             repaint();
             return;
         }
-        Integer restore = viewportChange.restoreY();
+        Integer restore = keepReading ? Integer.valueOf(readingY) : viewportChange.restoreY();
+        lastSpeaker = lastReply = null;
+        catchUp.setVisibility(GONE);
         thread.removeAllViews();
         colors.clear();
+        starters.clear();
         boolean empty = messages.isEmpty() && !busy;
         thread.setGravity(empty ? Gravity.CENTER : Gravity.BOTTOM);
         if (empty) {
             welcome();
         } else {
-            for (WorkerAssistantClient.Message message : messages) bubble("user".equals(message.role()), message.content());
+            String receiptTitle = settings ? getString(R.string.LumaCloudAssistantSettingApplied) : null;
+            for (WorkerAssistantClient.Message message : messages) {
+                boolean fromUser = "user".equals(message.role());
+                bubble(fromUser, message.content());
+                if (receiptTitle != null && !fromUser && message.content().startsWith(receiptTitle)
+                        && message.content().startsWith("\n• ", receiptTitle.length())) {
+                    int end = thread.getChildCount();
+                    int count = styleReceipt((TextView) thread.getChildAt(end - 1), message.content(), receiptTitle.length());
+                    // Count the entries shown, not the number of preference values that actually changed.
+                    TextView speaker = (TextView) thread.getChildAt(end - 2);
+                    speaker.setText(LocaleController.formatString(R.string.LumaCloudAssistantReceiptCount, count));
+                }
+            }
             if (busy) bubble(true, pending);
         }
         repaint();
         // Anchor long replies at their speaker label rather than halfway through the text.
         View anchor = thread.getChildAt(empty ? 0 : thread.getChildCount() - 2);
+        if (!empty) lastSpeaker = anchor;
+        if (!busy && !messages.isEmpty() && "assistant".equals(messages.get(messages.size() - 1).role())) lastReply = anchor;
         scroll.post(() -> {
             if (anchor == null || anchor.getParent() != thread) return;
             scroll.scrollTo(0, empty ? 0 : restore != null ? restore : Math.max(0, anchor.getTop() - dp(8)));
+            updateCatchUp();
         });
+    }
+
+    private void updatePromptHint() {
+        int key = settings
+                ? (shortLabels ? R.string.LumaCloudAssistantGoalShort : R.string.LumaCloudAssistantSettingsHint)
+                : (shortLabels ? R.string.LumaCloudAssistantAskShort : R.string.LumaCloudAssistantAsk);
+        String hint = getString(key);
+        if (!TextUtils.equals(prompt.getHint(), hint)) prompt.setHint(hint);
+    }
+
+    private boolean belowVisiblePane(View label) {
+        return label != null && label.getParent() == thread && label.isLaidOut() && scroll.getHeight() > 0
+                && label.getTop() + thread.getTop() >= scroll.getScrollY() + scroll.getHeight();
+    }
+
+    private void updateCatchUp() {
+        if (catchUp == null) return;
+        // A visibility change during ScrollView.onLayout can be swallowed by the parent traversal.
+        if (isInLayout()) {
+            if (!catchUpQueued) {
+                catchUpQueued = true;
+                postOnAnimation(() -> {
+                    catchUpQueued = false;
+                    updateCatchUp();
+                });
+            }
+            return;
+        }
+        // Reserve a separate line: the shortcut never covers selectable message text.
+        // If a software keyboard leaves little space, keep that space for the transcript.
+        boolean roomy = readingPane.getHeight() >= Math.max(dp(150), catchUp.getMeasuredHeight() * 2 + dp(36));
+        int visibility = roomy && belowVisiblePane(lastReply) ? VISIBLE : GONE;
+        if (catchUp.getVisibility() != visibility) catchUp.setVisibility(visibility);
+    }
+
+    private void jumpToReply() {
+        View label = lastReply;
+        if (label == null || label.getParent() != thread) return;
+        if (catchUp.hasFocus() && !isInTouchMode()) {
+            int index = thread.indexOfChild(label);
+            View answer = index >= 0 ? thread.getChildAt(index + 1) : null;
+            if (answer != null) answer.requestFocus();
+        }
+        scroll.scrollTo(0, Math.max(0, thread.getTop() + label.getTop() - dp(8)));
+        android.view.accessibility.AccessibilityManager accessibility =
+                (android.view.accessibility.AccessibilityManager) getContext().getSystemService(Context.ACCESSIBILITY_SERVICE);
+        if (accessibility != null && accessibility.isTouchExplorationEnabled()) {
+            label.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+        }
     }
 
     private void updateSend() {
         boolean enabled = busy || AssistantConversations.hasPromptContent(prompt.getText());
         send.setEnabled(enabled);
+        boolean offerIdeas = settings && hasHistory && !enabled;
+        ideas.setVisibility(offerIdeas ? VISIBLE : GONE);
+        send.setVisibility(offerIdeas ? GONE : VISIBLE);
         send.setAlpha(enabled ? 1f : .38f);
+        boolean canStart = !busy && (!enabled || chosenStarter != null);
+        for (TextView starter : starters) {
+            boolean chosen = chosenStarter != null && TextUtils.equals(chosenStarter, starter.getText());
+            if (starter.isEnabled() != canStart || starter.isSelected() != chosen) {
+                starter.setEnabled(canStart);
+                starter.setSelected(chosen);
+                paintStarter(starter);
+            }
+        }
     }
 
     void status(CharSequence message) {
@@ -378,7 +538,7 @@ final class AssistantChatView extends LinearLayout {
 
     private void welcome() {
         TextView title = text(25);
-        title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        title.setGravity(startEdge() | Gravity.CENTER_VERTICAL);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setText(getString(settings ? R.string.LumaCloudAssistantSettingsTitle : R.string.LumaCloudAssistantEmptyChat));
         thread.addView(title, margins(MATCH_PARENT, 4, 12, 4, 8));
@@ -386,12 +546,11 @@ final class AssistantChatView extends LinearLayout {
         title.setCompoundDrawablePadding(dp(10));
         colors.add(() -> {
             title.setTextColor(floatingInk);
-            title.setCompoundDrawablesRelative(icon(settings ? R.drawable.msg_theme : R.drawable.msg_msgbubble,
-                    24, floatingAccent), null, null, null);
+            inlineIcons(title, icon(settings ? R.drawable.msg_theme : R.drawable.msg_msgbubble, 24, floatingAccent), null);
         });
 
         TextView subtitle = text(15);
-        subtitle.setGravity(Gravity.START);
+        subtitle.setGravity(startEdge());
         subtitle.setLineSpacing(dp(2), 1f);
         subtitle.setText(getString(settings ? R.string.LumaCloudAssistantSettingsNote : R.string.LumaCloudAssistantChatNote));
         thread.addView(subtitle, margins(MATCH_PARENT, 4, 0, 4, 16));
@@ -400,41 +559,96 @@ final class AssistantChatView extends LinearLayout {
         TextView examples = text(13);
         examples.setText(getString(R.string.LumaCloudAssistantExamples));
         examples.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) examples.setAccessibilityHeading(true);
         thread.addView(examples, margins(MATCH_PARENT, 4, 4, 4, 2));
         colors.add(() -> examples.setTextColor(floatingMuted));
         sample(settings ? R.string.LumaCloudAssistantSampleSettings : R.string.LumaCloudAssistantSampleChat);
         sample(settings ? R.string.LumaCloudAssistantSampleStyle : R.string.LumaCloudAssistantSampleIdeas);
     }
 
+    /** A local editor shortcut, including for chats that no longer show the welcome card. */
+    private void showExamples() {
+        if (!settings || busy || !hasHistory || AssistantConversations.hasPromptContent(prompt.getText())
+                || !isAttachedToWindow() || host.getParentActivity() == null) return;
+        long user = shownIdentity, conversation = shownConversation;
+        String[] samples = {getString(R.string.LumaCloudAssistantSampleSettings), getString(R.string.LumaCloudAssistantSampleStyle)};
+        host.showDialog(new AlertDialog.Builder(host.getParentActivity(), host.getResourceProvider())
+                .setTitle(getString(R.string.LumaCloudAssistantIdeasTitle))
+                .setItems(samples, (dialog, index) -> {
+                    if (index >= 0 && index < samples.length && settings && !busy && isAttachedToWindow()
+                            && user == shownIdentity && conversation == shownConversation
+                            && !AssistantConversations.hasPromptContent(prompt.getText())) {
+                        fillStarter(samples[index]);
+                    }
+                }).setNegativeButton(getString(R.string.Cancel), null).create());
+    }
+
+    private void fillStarter(String text) {
+        if (busy) return;
+        if (!AssistantConversations.hasPromptContent(prompt.getText()) || chosenStarter != null) {
+            chosenStarter = text;
+            prompt.setText(chosenStarter);
+            prompt.setSelection(prompt.length());
+        }
+        prompt.requestFocus();
+        org.telegram.messenger.AndroidUtilities.showKeyboard(prompt);
+    }
+
     private void sample(int label) {
-        TextView suggestion = button(label, () -> {
-            if (!AssistantConversations.hasPromptContent(prompt.getText())) {
-                prompt.setText(getString(label));
-                prompt.setSelection(prompt.length());
-            }
-            prompt.requestFocus();
-            org.telegram.messenger.AndroidUtilities.showKeyboard(prompt);
-        });
-        suggestion.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        TextView suggestion = button(label, () -> fillStarter(getString(label)));
+        starters.add(suggestion);
+        suggestion.setEnabled(!busy && (chosenStarter != null || !AssistantConversations.hasPromptContent(prompt.getText())));
+        suggestion.setSelected(chosenStarter != null && TextUtils.equals(chosenStarter, suggestion.getText()));
+        suggestion.setGravity(startEdge() | Gravity.CENTER_VERTICAL);
         suggestion.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
         suggestion.setPaddingRelative(dp(16), dp(10), dp(16), dp(10));
         suggestion.setCompoundDrawablePadding(dp(12));
         thread.addView(suggestion, margins(MATCH_PARENT, 0, 6, 0, 0));
-        colors.add(() -> {
-            suggestion.setBackground(control(panel, 15, edge, accent));
-            suggestion.setTextColor(CustomUiDrawHelper.readableText(ink, panel));
-            Drawable arrow = icon(R.drawable.msg_arrowright, 18, CustomUiDrawHelper.readableText(accent, panel));
-            if (arrow != null) arrow.setAutoMirrored(true);
-            suggestion.setCompoundDrawablesRelative(null, null, arrow, null);
-        });
+        colors.add(() -> paintStarter(suggestion));
+    }
+
+    private void paintStarter(TextView suggestion) {
+        boolean enabled = suggestion.isEnabled(), chosen = suggestion.isSelected();
+        int fill = chosen ? ColorUtils.blendARGB(panel, accent, .12f) : panel;
+        int stroke = chosen ? ColorUtils.blendARGB(panel, accent, .45f) : edge;
+        suggestion.setBackground(control(fill, 15, stroke, accent));
+        suggestion.setTextColor(CustomUiDrawHelper.readableText(enabled ? ink : muted, fill));
+        Drawable mark = enabled ? icon(chosen ? R.drawable.msg_edit : R.drawable.msg_add, 18,
+                CustomUiDrawHelper.readableText(accent, fill)) : null;
+        inlineIcons(suggestion, null, mark);
+    }
+
+    /** Format only a locally generated setup receipt. Copied and spoken text remains identical. */
+    private static int styleReceipt(TextView body, String message, int headingEnd) {
+        android.text.SpannableString text = new android.text.SpannableString(message);
+        int flags = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
+        text.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, headingEnd, flags);
+        int start = headingEnd + 1, count = 0;
+        while (start < message.length() && message.startsWith("• ", start)) {
+            count++;
+            int end = message.indexOf('\n', start);
+            if (end < 0) end = message.length();
+            int separator = message.lastIndexOf(" · ", end);
+            if (separator > start && separator + 3 < end) {
+                text.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), separator + 3, end, flags);
+            }
+            start = end + 1;
+        }
+        // The same hanging indent applies to every paragraph, even across a 70+ item plan.
+        // One paragraph span can cover them all; values still carry independent emphasis.
+        text.setSpan(new android.text.style.LeadingMarginSpan.Standard(0, dp(14)), headingEnd + 1,
+                Math.min(start, message.length()), flags);
+        body.setText(text);
+        return count;
     }
 
     private void bubble(boolean user, String message) {
         TextView speaker = text(13);
         speaker.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) speaker.setAccessibilityHeading(true);
         speaker.setText(getString(user ? R.string.LumaCloudAssistantYou : R.string.LumaCloudAssistantTitle));
         LayoutParams name = margins(WRAP_CONTENT, user ? 0 : 4, 8, user ? 4 : 0, 0);
-        name.gravity = user ? Gravity.END : Gravity.START;
+        name.gravity = user ? endEdge() : startEdge();
         thread.addView(speaker, name);
         colors.add(() -> speaker.setTextColor(user ? floatingMuted : floatingAccent));
 
@@ -444,7 +658,7 @@ final class AssistantChatView extends LinearLayout {
         body.setLineSpacing(dp(2), 1f);
         body.setPadding(user ? dp(14) : dp(4), user ? dp(9) : dp(3), user ? dp(14) : dp(4), user ? dp(9) : dp(3));
         LayoutParams params = margins(WRAP_CONTENT, user ? 32 : 0, 3, 0, 4);
-        params.gravity = user ? Gravity.END : Gravity.START;
+        params.gravity = user ? endEdge() : startEdge();
         thread.addView(body, params);
         colors.add(() -> {
             int fill = user ? ColorUtils.blendARGB(page, accent, .13f) : page;

@@ -494,11 +494,16 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
     }
 
 
+    /** Exact native row height, not including the optional physical-pixel divider. */
+    protected int getRowHeightPx() {
+        return dp(callCellStyle ? 56 : 58);
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         super.onMeasure(
             MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(dp(callCellStyle ? 56 : 58) + (needDivider ? 1 : 0), MeasureSpec.EXACTLY));
+            MeasureSpec.makeMeasureSpec(getRowHeightPx() + (needDivider ? 1 : 0), MeasureSpec.EXACTLY));
     }
 
     private boolean customStatusColors;

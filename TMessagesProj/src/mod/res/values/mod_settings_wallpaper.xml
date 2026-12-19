@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="LumaSettingsTransparencyLabel">Settings card transparency</string>
+    <string name="LumaSettingsTransparencyLabel">Card transparency</string>
     <string name="LumaSettingsTransparencyValue">%1$d%%</string>
-    <string name="LumaSettingsTransparencyHint">Applies immediately to settings cards when a Luma wallpaper is active. The home screen is unchanged.</string>
+    <string name="LumaSettingsTransparencyHint">On a selected wallpaper, cards in Settings and standard profiles keep enough contrast for text. The home screen is unchanged.</string>
 </resources>

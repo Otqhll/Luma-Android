@@ -143,7 +143,8 @@ public final class AssistantActivity extends BaseFragment {
         more.setSubItemShown(DELETE, !settingsMode);
         more.setSubItemShown(FORGET, consented());
         more.setSubItemShown(OWNER_ACCESS, isSelectedIdentity(currentAccount, userId));
-        screen.status(call == null ? null : getString(R.string.LumaCloudAssistantWorking));
+        screen.status(call == null ? null : getString(settingsMode
+                ? R.string.LumaCloudAssistantWorkingSetup : R.string.LumaCloudAssistantWorking));
         screen.render(settingsMode, active().activeId(), userId, active().transcript(), active().draft(),
                 call == null ? null : active().draft(), receipt != null);
     }

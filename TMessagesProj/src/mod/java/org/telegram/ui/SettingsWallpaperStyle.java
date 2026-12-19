@@ -9,7 +9,10 @@ import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.Utilities;
+import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CustomUiDrawHelper;
+import org.telegram.ui.Components.RecyclerListView;
+import org.telegram.ui.Components.SettingsActionInk;
 import org.telegram.ui.Components.UniversalRecyclerView;
 
 /** Visual fixes specific to the Settings tab over a Luma wallpaper. */
@@ -21,23 +24,35 @@ final class SettingsWallpaperStyle implements RecyclerView.OnChildAttachStateCha
     private boolean active;
     private int transparency;
 
-    SettingsWallpaperStyle(UniversalRecyclerView list) {
+    private final Theme.ResourcesProvider resources;
+    private SettingsActionInk.Section colors;
+
+    SettingsWallpaperStyle(UniversalRecyclerView list, Theme.ResourcesProvider resources) {
         this.list = list;
-        sectionDrawer = (canvas, rect, top, bottom, alpha) -> list.drawBackgroundRect(canvas, rect,
-                top, bottom, alpha * SettingsCardTransparency.opacity(transparency));
+        this.resources = resources;
+        // The original drawer owns clipping and corners. Only its section color changes;
+        // the gray gutters stay clear, and native transition alpha is applied exactly once.
+        final Theme.ResourcesProvider paint = new Theme.ResourcesProvider() {
+            @Override public int getColor(int key) {
+                return key == Theme.key_windowBackgroundWhite && colors != null ? colors.fill() : Theme.getColor(key, resources);
+            }
+            // The input colors already went through the screen's provider (including compact mode).
+            @Override public boolean isCompactMode() { return false; }
+        };
+        sectionDrawer = (canvas, rect, top, bottom, alpha) ->
+                RecyclerListView.drawBackgroundRect(canvas, rect, top, bottom, alpha, paint);
         list.addOnChildAttachStateChangeListener(this);
     }
 
-    boolean setActive(boolean enabled) {
-        if (active == enabled) return false;
+    /** Apply source and slider together so a newly loaded photo never briefly uses opaque stock cells. */
+    boolean setWallpaper(boolean enabled, int percent) {
+        final int next = enabled ? SettingsCardTransparency.clamp(percent) : 0;
+        final boolean sourceChanged = active != enabled;
+        if (!sourceChanged && transparency == next) return false;
         active = enabled;
-        // The default bitmap decoration backfills inverse corners with the opaque page color.
-        // Draw the same section color into real rounded shapes instead.
-        list.setSectionsBackgroundDrawer(active ? sectionDrawer : null);
-        for (int i = 0; i < list.getChildCount(); i++) {
-            styleRow(list.getChildAt(i), active);
-        }
-
+        transparency = next;
+        if (sourceChanged) list.setSectionsBackgroundDrawer(active ? sectionDrawer : null);
+        refreshColors();
         return true;
     }
 
@@ -45,14 +60,16 @@ final class SettingsWallpaperStyle implements RecyclerView.OnChildAttachStateCha
 
     int getTransparency() { return transparency; }
 
-    boolean setTransparency(int percent) {
-        if (transparency == percent) return false;
-        transparency = percent;
-        if (active) {
-            for (int i = 0; i < list.getChildCount(); i++) styleRow(list.getChildAt(i), true);
-            list.invalidate();
-        }
-        return true;
+    void refreshColors() {
+        final SettingsActionInk.Section next = !active ? null : SettingsActionInk.section(
+                Theme.getColor(Theme.key_windowBackgroundWhite, resources),
+                Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resources),
+                Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resources),
+                Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resources), transparency);
+        if (java.util.Objects.equals(colors, next)) return;
+        colors = next;
+        for (int i = 0; i < list.getChildCount(); i++) styleRow(list.getChildAt(i), active);
+        list.invalidate();
     }
 
     static int readableSecondary(int color, int surface, int transparency) {
@@ -95,6 +112,6 @@ final class SettingsWallpaperStyle implements RecyclerView.OnChildAttachStateCha
     }
 
     private void styleRow(View view, boolean active) {
-        if (view instanceof SettingsActivity.SettingCell row) row.setWallpaperVisuals(active, active ? transparency : 0);
+        if (view instanceof SettingsActivity.SettingCell row) row.setWallpaperVisuals(active ? colors : null);
     }
 }

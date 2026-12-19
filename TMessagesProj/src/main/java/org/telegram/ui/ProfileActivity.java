@@ -1843,7 +1843,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (under < 1f) {
                         paint.setAlpha(Math.round(paint.getAlpha() * under));
                     }
-                    canvas.drawRect(0, 0, getMeasuredWidth(), y1, paint);
+                    if (progressToGradient != 0f || !drawLocalHeader(canvas, height, y1)) {
+                        canvas.drawRect(0, 0, getMeasuredWidth(), y1, paint);
+                    }
                 }
                 if (progressToGradient > 0) {
                     if (backdrop.isReady()) {
@@ -1906,6 +1908,30 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                 }
             }
+        }
+
+        private ProfileWallpaperHeader wallpaperHeader;
+
+        private boolean drawLocalHeader(Canvas canvas, int barBottom, int headerBottom) {
+            if (!drawingLocalProfileWallpaper || capturing || playProfileAnimation != 0
+                    || openAnimationInProgress || transitionAnimationInProress || isPulledDown
+                    || currentExpandAnimatorValue != 0f || mediaHeaderAnimationProgress != 0f || headerBlurFactor != 0f
+                    || isInPreviewMode() || searchMode
+                    || currentColor != getThemedColor(Theme.key_windowBackgroundGray)
+                    || pinchToZoomHelper != null && pinchToZoomHelper.isInOverlayMode()
+                    || listView == null || layoutManager == null || listView.isAnimating()
+                    || nameTextView == null || onlineTextView == null || avatarContainer2 == null) return false;
+            final View row = listView.getChildAt(0);
+            if (row == null || listView.getChildAdapterPosition(row) != 0) return false;
+            // Do not uncover a row, not even its decoration, as the list moves under the header.
+            final float rowsTop = listView.getY() + layoutManager.getDecoratedTop(row) + row.getTranslationY() - getY();
+            final float titleTop = avatarContainer2.getY() - getY() + Math.min(
+                    ProfileWallpaperHeader.transformedTop(nameTextView), ProfileWallpaperHeader.transformedTop(onlineTextView));
+            if (Float.isInfinite(rowsTop) || Float.isInfinite(titleTop)) return false;
+            final float end = Math.min(rowsTop, titleTop) - dp(8);
+            if (!(Math.min(end, headerBottom) > barBottom) || !canUseLocalProfileWallpaper()) return false;
+            if (wallpaperHeader == null) wallpaperHeader = new ProfileWallpaperHeader();
+            return wallpaperHeader.draw(canvas, currentColor, getMeasuredWidth(), headerBottom, barBottom, end);
         }
 
         private final Paint gapPaint = new Paint();
@@ -3846,7 +3872,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             @Override
             protected void dispatchDraw(Canvas canvas) {
+                final boolean previouslyDrewLocal = drawingLocalProfileWallpaper;
                 drawScreenBackground(canvas);
+                // The header can keep its own display list when only its parent's wallpaper changes.
+                if (previouslyDrewLocal != drawingLocalProfileWallpaper && topView != null) topView.invalidate();
                 whitePaint.setColor(getThemedColor(Theme.key_windowBackgroundGray));
                 if (listView.getVisibility() == VISIBLE) {
                     grayPaint.setColor(getThemedColor(Theme.key_windowBackgroundGray));
@@ -4026,7 +4055,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             // Profiles reuse the Settings renderer but only its stills, not its live player or motion.
             final SettingsBackdrop local = SettingsBackdrop.add(this, frameLayout, false);
             localProfileWallpaper = local;
-            local.setLumaWallpaperListener(active -> {
+            local.setSelectedWallpaperListener(active -> {
                 if (localProfileWallpaper != local) return;
                 localWallpaperTransparency = active ? SettingsBackdrop.getCardTransparency() : 0;
                 frameLayout.invalidate();

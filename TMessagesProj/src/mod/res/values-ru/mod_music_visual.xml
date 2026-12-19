@@ -4,4 +4,12 @@
     <string name="ModMusicVisualEmptyHint">Загрузите аудиофайл или выберите трек из музыкального бота. Ваши треки появятся здесь.</string>
     <string name="ModMusicVisualNowPlaying">%1$s. %2$s</string>
     <string name="ModMusicVisualQueueMeta">%1$d · %2$s</string>
+    <string name="ModMusicVisualOpenMix">Открыть подборку «%1$s»</string>
+    <string name="ModMusicVisualPlayMix">Воспроизвести подборку «%1$s»</string>
+    <string name="ModMusicVisualInPlayer">В плеере</string>
+    <string name="ModMusicVisualPlaying">Играет</string>
+    <string name="ModMusicVisualOpenQueue">Открыть очередь воспроизведения</string>
+    <string name="ModMusicVisualCurrentAt">%1$d · Текущий трек · %2$s</string>
+    <string name="ModMusicVisualSeek">Позиция воспроизведения</string>
+    <string name="ModMusicVisualSeekTime">Позиция воспроизведения: %1$s</string>
 </resources>

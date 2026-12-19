@@ -11,6 +11,8 @@ package org.telegram.ui.Cells;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -21,10 +23,16 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 
 public class LetterSectionCell extends FrameLayout {
 
     private TextView textView;
+    private Paint primaryChip;
+    private Theme.ResourcesProvider primaryResources;
+    private int primarySurface, primaryInk;
+    private int previousRawInk;
+    private boolean havePrimaryColors;
 
     public LetterSectionCell(Context context) {
         super(context);
@@ -44,6 +52,39 @@ public class LetterSectionCell extends FrameLayout {
 
     public void setLetterTextSize(float sizeDp) {
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, sizeDp);
+    }
+
+    /** Main Contacts uses a small opaque alphabet chip, not a series of low-contrast floating letters. */
+    public void setMainContactsStyle(Theme.ResourcesProvider provider) {
+        if (primaryChip == null) primaryChip = new Paint(Paint.ANTI_ALIAS_FLAG);
+        primaryResources = provider;
+        havePrimaryColors = false;
+        invalidate();
+    }
+
+    @Override protected void dispatchDraw(Canvas canvas) {
+        if (primaryChip != null && textView.length() > 0) {
+            final int surface = Theme.getColor(Theme.key_windowBackgroundWhite, primaryResources) | 0xFF000000;
+            final int raw = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, primaryResources);
+            if (!havePrimaryColors || primarySurface != surface || previousRawInk != raw) {
+                havePrimaryColors = true;
+                primarySurface = surface;
+                previousRawInk = raw;
+                primaryInk = CustomUiDrawHelper.readableText(raw, surface);
+            }
+            if (textView.getCurrentTextColor() != primaryInk) textView.setTextColor(primaryInk);
+            final float centerX = textView.getX() + textView.getWidth() * 0.5f;
+            final float centerY = textView.getY() + textView.getHeight() * 0.5f;
+            final float halfWidth = Math.min(textView.getWidth() * 0.5f,
+                    Math.max(dp(14), textView.getPaint().measureText(textView.getText().toString()) * 0.5f + dp(7)));
+            final float halfHeight = Math.min(textView.getHeight() * 0.5f,
+                    Math.max(dp(14), (textView.getPaint().descent() - textView.getPaint().ascent()) * 0.5f + dp(1)));
+            primaryChip.setColor(primarySurface);
+            primaryChip.setAlpha(Math.round(textView.getAlpha() * 255f));
+            canvas.drawRoundRect(centerX - halfWidth, centerY - halfHeight, centerX + halfWidth, centerY + halfHeight,
+                    dp(9), dp(9), primaryChip);
+        }
+        super.dispatchDraw(canvas);
     }
 
     /** Appearance of the letter: it fades in, grows and slides from the left. */

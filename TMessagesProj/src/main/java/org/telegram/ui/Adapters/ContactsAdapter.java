@@ -46,6 +46,7 @@ import org.telegram.ui.Cells.UserCell;
 import org.telegram.ui.Components.CombinedDrawable;
 import org.telegram.ui.Components.ContactsEmptyView;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.LumaContactsUserCell;
 import org.telegram.ui.Components.RecyclerListView;
 
 import java.util.ArrayList;
@@ -86,6 +87,8 @@ public class ContactsAdapter extends RecyclerListView.SectionsAdapter {
 
     private float sectionLettersProgress = 1f;
     private float sectionLetterTextSize;
+    private boolean mainContactsStyle;
+    private Theme.ResourcesProvider mainContactsResources;
 
     /** Appearance of the section letters, animated by the screen when the sorting changes. */
     public void setSectionLettersProgress(float progress) {
@@ -99,7 +102,17 @@ public class ContactsAdapter extends RecyclerListView.SectionsAdapter {
     private final ArrayList<LetterSectionCell> letterCells = new ArrayList<>();
 
     public void setSectionLetterTextSize(float sizeDp) {
+        if (sectionLetterTextSize == sizeDp) return;
         sectionLetterTextSize = sizeDp;
+        if (sizeDp > 0f) {
+            for (LetterSectionCell cell : letterCells) cell.setLetterTextSize(sizeDp);
+        }
+    }
+
+    public void enableMainContactsLetterStyle(Theme.ResourcesProvider provider) {
+        mainContactsStyle = true;
+        mainContactsResources = provider;
+        for (LetterSectionCell cell : letterCells) cell.setMainContactsStyle(provider);
     }
 
     public int getSortType() {
@@ -405,6 +418,7 @@ public class ContactsAdapter extends RecyclerListView.SectionsAdapter {
 
         if (view == null) {
             view = new LetterSectionCell(mContext);
+            if (mainContactsStyle) ((LetterSectionCell) view).setMainContactsStyle(mainContactsResources);
             letterCells.add((LetterSectionCell) view);
         }
         LetterSectionCell cell = (LetterSectionCell) view;
@@ -474,8 +488,13 @@ public class ContactsAdapter extends RecyclerListView.SectionsAdapter {
                 break;
             }
             case USER_CELL: {
-                UserCell cell = new UserCell(mContext, 58, 1, false);
-                cell.setCallCellStyle(58);
+                UserCell cell;
+                if (mainContactsStyle) {
+                    cell = new LumaContactsUserCell(mContext);
+                } else {
+                    cell = new UserCell(mContext, 58, 1, false);
+                    cell.setCallCellStyle(58);
+                }
                 view = cell;
                 break;
             }

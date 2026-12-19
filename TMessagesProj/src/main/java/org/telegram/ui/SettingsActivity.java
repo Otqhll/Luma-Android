@@ -106,6 +106,7 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.SettingsSearchCell;
 import org.telegram.ui.Components.PersonalSettingsShortcuts;
+import org.telegram.ui.Components.SettingsActionInk;
 import org.telegram.ui.Components.QuickControlCenterSheet;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
@@ -504,14 +505,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         updateActionBarFadeHeight(mSystemInsets.top);
         updateActionBarVisible(true, false);
 
-        final SettingsWallpaperStyle style = new SettingsWallpaperStyle(listView);
+        final SettingsWallpaperStyle style = new SettingsWallpaperStyle(listView, getResourceProvider());
         wallpaperStyle = style;
-        settingsBackdrop.setLumaWallpaperListener(active -> {
+        settingsBackdrop.setSelectedWallpaperListener(active -> {
             if (wallpaperStyle != style) return;
-            final boolean layoutChanged = style.setActive(active);
+            final boolean layoutChanged = style.isActive() != active;
             final int transparency = active ? SettingsBackdrop.getCardTransparency() : 0;
             shortcuts.setWallpaperTransparency(transparency, getResourceProvider());
-            if (style.setTransparency(transparency) || layoutChanged) {
+            if (style.setWallpaper(active, transparency)) {
                 updateIdentityColors();
             }
             if (layoutChanged) applySettingsListInsets(settingsTopInset, navigationBarHeight);
@@ -596,6 +597,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     public void updateColors() {
         shortcuts.updateColors(getResourceProvider());
+        if (wallpaperStyle != null) wallpaperStyle.refreshColors();
         updateIdentityColors();
         searchItem.updateColor();
         updateActionBarBackingColor();
@@ -1363,8 +1365,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         private final TextView valueView;
         private final Typeface stockSecondaryTypeface;
         private final boolean mini;
-        private boolean wallpaperVisuals;
-        private int wallpaperTransparency;
+        private SettingsActionInk.Section wallpaperColors;
         private boolean hasBackground = true;
         private int iconColorTop, iconColorBottom;
 
@@ -1417,11 +1418,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         @Override
         public void updateColors() {
-            titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
-            final int secondary = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider);
-            subtitleView.setTextColor(wallpaperVisuals ? SettingsWallpaperStyle.readableSecondary(secondary,
-                    Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider), wallpaperTransparency) : secondary);
-            valueView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
+            titleView.setTextColor(wallpaperColors != null ? wallpaperColors.title()
+                    : Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
+            subtitleView.setTextColor(wallpaperColors != null ? wallpaperColors.detail()
+                    : Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider));
+            valueView.setTextColor(wallpaperColors != null ? wallpaperColors.value()
+                    : Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
             updateIconTile();
         }
 
@@ -1455,13 +1457,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             colors.add(Theme.key_featuredStickers_addButton);
         }
 
-        void setWallpaperVisuals(boolean active, int transparency) {
-            if (wallpaperVisuals == active && wallpaperTransparency == transparency) return;
-            if (wallpaperVisuals != active) {
-                subtitleView.setTypeface(active ? SettingsWallpaperStyle.SECONDARY_WEIGHT : stockSecondaryTypeface);
+        void setWallpaperVisuals(SettingsActionInk.Section colors) {
+            if (wallpaperColors == colors) return;
+            if ((wallpaperColors == null) != (colors == null)) {
+                subtitleView.setTypeface(colors != null ? SettingsWallpaperStyle.SECONDARY_WEIGHT : stockSecondaryTypeface);
             }
-            wallpaperVisuals = active;
-            wallpaperTransparency = transparency;
+            wallpaperColors = colors;
             updateColors();
         }
 

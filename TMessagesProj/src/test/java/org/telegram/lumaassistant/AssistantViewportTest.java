@@ -33,6 +33,15 @@ public class AssistantViewportTest {
         assertNull(view.change(10, false, 2, List.of(), null, 50).restoreY());
     }
 
+    @Test public void droppedPrefixUsesIdentityNotIdenticalWording() {
+        AssistantViewport view = new AssistantViewport();
+        var copy = new WorkerAssistantClient.Message("user", "sample");
+        view.change(17, true, 1, List.of(THREAD.get(0), THREAD.get(1), copy), null, 0);
+        assertEquals(2, view.droppedPrefix(copy));
+        assertEquals(0, view.droppedPrefix(THREAD.get(0)));
+        assertEquals(0, view.droppedPrefix(new WorkerAssistantClient.Message("user", "sample")));
+    }
+
     @Test public void forgetOldDeletedChatsRatherThanAccumulatingOffsets() {
         AssistantViewport view = new AssistantViewport();
         for (long id = 1; id <= AssistantConversations.MAX_CONVERSATIONS + 4; id++) {

@@ -11,6 +11,8 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -18,6 +20,7 @@ import android.widget.TextView;
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.tgnet.ConnectionsManager;
@@ -60,7 +63,9 @@ final class TryOnCard extends FrameLayout {
         pattern.setRotation(-16);
         pattern.setAlpha(.09f);
         pattern.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        surface.addView(pattern, LayoutHelper.createFrameRelatively(152, 152, Gravity.BOTTOM | Gravity.END, 0, 0, -22, -24));
+        final boolean rtl = LocaleController.isRTL;
+        surface.addView(pattern, LayoutHelper.createFrame(152, 152,
+                Gravity.BOTTOM | (rtl ? Gravity.LEFT : Gravity.RIGHT), rtl ? -22 : 0, 0, rtl ? 0 : -22, -24));
 
         LinearLayout body = new LinearLayout(context);
         body.setPadding(dp(16), dp(16), dp(16), dp(14));
@@ -79,29 +84,20 @@ final class TryOnCard extends FrameLayout {
         title.setText(getString(R.string.ModLookTitle));
         body.addView(title, LayoutHelper.createLinear(WRAP_CONTENT, WRAP_CONTENT, LayoutHelper.getAbsoluteGravityStart()));
 
-        LinearLayout identity = row();
         avatar = image();
         avatar.setRoundRadius(dp(22));
         avatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        identity.addView(avatar, LayoutHelper.createLinear(44, 44));
         LinearLayout text = new LinearLayout(context);
         text.setOrientation(LinearLayout.VERTICAL);
-        text.setPaddingRelative(dp(10), 0, 0, 0);
         name = label(20, true);
+        name.setMaxLines(3);
         text.addView(name);
         tag = label(14, false);
         tag.setTextColor(0xffe6ebf4);
         text.addView(tag);
-        identity.addView(text, LayoutHelper.createLinear(0, WRAP_CONTENT, 1f));
+        final PreviewRow identity = new PreviewRow(context, text, name, avatar, dp(44), true);
         body.addView(identity, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, 12, 0, 12));
 
-        LinearLayout gift = row();
-        gift.setMinimumHeight(dp(52));
-        GradientDrawable well = new GradientDrawable();
-        well.setColor(0x7a10131a);
-        well.setCornerRadius(dp(12));
-        gift.setBackground(well);
-        gift.setPaddingRelative(dp(12), dp(7), dp(6), dp(7));
         LinearLayout labels = new LinearLayout(context);
         labels.setOrientation(LinearLayout.VERTICAL);
         TextView giftLabel = label(12, false);
@@ -109,18 +105,86 @@ final class TryOnCard extends FrameLayout {
         giftLabel.setText(getString(R.string.ModLookInventory));
         labels.addView(giftLabel);
         giftName = label(16, true);
+        giftName.setMaxLines(3);
         labels.addView(giftName);
-        gift.addView(labels, LayoutHelper.createLinear(0, WRAP_CONTENT, 1f));
         tile = image();
-        gift.addView(tile, LayoutHelper.createLinear(52, 52));
+        final PreviewRow gift = new PreviewRow(context, labels, giftName, tile, dp(52), false);
+        gift.setMinimumHeight(dp(52));
+        GradientDrawable well = new GradientDrawable();
+        well.setColor(0x7a10131a);
+        well.setCornerRadius(dp(12));
+        gift.setBackground(well);
+        gift.setPadding(dp(rtl ? 6 : 12), dp(7), dp(rtl ? 12 : 6), dp(7));
         body.addView(gift, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT));
         GiftTapAnimation.bind(tile);
     }
 
-    private LinearLayout row() {
-        LinearLayout row = new LinearLayout(getContext());
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        return row;
+    /** Stack only when the scaled text column would be too narrow. Child order/focus stay stable. */
+    private static final class PreviewRow extends ViewGroup {
+        private final View labels, artwork;
+        private final TextView mainLabel;
+        private final int artworkSize;
+        private final boolean artworkLeads;
+        private boolean stacked;
+        private int artworkWidth;
+
+        PreviewRow(Context context, View labels, TextView mainLabel, View artwork, int artworkSize, boolean artworkLeads) {
+            super(context);
+            this.labels = labels;
+            this.mainLabel = mainLabel;
+            this.artwork = artwork;
+            this.artworkSize = artworkSize;
+            this.artworkLeads = artworkLeads;
+            // Keep the gift name before its optionally clickable replay control for TalkBack.
+            addView(labels, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            addView(artwork, new LayoutParams(artworkSize, artworkSize));
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            final int width = MeasureSpec.getSize(widthSpec);
+            final int available = Math.max(0, width - getPaddingLeft() - getPaddingRight());
+            final int gap = dp(10);
+            artworkWidth = artwork.getVisibility() == GONE ? 0 : Math.min(available, artworkSize);
+            final int minText = Math.max(dp(112), (int) Math.ceil(mainLabel.getTextSize() * 5.9f));
+            stacked = LumaAccessGeometry.stackPreview(available, artworkWidth, gap, minText);
+            final int labelWidth = Math.max(0, available - (stacked || artworkWidth == 0 ? 0 : artworkWidth + gap));
+            labels.measure(MeasureSpec.makeMeasureSpec(labelWidth, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            if (artworkWidth > 0) {
+                final int square = MeasureSpec.makeMeasureSpec(artworkWidth, MeasureSpec.EXACTLY);
+                artwork.measure(square, square);
+            }
+            final int body = stacked ? labels.getMeasuredHeight() + artworkWidth + gap
+                    : Math.max(labels.getMeasuredHeight(), artworkWidth);
+            setMeasuredDimension(resolveSize(width, widthSpec),
+                    resolveSize(Math.max(getSuggestedMinimumHeight(), body + getPaddingTop() + getPaddingBottom()), heightSpec));
+        }
+
+        @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            final int width = right - left - getPaddingLeft() - getPaddingRight();
+            final int height = bottom - top - getPaddingTop() - getPaddingBottom();
+            final int labelHeight = labels.getMeasuredHeight();
+            final int gap = dp(10);
+            if (stacked) {
+                final int offset = Math.max(0, (height - labelHeight - artworkWidth - gap) / 2);
+                final int labelTop = artworkLeads ? offset + artworkWidth + gap : offset;
+                final int artworkTop = artworkLeads ? offset : offset + labelHeight + gap;
+                place(labels, 0, labelTop, width);
+                if (artworkWidth > 0) place(artwork, artworkLeads ? 0 : width - artworkWidth, artworkTop, width);
+            } else {
+                final int labelStart = artworkLeads && artworkWidth > 0 ? artworkWidth + gap : 0;
+                place(labels, labelStart, Math.max(0, (height - labelHeight) / 2), width);
+                if (artworkWidth > 0) place(artwork, artworkLeads ? 0 : width - artworkWidth,
+                        Math.max(0, (height - artworkWidth) / 2), width);
+            }
+        }
+
+        private void place(View child, int logicalStart, int y, int width) {
+            final int x = getPaddingLeft() + LumaAccessGeometry.physicalStart(
+                    width, child.getMeasuredWidth(), logicalStart, LocaleController.isRTL);
+            final int top = getPaddingTop() + y;
+            child.layout(x, top, x + child.getMeasuredWidth(), top + child.getMeasuredHeight());
+        }
     }
 
     private TextView label(int size, boolean bold) {

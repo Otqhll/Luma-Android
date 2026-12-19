@@ -64,6 +64,15 @@ public class LumaHomeLayoutTest {
         assertEquals(0, LumaHomeLayout.indicatorCount(1, 360, 1f));
     }
 
+    @Test public void indicatorTrackStaysStillOnElasticOverscroll() {
+        for (int count : new int[]{0, 1, 2, 9, 23}) {
+            assertEquals(0f, LumaHomeLayout.indicatorPosition(-.38f, count), 0);
+            float last = Math.max(0, count - 1);
+            assertEquals(last, LumaHomeLayout.indicatorPosition(last + .38f, count), 0);
+        }
+        assertEquals(2.4f, LumaHomeLayout.indicatorPosition(2.4f, 10), 0);
+    }
+
     @Test public void idleSearchIsGoneBeforeCenterTextEntersToolbar() {
         assertEquals(1f, LumaHomeLayout.passiveSearchAlpha(1f), .00001f);
         assertEquals(0.5f, LumaHomeLayout.passiveSearchAlpha(.85f), .00001f);

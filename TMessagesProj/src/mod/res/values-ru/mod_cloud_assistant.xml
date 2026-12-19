@@ -2,7 +2,7 @@
 <resources>
     <string name="LumaCloudAssistantTitle">Qwen</string>
     <string name="LumaCloudAssistantSend">Отправить</string>
-    <string name="LumaCloudAssistantStop">Остановить</string>
+    <string name="LumaCloudAssistantStop">Остановить запрос</string>
     <string name="LumaCloudAssistantClear">Очистить диалог</string>
     <string name="LumaCloudAssistantClearConfirm">Очистить сообщения в этом чате?</string>
     <string name="LumaCloudAssistantConfirmTitle">Подключить Qwen?</string>
@@ -23,25 +23,25 @@
     <string name="LumaCloudAssistantTooManyChats">Открыто 12 чатов. Удали один, чтобы создать новый.</string>
     <string name="LumaCloudAssistantEmptyChat">Чем помочь?</string>
     <string name="LumaCloudAssistantChatNote">Задай свой вопрос. Примеры ниже можно отредактировать перед отправкой.</string>
-    <string name="LumaCloudAssistantExamples">Например</string>
+    <string name="LumaCloudAssistantExamples">Примеры запросов</string>
     <string name="LumaCloudAssistantYou">Ты</string>
     <string name="LumaCloudAssistantAsk">Сообщение для Qwen</string>
     <string name="LumaCloudAssistantSettingsMode">Настроить Luma</string>
     <string name="LumaCloudAssistantSetupCompact">Настройки</string>
     <string name="LumaCloudAssistantChatMode">Чат</string>
-    <string name="LumaCloudAssistantSettingsHint">Опиши, что изменить</string>
+    <string name="LumaCloudAssistantSettingsHint">Какой результат нужен?</string>
     <string name="LumaCloudAssistantSettingsTitle">Что изменить в Luma?</string>
-    <string name="LumaCloudAssistantSettingsNote">Изменения применяются сразу. Последнее изменение можно отменить.</string>
+    <string name="LumaCloudAssistantSettingsNote">Опиши цель. Правки применятся сразу; последний набор можно отменить.</string>
     <string name="LumaCloudAssistantSampleChat">Помоги составить план на неделю</string>
     <string name="LumaCloudAssistantSampleIdeas">Предложи идеи для поездки на выходные</string>
-    <string name="LumaCloudAssistantSampleSettings">Сделай интерфейс аккуратнее</string>
+    <string name="LumaCloudAssistantSampleSettings">Улучши весь мод</string>
     <string name="LumaCloudAssistantSampleStyle">Сделай список чатов чище</string>
-    <string name="LumaCloudAssistantNoSetting">Не удалось подобрать настройки. Укажи название функции или нужное значение.</string>
+    <string name="LumaCloudAssistantNoSetting">Настройки не изменились. Попробуй описать результат, например: «Сделай список чатов чище».</string>
     <string name="LumaCloudAssistantSettingApplied">Изменено</string>
     <string name="LumaCloudAssistantSettingUnchanged">Эти значения уже установлены.</string>
     <string name="LumaCloudAssistantSettingStale">Настройки уже изменились. Попробуй ещё раз.</string>
     <string name="LumaCloudAssistantSettingUndone">Прежние настройки восстановлены.</string>
-    <string name="LumaCloudAssistantUndo">Отменить</string>
+    <string name="LumaCloudAssistantUndo">Отменить последние изменения</string>
     <string name="LumaCloudAssistantSettingOn">Вкл.</string>
     <string name="LumaCloudAssistantSettingOff">Выкл.</string>
     <string name="LumaCloudAssistantWallpaperNeeded">Чтобы увидеть эффект, выбери обои Luma.</string>
@@ -52,4 +52,11 @@
     <string name="LumaCloudAssistantCopyFingerprint">Скопировать отпечаток</string>
     <string name="LumaCloudAssistantFingerprintCopied">Публичный отпечаток скопирован.</string>
     <string name="LumaCloudAssistantFingerprintFailed">Не удалось создать или скопировать публичный отпечаток.</string>
+    <string name="LumaCloudAssistantLatestReply">К последнему ответу</string>
+    <string name="LumaCloudAssistantWorkingSetup">Подбираю настройки…</string>
+    <string name="LumaCloudAssistantReceiptCount">Qwen · Параметров в списке: %1$d</string>
+    <string name="LumaCloudAssistantIdeasButton">Идеи</string>
+    <string name="LumaCloudAssistantIdeasTitle">Выбрать пример запроса</string>
+    <string name="LumaCloudAssistantGoalShort">Твоя цель</string>
+    <string name="LumaCloudAssistantAskShort">Вопрос</string>
 </resources>

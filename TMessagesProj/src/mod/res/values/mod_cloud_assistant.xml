@@ -2,7 +2,7 @@
 <resources>
     <string name="LumaCloudAssistantTitle">Qwen</string>
     <string name="LumaCloudAssistantSend">Send</string>
-    <string name="LumaCloudAssistantStop">Stop</string>
+    <string name="LumaCloudAssistantStop">Stop request</string>
     <string name="LumaCloudAssistantClear">Clear conversation</string>
     <string name="LumaCloudAssistantClearConfirm">Clear the messages in this chat?</string>
     <string name="LumaCloudAssistantConfirmTitle">Use Qwen online?</string>
@@ -23,25 +23,25 @@
     <string name="LumaCloudAssistantTooManyChats">You have 12 chats open. Delete one to start another.</string>
     <string name="LumaCloudAssistantEmptyChat">How can I help?</string>
     <string name="LumaCloudAssistantChatNote">Ask a question, or edit one of the prompts below before sending it.</string>
-    <string name="LumaCloudAssistantExamples">Try a prompt</string>
+    <string name="LumaCloudAssistantExamples">Example prompts</string>
     <string name="LumaCloudAssistantYou">You</string>
     <string name="LumaCloudAssistantAsk">Message Qwen</string>
     <string name="LumaCloudAssistantSettingsMode">Set up Luma</string>
     <string name="LumaCloudAssistantSetupCompact">Setup</string>
     <string name="LumaCloudAssistantChatMode">Chat</string>
-    <string name="LumaCloudAssistantSettingsHint">Describe your changes</string>
+    <string name="LumaCloudAssistantSettingsHint">Describe the result you want</string>
     <string name="LumaCloudAssistantSettingsTitle">What should I change?</string>
-    <string name="LumaCloudAssistantSettingsNote">Changes apply immediately. You can undo the last change.</string>
+    <string name="LumaCloudAssistantSettingsNote">Describe your goal. Changes apply now; you can undo the last set.</string>
     <string name="LumaCloudAssistantSampleChat">Help me plan my week</string>
     <string name="LumaCloudAssistantSampleIdeas">Suggest ideas for a weekend trip</string>
-    <string name="LumaCloudAssistantSampleSettings">Tidy up the interface</string>
+    <string name="LumaCloudAssistantSampleSettings">Improve the whole app</string>
     <string name="LumaCloudAssistantSampleStyle">Make the chat list easier to read</string>
-    <string name="LumaCloudAssistantNoSetting">Could not match this request to a Luma setting. Try naming a switch or a value.</string>
+    <string name="LumaCloudAssistantNoSetting">No settings changed. Try describing the result, like “Make my chat list easier to read”.</string>
     <string name="LumaCloudAssistantSettingApplied">Updated</string>
     <string name="LumaCloudAssistantSettingUnchanged">Already set this way.</string>
     <string name="LumaCloudAssistantSettingStale">Settings have changed. Try again.</string>
     <string name="LumaCloudAssistantSettingUndone">Previous settings restored.</string>
-    <string name="LumaCloudAssistantUndo">Undo</string>
+    <string name="LumaCloudAssistantUndo">Undo last changes</string>
     <string name="LumaCloudAssistantSettingOn">On</string>
     <string name="LumaCloudAssistantSettingOff">Off</string>
     <string name="LumaCloudAssistantWallpaperNeeded">To see the effect, select a Luma wallpaper.</string>
@@ -52,4 +52,11 @@
     <string name="LumaCloudAssistantCopyFingerprint">Copy fingerprint</string>
     <string name="LumaCloudAssistantFingerprintCopied">Public fingerprint copied.</string>
     <string name="LumaCloudAssistantFingerprintFailed">Could not create or copy the public fingerprint.</string>
+    <string name="LumaCloudAssistantLatestReply">Latest reply</string>
+    <string name="LumaCloudAssistantWorkingSetup">Finding settings…</string>
+    <string name="LumaCloudAssistantReceiptCount">Qwen · Settings listed: %1$d</string>
+    <string name="LumaCloudAssistantIdeasButton">Ideas</string>
+    <string name="LumaCloudAssistantIdeasTitle">Choose a prompt example</string>
+    <string name="LumaCloudAssistantGoalShort">Your goal</string>
+    <string name="LumaCloudAssistantAskShort">Question</string>
 </resources>

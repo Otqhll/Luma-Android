@@ -14,6 +14,14 @@ final class AssistantViewport {
     private List<WorkerAssistantClient.Message> messages = Collections.emptyList();
     private String pending;
 
+    /** Transcript snapshots reuse these immutable records. Equal wording may belong to another turn. */
+    int droppedPrefix(WorkerAssistantClient.Message firstSurvivor) {
+        for (int i = 0; i < messages.size(); i++) {
+            if (messages.get(i) == firstSurvivor) return i;
+        }
+        return 0;
+    }
+
     Change change(long user, boolean setup, long id, List<WorkerAssistantClient.Message> next, String nextPending,
                   int previousY) {
         if (identity != user) {

@@ -30,6 +30,7 @@ import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -393,7 +394,14 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
             }
         };
         listViewAdapter.setSortType(sortItem != null ? (sortByName ? 1 : 2) : 0, false);
-        listViewAdapter.setSectionLetterTextSize(17);
+        if (isMainContactsWallpaperScope()) {
+            final DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+            listViewAdapter.setSectionLetterTextSize(LumaAccessGeometry.sectionLetterDp(
+                    TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 17f, metrics), metrics.density));
+            listViewAdapter.enableMainContactsLetterStyle(getResourceProvider());
+        } else {
+            listViewAdapter.setSectionLetterTextSize(17f);
+        }
         listViewAdapter.setDisableSections(disableSections);
         listViewAdapter.includeSearch = false;
 

@@ -44,6 +44,27 @@ class ProfileWallpaperIntegration(unittest.TestCase):
         self.assertNotIn("localProfileWallpaper.setForegroundActive", self.profile)
         self.assertNotIn("localProfileWallpaper.onContentScroll", self.profile)
 
+    def test_native_selection_reaches_profile_cards_and_settings_identity(self):
+        self.assertIn("void setSelectedWallpaperListener(", self.backdrop)
+        self.assertIn("listener.run(hasSelectedWallpaper())", self.backdrop)
+        self.assertIn("!Theme.DEFAULT_BACKGROUND_SLUG.equals(Theme.getSelectedBackgroundSlug())", self.backdrop)
+        self.assertIn("local.setSelectedWallpaperListener(active ->", self.profile)
+        self.assertIn("settingsBackdrop.setSelectedWallpaperListener(active ->", self.settings)
+        self.assertIn("style.setWallpaper(active, transparency)", self.settings)
+        self.assertIn("identityHeader.updateColors(withWallpaper", self.settings)
+
+    def test_header_only_reveals_empty_space_after_the_profile_layer_draws(self):
+        guard = self.profile.split("private boolean drawLocalHeader(", 1)[1].split("private final Paint gapPaint", 1)[0]
+        for gate in ("!drawingLocalProfileWallpaper", "capturing", "playProfileAnimation != 0",
+                     "currentExpandAnimatorValue != 0f", "mediaHeaderAnimationProgress != 0f", "searchMode",
+                     "isInOverlayMode()", "listView.isAnimating()", "getChildAdapterPosition(row) != 0",
+                     "getDecoratedTop(row)", "transformedTop(nameTextView)", "transformedTop(onlineTextView)",
+                     "!canUseLocalProfileWallpaper()"):
+            self.assertIn(gate, guard)
+        self.assertIn("progressToGradient != 0f || !drawLocalHeader(canvas, height, y1)", self.profile)
+        self.assertIn("previouslyDrewLocal != drawingLocalProfileWallpaper && topView != null", self.profile)
+        self.assertNotIn("localProfileWallpaper.draw", guard)
+
     def test_keep_card_constraints_with_the_stock_section_drawer(self):
         self.assertIn("drawingLocalProfileWallpaper ? localWallpaperCardOpacity : 1f", self.profile)
         self.assertIn("SettingsActionInk.cardOpacity(surface, ink, localWallpaperTransparency)", self.profile)
