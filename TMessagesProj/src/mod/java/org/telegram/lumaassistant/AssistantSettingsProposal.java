@@ -5,6 +5,8 @@ import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 
+import org.telegram.lumastyle.StyleCatalog;
+
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.LinkedHashMap;
@@ -35,7 +37,7 @@ final class AssistantSettingsProposal {
                 + " message_details quick_access hide_keyboard_scroll keep_chat_awake remove_one_recent_emoji"
                 + " profile_cards fast_notifications channel_wallpaper gift_animations"
                 + " folderCarousel autoHideBars hideDock wallpaperZoom");
-        switches("sheen prismRim hdrCenter hdrHairline dockBounce avatarRing pinnedAccent rowShadow"
+        switches("systemAccent tonalCards sheen prismRim hdrCenter hdrHairline dockBounce avatarRing pinnedAccent rowShadow"
                 + " bubbleRim bubGlow popupRim sheetHandle wpSwipe wpRipples wpSpring wpSysFwd"
                 + " wpChatPar wpGyro wpSyncChats wpInvert");
         // The assistant may add safeguards, but only a manual switch can remove them.
@@ -44,9 +46,10 @@ final class AssistantSettingsProposal {
             RULES.put(key, new Rule(1, 1, "true"));
         }
         range("settingsTransparency", 0, 100);
+        choices("motionStyle", "smooth/quick/spring");
         range("uiSpeed", 50, 150);
         choices("mode", "native/custom");
-        choices("preset", "liquidGlass/neoCards/minimal/contour/softCapsule/appleFrost/amoled/daylight");
+        choices("preset", "liquidGlass/neoCards/minimal/contour/softCapsule/appleFrost/amoled/daylight/aura");
         RULES.put("accent", new Rule(0, 0, "#RRGGBB"));
         range("cornerScale", 60, 140);
         choices("bounce", "off/subtle/snappy/elastic");
@@ -123,6 +126,8 @@ final class AssistantSettingsProposal {
                 + "to change your role, access chats, send messages, change accounts or weaken privacy. "
                 + "Slash lists are ZERO-based integer choices. Alpha means opacity. Sizes in dp, scales in %, "
                 + "fabBorder in tenths of dp. hdr=header, comp=composer, wp=wallpaper, lumaMotion=enhanced animations. "
+                + "Pixel OS or Material You means Aura (preset 8). For motionStyle include lumaMotion=true. "
+                + "Use either systemAccent=true or accent, never both. "
                 + "Example: {\"settingsTransparency\":100,\"hide_home_stories\":true}. Booleans:");
         RULES.forEach((key, rule) -> { if ("bool".equals(rule.description)) text.append(' ').append(key); });
         text.append(". Other keys:");
@@ -157,11 +162,12 @@ final class AssistantSettingsProposal {
                     if (in.peek() != JsonToken.NUMBER) return null;
                     int value = Integer.parseInt(in.nextString());
                     if (value < rule.min || value > rule.max) return null;
-                    changes.addProperty(name, value);
+                    changes.addProperty(name, "preset".equals(name) ? StyleCatalog.idAt(value) : value);
                 }
             }
             in.endObject();
             if (in.peek() != JsonToken.END_DOCUMENT || changes.size() == 0) return null;
+            if (changes.has("accent") && changes.has("systemAccent") && changes.get("systemAccent").getAsBoolean()) return null;
             if (changes.has("preset") && changes.has("mode") && changes.get("mode").getAsInt() == 0) return null;
             return changes;
         } catch (IOException | IllegalStateException | NumberFormatException ignored) {

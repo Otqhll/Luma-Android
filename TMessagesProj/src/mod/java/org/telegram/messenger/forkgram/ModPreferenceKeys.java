@@ -59,6 +59,9 @@ public final class ModPreferenceKeys {
     static final String PREF_AUTO_HIDE_BARS = "fork_main_auto_hide_bars";
     static final String PREF_CLIENT_TITLE = "forkCustomTitle";
 
+    static final String P_SYSTEM_ACCENT = "luma_system_accent";
+    static final String P_TONAL_CARDS = "luma_tonal_cards";
+    static final String P_MOTION_STYLE = "luma_motion_style";
     static final String P_ACCENT_OVERRIDE = "fork_ui_accent_override";
     static final String P_CORNER_SCALE = "fork_ui_corner_scale";
     static final String P_PRESS_BOUNCE = "fork_ui_press_bounce";

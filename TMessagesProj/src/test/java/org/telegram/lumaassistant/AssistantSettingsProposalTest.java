@@ -3,6 +3,7 @@ package org.telegram.lumaassistant;
 import com.google.gson.JsonObject;
 
 import org.junit.Test;
+import org.telegram.lumastyle.StyleCatalog;
 
 import static org.junit.Assert.*;
 import static org.telegram.lumaassistant.AssistantSettingsProposal.parse;
@@ -19,11 +20,31 @@ public class AssistantSettingsProposalTest {
         assertTrue(patch.get("lumaMotion").getAsBoolean());
     }
 
+    @Test public void galleryAndAssistantSkipTheSavedManualProfileId() {
+        assertEquals(-1, StyleCatalog.indexOf(8));
+        assertEquals(-1, StyleCatalog.indexOf(-1));
+        assertEquals(-1, StyleCatalog.indexOf(10));
+        for (int i = 0; i <= 8; i++) {
+            int id = parse("{\"preset\":" + i + "}").get("preset").getAsInt();
+            assertEquals(i < 8 ? i : 9, id);
+            assertEquals(i, StyleCatalog.indexOf(id));
+        }
+    }
+
+    @Test public void acceptsAuraAndMotionButRejectsConflictingAccents() {
+        JsonObject patch = parse("{\"preset\":8,\"motionStyle\":2,\"lumaMotion\":true,\"systemAccent\":true,\"tonalCards\":true}");
+        assertEquals(StyleCatalog.AURA, patch.get("preset").getAsInt());
+        assertEquals(2, patch.get("motionStyle").getAsInt());
+        assertNull(parse("{\"systemAccent\":true,\"accent\":\"#235699\"}"));
+        assertNotNull(parse("{\"accent\":\"#235699\",\"systemAccent\":false}"));
+        assertNull(parse("{\"motionStyle\":3}"));
+    }
+
     @Test public void rejectsEntireBatchOnUnknownKeysOrBadValues() {
         for (String invalid : new String[] {
                 "\"user_id\":12", "\"privacy\":true", "\"password\":true", "\"v\":1",
                 "\"worker_endpoint\":true", "\"personal_hide_home_stories\":true", "\"lumaMotion\":false",
-                "\"wpSpeed\":201", "\"preset\":8", "\"bubbleRad\":3", "\"settingsTransparency\":101",
+                "\"wpSpeed\":201", "\"preset\":9", "\"bubbleRad\":3", "\"settingsTransparency\":101",
                 "\"settingsTransparency\":-1", "\"settingsTransparency\":1.0", "\"uiSpeed\":1e2",
                 "\"hide_home_stories\":null", "\"hide_home_stories\":1", "\"hide_home_stories\":\"true\"",
                 "\"accent\":\"#112233ff\"", "\"accent\":\"bad\"", "\"confirm_calls\":false",

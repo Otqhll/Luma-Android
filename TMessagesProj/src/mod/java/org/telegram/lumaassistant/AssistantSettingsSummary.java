@@ -36,6 +36,8 @@ final class AssistantSettingsSummary {
         int n = value.getAsInt();
         return switch (key) {
             case "accent" -> String.format(Locale.ROOT, "#%06X", n & 0xFFFFFF);
+            case "motionStyle" -> getString(new int[]{R.string.LumaMotionSmooth, R.string.LumaMotionQuick,
+                    R.string.LumaMotionSpring}[n]);
             case "preset" -> CustomInterfaceStudioActivity.presetName(n);
             case "mode" -> getString(n == 0 ? R.string.CustomStudioModeBasicShort : R.string.CustomStudioModeCustomShort);
             case "wallpaper" -> getString(new int[]{R.string.ControlCenterOff, R.string.MainBgPresetMountains,
@@ -54,6 +56,9 @@ final class AssistantSettingsSummary {
         return switch (key) {
             case "settingsTransparency" -> R.string.LumaSettingsTransparencyLabel;
             case "lumaMotion" -> R.string.LumaMotionTitle;
+            case "motionStyle" -> R.string.LumaMotionStyle;
+            case "systemAccent" -> R.string.LumaSystemAccent;
+            case "tonalCards" -> R.string.LumaTonalCards;
             case "mode" -> R.string.CustomStudioModeRow;
             case "hideDock" -> R.string.ModHideDock;
             case "wallpaperZoom" -> R.string.MainBgZoomWallpaper;

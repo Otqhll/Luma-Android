@@ -77,6 +77,7 @@ final class AssistantSettingsBridge {
         JsonObject local = before.local.deepCopy();
         JsonObject patch = new JsonObject();
         boolean custom = false;
+        boolean manual = false;
         for (String key : changes.keySet()) {
             if (OPTIONS.containsKey(key)) {
                 if (local.has(key) || changes.get(key).getAsBoolean()) local.add(key, changes.get(key));
@@ -86,8 +87,11 @@ final class AssistantSettingsBridge {
                 local.add(key, changes.get(key));
             } else if (before.profile.has(key)) {
                 patch.add(key, changes.get(key));
-                if (!key.startsWith("wp") && !"lumaMotion".equals(key) && !"uiSpeed".equals(key)
-                        && !"mode".equals(key) && !"preset".equals(key)) custom = true;
+                if (!key.startsWith("wp") && !"lumaMotion".equals(key) && !"motionStyle".equals(key)
+                        && !"uiSpeed".equals(key) && !"mode".equals(key) && !"preset".equals(key)) {
+                    custom = true;
+                    if (!"systemAccent".equals(key) && !"accent".equals(key)) manual = true;
+                }
             } else {
                 return null;
             }
@@ -100,7 +104,7 @@ final class AssistantSettingsBridge {
             if (patch.size() > 0) {
                 if (!patch.has("mode")) patch.addProperty("mode", custom
                         ? CustomUiConfig.MODE_CUSTOM : CustomUiConfig.getInterfaceMode());
-                patch.addProperty("preset", custom ? CustomUiConfig.PRESET_MANUAL : CustomUiConfig.getActivePreset());
+                patch.addProperty("preset", manual ? CustomUiConfig.PRESET_MANUAL : CustomUiConfig.getActivePreset());
                 if (!CustomUiConfig.importProfileJson(patch.toString())) {
                     CustomUiConfig.importProfileJson(before.profile.toString());
                     return null;

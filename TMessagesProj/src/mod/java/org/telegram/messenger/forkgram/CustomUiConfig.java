@@ -5,6 +5,10 @@ import static org.telegram.messenger.forkgram.ModPreferenceKeys.*;
 import android.content.SharedPreferences;
 
 import org.json.JSONObject;
+import org.telegram.lumamotion.MotionCurves;
+import org.telegram.lumastyle.AuraPalette;
+import org.telegram.lumastyle.AuraStyle;
+import org.telegram.lumastyle.StyleCatalog;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
@@ -39,7 +43,8 @@ public class CustomUiConfig {
     public static final int PRESET_APPLE_FROST = 5;
     public static final int PRESET_AMOLED_STEALTH = 6;
     public static final int PRESET_DAYLIGHT_SILK = 7;
-    public static final int PRESET_MANUAL = 8;
+    public static final int PRESET_MANUAL = StyleCatalog.MANUAL;
+    public static final int PRESET_AURA = StyleCatalog.AURA;
 
     // FAB Shapes
     public static final int SHAPE_CIRCLE = 0;
@@ -240,7 +245,11 @@ public class CustomUiConfig {
             0xFFEF4444, // Crimson Pulse
             0xFFEAB308, // Champagne Gold
             0xFF6366F1, // Indigo Aura
-            0xFF14B8A6  // Deep Teal
+            0xFF14B8A6, // Deep Teal
+            0xFF6750A4, // Lilac
+            0xFF3B6A53, // Sage
+            0xFFA4472B, // Terracotta
+            0xFF50637E  // Slate
     };
 
     // Preference Keys
@@ -258,6 +267,9 @@ public class CustomUiConfig {
     private static volatile int activePreset;
 
     private static volatile int accentOverride;
+    private static volatile boolean systemAccent;
+    private static volatile boolean tonalCards;
+    private static volatile int motionStyle;
     private static volatile int cornerScalePct;
     private static volatile int pressBounceLevel;
     private static volatile boolean glassSpecularSheen;
@@ -391,13 +403,16 @@ public class CustomUiConfig {
             int legacyPreset = p.getInt(P_PRESET, -1);
             int nativeRadius = p.getInt(P_BASIC_BUBBLE_RAD, -1);
             if (!p.contains(P_MODE) && !p.contains(P_MODE_RESET) && legacyPreset >= PRESET_LIQUID_GLASS
-                    && legacyPreset <= PRESET_MANUAL && nativeRadius >= 1 && nativeRadius <= 26) {
+                    && legacyPreset <= PRESET_AURA && nativeRadius >= 1 && nativeRadius <= 26) {
                 source.edit().putInt(P_MODE, MODE_CUSTOM).apply();
             }
             interfaceMode = clamp(p.getInt(P_MODE, MODE_BASIC), MODE_BASIC, MODE_CUSTOM);
-            activePreset = clamp(p.getInt(P_PRESET, PRESET_MANUAL), PRESET_LIQUID_GLASS, PRESET_MANUAL);
+            activePreset = clamp(p.getInt(P_PRESET, PRESET_MANUAL), PRESET_LIQUID_GLASS, PRESET_AURA);
 
             accentOverride = p.getInt(P_ACCENT_OVERRIDE, 0);
+            systemAccent = p.getBoolean(P_SYSTEM_ACCENT, false);
+            tonalCards = p.getBoolean(P_TONAL_CARDS, false);
+            motionStyle = MotionCurves.style(p.getInt(P_MOTION_STYLE, MotionCurves.SMOOTH));
             cornerScalePct = clamp(p.getInt(P_CORNER_SCALE, 100), 60, 140);
             pressBounceLevel = clamp(p.getInt(P_PRESS_BOUNCE, BOUNCE_OFF), BOUNCE_OFF, BOUNCE_ELASTIC);
             glassSpecularSheen = p.getBoolean(P_GLASS_SHEEN, false);
@@ -580,7 +595,13 @@ public class CustomUiConfig {
 
     public static void applyPreset(int preset) {
         ensureInit();
-        int pId = clamp(preset, PRESET_LIQUID_GLASS, PRESET_DAYLIGHT_SILK);
+        if (preset == PRESET_AURA) {
+            importProfileJson(AuraStyle.profile());
+            return;
+        }
+        if (preset < PRESET_LIQUID_GLASS || preset > PRESET_DAYLIGHT_SILK) return;
+        int pId = preset;
+        tonalCards = false;
         transitionMode(MODE_CUSTOM);
         activePreset = pId;
 
@@ -1275,6 +1296,9 @@ public class CustomUiConfig {
 
     public static void resetCustomDefaults() {
         accentOverride = 0;
+        systemAccent = false;
+        tonalCards = false;
+        motionStyle = MotionCurves.SMOOTH;
         hapticLevel = 1;
         fabHideStoriesSub = false;
         secondaryFabAction = SEC_FAB_CONTROL_CENTER;
@@ -1294,6 +1318,9 @@ public class CustomUiConfig {
                 .putInt(P_MODE, interfaceMode)
                 .putInt(P_PRESET, activePreset)
                 .putInt(P_ACCENT_OVERRIDE, accentOverride)
+                .putBoolean(P_SYSTEM_ACCENT, systemAccent)
+                .putBoolean(P_TONAL_CARDS, tonalCards)
+                .putInt(P_MOTION_STYLE, motionStyle)
                 .putInt(P_CORNER_SCALE, cornerScalePct)
                 .putInt(P_PRESS_BOUNCE, pressBounceLevel)
                 .putBoolean(P_GLASS_SHEEN, glassSpecularSheen)
@@ -1388,22 +1415,40 @@ public class CustomUiConfig {
 
     public static int getAccentOverride() {
         ensureInit();
-        return accentOverride;
+        return systemAccent ? AuraPalette.accent() : accentOverride;
     }
 
     public static int getEffectiveAccent(int themeFallback) {
+        if (!isCustomMode()) return themeFallback;
+        int accent = getAccentOverride();
+        return accent != 0 ? accent : themeFallback;
+    }
+
+    public static boolean isSystemAccent() { ensureInit(); return systemAccent; }
+
+    public static void setSystemAccent(boolean enabled) {
         ensureInit();
-        if (interfaceMode == MODE_CUSTOM && accentOverride != 0) {
-            return accentOverride;
-        }
-        return themeFallback;
+        systemAccent = enabled;
+        prefs().edit().putBoolean(P_SYSTEM_ACCENT, enabled).apply();
+        notifyChanged();
+    }
+
+    public static boolean isTonalCards() { ensureInit(); return tonalCards; }
+
+    public static void setTonalCards(boolean enabled) {
+        ensureInit();
+        tonalCards = enabled;
+        SharedPreferences.Editor ed = prefs().edit().putBoolean(P_TONAL_CARDS, enabled);
+        markManualPreset(ed);
+        ed.apply();
+        notifyChanged();
     }
 
     public static void setAccentOverride(int argb) {
         ensureInit();
         accentOverride = argb;
-        SharedPreferences.Editor ed = prefs().edit().putInt(P_ACCENT_OVERRIDE, argb);
-        ed.apply();
+        systemAccent = false;
+        prefs().edit().putInt(P_ACCENT_OVERRIDE, argb).putBoolean(P_SYSTEM_ACCENT, false).apply();
         notifyChanged();
     }
 
@@ -2126,6 +2171,8 @@ public class CustomUiConfig {
         activePreset = PRESET_MANUAL;
 
         // Curated accent (excluding index 0 so random always brings a fresh signature color)
+        systemAccent = false;
+        tonalCards = false;
         accentOverride = ACCENT_SWATCHES[1 + r.nextInt(ACCENT_SWATCHES.length - 1)];
         cornerScalePct = 85 + r.nextInt(7) * 5; // 85..115%
         pressBounceLevel = 1 + r.nextInt(3);
@@ -2382,6 +2429,15 @@ public class CustomUiConfig {
         notifyChanged();
     }
 
+    public static int getMotionStyle() { ensureInit(); return motionStyle; }
+
+    public static void setMotionStyle(int style) {
+        ensureInit();
+        motionStyle = MotionCurves.style(style);
+        prefs().edit().putInt(P_MOTION_STYLE, motionStyle).apply();
+        notifyChanged();
+    }
+
     public static void setUiAnimSpeedPct(int pct) {
         ensureInit();
         uiAnimSpeedPct = clamp(pct, 50, 150);
@@ -2469,7 +2525,7 @@ public class CustomUiConfig {
             this.raw = raw;
             JSONObject profile = new JSONObject(raw);
             preset = profile.optInt("preset", PRESET_MANUAL);
-            accent = profile.optInt("accent", 0);
+            accent = profile.optBoolean("systemAccent", false) ? AuraPalette.accent() : profile.optInt("accent", 0);
         }
     }
 
@@ -2572,6 +2628,9 @@ public class CustomUiConfig {
         j.put("mode", interfaceMode);
         j.put("preset", activePreset);
         j.put("accent", accentOverride);
+        j.put("systemAccent", systemAccent);
+        j.put("tonalCards", tonalCards);
+        j.put("motionStyle", motionStyle);
         j.put("cornerScale", cornerScalePct);
         j.put("bounce", pressBounceLevel);
         j.put("sheen", glassSpecularSheen);
@@ -2711,7 +2770,7 @@ public class CustomUiConfig {
             return new ProfilePreview(ProfileImportResult.INCOMPLETE, null);
         }
         if (!j.intInRange("mode", MODE_BASIC, MODE_CUSTOM)
-                || !j.intInRange("preset", PRESET_LIQUID_GLASS, PRESET_MANUAL)) {
+                || !j.intInRange("preset", PRESET_LIQUID_GLASS, PRESET_AURA)) {
             return new ProfilePreview(ProfileImportResult.UNSUPPORTED_STYLE, null);
         }
         return new ProfilePreview(ProfileImportResult.READY, j);
@@ -2726,6 +2785,10 @@ public class CustomUiConfig {
         boolean restoreNative = transitionMode(j.optInt("mode", MODE_BASIC));
         activePreset = j.optInt("preset", PRESET_MANUAL);
         accentOverride = j.optInt("accent", accentOverride);
+        // Full legacy profiles predate these options. Partial assistant edits preserve unrelated values.
+        systemAccent = j.optBoolean("systemAccent", !j.has("accent") && !j.has("v") && systemAccent);
+        tonalCards = j.optBoolean("tonalCards", !j.has("v") && tonalCards);
+        motionStyle = MotionCurves.style(j.optInt("motionStyle", j.has("v") ? MotionCurves.SMOOTH : motionStyle));
         cornerScalePct = clamp(j.optInt("cornerScale", cornerScalePct), 60, 140);
         pressBounceLevel = clamp(j.optInt("bounce", pressBounceLevel), BOUNCE_OFF, BOUNCE_ELASTIC);
         glassSpecularSheen = j.optBoolean("sheen", glassSpecularSheen);

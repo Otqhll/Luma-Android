@@ -1,4 +1,11 @@
 <resources>
+    <item type="id" name="luma_press_motion" />
     <string name="LumaMotionTitle">Luma animations</string>
-    <string name="LumaMotionHint">Smooth transitions between screens, menus and list items.</string>
+    <string name="LumaMotionHint">Use the selected motion style for screens, menus and lists.</string>
+    <string name="LumaMotionStyle">Motion style</string>
+    <string name="LumaMotionSmooth">Smooth</string>
+    <string name="LumaMotionQuick">Quick</string>
+    <string name="LumaMotionSpring">Springy</string>
+    <string name="LumaMotionPreview">Preview animation</string>
+    <string name="LumaMotionSearch">spring smooth quick speed transitions</string>
 </resources>

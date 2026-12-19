@@ -56,6 +56,9 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 
+import org.telegram.lumamotion.MotionPreview;
+import org.telegram.lumastyle.AuraPreviewView;
+import org.telegram.lumastyle.StyleCatalog;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
@@ -114,12 +117,12 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             R.string.CustomStudioPresetLiquid, R.string.CustomStudioPresetNeoCards,
             R.string.CustomStudioPresetMinimal, R.string.CustomStudioPresetContour,
             R.string.CustomStudioPresetSoft, R.string.CustomStudioPresetApple,
-            R.string.CustomStudioPresetStealth, R.string.CustomStudioPresetDaylight
+            R.string.CustomStudioPresetStealth, R.string.CustomStudioPresetDaylight, R.string.LumaAuraTitle
     };
 
     public static String presetName(int preset) {
-        return LocaleController.getString(preset >= 0 && preset < PRESET_NAMES.length
-                ? PRESET_NAMES[preset] : R.string.CustomStudioManual);
+        int index = StyleCatalog.indexOf(preset);
+        return LocaleController.getString(index >= 0 ? PRESET_NAMES[index] : R.string.CustomStudioManual);
     }
 
     private int activeCategory = CAT_STYLES;
@@ -1018,14 +1021,15 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
     private void buildStylesCategory(Context context) {
         LinearLayout presetsCard = createSectionCard(context, StudioEntry.PRESETS);
         String[] presetNames = new String[PRESET_NAMES.length];
-        for (int i = 0; i < presetNames.length; i++) presetNames[i] = presetName(i);
-        presetsCard.addView(createVisualPresetGallery(context, presetNames, CustomUiConfig.getActivePreset(), idx -> {
-            CustomUiConfig.applyPreset(idx);
+        for (int i = 0; i < presetNames.length; i++) presetNames[i] = LocaleController.getString(PRESET_NAMES[i]);
+        int currentIndex = StyleCatalog.indexOf(CustomUiConfig.getActivePreset());
+        presetsCard.addView(createVisualPresetGallery(context, presetNames, currentIndex, idx -> {
+            CustomUiConfig.applyPreset(StyleCatalog.idAt(idx));
             refreshHeader();
             rebuildControls(context);
         }));
 
-        View currentPreset = presetsCard.findViewWithTag(CustomUiConfig.getActivePreset());
+        View currentPreset = presetsCard.findViewWithTag(currentIndex);
         if (currentPreset == null) currentPreset = presetsCard.findViewWithTag(0);
         if (currentPreset != null) presetsCard.getChildAt(0).setLabelFor(currentPreset.getId());
 
@@ -1050,7 +1054,21 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
 
         // Accent color swatches
         LinearLayout accentCard = createSectionCard(context, StudioEntry.ACCENT);
+        View automatic = createToggleRow(context, StudioEntry.SYSTEM_ACCENT,
+                LocaleController.getString(Build.VERSION.SDK_INT >= 31
+                        ? R.string.LumaSystemAccentHint : R.string.LumaSystemAccentLegacy),
+                CustomUiConfig.isSystemAccent(), enabled -> {
+                    CustomUiConfig.setSystemAccent(enabled);
+                    refreshHeader();
+                    rebuildControls(context);
+                });
+        automatic.setId(View.generateViewId());
+        accentCard.addView(automatic);
+        if (CustomUiConfig.isSystemAccent()) accentCard.getChildAt(0).setLabelFor(automatic.getId());
         accentCard.addView(createAccentSwatchRow(context, accentCard.getChildAt(0)));
+        accentCard.addView(createToggleRow(context, StudioEntry.TONAL_CARDS,
+                LocaleController.getString(R.string.LumaTonalCardsHint),
+                CustomUiConfig.isTonalCards(), CustomUiConfig::setTonalCards));
         controlsContainer.addView(accentCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
 
         // Global geometry & micro-interactions
@@ -1059,9 +1077,27 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 60, 140, 5, CustomUiConfig.getCornerScalePct(), "%",
                 CustomUiConfig::setCornerScalePct));
 
+        MotionPreview motionPreview = new MotionPreview(context, accentColor(), surfaceColor());
+        microCard.addView(createToggleRow(context, StudioEntry.LUMA_MOTION,
+                LocaleController.getString(R.string.LumaMotionHint),
+                CustomUiConfig.isLumaMotionEnabled(), enabled -> {
+                    CustomUiConfig.setLumaMotionEnabled(enabled);
+                    if (enabled) motionPreview.play();
+                }));
+        addChipSelector(microCard, StudioEntry.MOTION_STYLE, new String[]{
+                LocaleController.getString(R.string.LumaMotionSmooth),
+                LocaleController.getString(R.string.LumaMotionQuick),
+                LocaleController.getString(R.string.LumaMotionSpring)
+        }, CustomUiConfig.getMotionStyle(), style -> {
+            CustomUiConfig.setMotionStyle(style);
+            motionPreview.play();
+        });
+        microCard.addView(motionPreview);
         microCard.addView(createSliderRow(context, StudioEntry.ANIM_SPEED,
-                50, 150, 10, CustomUiConfig.getUiAnimSpeedPct(), "%",
-                CustomUiConfig::setUiAnimSpeedPct));
+                50, 150, 10, CustomUiConfig.getUiAnimSpeedPct(), "%", speed -> {
+                    CustomUiConfig.setUiAnimSpeedPct(speed);
+                    motionPreview.afterSpeedChange();
+                }));
 
         String[] bounceLabels = {
                 LocaleController.getString(R.string.ControlCenterOff),
@@ -2035,6 +2071,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         row.setPadding(0, dp(4), 0, dp(4));
 
         View[] options = new View[CustomUiConfig.ACCENT_SWATCHES.length + 1];
+        boolean automatic = CustomUiConfig.isSystemAccent();
         int curOverride = CustomUiConfig.getAccentOverride();
         boolean matchedPresetSwatch = false;
         for (int i = 0; i < CustomUiConfig.ACCENT_SWATCHES.length; i++) {
@@ -2050,7 +2087,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             holder.setContentDescription(LocaleController.getString(colorVal == 0
                     ? R.string.CustomStudioThemeAccent : R.string.CustomStudioAccentHeader)
                     + (colorVal == 0 ? "" : " " + CustomUiConfig.formatAccentHex(colorVal)));
-            holder.setSelected(colorVal == curOverride);
+            holder.setSelected(!automatic && colorVal == curOverride);
             if (holder.isSelected()) title.setLabelFor(holder.getId());
             holder.setOnClickListener(v -> {
                 if (!v.isAttachedToWindow() || !v.isShown() || !v.hasWindowFocus() || !v.isEnabled() || v.isSelected()) return;
@@ -2063,11 +2100,11 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 if (card != null && searchResults == null) restoreCheckedControl(card.findViewWithTag(colorVal), keyboard);
             });
             ModActionKeys.bind(holder);
-            styleSwatch(holder, dot, colorVal, colorVal == curOverride);
+            styleSwatch(holder, dot, colorVal, holder.isSelected());
         }
 
         // Custom HEX Color Swatch Button (#RRGGBB)
-        boolean customHexActive = curOverride != 0 && !matchedPresetSwatch;
+        boolean customHexActive = !automatic && curOverride != 0 && !matchedPresetSwatch;
         FrameLayout hexHolder = addAccentButton(scroll, row, options, options.length - 1, true);
         TextView hexBtn = new TextView(context);
         hexBtn.setText("#");
@@ -2256,7 +2293,10 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
 
     private View createVisualPresetGallery(Context context, String[] names, int activePreset, IntConsumer onSelected) {
         View[] art = new View[names.length];
-        for (int i = 0; i < art.length; i++) art[i] = new PresetMiniCardView(context, i);
+        for (int i = 0; i < art.length; i++) {
+            int id = StyleCatalog.idAt(i);
+            art[i] = id == CustomUiConfig.PRESET_AURA ? new AuraPreviewView(context) : new PresetMiniCardView(context, id);
+        }
         return choices(context, names, art, activePreset, onSelected);
     }
 

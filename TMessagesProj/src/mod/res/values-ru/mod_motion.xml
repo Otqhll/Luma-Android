@@ -1,4 +1,10 @@
 <resources>
     <string name="LumaMotionTitle">Анимации Luma</string>
-    <string name="LumaMotionHint">Плавные переходы между экранами, появление меню и движение списков.</string>
+    <string name="LumaMotionHint">Применять выбранный стиль к переходам между экранами, меню и спискам.</string>
+    <string name="LumaMotionStyle">Стиль анимаций</string>
+    <string name="LumaMotionSmooth">Плавные</string>
+    <string name="LumaMotionQuick">Быстрые</string>
+    <string name="LumaMotionSpring">Пружинящие</string>
+    <string name="LumaMotionPreview">Посмотреть анимацию</string>
+    <string name="LumaMotionSearch">пружина плавные быстрые скорость переходы</string>
 </resources>
