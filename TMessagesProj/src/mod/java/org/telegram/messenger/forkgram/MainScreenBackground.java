@@ -567,7 +567,7 @@ public class MainScreenBackground {
             home.bitmap = chat.bitmap = settings.bitmap = null;
             home.key = chat.key = settings.key = null;
             home.pending = chat.pending = settings.pending = null;
-            settings.pendingCallbacks = null;
+            home.pendingCallbacks = chat.pendingCallbacks = settings.pendingCallbacks = null;
         }
     }
 
@@ -739,6 +739,14 @@ public class MainScreenBackground {
         drawPhoto(canvas, width, height, source, parallaxX, parallaxY, invalidateCallback, getStyle(), getBlurStep(), home);
     }
 
+    /** The chat transition can show both surfaces; their size-dependent render jobs must not cancel each other. */
+    public static void drawInheritedChatWallpaper(Canvas canvas, int width, int height, int source,
+                                                   float px, float py, Runnable ready) {
+        final int style = getStyle();
+        drawPhoto(canvas, width, height, source, px, py, ready, style, getBlurStep(), chat);
+        if (isPhoto(source)) positionGlass(canvas, width, height, style, px, py);
+    }
+
     public static boolean isPhoto(int source) {
         return source == SOURCE_CUSTOM_PHOTO || source == SOURCE_PRESET_MOUNTAINS;
     }
@@ -751,8 +759,9 @@ public class MainScreenBackground {
         int style = ChatGlassStyle.getStyle();
         // Keep the home wallpaper intact for chats that inherit it, including animated transitions.
         if (style == STYLE_NORMAL || !isPhoto(source)) {
-            drawBackgroundWithParallax(canvas, width, height, source, px, py, ready);
-            if (style == STYLE_NORMAL) positionGlass(canvas, width, height, getStyle(), px, py);
+            final int homeStyle = getStyle();
+            drawPhoto(canvas, width, height, source, px, py, ready, homeStyle, getBlurStep(), chat);
+            if (style == STYLE_NORMAL) positionGlass(canvas, width, height, homeStyle, px, py);
         } else {
             drawPhoto(canvas, width, height, source, px, py, ready, style, ChatGlassStyle.getBlurStep(), chat);
             positionGlass(canvas, width, height, style, px, py);
@@ -784,7 +793,7 @@ public class MainScreenBackground {
                     cache.pending = request;
                     cache.pendingCallbacks = null;
                 }
-                if (cache == settings && invalidateCallback != null) {
+                if (invalidateCallback != null) {
                     if (cache.pendingCallbacks == null) cache.pendingCallbacks = new java.util.ArrayList<>();
                     if (!cache.pendingCallbacks.contains(invalidateCallback)) {
                         cache.pendingCallbacks.add(invalidateCallback);

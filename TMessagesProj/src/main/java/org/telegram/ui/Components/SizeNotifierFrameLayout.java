@@ -356,11 +356,8 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                 if (chatLiveRenderer == null) chatLiveRenderer = new LiveWallpaperRenderer();
                 boolean moving = chatLiveRenderer.stepPhysics();
                 if (usesHomeChannelWallpaper()) {
-                    float x = chatLiveRenderer.cameraX(), y = chatLiveRenderer.cameraY();
-                    MainScreenBackground.drawBackgroundWithParallax(canvas, getWidth(), getHeight(), source, x, y, sceneReady);
-                    if (MainScreenBackground.isPhoto(source)) {
-                        MainScreenBackground.positionGlass(canvas, getWidth(), getHeight(), wallpaperStyle(true), x, y);
-                    }
+                    MainScreenBackground.drawInheritedChatWallpaper(canvas, getWidth(), getHeight(), source,
+                            chatLiveRenderer.cameraX(), chatLiveRenderer.cameraY(), sceneReady);
                 } else {
                     MainScreenBackground.drawChatPhoto(canvas, getWidth(), getHeight(), source,
                             chatLiveRenderer.cameraX(), chatLiveRenderer.cameraY(), sceneReady);

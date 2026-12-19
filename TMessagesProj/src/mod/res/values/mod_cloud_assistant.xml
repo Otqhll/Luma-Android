@@ -5,6 +5,7 @@
     <string name="LumaCloudAssistantPrivacy">When you confirm, Luma sends your prompt, up to four previous messages from this chat, and your Telegram account ID to %1$s. No Telegram chats or contacts are attached. Do not enter private data or Telegram messages. Assistant chats are kept in memory only and cleared when you close the assistant.</string>
     <string name="LumaCloudAssistantSend">Send to server</string>
     <string name="LumaCloudAssistantClear">Clear conversation</string>
+    <string name="LumaCloudAssistantClearConfirm">Clear the messages in this chat? Other chats stay unchanged.</string>
     <string name="LumaCloudAssistantConfirmTitle">Send data to the AI server?</string>
     <string name="LumaCloudAssistantWorking">Waiting for the server…</string>
     <string name="LumaCloudAssistantDone">Answer from the server. It may be wrong.</string>

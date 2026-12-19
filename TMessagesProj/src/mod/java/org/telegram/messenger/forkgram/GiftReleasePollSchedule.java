@@ -3,6 +3,7 @@ package org.telegram.messenger.forkgram;
 /** Monotonic, opt-in catalog check timing; server waits are never shortened. */
 final class GiftReleasePollSchedule {
     static final long INTERVAL = 60_000L;
+    private static final long BASELINE_REFRESH_INTERVAL = 15 * INTERVAL;
 
     private GiftReleasePollSchedule() {}
 
@@ -17,6 +18,12 @@ final class GiftReleasePollSchedule {
         if (!loaded || verifiedWall <= 0) return 0;
         long age = Math.max(0, nowWall - verifiedWall);
         return Math.max(0, INTERVAL - age);
+    }
+
+    /** Full vectors replace only a normally due hash request, at a coarser cadence than polls. */
+    static boolean baselineRefreshDue(long nowWall, long lastAttemptWall) {
+        return nowWall > 0 && (lastAttemptWall <= 0 || nowWall < lastAttemptWall
+                || nowWall - lastAttemptWall >= BASELINE_REFRESH_INTERVAL);
     }
 
     static long retryDelay(int failures) {

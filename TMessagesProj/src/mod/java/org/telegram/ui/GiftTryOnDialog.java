@@ -363,7 +363,9 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
     }
 
     private void lookup() {
-        String slug = GiftLink.slug(link.getText().toString());
+        if (!active() || requestId != 0) return;
+        String draft = link.getText().toString();
+        String slug = GiftLink.slug(draft);
         if (slug == null) {
             link.setError(getString(R.string.ModGiftLink));
             return;
@@ -375,14 +377,26 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
         caption.setText(getString(R.string.Loading));
         int token = ++generation;
         requestId = ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-            if (closed || token != generation || requestId == 0 || UserConfig.getInstance(account).getClientUserId() != owner) return;
+            if (token != generation || requestId == 0) return;
             requestId = 0;
             lookup.setEnabled(true);
-            if (res instanceof TL_stars.TL_payments_uniqueStarGift result && result.gift instanceof TL_stars.TL_starGiftUnique unique) {
+            if (!active()) return;
+            if (!draft.equals(link.getText().toString())) {
+                // A slow lookup must not clear a newer draft or show a gift it did not request.
+                caption.setText(current == null ? getString(R.string.ModChooseGift) : StarGiftSheet.getGiftName(current));
+                return;
+            }
+            if (res instanceof TL_stars.TL_payments_uniqueStarGift result
+                    && result.gift instanceof TL_stars.TL_starGiftUnique unique
+                    && lookupMatchesGift(slug, unique)) {
                 select(unique);
                 link.setText("");
             } else caption.setText(getString(R.string.ModGiftUnavailable));
         }));
+    }
+
+    private static boolean lookupMatchesGift(String requestedSlug, TL_stars.StarGift gift) {
+        return requestedSlug != null && gift != null && requestedSlug.equalsIgnoreCase(gift.slug);
     }
 
     @Override public void didReceivedNotification(int id, int account, Object... args) {

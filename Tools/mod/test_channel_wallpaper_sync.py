@@ -85,5 +85,67 @@ class ChannelWallpaperCheck {
             result = subprocess.run(["java", str(test)], text=True, capture_output=True, check=False)
             self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("home ? 0f : AndroidUtilities.dpf2(blurStep * 7.2f)", src)
-        self.assertIn("MainScreenBackground.drawBackgroundWithParallax(canvas", src)
+        self.assertIn("MainScreenBackground.drawInheritedChatWallpaper(canvas", src)
         self.assertIn("video.setVideoConfig(MainScreenBackground.getLiveVideoFile(), MainScreenBackground.isZoom(), syncedVideoBlur())", src)
+
+    def test_home_and_chat_transition_do_not_overwrite_pending_render_slot(self):
+        src = (ROOT / "TMessagesProj/src/mod/java/org/telegram/messenger/forkgram/MainScreenBackground.java").read_text(
+            encoding="utf-8"
+        )
+        signatures = (
+            r"public static void drawBackgroundWithParallax\(",
+            r"public static void drawInheritedChatWallpaper\(",
+            r"public static void drawChatPhoto\(Canvas canvas, int width, int height, int source,",
+        )
+        methods = []
+        for pattern in signatures:
+            match = re.search(rf"    {pattern}.*?\n    \}}", src, re.S)
+            self.assertIsNotNone(match, pattern)
+            methods.append(match.group())
+        fixtures = """
+class WallpaperCacheCheck {
+    static final int STYLE_NORMAL = 0;
+    static final class Canvas {}
+    static final class Cache { int width, blur, style; }
+    static final Cache home = new Cache(), chat = new Cache();
+    static final class ChatGlassStyle {
+        static int style;
+        static int getStyle() { return style; }
+        static int getBlurStep() { return 5; }
+    }
+    static int getStyle() { return 2; }
+    static int getBlurStep() { return 3; }
+    static boolean isPhoto(int source) { return source == 1; }
+    static void drawPhoto(Canvas canvas, int w, int h, int source, float x, float y, Runnable ready,
+                          int style, int blur, Cache cache) {
+        cache.width = w;
+        cache.blur = blur;
+        cache.style = style;
+    }
+    static void positionGlass(Canvas canvas, int w, int h, int style, float x, float y) {}
+"""
+        scenarios = """
+    static void require(boolean value) {
+        if (!value) throw new AssertionError("home/chat rendition slots or inherited style collided");
+    }
+    public static void main(String[] args) {
+        Canvas canvas = new Canvas();
+        drawBackgroundWithParallax(canvas, 1000, 1700, 1, 0, 0, null);
+        drawInheritedChatWallpaper(canvas, 700, 1600, 1, 0, 0, null);
+        require(home.width == 1000 && chat.width == 700);
+        require(chat.style == 2 && chat.blur == 3);
+        drawChatPhoto(canvas, 720, 1600, 1, 0, 0, null);
+        require(home.width == 1000 && chat.width == 720);
+        require(chat.style == 2 && chat.blur == 3);
+        ChatGlassStyle.style = 1;
+        drawChatPhoto(canvas, 730, 1600, 1, 0, 0, null);
+        require(home.width == 1000 && chat.width == 730);
+        require(chat.style == 1 && chat.blur == 5);
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as work:
+            test = Path(work) / "WallpaperCacheCheck.java"
+            test.write_text(fixtures + "\n".join(methods) + scenarios, encoding="utf-8")
+            result = subprocess.run(["java", str(test)], text=True, capture_output=True, check=False)
+            self.assertEqual(0, result.returncode, result.stderr)

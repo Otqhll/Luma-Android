@@ -5,6 +5,7 @@
     <string name="LumaCloudAssistantPrivacy">После подтверждения Luma отправит запрос, до четырёх предыдущих реплик этого чата и ID твоего аккаунта Telegram на %1$s. Чаты Telegram и контакты не прикрепляются. Не вводи личные данные и сообщения из Telegram. Чаты ассистента хранятся только в памяти и очищаются при закрытии ассистента.</string>
     <string name="LumaCloudAssistantSend">Отправить на сервер</string>
     <string name="LumaCloudAssistantClear">Очистить диалог</string>
+    <string name="LumaCloudAssistantClearConfirm">Очистить сообщения в этом чате? Остальные чаты останутся без изменений.</string>
     <string name="LumaCloudAssistantConfirmTitle">Отправить данные серверу ИИ?</string>
     <string name="LumaCloudAssistantWorking">Жду ответа от сервера…</string>
     <string name="LumaCloudAssistantDone">Ответ с сервера. Он может содержать ошибки.</string>

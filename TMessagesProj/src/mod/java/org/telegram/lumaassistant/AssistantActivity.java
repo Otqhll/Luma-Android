@@ -30,8 +30,10 @@ import android.widget.TextView;
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -263,20 +265,15 @@ public final class AssistantActivity extends BaseFragment {
         generate = action(context, cloud ? R.string.LumaCloudAssistantSend : R.string.LumaLocalAssistantGenerate,
                 true, cloud ? this::confirmCloudSend : this::generateAnswer);
         generationStop = action(context, R.string.LumaLocalAssistantStopAnswer, false, this::stopCurrent);
-        clear = action(context, cloud ? R.string.LumaCloudAssistantClear : R.string.LumaLocalAssistantClear, false, () -> {
-            if (cloud && !settingsMode) conversations.clearActive();
-            clearComposer();
-            if (cloud) renderCloudTranscript();
-            setGenerationStatus(0);
-            render();
-        });
+        clear = action(context, cloud ? R.string.LumaCloudAssistantClear : R.string.LumaLocalAssistantClear, false,
+                this::clearCurrentEntry);
         add(entry, generate, 10);
         add(entry, generationStop, 5);
         add(entry, clear, 5);
         prompt.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                refreshEntryControls();
+                onComposerChanged(s);
             }
             @Override public void afterTextChanged(Editable s) {}
         });
@@ -442,6 +439,46 @@ public final class AssistantActivity extends BaseFragment {
         generationStatus.setVisibility(resource == 0 ? View.GONE : View.VISIBLE);
     }
 
+    private void onComposerChanged(CharSequence newDraft) {
+        if (cloud && settingsMode && newDraft.length() != 0 && pendingSetting != null) {
+            // A suggestion belongs to the previous request, not the next draft.
+            pendingSetting = null;
+            hasAnswer = false;
+            result.setText("");
+            setGenerationStatus(0);
+            render();
+        } else {
+            refreshEntryControls();
+        }
+    }
+
+    private void clearCurrentEntry() {
+        if (!canUseScreen() || work != Work.IDLE) return;
+        if (cloud) {
+            synchronizeCloudIdentity();
+            if (!settingsMode && !conversations.transcript().isEmpty()) {
+                final long chatId = conversations.activeId();
+                final long userId = historyUserId;
+                final long ticket = epoch;
+                showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                        .setTitle(getString(R.string.LumaCloudAssistantClear))
+                        .setMessage(getString(R.string.LumaCloudAssistantClearConfirm))
+                        .setNegativeButton(getString(R.string.Cancel), null)
+                        .setPositiveButton(getString(R.string.LumaCloudAssistantClear), (dialog, which) -> {
+                            if (!canUseScreen() || work != Work.IDLE || settingsMode || ticket != epoch) return;
+                            synchronizeCloudIdentity();
+                            if (userId != historyUserId || chatId != conversations.activeId()) return;
+                            conversations.clearActive();
+                            resetCloudEntry();
+                        }).create());
+                return;
+            }
+        }
+        clearComposer();
+        setGenerationStatus(0);
+        render();
+    }
+
     private void refreshEntryControls() {
         if (prompt == null || generate == null || clear == null) return;
         boolean idle = work == Work.IDLE;
@@ -463,6 +500,8 @@ public final class AssistantActivity extends BaseFragment {
             boolean waiting = work == Work.CLOUD;
             cloudPrivacy.setText(cloudDisclosure());
             selectChat.setText(localized(R.string.LumaCloudAssistantActiveChat, activeChatTitle()));
+            clear.setText(getString(settingsMode || conversations.transcript().isEmpty()
+                    ? R.string.LumaLocalAssistantClear : R.string.LumaCloudAssistantClear));
             selectChat.setVisibility(settingsMode ? View.GONE : View.VISIBLE);
             newChat.setVisibility(settingsMode ? View.GONE : View.VISIBLE);
             deleteChat.setVisibility(settingsMode ? View.GONE : View.VISIBLE);
@@ -523,7 +562,10 @@ public final class AssistantActivity extends BaseFragment {
     }
 
     private boolean canUseScreen() {
-        return !destroyed && !isPaused && getParentActivity() != null && isLastFragment();
+        // A passcode overlay can lock the app without pausing this fragment.
+        return !destroyed && !isPaused && getParentActivity() != null && isLastFragment()
+                && (!cloud || !ApplicationLoader.mainInterfacePaused
+                        && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter);
     }
 
     private static String localized(int template, String value) {

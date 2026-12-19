@@ -34,7 +34,8 @@ import java.util.List;
 public final class GiftReleaseAlerts {
     private static final String ENABLED = "luma_gift_alerts_v1";
     private static final String SEEN = "luma_gift_types_seen_v1";
-    private static final String INITIAL_QUERY = "luma_gift_initial_query_v1";
+    private static final String OLD_INITIAL_QUERY = "luma_gift_initial_query_v1";
+    private static final String BASELINE_QUERY_AT = "luma_gift_baseline_query_at_v1";
     private static final String WAIT = "luma_gift_alerts_wait_until_v1";
     private static final String CHANNEL = "luma_gift_releases_v1";
     private static final String TAG = "luma.gift.releases";
@@ -117,7 +118,7 @@ public final class GiftReleaseAlerts {
         if (!enabled(account)) {
             generation[account]++;
             verifiedAt[account] = 0;
-            prefs(account).edit().remove(SEEN).remove(INITIAL_QUERY)
+            prefs(account).edit().remove(SEEN).remove(OLD_INITIAL_QUERY).remove(BASELINE_QUERY_AT)
                     .putLong(ENABLED, UserConfig.getInstance(account).getClientUserId()).apply();
         }
         foreground(account);
@@ -129,7 +130,7 @@ public final class GiftReleaseAlerts {
         generation[account]++;
         // The server-imposed cooldown is transport state, not tracking history. Keep it until expiry
         // or normal account logout, including when a user disables and re-enables after a restart.
-        prefs(account).edit().remove(ENABLED).remove(SEEN).remove(INITIAL_QUERY).apply();
+        prefs(account).edit().remove(ENABLED).remove(SEEN).remove(OLD_INITIAL_QUERY).remove(BASELINE_QUERY_AT).apply();
         verifiedAt[account] = 0;
         if (active == account) pause();
         cancelNotification(account);
@@ -345,15 +346,18 @@ public final class GiftReleaseAlerts {
         return active == account && foregroundUnlocked(account) && current(account, request);
     }
 
-    /** Before the first opt-in baseline, ask for a full vector on an already due native request, once. */
+    /** Request a full baseline only on an existing due native request; never add a new poll. */
     public static int initialCatalogHash(int account, Session request, int cachedHash) {
-        if (!live(account, request) || !canNotify(false) || hasBaseline(account)
-                || remainingWait(account, SystemClock.elapsedRealtime()) > 0) return cachedHash;
+        if (!live(account, request) || !canNotify(false) || hasBaseline(account)) return cachedHash;
+        final long nowElapsed = SystemClock.elapsedRealtime();
+        if (remainingWait(account, nowElapsed) > 0 || retryNotBefore[account] > nowElapsed) return cachedHash;
         try {
             SharedPreferences p = prefs(account);
-            if (p.contains(INITIAL_QUERY)) return cachedHash;
-            // Keep the marker after an error or restart. This is not permission to retry or poll faster.
-            p.edit().putBoolean(INITIAL_QUERY, true).apply();
+            long nowWall = System.currentTimeMillis();
+            if (!GiftReleasePollSchedule.baselineRefreshDue(nowWall, p.getLong(BASELINE_QUERY_AT, 0))) return cachedHash;
+            // Do not permanently disarm baseline setup if this full response fails, arrives after
+            // closing the app, or has no usable types. Pace full vectors while the baseline is absent.
+            p.edit().putLong(BASELINE_QUERY_AT, nowWall).remove(OLD_INITIAL_QUERY).apply();
             return 0;
         } catch (RuntimeException unavailablePreferences) {
             return cachedHash; // the optional feature must never block the native catalog
