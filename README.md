@@ -1,5 +1,11 @@
 ## Telegram messenger for Android
 
+## Looking for Luma?
+
+Luma is an unofficial Telegram client. Its source is on the [`dev` branch](https://github.com/ico154551-commits/Telegram-Android/tree/dev). Switch to `dev` and choose **Code → Download ZIP**, or [download the source ZIP directly](https://github.com/ico154551-commits/Telegram-Android/archive/refs/heads/dev.zip). This archive is not an Android installer.
+
+For installable builds, check [GitHub Releases](https://github.com/ico154551-commits/Telegram-Android/releases). No public APK is currently published.
+
 [Telegram](https://telegram.org) is a messaging app with a focus on speed and security. It’s superfast, simple and free.
 This repo contains the official source code for [Telegram App for Android](https://play.google.com/store/apps/details?id=org.telegram.messenger).
 
