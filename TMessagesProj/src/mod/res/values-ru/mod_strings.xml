@@ -180,6 +180,7 @@
     <string name="CustomStudioIconScaleLabel">Масштаб иконки</string>
     <string name="CustomStudioOpacityLabel">Плотность фона</string>
     <string name="CustomStudioBorderWidthLabel">Толщина рамки (dp)</string>
+    <string name="CustomStudioBorderWidthValue">%1$.1f dp</string>
     <string name="CustomStudioHeaderButtonsHeader">Кнопки в шапке и «Назад»</string>
     <string name="CustomStudioIconBare">Классика</string>
     <string name="CustomStudioIconCircleGlass">Стекл. круг</string>

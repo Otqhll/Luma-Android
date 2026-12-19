@@ -693,7 +693,8 @@ public final class AssistantActivity extends BaseFragment {
         List<WorkerAssistantClient.Message> messages = conversations.transcript();
         if (messages.isEmpty()) {
             TextView empty = new TextView(transcript.getContext());
-            empty.setText(R.string.LumaCloudAssistantEmptyChat);
+            // Telegram stores these strings in locale assets, not in the release resource table.
+            empty.setText(getString(R.string.LumaCloudAssistantEmptyChat));
             empty.setTextColor(surfaceSecondary());
             add(transcript, empty, 4);
             return;
@@ -710,7 +711,7 @@ public final class AssistantActivity extends BaseFragment {
             fill.setCornerRadius(dp(12));
             bubble.setBackground(fill);
             TextView label = new TextView(transcript.getContext());
-            label.setText(fromUser ? R.string.LumaCloudAssistantYou : R.string.LumaCloudAssistantReplyLabel);
+            label.setText(getString(fromUser ? R.string.LumaCloudAssistantYou : R.string.LumaCloudAssistantReplyLabel));
             label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             label.setTextColor(CustomUiDrawHelper.readableText(surfaceSecondary(), background));
             add(bubble, label, 0);

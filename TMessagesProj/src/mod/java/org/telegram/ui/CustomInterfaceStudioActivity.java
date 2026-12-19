@@ -1413,7 +1413,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         fabCard.addView(createSliderRow(context, StudioEntry.FAB_OPACITY,
                 35, 100, 5, CustomUiConfig.getFabGlassAlphaPct(), "%", CustomUiConfig::setFabGlassAlphaPct));
         fabCard.addView(createSliderRow(context, StudioEntry.BORDER_WIDTH,
-                0, 25, 1, CustomUiConfig.getFabBorderWidthTenths(), "×0.1", CustomUiConfig::setFabBorderWidthTenths));
+                0, 25, 1, CustomUiConfig.getFabBorderWidthTenths(), " dp", CustomUiConfig::setFabBorderWidthTenths));
         String[] secFabLabels = {
                 LocaleController.getString(R.string.CustomStudioSecFabStories),
                 LocaleController.getString(R.string.CustomStudioSecFabControl),
@@ -2527,6 +2527,13 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         dot.setBackground(fill);
     }
 
+    private static String sliderValueText(StudioEntry entry, int value, String unit) {
+        if (entry == StudioEntry.BORDER_WIDTH) {
+            return LocaleController.formatString(R.string.CustomStudioBorderWidthValue, value / 10.0);
+        }
+        return value + unit;
+    }
+
     private View createSliderRow(Context context, StudioEntry entry, int min, int max, int step, int current, String unit, IntConsumer onChanged) {
         String label = entry.title();
         LinearLayout wrap = new LinearLayout(context);
@@ -2540,15 +2547,15 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         lbl.setGravity(LayoutHelper.getAbsoluteGravityStart() | Gravity.CENTER_VERTICAL);
 
         TextView valText = new TextView(context);
-        valText.setText(current + unit);
+        valText.setText(sliderValueText(entry, current, unit));
         chrome.bind(valText, (v, palette) -> v.setTextColor(palette.surfaceAccent()));
         valText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         valText.setTypeface(AndroidUtilities.bold());
         valText.setMaxLines(1);
 
         // Reserve both ends of the range so the track never moves underneath a finger.
-        int valueWidth = (int) Math.ceil(Math.max(Layout.getDesiredWidth(min + unit, valText.getPaint()),
-                Layout.getDesiredWidth(max + unit, valText.getPaint()))) + dp(10);
+        int valueWidth = (int) Math.ceil(Math.max(Layout.getDesiredWidth(sliderValueText(entry, min, unit), valText.getPaint()),
+                Layout.getDesiredWidth(sliderValueText(entry, max, unit), valText.getPaint()))) + dp(10);
         int inlineWidth = (int) Math.ceil(Layout.getDesiredWidth(label, lbl.getPaint())) + valueWidth;
         LinearLayout hdr = new LinearLayout(context) {
             @Override
@@ -2583,7 +2590,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         wrap.addView(hdr, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 4));
 
         GlassBlurHelper.GlassSteppedSlider slider = new GlassBlurHelper.GlassSteppedSlider(context, min, max, step, current, val -> {
-            valText.setText(val + unit);
+            valText.setText(sliderValueText(entry, val, unit));
             onChanged.accept(val);
         }) {
             @Override
@@ -2595,7 +2602,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 int saved = entry == StudioEntry.MAIN_BG_BLUR
                         ? MainScreenBackground.getBlurStep() : MainScreenBackground.getTransparencyStep();
                 setStep(saved, false);
-                valText.setText(saved * step + unit);
+                valText.setText(sliderValueText(entry, saved * step, unit));
                 if (changed && previewView != null) previewView.refreshBackground();
             }
 

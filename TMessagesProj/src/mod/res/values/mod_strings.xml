@@ -180,6 +180,7 @@
     <string name="CustomStudioIconScaleLabel">Icon scale</string>
     <string name="CustomStudioOpacityLabel">Surface opacity</string>
     <string name="CustomStudioBorderWidthLabel">Border width (dp)</string>
+    <string name="CustomStudioBorderWidthValue">%1$.1f dp</string>
     <string name="CustomStudioHeaderButtonsHeader">Header &amp; Back buttons</string>
     <string name="CustomStudioIconBare">Classic</string>
     <string name="CustomStudioIconCircleGlass">Glass Circle</string>
