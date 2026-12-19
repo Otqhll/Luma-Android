@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ProfileCopyId">Скопировать ID</string>
+    <string name="ProfileIdCopied">ID скопирован</string>
+</resources>

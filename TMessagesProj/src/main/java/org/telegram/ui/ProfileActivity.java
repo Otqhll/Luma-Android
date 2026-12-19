@@ -170,6 +170,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.mod.homescreen.HomeScreenSettingsActivity;
+import org.telegram.mod.profile.ProfileId;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLObject;
@@ -3263,6 +3264,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 //                        return;
 //                    }
                     presentFragment(new PeerColorActivity(0).startOnProfile().setOnApplied(ProfileActivity.this));
+                } else if (id == ProfileId.MENU_ID) {
+                    ProfileId.copy(ProfileActivity.this, userId, chatId);
                 } else if (id == copy_link_profile) {
                     TLRPC.User user = getMessagesController().getUser(userId);
                     if (AndroidUtilities.addToClipboard(getMessagesController().linkPrefix + "/" + UserObject.getPublicUsername(user))) {
@@ -13246,6 +13249,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
         }
 
+        ProfileId.addToMenu(otherItem, userId, chatId, isTopic);
         if (imageUpdater != null) {
             otherItem.addSubItem(set_as_main, R.drawable.msg_openprofile, LocaleController.getString(R.string.SetAsMain));
             otherItem.addSubItem(gallery_menu_save, R.drawable.msg_gallery, LocaleController.getString(R.string.SaveToGallery));
