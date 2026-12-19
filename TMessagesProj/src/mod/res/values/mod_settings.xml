@@ -50,10 +50,11 @@
     <string name="ModDeletedBot">Deleted bot</string>
     <string name="ModBotDeleteConfirm">The selected chats and their history will be removed from your account on all devices. The bots will not be blocked.</string>
     <string name="ModApiNotice">Luma is an unofficial client that uses the Telegram API.</string>
-    <string name="ModTryLocal">Only you see the preview until you publish it. NFT lookup sends its name and number to Telegram.</string>
-    <string name="ModLookTitle">Try-on</string>
+    <string name="ModTryLocal">The preview does not change your profile or gifts. NFT lookup sends its name and number to Telegram.</string>
+    <string name="ModLookTitle">Local preview</string>
+    <string name="ModLookSharedTitle">Shared preview</string>
     <string name="ModLookNoGift">No gift</string>
-    <string name="ModLookInventory">Inventory preview</string>
+    <string name="ModLookInventory">Gift preview</string>
     <string name="ModLookPublish">Add try-on to bio</string>
     <string name="ModLookRemove">Remove try-on from bio</string>
     <string name="ModLookPrivate">Sharing is unavailable while personal details are hidden.</string>

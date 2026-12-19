@@ -50,10 +50,11 @@
     <string name="ModDeletedBot">Удалённый бот</string>
     <string name="ModBotDeleteConfirm">Выбранные чаты и их история исчезнут из вашего аккаунта на всех устройствах. Боты не будут заблокированы.</string>
     <string name="ModApiNotice">Luma — неофициальный клиент, который использует Telegram API.</string>
-    <string name="ModTryLocal">До публикации макет виден только вам. Для поиска NFT Telegram получает его название и номер.</string>
-    <string name="ModLookTitle">Примерка</string>
+    <string name="ModTryLocal">Макет не меняет профиль и подарки. При поиске NFT его название и номер отправляются Telegram.</string>
+    <string name="ModLookTitle">Локальный предпросмотр</string>
+    <string name="ModLookSharedTitle">Опубликованный макет</string>
     <string name="ModLookNoGift">Без подарка</string>
-    <string name="ModLookInventory">Макет инвентаря</string>
+    <string name="ModLookInventory">Подарок в макете</string>
     <string name="ModLookPublish">Добавить примерку в «О себе»</string>
     <string name="ModLookRemove">Убрать примерку из «О себе»</string>
     <string name="ModLookPrivate">Публикация недоступна, пока включено скрытие данных.</string>

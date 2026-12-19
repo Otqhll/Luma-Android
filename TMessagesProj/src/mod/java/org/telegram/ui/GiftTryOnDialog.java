@@ -5,6 +5,10 @@ import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -33,6 +37,7 @@ import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.DialogCapturePolicy;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.GiftTapAnimation;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Stars.StarGiftSheet;
@@ -81,13 +86,13 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setFocusableInTouchMode(true);
-        content.setPadding(dp(18), 0, dp(18), dp(4));
+        content.setPadding(dp(20), 0, dp(20), dp(4));
         card = new TryOnCard(context);
         TLRPC.UserFull info = MessagesController.getInstance(account).getUserFull(owner);
         card.bind(account, user, info, null);
         content.addView(card, LayoutHelper.createLinear(MATCH, WRAP));
         LinearLayout identity = new LinearLayout(context);
-        content.addView(identity, LayoutHelper.createLinear(MATCH, WRAP));
+        content.addView(identity, LayoutHelper.createLinear(MATCH, WRAP, 0, 2, 0, 0));
         name = input(R.string.ModTryName, 64);
         tag = input(R.string.ModTryTagHint, 32);
         identity.addView(name, LayoutHelper.createLinear(0, 44, 1f, 0, 0, 4, 0));
@@ -163,7 +168,8 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
         EditText field = new EditText(context);
         field.setBackground(Theme.createRoundRectDrawable(dp(12), Theme.getColor(Theme.key_windowBackgroundGray, resources)));
         field.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resources));
-        field.setHintTextColor(Theme.getColor(Theme.key_dialogTextGray2, resources));
+        field.setHintTextColor(CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray2, resources),
+                Theme.getColor(Theme.key_windowBackgroundGray, resources)));
         field.setSingleLine(true);
         field.setGravity(Gravity.CENTER);
         field.setTextSize(14);
@@ -183,7 +189,8 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
     private TextView label(int res) {
         TextView text = new TextView(context);
         text.setGravity(Gravity.CENTER);
-        text.setTextColor(Theme.getColor(Theme.key_dialogTextGray2, resources));
+        text.setTextColor(CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray2, resources),
+                Theme.getColor(Theme.key_dialogBackground, resources)));
         text.setTextSize(14);
         text.setText(getString(res));
         return text;
@@ -191,6 +198,10 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
 
     private void select(TL_stars.StarGift gift) {
         current = gift;
+        for (int i = 0; i < strip.getChildCount(); i++) {
+            View item = strip.getChildAt(i);
+            item.setSelected(item.getTag() instanceof TL_stars.StarGift candidate && isSameGift(candidate, current));
+        }
         card.gift(gift);
         caption.setText(gift == null ? getString(R.string.ModChooseGift) : StarGiftSheet.getGiftName(gift));
     }
@@ -308,13 +319,40 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
         item.getImageReceiver().setAllowDecodeSingleFrame(true);
         StarsIntroActivity.setGiftImage(item.getImageReceiver(), gift, 54);
         item.setContentDescription(StarGiftSheet.getGiftName(gift));
-        item.setBackground(Theme.createSelectorDrawable(0x247f8fa6, Theme.RIPPLE_MASK_ALL));
+        item.setTag(gift);
+        item.setBackground(giftSelector());
+        item.setSelected(isSameGift(gift, current));
         item.setOnClickListener(v -> {
             cancelLookup();
-            select(current == gift ? null : gift);
+            select(isSameGift(gift, current) ? null : gift);
             GiftTapAnimation.play(item);
         });
         strip.addView(item, LayoutHelper.createLinear(56, 56, 2, 4, 2, 4));
+    }
+
+    private static boolean isSameGift(TL_stars.StarGift first, TL_stars.StarGift second) {
+        if (first == second) return true;
+        if (first == null || second == null) return false;
+        if (first instanceof TL_stars.TL_starGiftUnique || second instanceof TL_stars.TL_starGiftUnique) {
+            return first instanceof TL_stars.TL_starGiftUnique && second instanceof TL_stars.TL_starGiftUnique
+                    && first.slug != null && first.slug.equalsIgnoreCase(second.slug);
+        }
+        return first.id == second.id;
+    }
+
+    private RippleDrawable giftSelector() {
+        int accent = Theme.getColor(Theme.key_dialogTextBlue, resources);
+        GradientDrawable selected = new GradientDrawable();
+        selected.setCornerRadius(dp(14));
+        selected.setColor((accent & 0x00ffffff) | 0x22000000);
+        selected.setStroke(dp(2), accent);
+        StateListDrawable fill = new StateListDrawable();
+        fill.addState(new int[]{android.R.attr.state_selected}, selected);
+        GradientDrawable unselected = new GradientDrawable();
+        unselected.setCornerRadius(dp(14));
+        unselected.setColor(0x107f8fa6);
+        fill.addState(new int[0], unselected);
+        return new RippleDrawable(ColorStateList.valueOf((accent & 0x00ffffff) | 0x35000000), fill, null);
     }
 
     private void cancelLookup() {
