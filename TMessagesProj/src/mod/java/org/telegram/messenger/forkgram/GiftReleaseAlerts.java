@@ -39,10 +39,12 @@ public final class GiftReleaseAlerts {
     private static final String CHANNEL = "luma_gift_releases_v1";
     private static final String TAG = "luma.gift.releases";
     private static final int OPEN_APP = 0x4c475246; // separate identity from stock notification PendingIntents
-    private static final long INTERVAL = 15 * 60 * 1000L;
+    private static final long INVALID_WAIT_FALLBACK = 15 * 60 * 1000L;
     private static final long[] verifiedAt = new long[UserConfig.MAX_ACCOUNT_COUNT];
     private static final long[] slotOwner = new long[UserConfig.MAX_ACCOUNT_COUNT];
     private static final long[] lastTick = new long[UserConfig.MAX_ACCOUNT_COUNT];
+    private static final int[] failures = new int[UserConfig.MAX_ACCOUNT_COUNT];
+    private static final long[] retryNotBefore = new long[UserConfig.MAX_ACCOUNT_COUNT];
     private static final long[] elapsedNotBefore = new long[UserConfig.MAX_ACCOUNT_COUNT];
     private static final int[] generation = new int[UserConfig.MAX_ACCOUNT_COUNT];
     private static final Runnable tick = GiftReleaseAlerts::tick;
@@ -158,6 +160,8 @@ public final class GiftReleaseAlerts {
             verifiedAt[account] = 0;
             lastTick[account] = 0;
             elapsedNotBefore[account] = 0;
+            retryNotBefore[account] = 0;
+            failures[account] = 0;
         }
         active = account;
         tick();
@@ -167,21 +171,20 @@ public final class GiftReleaseAlerts {
         int account = active;
         if (account < 0 || !foregroundUnlocked(account)
                 || !enabled(account) || !ModPrivacy.isVisibleActivatedAccount(account)) { pause(); return; }
-        long now = SystemClock.elapsedRealtime();
-        // Keep the cadence across rapid pause/resume, account switches and off/on taps; normal store
-        // refreshes can deliver a result sooner. No scheduled jobs when the app is in background.
-        long delay = lastTick[account] == 0 ? 0 : INTERVAL - (now - lastTick[account]);
-        if (delay <= 0) {
-            lastTick[account] = Math.max(1L, now);
-            long serverWait = remainingWait(account, now);
-            if (serverWait > 0) {
-                AndroidUtilities.runOnUIThread(tick, serverWait);
-                return;
-            }
-            if (canNotify(false) && storeAvailable(account)) StarsController.getInstance(account).loadStarGifts();
-            delay = INTERVAL;
+        final long now = SystemClock.elapsedRealtime();
+        final long delay = GiftReleasePollSchedule.delay(now, lastTick[account], remainingWait(account, now),
+                retryNotBefore[account]);
+        if (delay > 0) {
+            AndroidUtilities.runOnUIThread(tick, delay);
+            return;
         }
-        AndroidUtilities.runOnUIThread(tick, delay);
+        // Never enqueue a background/offline request or invalidate the native hash/cache. The
+        // normal loader keeps a single request in flight and its transport enforces flood waits.
+        lastTick[account] = Math.max(1L, now);
+        if (canNotify(false) && storeAvailable(account) && ApplicationLoader.isNetworkOnline()) {
+            StarsController.getInstance(account).loadStarGifts();
+        }
+        AndroidUtilities.runOnUIThread(tick, GiftReleasePollSchedule.INTERVAL);
     }
 
     private static long remainingWait(int account, long nowElapsed) {
@@ -194,21 +197,50 @@ public final class GiftReleaseAlerts {
             delay = Math.min(1000L * Integer.MAX_VALUE, Math.max(0, wall - System.currentTimeMillis()));
             if (wall != 0 && delay == 0) prefs(account).edit().remove(WAIT).apply();
         } catch (ClassCastException corruptWait) {
-            delay = INTERVAL;
+            delay = INVALID_WAIT_FALLBACK;
         }
         if (delay > 0) elapsedNotBefore[account] = nowElapsed + delay;
         return delay;
     }
 
+    private static boolean sameTransportOwner(int account, Session request) {
+        return request != null && request.account == account && request.owner != 0
+                && request.owner == UserConfig.getInstance(account).getClientUserId();
+    }
+
+    private static void reschedule(int account, long now) {
+        if (active != account || !foregroundUnlocked(account) || !enabled(account)) return;
+        AndroidUtilities.cancelRunOnUIThread(tick);
+        AndroidUtilities.runOnUIThread(tick, Math.max(1L, GiftReleasePollSchedule.delay(now, lastTick[account],
+                remainingWait(account, now), retryNotBefore[account])));
+    }
+
+    public static void onRemoteSuccess(int account, Session request) {
+        if (!sameTransportOwner(account, request)) return;
+        final long now = SystemClock.elapsedRealtime();
+        failures[account] = 0;
+        retryNotBefore[account] = 0;
+        // The native one-minute freshness timer starts at the response, not the request.
+        lastTick[account] = Math.max(1L, now);
+        reschedule(account, now);
+    }
+
     public static void onRemoteError(int account, Session request, String error) {
-        if (!sameConsent(account, request)) return;
-        long ms = GiftReleaseLedger.waitMillis(error);
-        if (ms == 0) return;
-        long remaining = Math.max(remainingWait(account, SystemClock.elapsedRealtime()), ms);
-        elapsedNotBefore[account] = SystemClock.elapsedRealtime() + remaining;
-        prefs(account).edit().putLong(WAIT, System.currentTimeMillis() + remaining).apply();
-        // Preserve the server's transport deadline even if the request finished after locking.
-        if (active == account && foregroundUnlocked(account)) changed(account);
+        if (!sameTransportOwner(account, request)) return;
+        final long now = SystemClock.elapsedRealtime();
+        final long ms = GiftReleaseLedger.waitMillis(error);
+        lastTick[account] = Math.max(1L, now);
+        if (ms > 0) {
+            final long remaining = Math.max(remainingWait(account, now), ms);
+            elapsedNotBefore[account] = now + remaining;
+            prefs(account).edit().putLong(WAIT, System.currentTimeMillis() + remaining).apply();
+        } else {
+            failures[account] = Math.min(4, failures[account] + 1);
+            retryNotBefore[account] = now + GiftReleasePollSchedule.retryDelay(failures[account]);
+        }
+        reschedule(account, now);
+        // Keep transport state even if the request finished after locking or disabling alerts.
+        if (active == account && foregroundUnlocked(account) && enabled(account)) changed(account);
     }
 
     /** Local UI status only. No account IDs, gift history or check times leave this device. */
@@ -230,6 +262,12 @@ public final class GiftReleaseAlerts {
     public static long nextAllowedAt(int account) {
         if (!enabled(account)) return 0;
         long remaining = remainingWait(account, SystemClock.elapsedRealtime());
+        return remaining > 0 ? System.currentTimeMillis() + remaining : 0;
+    }
+
+    public static long nextRetryAt(int account) {
+        if (!enabled(account) || slotOwner[account] != UserConfig.getInstance(account).getClientUserId()) return 0;
+        long remaining = retryNotBefore[account] - SystemClock.elapsedRealtime();
         return remaining > 0 ? System.currentTimeMillis() + remaining : 0;
     }
 

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModCopyWithoutTracking">Копировать без меток</string>
+    <string name="ModCopyProfilePhotoDate">Копировать дату загрузки</string>
+    <string name="ModProfilePhotoDateCopied">Дата загрузки скопирована</string>
+</resources>

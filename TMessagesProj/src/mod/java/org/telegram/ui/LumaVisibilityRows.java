@@ -50,6 +50,7 @@ final class LumaVisibilityRows {
         if (label == R.string.ModTapOnlyFolders) return "ModTapOnlyFolders";
         if (label == R.string.ModCompactUnreadBadges) return "ModCompactUnreadBadges";
         if (label == R.string.ModHomeDownloadsShortcut) return "ModHomeDownloadsShortcut";
+        if (label == R.string.ModHomeArchiveShortcut) return "ModHomeArchiveShortcut";
         if (label == R.string.ModItemWallpapers) return "ModItemWallpapers";
         if (label == R.string.ModChannelWallpaper) return "ModChannelWallpaper";
         if (label == R.string.MainBgMenuItem) return "MainBgMenuItem";
@@ -67,6 +68,7 @@ final class LumaVisibilityRows {
         if (label == R.string.ModConfirmGif) return "ModConfirmGif";
         if (label == R.string.ModRemoveOneRecentEmoji) return "ModRemoveOneRecentEmoji";
         if (label == R.string.ModMusicTitle) return "ModMusicTitle";
+        if (label == R.string.LumaLocalAssistantTitle) return "LumaLocalAssistantTitle";
         if (label == R.string.ModMusicTitleSwipe) return "ModMusicTitleSwipe";
         if (label == R.string.ChatSorterTitle) return "ChatSorterTitle";
         if (label == R.string.ModReviewBots) return "ModReviewBots";

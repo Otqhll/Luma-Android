@@ -23,6 +23,7 @@ import android.widget.TextView;
 
 import androidx.core.graphics.ColorUtils;
 
+import org.telegram.lumaassistant.AssistantActivity;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
@@ -206,6 +207,9 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         root.addView(sections, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 12, 8, 12, 0));
         scroll = new ScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
+            if (fragmentView == host && settingsBackdrop != null) settingsBackdrop.onContentScroll(y - oldY);
+        });
         root.addView(scroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -308,6 +312,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 .setDetail(getString(R.string.ModHideHomeStoriesInfo));
         option(main, PersonalOption.HOME_DOWNLOADS_SHORTCUT, R.drawable.msg_download, R.string.ModHomeDownloadsShortcut)
                 .setDetail(getString(R.string.ModHomeDownloadsShortcutInfo));
+        option(main, PersonalOption.HOME_ARCHIVE_SHORTCUT, R.drawable.msg_archive, R.string.ModHomeArchiveShortcut)
+                .setDetail(getString(R.string.ModHomeArchiveShortcutInfo));
         option(main, PersonalOption.HIDE_HOME_COMPOSE, R.drawable.msg_edit, R.string.ModHideHomeCompose)
                 .setDetail(getString(R.string.ModHideHomeComposeInfo));
         option(main, PersonalOption.TAP_ONLY_FOLDERS, R.drawable.msg_folders, R.string.ModTapOnlyFolders)
@@ -357,6 +363,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 .setDetail(getString(R.string.ModRemoveOneRecentEmojiInfo));
 
         LinearLayout tools = section(pages[2], R.string.ModSectionTools);
+        row(tools, R.drawable.msg_info, R.string.LumaLocalAssistantTitle, null,
+                () -> presentFragment(new AssistantActivity()));
         row(tools, R.drawable.msg_filled_data_music, R.string.ModMusicTitle, null,
                 () -> presentFragment(new MusicFolderActivity(currentAccount))).setDetail(getString(R.string.ModMusicLibraryHint));
         option(tools, PersonalOption.MUSIC_TITLE_SWIPE, R.drawable.msg_filled_data_music, R.string.ModMusicTitleSwipe)

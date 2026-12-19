@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaLocalAssistantTitle">Офлайн-помощник</string>
+    <string name="LumaLocalAssistantPrivacy">Введите свой запрос. Не вводите сообщения из Telegram или личные данные. Помощник не читает чаты, контакты и буфер обмена и не отправляет сообщения. Запрос и ответ не сохраняются и очищаются при выходе.</string>
+    <string name="LumaLocalAssistantHardware">Минимум: Android 9, ARM64 и не менее 5 ГиБ физической памяти; для ответа нужно около 1,8 ГиБ свободной памяти. Рекомендуется Android 13+, 8 ГБ ОЗУ и свежий флагманский чип, например Snapdragon 8 Gen 3, Tensor G4, Dimensity 9300 или новее. Модель работает на процессоре; скорость зависит от устройства.</string>
+    <string name="LumaLocalAssistantModelTitle">Локальная модель</string>
+    <string name="LumaLocalAssistantSource">Qwen2.5 0.5B Instruct int8 · 547 МБ · Apache 2.0. Кнопка ниже скачивает с Hugging Face только модель. Лучше использовать Wi-Fi.</string>
+    <string name="LumaLocalAssistantDownload">Скачать модель (547 МБ)</string>
+    <string name="LumaLocalAssistantDelete">Удалить скачанную модель</string>
+    <string name="LumaLocalAssistantDeleteConfirm">Удалить только эту локальную модель? Позже её можно скачать снова.</string>
+    <string name="LumaLocalAssistantDownloadProgress">Ход скачивания модели</string>
+    <string name="LumaLocalAssistantPromptTitle">Запрос</string>
+    <string name="LumaLocalAssistantPromptHint">Уточните термин или придумайте идею</string>
+    <string name="LumaLocalAssistantGenerate">Ответить на устройстве</string>
+    <string name="LumaLocalAssistantStop">Остановить</string>
+    <string name="LumaLocalAssistantClear">Очистить запрос и ответ</string>
+    <string name="LumaLocalAssistantResultTitle">Ответ</string>
+    <string name="LumaLocalAssistantResultEmpty">Здесь появится ответ.</string>
+    <string name="LumaLocalAssistantUnsupported">Это устройство не соответствует минимальным требованиям модели.</string>
+    <string name="LumaLocalAssistantModelReady">Модель на устройстве.</string>
+    <string name="LumaLocalAssistantBadModel">Не удалось проверить модель. Удали её и скачай заново.</string>
+    <string name="LumaLocalAssistantNoModel">Модель ещё не скачана.</string>
+    <string name="LumaLocalAssistantDownloading">Скачиваю и проверяю модель…</string>
+    <string name="LumaLocalAssistantBusy">Предыдущая операция ещё завершается. Попробуй чуть позже.</string>
+    <string name="LumaLocalAssistantNoSpace">Мало места. Перед скачиванием освободи примерно 620 МБ.</string>
+    <string name="LumaLocalAssistantBadDownload">Файл не прошёл проверку размера или целостности. Неполная модель не установлена.</string>
+    <string name="LumaLocalAssistantStopped">Остановлено.</string>
+    <string name="LumaLocalAssistantNetwork">Не удалось скачать модель. Проверь подключение и нажми «Скачать», если хочешь попробовать снова.</string>
+    <string name="LumaLocalAssistantStorage">Не удалось открыть хранилище модели.</string>
+    <string name="LumaLocalAssistantEnterPrompt">Сначала введи запрос.</string>
+    <string name="LumaLocalAssistantWorking">Готовлю ответ на устройстве…</string>
+    <string name="LumaLocalAssistantDone">Ответ создан на устройстве. Модель может ошибаться.</string>
+    <string name="LumaLocalAssistantLowMemory">Не удалось запустить помощника. Если устройство подходит, попробуй закрыть другие приложения.</string>
+    <string name="LumaLocalAssistantShorten">Запрос слишком длинный для модели. Попробуй сократить его.</string>
+    <string name="LumaLocalAssistantFailed">Локальная модель не вернула ответ.</string>
+    <string name="LumaLocalAssistantStopping">Останавливаю…</string>
+    <string name="LumaLocalAssistantTimeout">Ответ занял слишком много времени. Запрошена отмена. Если помощник остаётся занят, перезапустите Luma.</string>
+</resources>

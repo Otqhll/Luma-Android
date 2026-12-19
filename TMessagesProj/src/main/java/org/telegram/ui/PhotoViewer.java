@@ -2152,6 +2152,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     private final static int gallery_menu_chromecast = 24;
     private final static int gallery_menu_create_sticker = 25;
     private final static int gallery_menu_live_captions = 126;
+    private final static int gallery_menu_copy_avatar_date = 127;
 
     // Live captions of the video being watched (VideoPlayerCaptions): their item in the player's menu, as in calls
     private org.telegram.ui.Components.VideoPlayerCaptions playerCaptions;
@@ -5833,6 +5834,18 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     }
                     loopItem.setEnabledByColor(playerLooping, 0xFFFFFFFF, 0xFF73B4EC);
                     loopItem.setSelectorColor(playerLooping ? 0x0F73B4EC : 0x0fffffff);
+                } else if (id == gallery_menu_copy_avatar_date) {
+                    int date = profilePhotoDate(currentIndex);
+                    if (isVisible && date > 0) {
+                        LocaleController locale = LocaleController.getInstance();
+                        long when = date * 1000L;
+                        String value = locale.getChatFullDate().format(when) + " · "
+                                + locale.getFormatterDayWithSeconds().format(when);
+                        if (AndroidUtilities.addToClipboard(value)) {
+                            BulletinFactory.of(containerView, resourcesProvider)
+                                    .createCopyBulletin(getString(R.string.ModProfilePhotoDateCopied)).show();
+                        }
+                    }
                 } else if (id == gallery_menu_report) {
                     TLRPC.Photo photo = null;
                     if (currentFileLocation != null && currentFileLocation.photo != null) {
@@ -6034,6 +6047,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         menuItem.addSubItem(gallery_menu_showinchat, R.drawable.msg_message, getString(R.string.ShowInChat)).setColors(0xfffafafa, 0xfffafafa);
         menuItem.addSubItem(gallery_menu_create_sticker, R.drawable.msg_sticker, getString(R.string.CreateSticker)).setColors(0xfffafafa, 0xfffafafa);
         menuItem.addSubItem(gallery_menu_reply, R.drawable.menu_reply, getString(R.string.Reply)).setColors(0xfffafafa, 0xfffafafa);
+        menuItem.addSubItem(gallery_menu_copy_avatar_date, R.drawable.msg_copy, getString(R.string.ModCopyProfilePhotoDate)).setColors(0xfffafafa, 0xfffafafa);
+        menuItem.hideSubItem(gallery_menu_copy_avatar_date);
         menuItem.addSubItem(gallery_menu_report, R.drawable.msg_report, getString(R.string.ReportProfilePhoto)).setColors(0xfffafafa, 0xfffafafa);
         menuItem.addSubItem(gallery_menu_share, R.drawable.msg_shareout, getString(R.string.ShareFile)).setColors(0xfffafafa, 0xfffafafa);
         menuItem.addSubItem(gallery_menu_masks2, R.drawable.msg_sticker, getString(R.string.ShowStickers)).setColors(0xfffafafa, 0xfffafafa);
@@ -13957,6 +13972,15 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         }
     }
 
+    private int profilePhotoDate(int index) {
+        if (avatarsDialogId == 0 || isEvent || index < 0 || index >= imagesArrLocations.size()
+                || MessagesController.getInstance(currentAccount).isPeerNoForwards(avatarsDialogId)) {
+            return 0;
+        }
+        ImageLocation location = imagesArrLocations.get(index);
+        return location != null && location.photo != null ? location.photo.date : 0;
+    }
+
     private boolean isCurrentAvatarSet() {
         if (currentAvatarLocation == null || currentIndex < 0 || currentIndex >= avatarsArr.size()) {
             return false;
@@ -14123,6 +14147,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         menuItem.hideSubItem(gallery_menu_create_sticker);
         menuItem.hideSubItem(gallery_menu_reply);
         menuItem.hideSubItem(gallery_menu_report);
+        menuItem.hideSubItem(gallery_menu_copy_avatar_date);
         menuItem.hideSubItem(gallery_menu_share);
         menuItem.hideSubItem(gallery_menu_openin);
         menuItem.hideSubItem(gallery_menu_savegif);
@@ -14652,6 +14677,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             TransitionManager.beginDelayedTransition(itemsLayout, transitionSet);
         }
         menuItem.hideSubItem(gallery_menu_report);
+        menuItem.hideSubItem(gallery_menu_copy_avatar_date);
 
         CharSequence title = null;
         editing = false;
@@ -14976,6 +15002,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     actionBarContainer.setSubtitle("", animated);
                 }
                 menuItem.showSubItem(gallery_menu_report);
+                if (profilePhotoDate(index) > 0) {
+                    menuItem.showSubItem(gallery_menu_copy_avatar_date);
+                }
             }
 
             if (dialogPhotos != null) {

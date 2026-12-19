@@ -15,8 +15,11 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.DialogCapturePolicy;
+import org.telegram.ui.Components.ItemOptions;
+import org.telegram.ui.Components.ScrimOptions;
 
 import java.util.LinkedHashSet;
 import java.util.TreeMap;
@@ -26,14 +29,17 @@ final class MessageTools {
     private MessageTools() {}
 
     static boolean allowed(ChatActivity host, MessageObject item) {
+        return PersonalOption.MESSAGE_DETAILS.enabled() && allowsMessageContentTools(host, item);
+    }
+
+    private static boolean allowsMessageContentTools(ChatActivity host, MessageObject item) {
         Activity owner = host.getParentActivity();
         if (item == null || item.messageOwner == null || item.deleted || item.getId() <= 0
                 || owner == null || owner.isFinishing() || owner.isDestroyed() || host.isFinished || host.isPaused() || host.isRemovingFromStack()
                 || host.isSecretChat() || host.isPeerNoForwards() || item.getDialogId() != host.getDialogId()
                 || item.currentAccount != host.getCurrentAccount() || item.isRestrictedMessage
                 || !TextUtils.isEmpty(host.getMessagesController().getRestrictionReason(item.messageOwner.restriction_reason))
-                || host.getDialogId() == UserObject.VERIFY || host.getDialogId() == 777000
-                || !PersonalOption.MESSAGE_DETAILS.enabled()) return false;
+                || host.getDialogId() == UserObject.VERIFY || host.getDialogId() == 777000) return false;
         TLRPC.Message message = item.messageOwner;
         return message.action == null && !message.noforwards && message.ttl == 0 && message.ttl_period == 0
                 && !(message.media instanceof TLRPC.TL_messageMediaPaidMedia)
@@ -52,6 +58,39 @@ final class MessageTools {
         }
         // Copy the same visible text/caption Telegram would copy, without its formatting spans.
         return ChatActivity.getMessageContent(item, 0, false).toString();
+    }
+
+    private static boolean allowsCleanLink(ChatActivity host, MessageObject item,
+            android.text.style.CharacterStyle style, String target) {
+        if (!allowsMessageContentTools(host, item) || text(item) == null
+                || !(style instanceof org.telegram.ui.Components.URLSpanBrowser link)
+                || link.getStyle() == null
+                || !(link.getStyle().urlEntity instanceof TLRPC.TL_messageEntityUrl)) return false;
+        // Only a URL visibly written in the currently bound message qualifies.
+        TLRPC.MessageEntity entity = link.getStyle().urlEntity;
+        String raw = MessageTextTools.visibleLink(item.messageOwner.message, entity.offset, entity.length);
+        return raw != null && (raw.equals(target) || ("http://" + raw).equals(target));
+    }
+
+    static void addCleanLinkOption(ChatActivity host, ChatMessageCell cell, MessageObject item,
+            android.text.style.CharacterStyle style, String target, ItemOptions menu, ScrimOptions dialog) {
+        if (!allowsCleanLink(host, item, style, target)) return;
+        String clean = TrackingLinkTools.withoutTracking(target);
+        if (clean == null) return;
+        menu.add(R.drawable.msg_link, getString(R.string.ModCopyWithoutTracking), () -> {
+            if (cell != null && cell.getMessageObject() == item && dialog == host.getVisibleDialog()
+                    && dialog.isShowing() && allowsCleanLink(host, item, style, target)
+                    && AndroidUtilities.addToClipboard(clean)) {
+                BulletinFactory.of(host).createCopyLinkBulletin().show();
+            }
+        });
+    }
+
+    private static TLRPC.User sender(ChatActivity host, MessageObject item) {
+        if (!host.canFilterLumaSender() || item == null || item.messageOwner == null
+                || item.messageOwner.from_id == null || item.getDialogId() != host.getDialogId()) return null;
+        long userId = item.messageOwner.from_id.user_id;
+        return userId > 0 ? host.getMessagesController().getUser(userId) : null;
     }
 
     private static String visibleLinks(TLRPC.Message message) {
@@ -81,7 +120,7 @@ final class MessageTools {
         TLRPC.Message message = item.messageOwner;
         String plain = copyAllowed ? text(item) : null;
         String links = plain != null ? visibleLinks(message) : "";
-        TLRPC.User sender = host.messageToolsSender(item);
+        TLRPC.User sender = sender(host, item);
         StringBuilder info = new StringBuilder("ID  ").append(id)
                 .append("\n").append(getString(R.string.ModMsgSent)).append("  ").append(time(message.date));
         if (message.fwd_from != null && message.fwd_from.date > 0 && !message.fwd_from.imported) {
@@ -122,7 +161,8 @@ final class MessageTools {
                         AndroidUtilities.addToClipboard(Integer.toString(id));
                         BulletinFactory.of(host).createCopyBulletin(getString(R.string.ModMessageNumberCopied)).show();
                     } else if (index == 4 && sender != null) {
-                        host.searchMessageToolsSender(item, sender.id);
+                        TLRPC.User currentSender = sender(host, item);
+                        if (currentSender != null && currentSender.id == sender.id) host.openLumaSenderSearch(currentSender);
                     } else if (plain != null && plain.equals(text(item))) {
                         if (index == 1) {
                             AndroidUtilities.addToClipboard(plain);

@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ModGiftAlertsTitle">New gift alerts</string>
-    <string name="ModGiftAlertsHint">For this account. Checks about every 15 minutes while Luma is open and unlocked. Only alerts for direct-sale gifts marked New by Telegram, not auctions or resales.</string>
+    <string name="ModGiftAlertsHint">For this account. Checks about once a minute while Luma is open and unlocked. Only alerts for direct-sale gifts marked New by Telegram, not auctions or resales.</string>
     <string name="ModGiftAlertsMessage">A new gift is on sale. Open the gift catalog to see it.</string>
     <string name="ModGiftAlertsBlocked">In Android settings, allow Luma notifications. If the New gift alerts category already exists, allow it too. Then turn on this option in Luma.</string>
     <string name="ModGiftAlertsResetChanged">Gift alerts changed. Review the current settings before resetting.</string>
     <string name="ModGiftAlertsStoreUnavailable">Gift sales are unavailable for this account. No gift checks will run.</string>
     <string name="ModGiftAlertsBatch">New gift types on sale: %1$d. Open the gift catalog to view them.</string>
     <string name="ModGiftAlertsPending">Waiting for Telegram to confirm the catalog. The first check is silent.</string>
-    <string name="ModGiftAlertsChecked">Last checked: %1$s. Checks about every 15 minutes while Luma is open and unlocked.</string>
+    <string name="ModGiftAlertsChecked">Last checked: %1$s. Checks about once a minute while Luma is open and unlocked.</string>
     <string name="ModGiftAlertsWait">Telegram has paused checks. Next check no earlier than %1$s.</string>
     <string name="ModGiftAlertsSuspended">Alerts are on in Luma, but Android has muted them. Open Android settings to restore alerts without clearing the gift history.</string>
     <string name="ModGiftAlertsDisable">Turn off and clear history</string>
     <string name="ModGiftAlertsChecking">Waiting for Telegram to confirm the next catalog update.</string>
+    <string name="ModGiftAlertsRetry">Could not check the catalog. Retry no earlier than %1$s.</string>
 </resources>

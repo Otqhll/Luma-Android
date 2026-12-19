@@ -23,3 +23,17 @@ Test a signed dev build on a device with a test account.
    - A message with a known user sender offers a search filtered to that sender in the same chat.
    - Text with visible URL entities offers a copy action. Hidden URL targets and spoiler text are not exported.
      Verify the existing restrictions also hold for secret, protected, paid and ephemeral messages.
+
+6. Enable the Archived Chats shortcut in Luma Features → Appearance. Hide the archive row, then
+   open the chat-list menu → Archived Chats. Go back, switch accounts, then disable the shortcut.
+   It does not change archive membership, read state, or the other account’s setting.
+7. In a normal chat, long-press a visible link like https://example.test/a?utm_source=x&id=7
+   and choose **Copy without tracking**. The clipboard should keep `id=7`; plain Copy and Open
+   should retain the original. Signed links, hidden link targets, and protected content must not offer this action.
+8. Open an ordinary profile photo and use the overflow menu to copy its upload date. Swipe to
+   another photo and repeat. Protected profiles and media without an actual upload date do not offer the action.
+
+The new UI actions are independent implementations inspired by ideas in Forkgram and Nagram.
+They do not change read/typing status, hide Telegram’s sponsored messages, export protected
+content, or send extra data. See the [Telegram API Terms](https://core.telegram.org/api/terms)
+and keep the existing unofficial-client disclosure and own application ID for distribution.

@@ -720,8 +720,8 @@ public class MainScreenBackground {
     }
 
     /** A separate shared cache keeps differently sized settings and chat surfaces from invalidating each other. */
-    public static void drawSettingsBackground(Canvas canvas, int width, int height, Runnable invalidateCallback) {
-        drawPhoto(canvas, width, height, 0f, 0f, invalidateCallback, getStyle(), getBlurStep(), settings);
+    public static void drawSettingsBackground(Canvas canvas, int width, int height, float scrollParallax, Runnable invalidateCallback) {
+        drawPhoto(canvas, width, height, 0f, scrollParallax, invalidateCallback, getStyle(), getBlurStep(), settings);
     }
 
     /** Keep a fixed crop while a swipe settles, with enough space to pan in either direction. */

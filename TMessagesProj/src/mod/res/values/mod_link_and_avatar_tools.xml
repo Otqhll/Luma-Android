@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModCopyWithoutTracking">Copy without tracking</string>
+    <string name="ModCopyProfilePhotoDate">Copy upload date</string>
+    <string name="ModProfilePhotoDateCopied">Upload date copied</string>
+</resources>

@@ -56,7 +56,10 @@ final class DialogsBackdrop {
     }
 
     void configure(int source, boolean top) {
-        if (this.source != source) cancelSwipe();
+        if (this.source != source) {
+            cancelSwipe();
+            renderer.pauseMotion();
+        }
         this.source = source;
         this.top = top;
         if (MainScreenBackground.isLiveVideo(source) && MainScreenBackground.hasLiveVideoFile()) {
@@ -83,8 +86,11 @@ final class DialogsBackdrop {
 
     void setPlaying(boolean active, boolean allowGyro) {
         if (active && !playing) renderer.resetClock();
+        if (!active && playing) {
+            cancelSwipe();
+            renderer.pauseMotion();
+        }
         playing = active;
-        if (!playing) cancelSwipe();
         videoView.setPlaybackActive(active && videoView.getVisibility() == View.VISIBLE);
         sceneView.setAnimating(active && sceneView.getVisibility() == View.VISIBLE);
         boolean system = active && top && MainScreenBackground.isSystemLiveWallpaper(source);
@@ -92,11 +98,12 @@ final class DialogsBackdrop {
             MainScreenBackground.syncSystemWallpaperWindow(fragment.getParentActivity(), system, MainScreenBackground.getBlurStep());
             systemVisible = system;
         }
-        boolean enabled = allowGyro && active && top && source != MainScreenBackground.SOURCE_NONE && CustomUiConfig.isWallpaperGyroEnabled();
+        boolean enabled = allowGyro && active && top && source != MainScreenBackground.SOURCE_NONE
+                && CustomUiConfig.isWallpaperGyroEnabled() && LiveWallpaperRenderer.areMotionAnimationsEnabled();
         if (enabled && gyro == null) {
             gyro = new WallpaperParallaxEffect(host.getContext());
             gyro.setCallback((x, y, angle) -> {
-                if (!playing || !top) return;
+                if (!playing || !top || !LiveWallpaperRenderer.areMotionAnimationsEnabled()) return;
                 float scale = Math.max(1, dp(16));
                 renderer.setGyroTilt(x / scale, y / scale);
                 invalidateBackdrop();

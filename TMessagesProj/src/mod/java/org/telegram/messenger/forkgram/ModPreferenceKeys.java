@@ -6,6 +6,7 @@ final class ModPreferenceKeys {
 
     static final String P_MUSIC_TITLE_SWIPE = "personal_music_title_swipe";
     static final String P_HOME_DOWNLOADS_SHORTCUT = "personal_home_downloads_shortcut";
+    static final String P_HOME_ARCHIVE_SHORTCUT = "personal_home_archive_shortcut";
     static final String P_HIDE_HOME_STORIES = "personal_hide_home_stories";
     static final String P_HIDE_HOME_COMPOSE = "personal_hide_home_compose";
     static final String P_TAP_ONLY_FOLDERS = "personal_tap_only_folders";

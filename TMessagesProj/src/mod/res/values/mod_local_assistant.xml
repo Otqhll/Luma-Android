@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaLocalAssistantTitle">Offline assistant</string>
+    <string name="LumaLocalAssistantPrivacy">Type your own prompt here. Do not enter Telegram content or personal data. This tool cannot read chats, contacts or clipboard contents and cannot send messages. Prompts and answers are not stored and are cleared when you leave.</string>
+    <string name="LumaLocalAssistantHardware">Minimum: Android 9, ARM64 and at least 5 GiB of physical RAM; generation also needs about 1.8 GiB of available RAM. Recommended: Android 13+, 8 GB RAM and a higher-end chip such as Snapdragon 8 Gen 3, Tensor G4, Dimensity 9300, or newer. Uses the CPU; speed varies.</string>
+    <string name="LumaLocalAssistantModelTitle">Local model</string>
+    <string name="LumaLocalAssistantSource">Qwen2.5 0.5B Instruct int8 · 547 MB · Apache 2.0. The button below downloads only the model from Hugging Face. Wi-Fi is recommended.</string>
+    <string name="LumaLocalAssistantDownload">Download model (547 MB)</string>
+    <string name="LumaLocalAssistantDelete">Delete downloaded model</string>
+    <string name="LumaLocalAssistantDeleteConfirm">Remove only this local model? You can download it again later.</string>
+    <string name="LumaLocalAssistantDownloadProgress">Model download progress</string>
+    <string name="LumaLocalAssistantPromptTitle">Prompt</string>
+    <string name="LumaLocalAssistantPromptHint">Ask about a term or brainstorm an idea</string>
+    <string name="LumaLocalAssistantGenerate">Generate on device</string>
+    <string name="LumaLocalAssistantStop">Stop</string>
+    <string name="LumaLocalAssistantClear">Clear prompt and answer</string>
+    <string name="LumaLocalAssistantResultTitle">Answer</string>
+    <string name="LumaLocalAssistantResultEmpty">Your answer will appear here.</string>
+    <string name="LumaLocalAssistantUnsupported">This device does not meet the minimum requirements for the local model.</string>
+    <string name="LumaLocalAssistantModelReady">The model is on this device.</string>
+    <string name="LumaLocalAssistantBadModel">The model could not be verified. Delete it and download it again.</string>
+    <string name="LumaLocalAssistantNoModel">No model downloaded.</string>
+    <string name="LumaLocalAssistantDownloading">Downloading and verifying the model…</string>
+    <string name="LumaLocalAssistantBusy">The previous operation is still finishing. Try again in a moment.</string>
+    <string name="LumaLocalAssistantNoSpace">Not enough free storage. Free about 620 MB before downloading.</string>
+    <string name="LumaLocalAssistantBadDownload">The download failed the size or integrity check. No incomplete model was installed.</string>
+    <string name="LumaLocalAssistantStopped">Stopped.</string>
+    <string name="LumaLocalAssistantNetwork">Could not download from the model source. Check your connection and start again if you want to retry.</string>
+    <string name="LumaLocalAssistantStorage">Could not access local model storage.</string>
+    <string name="LumaLocalAssistantEnterPrompt">Enter a prompt first.</string>
+    <string name="LumaLocalAssistantWorking">Generating on this device…</string>
+    <string name="LumaLocalAssistantDone">Generated on this device. The answer may be wrong.</string>
+    <string name="LumaLocalAssistantLowMemory">The assistant could not start. If this device meets the requirements, try closing other apps.</string>
+    <string name="LumaLocalAssistantShorten">This prompt is too long for the model. Try a shorter question.</string>
+    <string name="LumaLocalAssistantFailed">The local model did not return an answer.</string>
+    <string name="LumaLocalAssistantStopping">Stopping…</string>
+    <string name="LumaLocalAssistantTimeout">Generation took too long and cancellation was requested. If the assistant stays busy, restart Luma.</string>
+</resources>

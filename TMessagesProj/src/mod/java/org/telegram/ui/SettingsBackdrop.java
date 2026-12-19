@@ -9,15 +9,23 @@ import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
+import android.view.View;
 import android.widget.FrameLayout;
 
+import androidx.recyclerview.widget.RecyclerView;
+
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.LiveWallpaperRenderer;
 import org.telegram.ui.Components.RecyclerListView;
+import org.telegram.ui.Components.WallpaperSpring;
 
 import java.lang.ref.WeakReference;
 
@@ -34,6 +42,13 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
     private final Runnable backdropReady = this::invalidate;
     private DialogsBackdrop backdrop;
     private RecyclerListView sections;
+    private final WallpaperSpring scrollSpring = new WallpaperSpring();
+    private long scrollFrameAt;
+    private final RecyclerView.OnScrollListener sectionMotion = new RecyclerView.OnScrollListener() {
+        @Override public void onScrolled(RecyclerView view, int dx, int dy) {
+            if (view.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) onContentScroll(dy);
+        }
+    };
     private Drawable nativeWallpaper;
     private int source = MainScreenBackground.SOURCE_NONE;
     private boolean foreground;
@@ -55,17 +70,62 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
     }
 
     void bindSections(RecyclerListView list) {
+        if (sections == list) return;
+        if (sections != null) sections.removeOnScrollListener(sectionMotion);
         sections = list;
+        if (sections != null && isAttachedToWindow()) sections.addOnScrollListener(sectionMotion);
         refresh();
+    }
+
+    void onContentScroll(int dy) {
+        if (dy == 0 || !isAttachedToWindow() || !isShown()
+                || getWindowVisibility() != View.VISIBLE || !allowsScrollMotion()) return;
+        if (playing && backdrop != null) {
+            backdrop.scroll(dy);
+        } else {
+            if (!scrollSpring.isMoving(0f)) scrollFrameAt = SystemClock.uptimeMillis();
+            final float impulse = dy / (float) Math.max(1, AndroidUtilities.dp(180));
+            scrollSpring.addVelocity(Math.max(-.25f, Math.min(.25f, impulse)));
+            postInvalidateOnAnimation();
+        }
+    }
+
+    private boolean allowsScrollMotion() {
+        return !MainScreenBackground.isSystemLiveWallpaper(source)
+                && (source != MainScreenBackground.SOURCE_NONE || nativeWallpaper != null)
+                && CustomUiConfig.isWallpaperSwipeEnabled()
+                && CustomUiConfig.isWallpaperSpringInertiaEnabled()
+                && LiveWallpaperRenderer.areMotionAnimationsEnabled();
+    }
+
+    private void clearScrollMotion() {
+        scrollSpring.reset();
+        scrollFrameAt = 0;
+    }
+
+    private float updateScrollMotion() {
+        if (!allowsScrollMotion() || !isShown() || getWindowVisibility() != View.VISIBLE || playing) {
+            clearScrollMotion();
+            return 0f;
+        }
+        if (!scrollSpring.isMoving(0f)) return 0f;
+        final long now = SystemClock.uptimeMillis();
+        scrollSpring.step(0f, WallpaperSpring.frameSeconds(scrollFrameAt, now), true);
+        scrollFrameAt = now;
+        if (scrollSpring.isMoving(0f)) postInvalidateOnAnimation();
+        return Math.max(-.6f, Math.min(.6f, scrollSpring.position()));
     }
 
     void setForegroundActive(boolean active) {
         foreground = active;
+        if (!active) clearScrollMotion();
         refresh();
     }
 
     void refresh() {
+        final int previousSource = source;
         source = MainScreenBackground.getSource();
+        if (previousSource != source) clearScrollMotion();
         nativeWallpaper = source == MainScreenBackground.SOURCE_NONE
                 && !Theme.DEFAULT_BACKGROUND_SLUG.equals(Theme.getSelectedBackgroundSlug())
                 ? Theme.getCachedWallpaperNonBlocking() : null;
@@ -92,6 +152,7 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (sections != null) sections.addOnScrollListener(sectionMotion);
         final NotificationCenter center = NotificationCenter.getGlobalInstance();
         center.addObserver(this, NotificationCenter.mainScreenBgChangedFork);
         center.addObserver(this, NotificationCenter.didSetNewWallpapper);
@@ -100,6 +161,8 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
     }
 
     @Override protected void onDetachedFromWindow() {
+        if (sections != null) sections.removeOnScrollListener(sectionMotion);
+        clearScrollMotion();
         final NotificationCenter center = NotificationCenter.getGlobalInstance();
         center.removeObserver(this, NotificationCenter.mainScreenBgChangedFork);
         center.removeObserver(this, NotificationCenter.didSetNewWallpapper);
@@ -120,8 +183,9 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         final int width = getWidth(), height = getHeight();
         if (width <= 0 || height <= 0) return;
         final int surface = fragment.getThemedColor(Theme.key_windowBackgroundGray);
+        final float scroll = updateScrollMotion();
         if (source == MainScreenBackground.SOURCE_NONE) {
-            if (nativeWallpaper == null || !drawNativeWallpaper(canvas, width, height)) {
+            if (nativeWallpaper == null || !drawNativeWallpaper(canvas, width, height, scroll)) {
                 canvas.drawColor(surface);
                 return;
             }
@@ -135,18 +199,18 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         } else {
             // Keep photos and passive video stills independent of chat viewport dimensions.
             canvas.drawColor(surface);
-            MainScreenBackground.drawSettingsBackground(canvas, width, height, backdropReady);
+            MainScreenBackground.drawSettingsBackground(canvas, width, height, scroll, backdropReady);
             final Theme.ResourcesProvider provider = fragment.getResourceProvider();
             MainScreenBackground.drawWallpaperFinish(canvas, getContext(), width, height, surface,
                     provider != null ? provider.isDark() : Theme.isCurrentThemeDark(),
                     MainScreenBackground.getTransparencyStep(), MainScreenBackground.getBlurStep(),
-                    source, MainScreenBackground.getStyle(), 0f, 0f);
+                    source, MainScreenBackground.getStyle(), 0f, scroll);
         }
         // Keep uncovered headings and account labels readable even on high-contrast photos.
         canvas.drawColor((surface & 0x00ffffff) | 0x38000000);
     }
 
-    private boolean drawNativeWallpaper(Canvas canvas, int width, int height) {
+    private boolean drawNativeWallpaper(Canvas canvas, int width, int height, float scroll) {
         if (nativeWallpaper instanceof ColorDrawable) {
             canvas.drawColor(((ColorDrawable) nativeWallpaper).getColor());
             return true;
@@ -160,9 +224,11 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         if (bitmap == null || bitmap.isRecycled()
                 || !canvas.isHardwareAccelerated() && android.os.Build.VERSION.SDK_INT >= 26
                 && bitmap.getConfig() == Bitmap.Config.HARDWARE) return false;
-        final float scale = Math.max(width / (float) bitmap.getWidth(), height / (float) bitmap.getHeight());
+        final float overscan = allowsScrollMotion() ? .025f : 0f;
+        final float scale = Math.max(width / (float) bitmap.getWidth(), height / (float) bitmap.getHeight()) * (1f + 2f * overscan);
         final float scaledW = bitmap.getWidth() * scale, scaledH = bitmap.getHeight() * scale;
-        final float left = (width - scaledW) * .5f, top = (height - scaledH) * .5f;
+        final float left = (width - scaledW) * .5f;
+        final float top = (height - scaledH) * .5f - height * overscan * scroll;
         imageRect.set(left, top, left + scaledW, top + scaledH);
         canvas.drawBitmap(bitmap, null, imageRect, imagePaint);
         return true;

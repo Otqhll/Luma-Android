@@ -35,6 +35,7 @@ final class ModPersonalOptionReset {
         return switch (option) {
             case MUSIC_TITLE_SWIPE -> R.string.ModMusicTitleSwipe;
             case HOME_DOWNLOADS_SHORTCUT -> R.string.ModHomeDownloadsShortcut;
+            case HOME_ARCHIVE_SHORTCUT -> R.string.ModHomeArchiveShortcut;
             case HIDE_HOME_STORIES -> R.string.ModHideHomeStories;
             case HIDE_HOME_COMPOSE -> R.string.ModHideHomeCompose;
             case TAP_ONLY_FOLDERS -> R.string.ModTapOnlyFolders;

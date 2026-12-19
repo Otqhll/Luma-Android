@@ -24,14 +24,12 @@ public class LiveWallpaperRenderer {
 
     private float targetParallaxX = 0f;
     private float targetParallaxY = 0f;
-    private float parallaxX = 0f;
-    private float parallaxY = 0f;
+    private final WallpaperSpring springX = new WallpaperSpring();
+    private final WallpaperSpring springY = new WallpaperSpring();
     private float gyroTargetX = 0f;
     private float gyroTargetY = 0f;
     private float gyroX = 0f;
     private float gyroY = 0f;
-    private float velX = 0f;
-    private float velY = 0f;
     private float impulseX = 0f;
     private float impulseY = 0f;
     private float swirlPhaseX = 0f;
@@ -111,8 +109,15 @@ public class LiveWallpaperRenderer {
         });
     }
 
+    public static boolean areMotionAnimationsEnabled() {
+        return SharedConfig.animationsEnabled() && !LiteMode.isPowerSaverApplied()
+                && (android.os.Build.VERSION.SDK_INT < 26
+                || android.animation.ValueAnimator.areAnimatorsEnabled());
+    }
+
     private float getSwipeGain() {
-        return CustomUiConfig.getWallpaperSwipeScale();
+        return CustomUiConfig.isWallpaperSwipeEnabled() && areMotionAnimationsEnabled()
+                ? CustomUiConfig.getWallpaperSwipeScale() : 0f;
     }
 
     public void setTargetParallax(float nx, float ny) {
@@ -137,7 +142,7 @@ public class LiveWallpaperRenderer {
      * with touch swipe parallax.
      */
     public void setGyroTilt(float nx, float ny) {
-        if (!CustomUiConfig.isWallpaperGyroEnabled()) {
+        if (!CustomUiConfig.isWallpaperGyroEnabled() || !areMotionAnimationsEnabled()) {
             gyroTargetX = 0f;
             gyroTargetY = 0f;
             return;
@@ -217,8 +222,8 @@ public class LiveWallpaperRenderer {
         if (gain > 0.001f) {
             float vx = Math.max(-4.5f, Math.min(4.5f, velXNormPerSec * gain));
             float vy = Math.max(-4.5f, Math.min(4.5f, velYNormPerSec * gain));
-            velX += vx * 0.52f;
-            velY += vy * 0.45f;
+            springX.addVelocity(vx * 0.52f);
+            springY.addVelocity(vy * 0.45f);
             addSwipeImpulse(vx * 0.35f, vy * 0.30f);
             float speed = (float) Math.hypot(vx, vy);
             if (speed > 0.65f) {
@@ -238,7 +243,7 @@ public class LiveWallpaperRenderer {
      * Spawns a gentle luminous ripple at tap coordinates.
      */
     public void onTap(float normX, float normY) {
-        if (!CustomUiConfig.isWallpaperTouchRipplesEnabled()) {
+        if (!CustomUiConfig.isWallpaperTouchRipplesEnabled() || !areMotionAnimationsEnabled()) {
             return;
         }
         touchNormX = Math.max(0f, Math.min(1f, normX));
@@ -254,8 +259,8 @@ public class LiveWallpaperRenderer {
     }
 
     public void relaxParallaxOnRelease() {
-        this.targetParallaxX *= 0.38f;
-        this.targetParallaxY *= 0.38f;
+        targetParallaxX = 0f;
+        targetParallaxY = 0f;
     }
 
     public void addSwipeImpulse(float dx, float dy) {
@@ -315,21 +320,21 @@ public class LiveWallpaperRenderer {
     }
 
     public float getParallaxX() {
-        float v = Math.max(-1f, Math.min(1f, parallaxX + gyroX));
+        float v = Math.max(-1f, Math.min(1f, springX.position() + gyroX));
         return CustomUiConfig.isWallpaperParallaxInvert() ? -v : v;
     }
 
     public float getParallaxY() {
-        float v = Math.max(-1f, Math.min(1f, parallaxY + gyroY));
+        float v = Math.max(-1f, Math.min(1f, springY.position() + gyroY));
         return CustomUiConfig.isWallpaperParallaxInvert() ? -v : v;
     }
 
     public float getVelocityX() {
-        return velX + impulseX * 0.45f;
+        return springX.velocity() + impulseX * 0.45f;
     }
 
     public float getVelocityY() {
-        return velY + impulseY * 0.45f;
+        return springY.velocity() + impulseY * 0.45f;
     }
 
     public boolean hasActiveEffects() {
@@ -346,40 +351,36 @@ public class LiveWallpaperRenderer {
     }
 
     public boolean stepPhysics() {
-        long now = SystemClock.uptimeMillis();
-        float dt = lastFrameMs == 0L ? 0.016f : Math.max(0.004f, Math.min(0.05f, (now - lastFrameMs) / 1000f));
+        if (!areMotionAnimationsEnabled()) {
+            pauseMotion();
+            return false;
+        }
+        final long now = SystemClock.uptimeMillis();
+        final float dt = WallpaperSpring.frameSeconds(lastFrameMs, now);
         lastFrameMs = now;
 
-        drifting = CustomUiConfig.isWallpaperSwipeEnabled() && SharedConfig.animationsEnabled()
-                && !LiteMode.isPowerSaverApplied() && (android.os.Build.VERSION.SDK_INT < 26
-                || android.animation.ValueAnimator.areAnimatorsEnabled());
+        drifting = CustomUiConfig.isWallpaperSwipeEnabled();
         timeSec += dt * CustomUiConfig.getWallpaperAnimSpeedScale();
-
-        if (CustomUiConfig.isWallpaperSpringInertiaEnabled()) {
-            // Smooth critically-underdamped spring-damper physics for organic elastic feel
-            final float stiffness = 54f;
-            final float damping = 10.5f;
-            float ax = (targetParallaxX - parallaxX) * stiffness - velX * damping;
-            float ay = (targetParallaxY - parallaxY) * stiffness - velY * damping;
-            velX += ax * dt;
-            velY += ay * dt;
-            parallaxX += velX * dt;
-            parallaxY += velY * dt;
-            parallaxX = Math.max(-1.35f, Math.min(1.35f, parallaxX));
-            parallaxY = Math.max(-1.35f, Math.min(1.35f, parallaxY));
+        if (drifting) {
+            final boolean spring = CustomUiConfig.isWallpaperSpringInertiaEnabled();
+            springX.step(targetParallaxX, dt, spring);
+            springY.step(targetParallaxY, dt, spring);
         } else {
-            float follow = 1f - (float) Math.exp(-dt * 9.0f);
-            parallaxX += (targetParallaxX - parallaxX) * follow;
-            parallaxY += (targetParallaxY - parallaxY) * follow;
-            velX *= 0.8f;
-            velY *= 0.8f;
+            targetParallaxX = targetParallaxY = 0f;
+            springX.reset();
+            springY.reset();
+            impulseX = impulseY = 0f;
         }
 
-        float gyroFollow = 1f - (float) Math.exp(-dt * 5.5f);
-        gyroX += (gyroTargetX - gyroX) * gyroFollow;
-        gyroY += (gyroTargetY - gyroY) * gyroFollow;
+        if (CustomUiConfig.isWallpaperGyroEnabled()) {
+            final float gyroFollow = 1f - (float) Math.exp(-dt * 5.5f);
+            gyroX += (gyroTargetX - gyroX) * gyroFollow;
+            gyroY += (gyroTargetY - gyroY) * gyroFollow;
+        } else {
+            gyroX = gyroY = gyroTargetX = gyroTargetY = 0f;
+        }
 
-        swirlPhaseX += (impulseX * 2.5f + velX * 0.7f) * dt;
+        swirlPhaseX += (impulseX * 2.5f + springX.velocity() * 0.7f) * dt;
         float decay = (float) Math.exp(-dt * 3.8f);
         impulseX *= decay;
         impulseY *= decay;
@@ -439,16 +440,30 @@ public class LiveWallpaperRenderer {
         }
 
         return activeEffects
-                || Math.abs(targetParallaxX - parallaxX) > 0.002f
-                || Math.abs(targetParallaxY - parallaxY) > 0.002f
-                || Math.abs(velX) > 0.004f
-                || Math.abs(velY) > 0.004f
+                || springX.isMoving(targetParallaxX)
+                || springY.isMoving(targetParallaxY)
+                || Math.abs(gyroTargetX - gyroX) > 0.002f
+                || Math.abs(gyroTargetY - gyroY) > 0.002f
                 || Math.abs(impulseX) > 0.005f
                 || Math.abs(impulseY) > 0.005f;
     }
 
     public void resetClock() {
         lastFrameMs = 0L;
+    }
+
+    public void pauseMotion() {
+        lastFrameMs = 0L;
+        drifting = false;
+        targetParallaxX = targetParallaxY = 0f;
+        springX.reset();
+        springY.reset();
+        gyroX = gyroY = gyroTargetX = gyroTargetY = 0f;
+        impulseX = impulseY = 0f;
+        fingerDown = trackingTrail = false;
+        swipeEnergy = touchGlowAlpha = trailLife = meteorProgress = 0f;
+        java.util.Arrays.fill(rippleProgress, 0f);
+        java.util.Arrays.fill(sparkLife, 0f);
     }
 
     private final LiveWallpaperScene scene = new LiveWallpaperScene();
@@ -461,8 +476,8 @@ public class LiveWallpaperRenderer {
         target.parallaxX = cameraX();
         target.parallaxY = cameraY();
         target.swipeEnergy = swipeEnergy;
-        target.streakX = (velX * .5f + impulseX * .35f) * .018f;
-        target.streakY = (velY * .5f + impulseY * .35f) * .015f;
+        target.streakX = (springX.velocity() * .5f + impulseX * .35f) * .018f;
+        target.streakY = (springY.velocity() * .5f + impulseY * .35f) * .015f;
         target.meteorProgress = meteorProgress;
         target.meteorStartX = meteorStartX;
         target.meteorStartY = meteorStartY;

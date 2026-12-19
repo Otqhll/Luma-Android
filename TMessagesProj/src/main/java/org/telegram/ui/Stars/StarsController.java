@@ -2318,7 +2318,13 @@ public class StarsController {
                     saveStarGiftsCached(res.gifts, giftsHash, giftsRemoteTime);
                     org.telegram.messenger.forkgram.GiftReleaseAlerts.received(currentAccount, releaseSession, res.gifts);
                 } else if (giftsRemote instanceof TL_stars.TL_starGiftsNotModified) {
-                    saveStarGiftsCached(gifts, giftsHash, giftsRemoteTime = System.currentTimeMillis());
+                    giftsRemoteTime = System.currentTimeMillis();
+                    if (releaseSession == null) {
+                        saveStarGiftsCached(gifts, giftsHash, giftsRemoteTime);
+                    } else {
+                        // A minute-by-minute unchanged reply needs only a freshness timestamp.
+                        touchStarGiftsCache(giftsHash, giftsRemoteTime);
+                    }
                     if (requestHash != 0 && requestHash == giftsHash) {
                         org.telegram.messenger.forkgram.GiftReleaseAlerts.confirmedUnchanged(currentAccount, releaseSession);
                     }
@@ -2394,6 +2400,23 @@ public class StarsController {
             });
         });
     }
+    private void touchStarGiftsCache(int hash, long time) {
+        final MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
+        storage.getStorageQueue().postRunnable(() -> {
+            SQLitePreparedStatement statement = null;
+            try {
+                statement = storage.getDatabase().executeFast("UPDATE star_gifts2 SET time = ? WHERE hash = ?");
+                statement.bindLong(1, time);
+                statement.bindLong(2, hash);
+                statement.step();
+            } catch (Exception e) {
+                FileLog.e(e);
+            } finally {
+                if (statement != null) statement.dispose();
+            }
+        });
+    }
+
     private void saveStarGiftsCached(ArrayList<TL_stars.StarGift> gifts, int hash, long time) {
         final MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
         storage.getStorageQueue().postRunnable(() -> {
@@ -2434,11 +2457,10 @@ public class StarsController {
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
            if (res instanceof TL_stars.StarGifts) {
                whenDone.run((TL_stars.StarGifts) res);
+               org.telegram.messenger.forkgram.GiftReleaseAlerts.onRemoteSuccess(currentAccount, releaseSession);
            } else {
                whenDone.run(null);
-               if (err != null) {
-                   org.telegram.messenger.forkgram.GiftReleaseAlerts.onRemoteError(currentAccount, releaseSession, err.text);
-               }
+               org.telegram.messenger.forkgram.GiftReleaseAlerts.onRemoteError(currentAccount, releaseSession, err == null ? null : err.text);
            }
         }));
     }

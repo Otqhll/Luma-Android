@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModHomeArchiveShortcut">Archived Chats in chat list menu</string>
+    <string name="ModHomeArchiveShortcutInfo">Open Archived Chats from the top menu even when the archive row is hidden.</string>
+</resources>

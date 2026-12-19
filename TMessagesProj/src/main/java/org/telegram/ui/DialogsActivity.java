@@ -14183,28 +14183,20 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         });
     }
 
-    private boolean canOpenHomeComposeFromMenu() {
-        return isMainScreenBgSupported() && PersonalOption.HIDE_HOME_COMPOSE.enabled() && isCurrentHomeAccount()
-                && parentChatsTabActive && !isPaused && !isInPreviewMode() && !searchIsShowed
+    private boolean canOpenLumaHomeShortcut() {
+        return isMainScreenBgSupported() && isCurrentHomeAccount() && fragmentView != null
+                && parentChatsTabActive && !isPaused && !isInPreviewMode() && !searching && !searchIsShowed
                 && actionBar != null && !actionBar.isActionModeShowed()
                 && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment())
                 && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter;
     }
 
-    private void addHomeComposeShortcut(ItemOptions menu) {
-        if (!canOpenHomeComposeFromMenu()) return;
-        final View ownerView = fragmentView;
-        final int ownerAccount = currentAccount;
-        final long ownerId = getUserConfig().getClientUserId();
-        menu.add(R.drawable.msg_edit, getString(R.string.NewMessageTitle), () -> {
-            if (ownerView != fragmentView || ownerAccount != currentAccount
-                    || ownerId != getUserConfig().getClientUserId() || !canOpenHomeComposeFromMenu()) return;
-            if (getMessagesController().isFrozen()) {
-                AccountFrozenAlert.show(currentAccount);
-                return;
-            }
-            openWriteContacts();
-        });
+    private void openLumaHomeCompose() {
+        if (getMessagesController().isFrozen()) {
+            AccountFrozenAlert.show(currentAccount);
+            return;
+        }
+        openWriteContacts();
     }
 
     private void showItemOptions() {
@@ -14267,8 +14259,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         } else {
             isCurrentThemeDark = Theme.isCurrentThemeDark();
         }
-        addHomeComposeShortcut(io);
+        LumaHomeMenuShortcuts.addCompose(this, io, this::canOpenLumaHomeShortcut, this::openLumaHomeCompose);
         addHomeDownloadsShortcut(io);
+        LumaHomeMenuShortcuts.addArchive(this, io, this::canOpenLumaHomeShortcut);
         if (homeStoryTray.available() && isCurrentHomeAccount()) {
             boolean reveal = homeStoryTray.compact();
             final int ownerAccount = currentAccount;

@@ -44,6 +44,8 @@ public class LiveProceduralBackdropView extends View {
         if (active) {
             renderer.resetClock();
             invalidate();
+        } else {
+            renderer.pauseMotion();
         }
     }
 
@@ -68,7 +70,8 @@ public class LiveProceduralBackdropView extends View {
         }
         renderer.drawProceduralBaseOnly(canvas, w, h, source, blurStep, style, zoom, 0, sceneReady);
         renderer.drawInteractiveSwipeOverlay(canvas, w, h);
-        if (animating && isShown() && getWindowVisibility() == VISIBLE) {
+        if (animating && isShown() && getWindowVisibility() == VISIBLE
+                && LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
             if (renderer.hasActiveEffects()) postInvalidateOnAnimation();
             else postInvalidateDelayed(25);
         }

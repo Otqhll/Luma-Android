@@ -33,6 +33,8 @@ final class GiftReleaseSettings {
         if (!GiftReleaseAlerts.canNotify(false)) return getString(R.string.ModGiftAlertsSuspended);
         long until = GiftReleaseAlerts.nextAllowedAt(account);
         if (until > 0) return LocaleController.formatString(R.string.ModGiftAlertsWait, LocaleController.formatDateTime(until / 1000, true));
+        long retry = GiftReleaseAlerts.nextRetryAt(account);
+        if (retry > 0) return LocaleController.formatString(R.string.ModGiftAlertsRetry, LocaleController.formatDateTime(retry / 1000, true));
         long last = GiftReleaseAlerts.lastVerified(account);
         return last == 0 ? getString(GiftReleaseAlerts.hasBaseline(account) ? R.string.ModGiftAlertsChecking : R.string.ModGiftAlertsPending)
                 : LocaleController.formatString(R.string.ModGiftAlertsChecked, LocaleController.formatDateTime(last / 1000, true));

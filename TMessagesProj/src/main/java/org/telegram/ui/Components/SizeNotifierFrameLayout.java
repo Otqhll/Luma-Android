@@ -317,7 +317,8 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                             canvas, bw, bh, source, blurStep, ChatGlassStyle.getStyle(), MainScreenBackground.isZoom(),
                             AndroidUtilities.dpf2(blurStep * 7.2f), sceneReady
                     );
-                    if (!paused && isShown() && getWindowVisibility() == VISIBLE) {
+                    if (!paused && isShown() && getWindowVisibility() == VISIBLE
+                            && LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
                         if (chatLiveRenderer.hasActiveEffects()) postInvalidateOnAnimation();
                         else postInvalidateDelayed(25);
                     }
@@ -820,6 +821,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             parallaxEffect.setEnabled(false);
         }
         paused = true;
+        if (chatLiveRenderer != null) chatLiveRenderer.pauseMotion();
         if (backgroundView instanceof BackgroundView view) view.syncVideo();
     }
 

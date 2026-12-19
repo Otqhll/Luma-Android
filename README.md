@@ -8,6 +8,8 @@ The optional gift preview uses a human-readable marker in your Telegram bio only
 
 Music searches go to the selected service only when you submit them. Audius and Apple Music show results in Luma. SoundCloud handles search and playback on its own site or app. For direct public track links, Luma requests the title via [SoundCloud oEmbed](https://developers.soundcloud.com/docs/oembed).
 
+See the [Luma code layout and update guide](Tools/mod/architecture.md) before integrating upstream changes.
+
 ## Building Luma
 
 Use the `dev` branch, JDK 21, the Android SDK and your own [Telegram application credentials](https://core.telegram.org/api/obtaining_api_id).
