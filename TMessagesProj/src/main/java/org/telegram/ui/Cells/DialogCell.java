@@ -531,6 +531,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     private int thumbsCount;
     private boolean hasVideoThumb;
+    private boolean hasMultipleMedia;
     private Paint thumbBackgroundPaint;
     private boolean[] thumbImageSeen = new boolean[3];
     private ImageReceiver[] thumbImage = new ImageReceiver[3];
@@ -569,6 +570,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     public boolean useForceThreeLines;
     public boolean useSeparator;
+    private boolean highlightUnread;
+    private boolean showMediaThumbnails = true;
     public boolean fullSeparator;
     public boolean fullSeparator2;
 
@@ -797,6 +800,17 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             buildLayout();
             requestLayout();
         }
+    }
+
+    public void setListStyle(boolean separator, boolean highlight, boolean thumbnails) {
+        useSeparator = separator;
+        highlightUnread = highlight;
+        if (showMediaThumbnails && !thumbnails) {
+            for (ImageReceiver thumb : thumbImage) {
+                thumb.setImageBitmap((BitmapDrawable) null);
+            }
+        }
+        showMediaThumbnails = thumbnails;
     }
 
     public void setDialog(TLRPC.Dialog dialog, int type, int folder) {
@@ -1356,6 +1370,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         drawGiftIcon = false;
         drawScam = 0;
         drawPinBackground = false;
+        hasMultipleMedia = false;
         thumbsCount = 0;
         hasVideoThumb = false;
         nameLayoutEllipsizeByGradient = false;
@@ -1982,7 +1997,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                                     }
                                     messageString = StarsIntroActivity.replaceStars(LocaleController.formatString(R.string.AttachPaidMedia, messageString));
                                     currentMessagePaint = Theme.dialogs_messagePrintingPaint[paintIndex];
-                                } else if (thumbsCount > 1) {
+                                } else if (hasMultipleMedia) {
                                     if (hasVideoThumb) {
                                         messageString = LocaleController.formatPluralString("Media", groupMessages == null ? 0 : groupMessages.size());
                                     } else {
@@ -4204,7 +4219,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 } else if (encryptedChat != null || customDialog != null && customDialog.type == 2) {
                     Theme.dialogs_namePaint[paintIndex].setColor(Theme.dialogs_namePaint[paintIndex].linkColor = Theme.getColor(Theme.key_chats_secretName, resourcesProvider));
                 } else {
-                    Theme.dialogs_namePaint[paintIndex].setColor(Theme.dialogs_namePaint[paintIndex].linkColor = Theme.getColor(Theme.key_chats_name, resourcesProvider));
+                    int nameKey = highlightUnread && getHasUnread()
+                            ? Theme.key_windowBackgroundWhiteBlueText : Theme.key_chats_name;
+                    Theme.dialogs_namePaint[paintIndex].setColor(Theme.dialogs_namePaint[paintIndex].linkColor = Theme.getColor(nameKey, resourcesProvider));
                 }
                 canvas.save();
                 canvas.translate(nameLeft + nameLayoutTranslateX, nameTop);
@@ -5800,6 +5817,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
             }
         }
+        // Preserve the album and video labels even when no thumbnail space is reserved.
+        hasMultipleMedia = thumbsCount > 1;
+        if (!showMediaThumbnails) {
+            thumbsCount = 0;
+        }
     }
 
     private void setThumb(int index, MessageObject message) {
@@ -5837,6 +5859,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             hasVideoThumb = hasVideoThumb || (message.isVideo() || message.isRoundVideo());
             if (thumbsCount < 3) {
                 thumbsCount++;
+                if (!showMediaThumbnails) return;
                 drawPlay[index] = (message.isVideo() || message.isRoundVideo()) && !message.hasMediaSpoilers();
                 drawSpoiler[index] = message.hasMediaSpoilers();
                 int size = message.type == MessageObject.TYPE_PHOTO && selectedThumb != null ? selectedThumb.size : 0;
@@ -5878,6 +5901,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             hasVideoThumb = hasVideoThumb || isVideo;
             if (thumbsCount < 3) {
                 thumbsCount++;
+                if (!showMediaThumbnails) return;
                 drawPlay[index] = isVideo;
                 drawSpoiler[index] = false;
                 int size = !isVideo && selectedThumb != null ? selectedThumb.size : 0;
@@ -5895,6 +5919,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             hasVideoThumb = false;
             if (thumbsCount < 3) {
                 thumbsCount++;
+                if (!showMediaThumbnails) return;
                 drawPlay[index] = false;
                 drawSpoiler[index] = true;
                 int size = 0;
@@ -6119,7 +6144,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
                 innerMessage = StarsIntroActivity.replaceStars(LocaleController.formatString(R.string.AttachPaidMedia, innerMessage));
                 colorKey = Theme.key_chats_actionMessage;
-            } else if (thumbsCount > 1) {
+            } else if (hasMultipleMedia) {
                 if (hasVideoThumb) {
                     innerMessage = LocaleController.formatPluralString("Media", groupMessages == null ? 0 : groupMessages.size());
                 } else {

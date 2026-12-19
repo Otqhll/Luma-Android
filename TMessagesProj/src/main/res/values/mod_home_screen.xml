@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="SettingsHomeScreen">Home Screen</string>
+    <string name="SettingsHomeScreenInfo">Wallpaper, unread chats, dividers</string>
+    <string name="HomeScreenWallpaper">Chat list wallpaper</string>
+    <string name="HomeScreenPlain">No wallpaper</string>
+    <string name="HomeScreenAurora">Northern lights</string>
+    <string name="HomeScreenSunset">Sunset</string>
+    <string name="HomeScreenPhoto">Choose a photo</string>
+    <string name="HomeScreenOpacity">Wallpaper opacity</string>
+    <string name="HomeScreenWallpaperInfo">These settings apply to the chat list for all accounts on this device. Changing the wallpaper here leaves individual chats unchanged.</string>
+    <string name="HomeScreenHighlight">Highlight unread chat names</string>
+    <string name="HomeScreenDividers">Show dividers between chats</string>
+    <string name="HomeScreenThumbnails">Show media thumbnails</string>
+    <string name="HomeScreenPhotoError">Couldn’t load the wallpaper. Choose another image.</string>
+</resources>

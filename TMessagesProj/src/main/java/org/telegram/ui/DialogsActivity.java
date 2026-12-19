@@ -136,6 +136,7 @@ import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.utils.FBool;
 import org.telegram.messenger.utils.GradientProtectionDrawable;
 import org.telegram.messenger.utils.SearchTextWatcher;
+import org.telegram.mod.homescreen.HomeScreenWallpaper;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLObject;
@@ -3956,6 +3957,15 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         ContentView contentView = new ContentView(context);
         fragmentView = contentView;
+        if (isHomeScreen()) {
+            HomeScreenWallpaper.attachTo(contentView, () -> {
+                if (viewPages != null) {
+                    for (ViewPage page : viewPages) {
+                        page.dialogsAdapter.notifyDataSetChanged();
+                    }
+                }
+            });
+        }
 
         final PointF tmpPoint = new PointF();
         iBlur3Capture = (canvas, position) -> {
@@ -11846,6 +11856,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     public void setInitialSearchString(String initialSearchString) {
         this.initialSearchString = initialSearchString;
+    }
+
+    public boolean isHomeScreen() {
+        return initialDialogsType == DIALOGS_TYPE_DEFAULT && !onlySelect && folderId == 0 && communityId == 0 && isMainDialogList();
     }
 
     public boolean isMainDialogList() {

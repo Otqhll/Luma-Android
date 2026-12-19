@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="SettingsHomeScreen">Главный экран</string>
+    <string name="SettingsHomeScreenInfo">Обои, непрочитанные чаты, разделители</string>
+    <string name="HomeScreenWallpaper">Обои списка чатов</string>
+    <string name="HomeScreenPlain">Без обоев</string>
+    <string name="HomeScreenAurora">Северное сияние</string>
+    <string name="HomeScreenSunset">Закат</string>
+    <string name="HomeScreenPhoto">Выбрать фото</string>
+    <string name="HomeScreenOpacity">Непрозрачность обоев</string>
+    <string name="HomeScreenWallpaperInfo">Настройки действуют для списка чатов всех аккаунтов на этом устройстве. Обои внутри чатов останутся прежними.</string>
+    <string name="HomeScreenHighlight">Выделять названия непрочитанных чатов</string>
+    <string name="HomeScreenDividers">Разделители между чатами</string>
+    <string name="HomeScreenThumbnails">Миниатюры фото и видео</string>
+    <string name="HomeScreenPhotoError">Не удалось загрузить обои. Выберите другое изображение.</string>
+</resources>
