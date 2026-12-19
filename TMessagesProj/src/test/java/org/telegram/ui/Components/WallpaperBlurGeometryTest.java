@@ -42,4 +42,31 @@ public class WallpaperBlurGeometryTest {
         assertEquals(152, sliver.height);
         assertTrue(sliver.effectRadius > 0);
     }
+
+    @Test public void glassKeepsTheRingAtEverySliderStep() {
+        for (int style = 1; style <= 5; style++) {
+            float previous = -1;
+            for (int step = 0; step <= 5; step++) {
+                WallpaperBlurGeometry preview = new WallpaperBlurGeometry(252, 490, step, 0, style);
+                WallpaperBlurGeometry applied = new WallpaperBlurGeometry(1080, 2100, step, 0, style);
+                assertEquals(490, preview.height);
+                assertEquals(640, applied.height);
+                assertEquals(style, applied.style);
+                assertTrue(applied.effectRadius > previous);
+                assertEquals(preview.effectRadius / preview.width, applied.effectRadius / applied.width, .0006);
+                if (step == 0) assertEquals(0, applied.stackRadius);
+                else assertTrue(applied.stackRadius > 0 && applied.stackRadius <= 4);
+                previous = applied.effectRadius;
+            }
+        }
+    }
+
+    @Test public void standardBlurIsIndependentOfTheNewGlassSettings() {
+        int[] radii = {5, 8, 9, 11, 11};
+        for (int step = 1; step <= 5; step++) {
+            WallpaperBlurGeometry normal = new WallpaperBlurGeometry(1080, 2400, step, 0, 0);
+            assertEquals(radii[step - 1], normal.stackRadius);
+            assertEquals(radii[step - 1] * .71f, normal.effectRadius, .001f);
+        }
+    }
 }

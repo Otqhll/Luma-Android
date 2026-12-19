@@ -3,11 +3,10 @@
     <string name="ModSettingsTitle">Настройки мода</string>
     <string name="ModSettingsSearch">Поиск по настройкам мода</string>
     <string name="ModSettingsRecent">Недавно</string>
-    <string name="ModSettingsSubtitle">Приватность, уведомления, оформление и инструменты</string>
-    <string name="ModQuickAccess">Быстрый доступ</string>
+    <string name="ModSettingsSubtitle">Главный экран, чаты и приватность</string>
     <string name="ModResetTitle">Сброс по разделам</string>
     <string name="ModResetHint">Сохранённые стили и скрытие данных выбираются отдельно. Аккаунты, блокировки и файлы сохранятся.</string>
-    <string name="ModResetEmpty">Во всех разделах уже стоят исходные настройки.</string>
+    <string name="ModResetEmpty">Настройки уже сброшены.</string>
     <string name="ModResetConfirm">Сбросить эти настройки?</string>
     <string name="ModResetDone">Выбранные настройки сброшены</string>
     <string name="ModResetHome">Заголовок, папки и панели</string>
@@ -31,10 +30,10 @@
     <string name="ModGiftAnimations">Подарки на весь экран</string>
     <string name="ModHideDock">Скрыть панель в этом аккаунте</string>
     <string name="ModFastNotifications">Ускоренные уведомления</string>
-    <string name="ModFastNotificationsHint">Сообщения объединяются за 0,35 секунды вместо одной. При активности на другом устройстве задержка остаётся 3 секунды.</string>
+    <string name="ModFastNotificationsHint">Группировать сообщения за 0,35 секунды вместо секунды. При активности на другом устройстве задержка останется 3 секунды.</string>
     <string name="ModResetSelectSettings">Выбрать все настройки</string>
     <string name="ModResetSlot">Удалить стиль из слота %1$d</string>
-    <string name="ModGiftEffectHint">Нажмите на подарок, чтобы развернуть его анимацию. Коснитесь экрана, чтобы закрыть.</string>
+    <string name="ModGiftEffectHint">Коснитесь подарка, чтобы развернуть анимацию. Коснитесь ещё раз, чтобы закрыть.</string>
     <string name="ModTryShortcut">Примерка</string>
     <string name="ModTryTitle">Примерка подарков и имени</string>
     <string name="ModTryName">Имя для примерки</string>
@@ -43,7 +42,7 @@
     <string name="ModTry">Примерить</string>
     <string name="ModGiftUnavailable">Не удалось найти NFT. Проверьте ссылку.</string>
     <string name="ModChannelWallpaper">Обои в каналах</string>
-    <string name="ModChannelWallpaperHint">Показывать фон главного экрана за публикациями каналов на этом устройстве.</string>
+    <string name="ModChannelWallpaperHint">Использовать обои главного экрана в каналах на этом устройстве.</string>
     <string name="ModLocalLogin">Не удалось войти</string>
     <string name="ModLocalLoginRejected">Параметры приложения не подходят для входа. Установите сборку с корректной парой APP_ID и APP_HASH.</string>
     <string name="ModReviewBots">Удалить чаты с ботами</string>
@@ -52,7 +51,7 @@
     <string name="ModBotDeleteConfirm">Выбранные чаты и их история исчезнут из вашего аккаунта на всех устройствах. Боты не будут заблокированы.</string>
     <string name="ModApiNotice">Luma — неофициальный клиент, который использует Telegram API.</string>
     <string name="ModTryLocal">До публикации макет виден только вам. Для поиска NFT Telegram получает его название и номер.</string>
-    <string name="ModLookTitle">Luma  ✦  Примерка</string>
+    <string name="ModLookTitle">Примерка</string>
     <string name="ModLookNoGift">Без подарка</string>
     <string name="ModLookInventory">Макет инвентаря</string>
     <string name="ModLookPublish">Добавить примерку в «О себе»</string>

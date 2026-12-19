@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ModHomeDownloadsShortcut">Downloads in chat list menu</string>
-    <string name="ModHomeDownloadsShortcutInfo">Open the built-in Downloads tab from the chat list menu, even when nothing is downloading.</string>
+    <string name="ModHomeDownloadsShortcutInfo">Show Downloads even when no downloads are active.</string>
 </resources>

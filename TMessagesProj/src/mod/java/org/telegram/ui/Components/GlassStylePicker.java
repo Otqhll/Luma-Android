@@ -246,7 +246,7 @@ public final class GlassStylePicker extends HorizontalScrollView {
             try {
                 for (int i = 0; i < results.length; i++) {
                     if (generation.get() != token) return;
-                    results[i] = MainScreenBackground.renderStyledBitmap(sample, 128, 128, 0, i, false);
+                    results[i] = MainScreenBackground.renderStyleSample(sample, i);
                 }
             } finally {
                 if (neutral) sample.recycle();

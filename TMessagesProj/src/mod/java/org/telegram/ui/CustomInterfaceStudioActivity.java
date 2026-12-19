@@ -3019,7 +3019,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             title = MainScreenBackground.getClientTitle();
             boolean live = MainScreenBackground.isProceduralLive(source);
             liveBackground.setVisibility(live ? VISIBLE : GONE);
-            if (live) liveBackground.setConfig(source, blur, zoom, false);
+            if (live) liveBackground.setConfig(source, blur, style, zoom, false);
             previewContent.setAlpha(chat || source == MainScreenBackground.SOURCE_NONE
                     ? 1f : MainScreenBackground.getUiAlpha(transparency));
             prepareLandscape();
@@ -3077,7 +3077,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                         original = MainScreenBackground.createPresetBitmap(MainScreenBackground.SOURCE_PRESET_MOUNTAINS, width, height);
                     }
                     if (request != generation) return;
-                    Bitmap rendered = MainScreenBackground.renderStyledBitmap(original, width, height, blur, style, zoom);
+                    Bitmap rendered = MainScreenBackground.renderWallpaperBase(original, width, height, blur, style, zoom);
                     AndroidUtilities.runOnUIThread(() -> {
                         if (request != generation) {
                             if (rendered != null && rendered != original) rendered.recycle();
@@ -3136,13 +3136,17 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         @Override
         protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
             if (child == previewContent) {
-                if (previewMode == 1 || source != MainScreenBackground.SOURCE_NONE && landscape == null) {
-                    MainScreenBackground.drawGlassMaterialOverlay(canvas, getWidth(), getHeight(), style);
-                }
-                if (previewMode != 1 && source != MainScreenBackground.SOURCE_NONE) {
-                    int alpha = MainScreenBackground.getAdaptiveScrimAlpha(getContext(), Theme.isCurrentThemeDark(),
-                            transparency, blur, MainScreenBackground.isSystemLiveWallpaper(source));
-                    canvas.drawColor(ColorUtils.setAlphaComponent(surfaceColor(), alpha));
+                if (previewMode == 1) {
+                    if (landscape != null) {
+                        MainScreenBackground.positionGlass(canvas, getWidth(), getHeight(), style,
+                                liveRenderer.getParallaxX(), liveRenderer.getParallaxY());
+                    } else {
+                        MainScreenBackground.drawGlassMaterialOverlay(canvas, getWidth(), getHeight(), style);
+                    }
+                } else if (source != MainScreenBackground.SOURCE_NONE) {
+                    MainScreenBackground.drawWallpaperFinish(canvas, getContext(), getWidth(), getHeight(),
+                            surfaceColor(), Theme.isCurrentThemeDark(), transparency, blur,
+                            source, style, liveRenderer.getParallaxX(), liveRenderer.getParallaxY());
                 }
             }
             return super.drawChild(canvas, child, drawingTime);

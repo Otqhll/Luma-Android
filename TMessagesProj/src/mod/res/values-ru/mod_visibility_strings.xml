@@ -2,12 +2,12 @@
 <resources>
     <string name="LumaMenuVisibility">Видимость настроек</string>
     <string name="LumaMenuVisibilityShortcut">Скрыть или вернуть пункты и разделы Luma.</string>
-    <string name="LumaMenuVisibilityIntro">Выберите, какие пункты меню видны всем аккаунтам на этом устройстве. Скрытие пункта не выключает функцию и не стирает её настройки.</string>
+    <string name="LumaMenuVisibilityIntro">Выбор действует для всех аккаунтов на устройстве. Скрытые функции продолжают работать, их настройки сохраняются.</string>
     <string name="LumaMenuSectionHidden">Раздел скрыт</string>
     <string name="LumaMenuCount">Выбрано пунктов: %1$d из %2$d</string>
-    <string name="LumaMenuVisibilitySectionHint">Можно скрыть весь раздел. Выбранные ниже пункты запомнятся.</string>
-    <string name="LumaMenuVisibilityOfficialHint">Можно скрыть только пункты Luma. Настройки уведомлений и звуков Telegram останутся на месте.</string>
-    <string name="LumaMenuVisibilityItemsHint">Какие пункты показывать в открытом разделе:</string>
+    <string name="LumaMenuVisibilitySectionHint">При скрытии раздела выбор пунктов сохранится.</string>
+    <string name="LumaMenuVisibilityOfficialHint">Скрываются только пункты Luma. Уведомления и звуки Telegram останутся доступны.</string>
+    <string name="LumaMenuVisibilityItemsHint">Видимые пункты раздела</string>
     <string name="LumaMenuShowSection">Показывать раздел</string>
     <string name="LumaMenuShown">Показывается</string>
     <string name="LumaMenuHidden">Скрыто</string>

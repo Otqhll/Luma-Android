@@ -4,7 +4,9 @@ Luma is an unofficial Android client that uses the [Telegram API](https://core.t
 It is an independent fork of [Telegram for Android](https://github.com/DrKLO/Telegram), distributed under the [GNU GPL](LICENSE).
 Luma supports official sponsored messages. It adds no advertising network or paid subscription of its own.
 
-The optional gift preview uses a human-readable marker in your Telegram bio only after you confirm the exact text. Anyone who can view the bio can read that marker in any client. A preview grants no ownership. Online music searches go to the selected catalog (Audius or Apple) when you submit them.
+The optional gift preview uses a human-readable marker in your Telegram bio only after you confirm the exact text. Anyone who can view the bio can read that marker in any client. A preview grants no ownership.
+
+Music searches go to the selected service only when you submit them. Audius and Apple Music show results in Luma. SoundCloud handles search and playback on its own site or app. For direct public track links, Luma requests the title via [SoundCloud oEmbed](https://developers.soundcloud.com/docs/oembed).
 
 ## Building Luma
 

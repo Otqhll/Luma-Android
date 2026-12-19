@@ -3,11 +3,10 @@
     <string name="ModSettingsTitle">Mod settings</string>
     <string name="ModSettingsSearch">Search mod settings</string>
     <string name="ModSettingsRecent">Recent</string>
-    <string name="ModSettingsSubtitle">Privacy, notifications, appearance and tools</string>
-    <string name="ModQuickAccess">Quick access</string>
+    <string name="ModSettingsSubtitle">Home screen, chats and privacy</string>
     <string name="ModResetTitle">Reset by category</string>
     <string name="ModResetHint">Select saved styles and data masking separately. Accounts, locks and files are preserved.</string>
-    <string name="ModResetEmpty">All categories are already at their defaults.</string>
+    <string name="ModResetEmpty">Settings are already at their defaults.</string>
     <string name="ModResetConfirm">Reset these settings?</string>
     <string name="ModResetDone">Selected settings reset</string>
     <string name="ModResetHome">Title, folders and auto-hide</string>
@@ -31,10 +30,10 @@
     <string name="ModGiftAnimations">Full-screen gift effects</string>
     <string name="ModHideDock">Hide bottom bar for this account</string>
     <string name="ModFastNotifications">Faster notifications</string>
-    <string name="ModFastNotificationsHint">Group new messages for 0.35 seconds instead of one second. The delay for other active devices stays at 3 seconds.</string>
+    <string name="ModFastNotificationsHint">Group messages over 0.35 seconds instead of one second. The delay stays at 3 seconds if another device is active.</string>
     <string name="ModResetSelectSettings">Select all settings</string>
     <string name="ModResetSlot">Delete saved style %1$d</string>
-    <string name="ModGiftEffectHint">Tap a gift to see its animation in full screen. Tap again to close.</string>
+    <string name="ModGiftEffectHint">Tap a gift for full screen. Tap again to close.</string>
     <string name="ModTryShortcut">Try on</string>
     <string name="ModTryTitle">Gift and name preview</string>
     <string name="ModTryName">Preview name</string>
@@ -43,7 +42,7 @@
     <string name="ModTry">Try on</string>
     <string name="ModGiftUnavailable">NFT not found. Check the link.</string>
     <string name="ModChannelWallpaper">Wallpaper in channels</string>
-    <string name="ModChannelWallpaperHint">Use your home wallpaper behind channel posts on this device.</string>
+    <string name="ModChannelWallpaperHint">Use your home wallpaper in channels on this device.</string>
     <string name="ModLocalLogin">Sign-in failed</string>
     <string name="ModLocalLoginRejected">Sign-in is unavailable. Install a build with a matching APP_ID and APP_HASH.</string>
     <string name="ModReviewBots">Remove bot chats</string>
@@ -52,7 +51,7 @@
     <string name="ModBotDeleteConfirm">The selected chats and their history will be removed from your account on all devices. The bots will not be blocked.</string>
     <string name="ModApiNotice">Luma is an unofficial client that uses the Telegram API.</string>
     <string name="ModTryLocal">Only you see the preview until you publish it. NFT lookup sends its name and number to Telegram.</string>
-    <string name="ModLookTitle">Luma  ✦  Try-on</string>
+    <string name="ModLookTitle">Try-on</string>
     <string name="ModLookNoGift">No gift</string>
     <string name="ModLookInventory">Inventory preview</string>
     <string name="ModLookPublish">Add try-on to bio</string>

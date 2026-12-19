@@ -492,7 +492,7 @@ public class LiveWallpaperRenderer {
 
     /** Keep glass and touch feedback at the original resolution, outside the blur layer. */
     public void drawProceduralBaseOnly(Canvas canvas, int width, int height, int source, int blurStep,
-                                       boolean zoom, float chatRadius, Runnable onReady) {
+                                       int style, boolean zoom, float chatRadius, Runnable onReady) {
         if (width <= 0 || height <= 0) return;
         if (currentSource != source) {
             if (currentSource == MainScreenBackground.SOURCE_LIVE_APK_ART) releaseScene();
@@ -503,7 +503,7 @@ public class LiveWallpaperRenderer {
             currentSource = source;
         }
         boolean moving = stepPhysics();
-        if (blurStep <= 0) {
+        if (blurStep <= 0 && style == MainScreenBackground.STYLE_NORMAL) {
             releaseBlur();
             snapshot(scene, source, zoom);
             scene.prepare(onReady);
@@ -511,7 +511,7 @@ public class LiveWallpaperRenderer {
             return;
         }
         if (blur == null) blur = new LiveWallpaperBlur();
-        blur.draw(canvas, width, height, source, MainScreenBackground.clampStep(blurStep), zoom,
+        blur.draw(canvas, width, height, source, MainScreenBackground.clampStep(blurStep), style, zoom,
                 chatRadius, this, scene, moving, onReady);
     }
 

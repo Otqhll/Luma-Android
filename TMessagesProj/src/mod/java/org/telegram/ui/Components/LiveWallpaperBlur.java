@@ -6,6 +6,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
+import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.os.Build;
 import android.os.Process;
@@ -17,33 +18,41 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.DispatchQueue2;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.forkgram.GlassMaterial;
+import org.telegram.messenger.forkgram.MainScreenBackground;
 
 /** Reuses a small GPU layer, or one outstanding software frame on older devices. */
 final class LiveWallpaperBlur {
     private int width, height, step;
+    private boolean shaderUnavailable;
     private float chatRadius;
     private WallpaperBlurGeometry geometry;
     private Hardware hardware;
     private Software software;
 
-    void draw(Canvas canvas, int w, int h, int source, int blurStep, boolean zoom, float radius,
+    void draw(Canvas canvas, int w, int h, int source, int blurStep, int style, boolean zoom, float radius,
               LiveWallpaperRenderer renderer, LiveWallpaperScene scene, boolean moving, Runnable onReady) {
-        if (width != w || height != h || step != blurStep || chatRadius != radius) {
+        if (geometry == null || width != w || height != h || step != blurStep || chatRadius != radius || geometry.style != style) {
             width = w;
             height = h;
             step = blurStep;
             chatRadius = radius;
-            geometry = new WallpaperBlurGeometry(w, h, step, radius);
+            geometry = new WallpaperBlurGeometry(w, h, step, radius, style);
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated()) {
+        boolean refraction = GlassMaterial.refracts(style);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated()
+                && (!refraction || Build.VERSION.SDK_INT >= 33 && !shaderUnavailable)) {
             if (hardware == null) hardware = new Hardware();
-            renderer.snapshot(scene, source, zoom);
-            scene.prepare(onReady);
-            hardware.draw(canvas, w, h, geometry, scene);
-        } else {
-            if (software == null) software = new Software();
-            software.draw(canvas, w, h, geometry, renderer, source, zoom, moving, onReady);
+            if (hardware.configure(geometry)) {
+                renderer.snapshot(scene, source, zoom);
+                scene.prepare(onReady);
+                hardware.draw(canvas, w, h, geometry, scene);
+                return;
+            }
+            shaderUnavailable = true;
         }
+        if (software == null) software = new Software();
+        software.draw(canvas, w, h, geometry, renderer, source, zoom, moving, onReady);
     }
 
     void release() {
@@ -58,13 +67,26 @@ final class LiveWallpaperBlur {
         final RenderNode layer = new RenderNode("Live wallpaper blur");
         private WallpaperBlurGeometry applied;
 
-        void draw(Canvas canvas, int w, int h, WallpaperBlurGeometry size, LiveWallpaperScene scene) {
-            if (applied != size) {
-                layer.setPosition(0, 0, size.width, size.height);
-                layer.setRenderEffect(RenderEffect.createBlurEffect(
-                        size.effectRadius, size.effectRadius, Shader.TileMode.CLAMP));
-                applied = size;
+        boolean configure(WallpaperBlurGeometry size) {
+            if (applied == size) return true;
+            RenderEffect effect = size.effectRadius == 0 ? null : RenderEffect.createBlurEffect(
+                    size.effectRadius, size.effectRadius, Shader.TileMode.CLAMP);
+            if (GlassMaterial.refracts(size.style) && Build.VERSION.SDK_INT >= 33) {
+                try {
+                    RenderEffect glass = Lens.effect(size);
+                    effect = effect == null ? glass : RenderEffect.createChainEffect(glass, effect);
+                } catch (IllegalArgumentException ex) {
+                    FileLog.e(ex);
+                    return false;
+                }
             }
+            layer.setPosition(0, 0, size.width, size.height);
+            layer.setRenderEffect(effect);
+            applied = size;
+            return true;
+        }
+
+        void draw(Canvas canvas, int w, int h, WallpaperBlurGeometry size, LiveWallpaperScene scene) {
             Canvas target = layer.beginRecording();
             try {
                 scene.draw(target, size.width, size.height);
@@ -75,6 +97,37 @@ final class LiveWallpaperBlur {
             canvas.scale((float) w / size.width, (float) h / size.height);
             canvas.drawRenderNode(layer);
             canvas.restore();
+        }
+    }
+
+    @RequiresApi(33)
+    private static final class Lens {
+        // Match GlassPattern in the worker path. The sampled layer contains only the wallpaper.
+        private static final String CODE = """
+                uniform shader wallpaper;
+                uniform float2 bounds;
+                uniform float period;
+                uniform float2 bend;
+                half4 main(float2 p) {
+                    float2 shift;
+                    if (bend.x == 0.0) {
+                        float v = .03125 * cos(6.2831853 * p.x / (.42 * period));
+                        shift = period * float2(.036 * sin(6.2831853 * p.y / (.28 * period)) + .5 * v, v);
+                    } else {
+                        shift = (fract(p / period) - .5) * period * bend;
+                    }
+                    return wallpaper.eval(clamp(p + shift, float2(.5), bounds - .5));
+                }
+                """;
+
+        static RenderEffect effect(WallpaperBlurGeometry size) {
+            RuntimeShader lens = new RuntimeShader(CODE);
+            lens.setFloatUniform("bounds", (float) size.width, (float) size.height);
+            lens.setFloatUniform("period", GlassMaterial.period(size.style, size.width, size.height));
+            boolean grid = size.style == MainScreenBackground.STYLE_GRID;
+            float bend = size.style == MainScreenBackground.STYLE_LIQUID ? 0f : grid ? .48f : .82f;
+            lens.setFloatUniform("bend", bend, grid ? bend : 0f);
+            return RenderEffect.createRuntimeShaderEffect(lens, "wallpaper");
         }
     }
 
@@ -89,7 +142,8 @@ final class LiveWallpaperBlur {
         private Runnable onReady;
         private Bitmap front, back;
         private Canvas target;
-        private WallpaperBlurGeometry requested, rendering;
+        private WallpaperBlurGeometry requested, rendering, mapped;
+        private GlassMaterial.Refraction refraction;
         private int source;
         private boolean zoom;
         private boolean inFlight, refresh;
@@ -139,7 +193,13 @@ final class LiveWallpaperBlur {
                 target.setBitmap(back);
                 scene.draw(target, w, h);
                 target.setBitmap(null);
-                Utilities.stackBlurBitmap(back, rendering.stackRadius);
+                if (rendering.stackRadius > 0) Utilities.stackBlurBitmap(back, rendering.stackRadius);
+                if (mapped != rendering) {
+                    refraction = GlassMaterial.refracts(rendering.style)
+                            ? new GlassMaterial.Refraction(w, h, rendering.style) : null;
+                    mapped = rendering;
+                }
+                if (refraction != null) refraction.apply(back);
             } catch (RuntimeException e) {
                 FileLog.e(e);
                 target = null;

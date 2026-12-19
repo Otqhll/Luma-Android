@@ -2,13 +2,13 @@
 <resources>
     <string name="ModChatTools">Chats and calls</string>
     <string name="ModFirstMessage">Go to first message</string>
-    <string name="ModFirstMessageHint">Add a shortcut to the beginning of available history in the chat menu.</string>
+    <string name="ModFirstMessageHint">Jump to the start of available history from the chat menu.</string>
     <string name="ModCopyPeerId">Copy ID</string>
-    <string name="ModCopyPeerIdHint">Add a profile menu action to copy a user, group or channel ID in Bot API format.</string>
+    <string name="ModCopyPeerIdHint">Copy a user, group or channel ID in Bot API format from the profile menu.</string>
     <string name="ModPeerIdCopied">ID copied</string>
     <string name="ModMessageSeconds">Show seconds in message times</string>
     <string name="ModConfirmCalls">Confirm calls</string>
-    <string name="ModConfirmCallsHint">Ask before starting a one-to-one voice or video call.</string>
+    <string name="ModConfirmCallsHint">Applies to voice and video calls in private chats.</string>
     <string name="ModVoiceCallQuestion">Start a voice call?</string>
     <string name="ModVideoCallQuestion">Start a video call?</string>
     <string name="ModBlockDoubleTap">Disable double-tap reactions</string>
@@ -17,7 +17,7 @@
     <string name="ModBlockNextSwipeHint">Prevent swiping into the next channel or topic.</string>
     <string name="ModMessageTools">Messages and typing</string>
     <string name="ModMessageDetails">Message details</string>
-    <string name="ModMessageDetailsHint">Show time, ID, statistics and plain text copying. Search inside a message in large print mode.</string>
+    <string name="ModMessageDetailsHint">Time, ID, statistics, text search and plain text copying.</string>
     <string name="ModMsgSent">Sent</string>
     <string name="ModMsgEdited">Edited</string>
     <string name="ModMsgStats">Characters %1$d · Words %2$d</string>
@@ -34,9 +34,9 @@
     <string name="ModGoToMessage">Go</string>
     <string name="ModScrollKeyboard">Hide keyboard on scroll</string>
     <string name="ModKeepChatAwake">Keep screen on in chats</string>
-    <string name="ModKeepChatAwakeHint">Keep the display awake while a chat is open. This increases battery use.</string>
+    <string name="ModKeepChatAwakeHint">Increases battery use.</string>
     <string name="ModNoPreviews">Disable link previews</string>
-    <string name="ModNoPreviewsHint">Applies to new text messages. Links stay clickable.</string>
+    <string name="ModNoPreviewsHint">Links in new text messages stay clickable.</string>
     <string name="ModConfirmSticker">Confirm sending stickers</string>
     <string name="ModConfirmGif">Confirm sending GIFs</string>
     <string name="ModConfirmPanelHint">Ask when selecting from the chat panel.</string>

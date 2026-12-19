@@ -91,7 +91,10 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     private long submitDownTime;
     private LinearLayout local;
     private View localFilters, forward, previous;
-    private TextView myMusic, audius, apple, submit, networkHint;
+    private final EnumMap<Shelf, TextView> sources = new EnumMap<>(Shelf.class);
+    private TextView submit, soundCloudOpen;
+    private MusicLinks.SoundCloud soundCloudTrack;
+    private String soundCloudTitle;
     private MusicStore store;
     private MusicPlayback player;
     private MusicTitleSwipe titleGesture;
@@ -246,7 +249,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     static EditText searchField(Context context) {
         EditText field = new EditText(context);
         field.setFocusableInTouchMode(true);
-        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
+        limitSearch(field, Shelf.ALL);
         field.setSingleLine(true);
         field.setSaveEnabled(false);
         field.setTextSize(15);
@@ -267,22 +270,28 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         LinearLayout head = column(context);
         head.setFocusableInTouchMode(true);
         head.setPadding(dp(16), dp(8), dp(16), dp(4));
-        LinearLayout modes = new SourceTabs(context);
-        skin.bind(modes, (v, p) -> v.setBackground(Theme.createRoundRectDrawable(dp(16), p.surface())));
+        HorizontalScrollView bar = new HorizontalScrollView(context);
+        bar.setFillViewport(true);
+        bar.setHorizontalScrollBarEnabled(false);
+        skin.bind(bar, (v, p) -> v.setBackground(Theme.createRoundRectDrawable(dp(16), p.surface())));
+        LinearLayout modes = new LinearLayout(context);
+        modes.setBaselineAligned(false);
         modes.setPadding(dp(2), dp(2), dp(2), dp(2));
-        myMusic = mode(context, R.string.ModMusicLocal, Shelf.ALL);
-        audius = mode(context, R.string.ModAudius, Shelf.AUDIUS);
-        apple = mode(context, R.string.ModMusicOnline, Shelf.APPLE);
-        modes.addView(myMusic, LayoutHelper.createLinear(0, 48, 1f));
-        modes.addView(audius, LayoutHelper.createLinear(0, 48, 1f));
-        modes.addView(apple, LayoutHelper.createLinear(0, 48, 1f));
-        head.addView(modes, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 12));
+        sources.clear();
+        for (Shelf source : new Shelf[]{Shelf.ALL, Shelf.SOUNDCLOUD, Shelf.AUDIUS, Shelf.APPLE}) {
+            TextView tab = mode(context, source);
+            sources.put(source, tab);
+            modes.addView(tab, LayoutHelper.createLinear(WRAP, 48, 1f));
+        }
+        bar.addView(modes);
+        head.addView(bar, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 12));
 
         LinearLayout searchBar = new LinearLayout(context);
         // Keep the search and submit touch targets level even with large or fallback fonts.
         searchBar.setBaselineAligned(false);
         search = searchField(context);
         skin.bind(search, MusicFolderActivity::styleSearch);
+        limitSearch(search, mode);
         search.setText(query);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void afterTextChanged(Editable s) {
@@ -353,8 +362,6 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         pickTracks.setFocusable(true);
         local.addView(pickTracks, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 8));
 
-        networkHint = pageText(context, 14, false, true);
-        head.addView(networkHint, LayoutHelper.createLinear(MATCH, WRAP, 0, 0, 0, 12));
         HorizontalScrollView scroll = new HorizontalScrollView(context);
         localFilters = scroll;
         scroll.setHorizontalScrollBarEnabled(false);
@@ -369,7 +376,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         scroll.addView(tabs);
         head.addView(scroll, LayoutHelper.createLinear(MATCH, WRAP, 0, 12, 0, 0));
         heading = pageText(context, 17, true, false);
-        heading.setMaxLines(2);
+        heading.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         heading.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -388,6 +395,14 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         sort.setFocusable(true);
         row.addView(sort, LayoutHelper.createLinear(48, 48));
         head.addView(row, LayoutHelper.createLinear(MATCH, WRAP, 0, 6, 0, 0));
+        soundCloudOpen = action(context, R.string.ModSoundCloudOpen, R.drawable.msg_share, v -> {
+            if (acceptsPlayerInput(v) && v.isShown() && mode == Shelf.SOUNDCLOUD && soundCloudTrack != null) {
+                Browser.openUrl(getContext(), soundCloudTrack.page());
+            }
+        });
+        soundCloudOpen.setFocusable(true);
+        soundCloudOpen.setVisibility(View.GONE);
+        head.addView(soundCloudOpen, LayoutHelper.createLinear(MATCH, WRAP, 0, 10, 0, 0));
         playlistHint = pageText(context, 14, false, true);
         playlistHint.setText(getString(R.string.ModMusicPlaylistEmpty));
         playlistHint.setVisibility(View.GONE);
@@ -451,54 +466,12 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         return Theme.createSimpleSelectorRoundRectDrawable(dp(radius), fill, p.selector(), Color.WHITE);
     }
 
-    /** Share space before abbreviating a source. TalkBack always gets the full name. */
-    private static final class SourceTabs extends LinearLayout {
-        private final String mine = getString(R.string.ModMusicLocalShort);
-        private final String apple = getString(R.string.ModMusicOnlineShort);
-
-        SourceTabs(Context context) {
-            super(context);
-            setBaselineAligned(false);
-        }
-
-        @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            if (MeasureSpec.getMode(widthSpec) == MeasureSpec.EXACTLY) {
-                int width = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
-                TextView local = (TextView) getChildAt(0), middle = (TextView) getChildAt(1), online = (TextView) getChildAt(2);
-                CharSequence first = local.getContentDescription(), last = online.getContentDescription();
-                int left = natural(local, first), center = natural(middle, middle.getText()), right = natural(online, last);
-                if (left + center + right > width) {
-                    int shortLeft = natural(local, mine), shortRight = natural(online, apple);
-                    // Prefer the full service name if shortening the local tab alone is enough.
-                    if (shortLeft + center + right <= width || left + center + shortRight > width) {
-                        first = mine;
-                        left = shortLeft;
-                    }
-                    if (left + center + right > width) {
-                        last = apple;
-                        right = shortRight;
-                    }
-                }
-                boolean equal = Math.max(left, Math.max(center, right)) <= width / 3 || left + center + right > width;
-                fit(local, first, equal ? 0 : left);
-                fit(middle, middle.getText(), equal ? 0 : center);
-                fit(online, last, equal ? 0 : right);
-            }
-            super.onMeasure(widthSpec, heightSpec);
-        }
-
-        private static int natural(TextView tab, CharSequence label) {
-            int text = (int) Math.ceil(tab.getPaint().measureText(label, 0, label.length()));
-            return Math.max(dp(48), text + tab.getCompoundPaddingLeft() + tab.getCompoundPaddingRight());
-        }
-
-        private static void fit(TextView tab, CharSequence label, int base) {
-            if (!TextUtils.equals(tab.getText(), label)) tab.setText(label);
-            tab.getLayoutParams().width = base; // Equal weights distribute any remaining pixels.
-        }
+    private static void limitSearch(EditText field, Shelf source) {
+        int limit = source == Shelf.SOUNDCLOUD ? MusicLinks.MAX_LINK_LENGTH : 120;
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
     }
 
-    private TextView mode(Context context, int label, Shelf target) {
+    private TextView mode(Context context, Shelf target) {
         TextView button = single(context, 14, Color.TRANSPARENT);
         skin.bind(button, (v, p) -> {
             v.setTextColor(v.isSelected() ? p.onAccent() : p.surfaceSecondary());
@@ -507,14 +480,15 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         button.setTypeface(AndroidUtilities.bold());
         button.setGravity(Gravity.CENTER);
         button.setFocusable(true);
-        button.setText(getString(label));
-        button.setContentDescription(button.getText());
-        button.setPadding(dp(2), 0, dp(2), 0);
+        button.setText(target == Shelf.ALL ? getString(R.string.ModMusicLocal) : label(target));
+        button.setPadding(dp(12), 0, dp(12), 0);
         button.setOnClickListener(v -> {
             if (mode == target) return;
             cancelSubmitInput();
             appendRequest++;
+            if (mode == Shelf.SOUNDCLOUD) search.setText("");
             mode = target;
+            limitSearch(search, mode);
             resetResults();
             if (mode == Shelf.ALL && !query.trim().isEmpty()) {
                 shelf = Shelf.ALL;
@@ -530,25 +504,33 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
 
     private void resetResults() {
         catalog.clear();
+        soundCloudOpen.cancelPendingInputEvents();
+        soundCloudOpen.setPressed(false);
+        soundCloudTrack = null;
+        soundCloudTitle = null;
         results = new ArrayList<>();
         submitted = searching = failed = false;
     }
 
     private void showMode() {
         boolean online = mode != Shelf.ALL;
-        for (TextView tab : new TextView[]{myMusic, audius, apple}) {
-            boolean active = tab == (online ? (mode == Shelf.AUDIUS ? audius : apple) : myMusic);
-            tab.setSelected(active);
+        TextView active = sources.get(mode);
+        for (TextView tab : sources.values()) {
+            tab.setSelected(tab == active);
             skin.update(tab);
         }
-        networkHint.setText(getString(mode == Shelf.AUDIUS ? R.string.ModAudiusHint : R.string.ModMusicOnlineHint));
+        AndroidUtilities.doOnPreDraw(active, () -> {
+            if (active.isSelected()) {
+                active.requestRectangleOnScreen(new Rect(0, 0, active.getWidth(), active.getHeight()), true);
+            }
+        });
+        heading.setMaxLines(online ? 4 : 2);
         local.setVisibility(online || !query.trim().isEmpty() ? View.GONE : View.VISIBLE);
         localFilters.setVisibility(online ? View.GONE : View.VISIBLE);
-        networkHint.setVisibility(online ? View.VISIBLE : View.GONE);
         submit.setVisibility(online ? View.VISIBLE : View.GONE);
         sort.setVisibility(online ? View.GONE : View.VISIBLE);
         enableSearch();
-        search.setHint(getString(online ? R.string.ModMusicFind : R.string.ModMusicSearch));
+        search.setHint(getString(mode == Shelf.SOUNDCLOUD ? R.string.ModSoundCloudSearch : R.string.ModMusicSearch));
         search.setImeOptions(searchImeOptions(EditorInfo.IME_ACTION_SEARCH));
     }
 
@@ -599,18 +581,55 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         resetResults();
         list.setSelection(0);
         AndroidUtilities.hideKeyboard(search);
+        if (mode == Shelf.SOUNDCLOUD) {
+            MusicLinks.SoundCloud link = MusicLinks.soundCloud(query);
+            if (link == null) {
+                toast(R.string.ModSoundCloudInvalid);
+                refresh();
+                return;
+            }
+            if (link.oEmbed() == null) {
+                Browser.openUrl(getContext(), link.page());
+                return;
+            }
+            soundCloudTrack = link;
+        }
         searching = submitted = true;
         enableSearch();
         refresh();
-        catalog.search(mode, query, found -> {
-            if (!available() || mode == Shelf.ALL) return;
-            searching = false;
-            enableSearch();
-            if (found == null) {
-                failed = true;
-            } else results = found;
-            refresh();
-        });
+        if (soundCloudTrack != null) {
+            catalog.soundCloudTitle(soundCloudTrack, title -> {
+                soundCloudTitle = title;
+                finishSearch(title == null);
+            });
+        } else {
+            catalog.search(mode, query, found -> {
+                if (found != null) results = found;
+                finishSearch(found == null);
+            });
+        }
+    }
+
+    private void finishSearch(boolean error) {
+        if (!available()) return;
+        searching = false;
+        failed = error;
+        enableSearch();
+        refresh();
+    }
+
+    private String catalogHeading() {
+        if (searching) return getString(R.string.Loading);
+        if (!submitted) {
+            return getString(switch (mode) {
+                case SOUNDCLOUD -> R.string.ModSoundCloudHint;
+                case AUDIUS -> R.string.ModAudiusHint;
+                default -> R.string.ModMusicOnlineHint;
+            });
+        }
+        if (mode == Shelf.SOUNDCLOUD) return failed ? getString(R.string.ModSoundCloudUnavailable) : soundCloudTitle;
+        if (failed) return getString(R.string.ModMusicNetworkError);
+        return tracks.isEmpty() ? getString(R.string.ModMusicNone) : label(mode) + "  ·  " + tracks.size();
     }
 
     private View album(Context context, Shelf type, int title, int start, int end) {
@@ -678,6 +697,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             case ENERGY -> R.string.ModMusicEnergy;
             case AUDIUS -> R.string.ModAudius;
             case APPLE -> R.string.ModMusicOnline;
+            case SOUNDCLOUD -> R.string.ModSoundCloud;
         });
     }
 
@@ -700,13 +720,12 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             playlistHint.setVisibility(View.GONE);
             saveList.setVisibility(View.GONE);
             tracks = results;
-            heading.setText(searching ? getString(R.string.Loading) : failed ? getString(R.string.ModMusicNetworkError)
-                    : !submitted ? getString(mode == Shelf.AUDIUS ? R.string.ModAudiusBrowse : R.string.ModMusicBrowse)
-                    : tracks.isEmpty() ? getString(R.string.ModMusicNone)
-                    : label(mode) + "  ·  " + tracks.size());
+            heading.setText(catalogHeading());
+            soundCloudOpen.setVisibility(soundCloudTrack != null && !searching ? View.VISIBLE : View.GONE);
             adapter.notifyDataSetChanged();
             return;
         }
+        soundCloudOpen.setVisibility(View.GONE);
         MusicPlaylist playlist = MusicPlaylist.find(library.playlists, playlistId);
         if (playlist == null) playlistId = 0;
         local.setVisibility(playlist == null && query.trim().isEmpty() ? View.VISIBLE : View.GONE);

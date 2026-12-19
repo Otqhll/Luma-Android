@@ -190,11 +190,15 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         }
     }
 
+    private boolean hasChatPhotoGlass() {
+        return MainScreenBackground.isPhoto(syncedSource) && ChatGlassStyle.getStyle() != MainScreenBackground.STYLE_NORMAL;
+    }
+
     public void updateChatGlassStyle() {
         syncedSource = selectedWallpaper();
         if (backgroundView instanceof BackgroundView view) view.syncVideo();
         boolean live = MainScreenBackground.isProceduralLive(syncedSource);
-        updateBackgroundBlur(chatGlassStyleEnabled && !live ? ChatGlassStyle.getBlurStep() : 0);
+        updateBackgroundBlur(chatGlassStyleEnabled && !live && !hasChatPhotoGlass() ? ChatGlassStyle.getBlurStep() : 0);
         if (backgroundView != null) {
             checkLayerType();
             checkMotion();
@@ -271,7 +275,8 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     video = new LiveVideoBackdropView(getContext());
                     addView(video, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
                 }
-                video.setVideoConfig(MainScreenBackground.getLiveVideoFile(), MainScreenBackground.isZoom(), MainScreenBackground.getBlurStep());
+                int blur = ChatGlassStyle.getStyle() == MainScreenBackground.STYLE_NORMAL ? MainScreenBackground.getBlurStep() : 0;
+                video.setVideoConfig(MainScreenBackground.getLiveVideoFile(), MainScreenBackground.isZoom(), blur);
                 video.setPlaybackActive(getVisibility() == VISIBLE);
             } else if (video != null) {
                 video.releasePlayer();
@@ -309,7 +314,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     }
                     int blurStep = ChatGlassStyle.getBlurStep();
                     chatLiveRenderer.drawProceduralBaseOnly(
-                            canvas, bw, bh, source, blurStep, MainScreenBackground.isZoom(),
+                            canvas, bw, bh, source, blurStep, ChatGlassStyle.getStyle(), MainScreenBackground.isZoom(),
                             AndroidUtilities.dpf2(blurStep * 7.2f), sceneReady
                     );
                     if (!paused && isShown() && getWindowVisibility() == VISIBLE) {
@@ -326,7 +331,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                 if (MainScreenBackground.isSystemLiveWallpaper(source)) return;
                 if (chatLiveRenderer == null) chatLiveRenderer = new LiveWallpaperRenderer();
                 boolean moving = chatLiveRenderer.stepPhysics();
-                MainScreenBackground.drawBackgroundWithParallax(canvas, getWidth(), getHeight(),
+                MainScreenBackground.drawChatPhoto(canvas, getWidth(), getHeight(),
                         chatLiveRenderer.cameraX(), chatLiveRenderer.cameraY(), sceneReady);
                 if (video != null) video.setSwipeState(chatLiveRenderer.cameraX(), chatLiveRenderer.cameraY(),
                         chatLiveRenderer.getVelocityX(), chatLiveRenderer.getVelocityY());
@@ -836,7 +841,8 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         boolean result = super.drawChild(canvas, child, drawingTime);
         if (chatGlassStyleEnabled && child == backgroundView && backgroundView != null && backgroundView.getVisibility() == VISIBLE) {
-            int glassStyle = ChatGlassStyle.getStyle();
+            // Synced photos already have the chat blur and glass, aligned with the crop.
+            int glassStyle = hasChatPhotoGlass() ? MainScreenBackground.STYLE_NORMAL : ChatGlassStyle.getStyle();
             boolean drawRipples = chatLiveRenderer != null && CustomUiConfig.isWallpaperTouchRipplesEnabled() && chatLiveRenderer.hasActiveEffects();
             if (glassStyle > MainScreenBackground.STYLE_NORMAL || drawRipples) {
                 canvas.save();

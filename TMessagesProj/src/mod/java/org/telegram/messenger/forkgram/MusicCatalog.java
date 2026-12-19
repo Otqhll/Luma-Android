@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 
 /** No paths, account identifiers or Telegram objects in the presentation model. */
 public final class MusicCatalog {
-    public enum Shelf { ALL, LIKED, FILES, BOTS, FOCUS, ENERGY, AUDIUS, APPLE }
+    public enum Shelf { ALL, LIKED, FILES, BOTS, FOCUS, ENERGY, AUDIUS, APPLE, SOUNDCLOUD }
     public static final long MAX_TRACK = 64L * 1024 * 1024;
     public static final long MAX_LIBRARY = 512L * 1024 * 1024;
     private static final Pattern LOCAL_DIGEST = Pattern.compile("[0-9a-f]{64}");

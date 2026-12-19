@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ModMusicTitleSwipe">Свайп по названию трека</string>
-    <string name="ModMusicTitleSwipeInfo">В музыке Luma проведите по названию влево или вправо, чтобы сменить трек. Касание открывает меню плеера. Если музыка на паузе, она не заиграет.</string>
+    <string name="ModMusicTitleSwipeInfo">Проведите влево или вправо, чтобы сменить трек. Коснитесь названия, чтобы открыть меню.</string>
 </resources>

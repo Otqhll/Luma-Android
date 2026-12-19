@@ -2,13 +2,13 @@
 <resources>
     <string name="ModChatTools">Чаты и звонки</string>
     <string name="ModFirstMessage">К первому сообщению</string>
-    <string name="ModFirstMessageHint">Добавить в меню чата переход к началу доступной истории.</string>
+    <string name="ModFirstMessageHint">Переход к началу доступной истории через меню чата.</string>
     <string name="ModCopyPeerId">Копировать ID</string>
-    <string name="ModCopyPeerIdHint">Добавить в меню профиля копирование ID пользователя, группы или канала в формате Bot API.</string>
+    <string name="ModCopyPeerIdHint">ID пользователя, группы или канала в формате Bot API доступен в меню профиля.</string>
     <string name="ModPeerIdCopied">ID скопирован</string>
-    <string name="ModMessageSeconds">Секунды во времени сообщений</string>
+    <string name="ModMessageSeconds">Показывать секунды в сообщениях</string>
     <string name="ModConfirmCalls">Подтверждать звонки</string>
-    <string name="ModConfirmCallsHint">Спрашивать перед исходящим голосовым или видеозвонком в личном чате.</string>
+    <string name="ModConfirmCallsHint">Для голосовых и видеозвонков в личных чатах.</string>
     <string name="ModVoiceCallQuestion">Начать голосовой звонок?</string>
     <string name="ModVideoCallQuestion">Начать видеозвонок?</string>
     <string name="ModBlockDoubleTap">Без реакций по двойному нажатию</string>
@@ -17,7 +17,7 @@
     <string name="ModBlockNextSwipeHint">Не переходить свайпом к следующему каналу или теме.</string>
     <string name="ModMessageTools">Сообщения и ввод</string>
     <string name="ModMessageDetails">О сообщении</string>
-    <string name="ModMessageDetailsHint">Время, ID, статистика и копирование без форматирования. В режиме чтения доступен поиск по тексту.</string>
+    <string name="ModMessageDetailsHint">Время, ID, статистика, поиск по тексту и копирование без форматирования.</string>
     <string name="ModMsgSent">Отправлено</string>
     <string name="ModMsgEdited">Изменено</string>
     <string name="ModMsgStats">Символов %1$d · Слов %2$d</string>
@@ -34,9 +34,9 @@
     <string name="ModGoToMessage">Перейти</string>
     <string name="ModScrollKeyboard">Скрывать клавиатуру при прокрутке</string>
     <string name="ModKeepChatAwake">Не гасить экран в чате</string>
-    <string name="ModKeepChatAwakeHint">Пока чат открыт, экран не погаснет от бездействия. Это увеличит расход батареи.</string>
+    <string name="ModKeepChatAwakeHint">Увеличивает расход заряда.</string>
     <string name="ModNoPreviews">Без превью ссылок</string>
-    <string name="ModNoPreviewsHint">Для новых текстовых сообщений. Сами ссылки останутся кликабельными.</string>
+    <string name="ModNoPreviewsHint">Ссылки в новых сообщениях останутся кликабельными.</string>
     <string name="ModConfirmSticker">Подтверждать отправку стикеров</string>
     <string name="ModConfirmGif">Подтверждать отправку GIF</string>
     <string name="ModConfirmPanelHint">Спрашивать при выборе в панели чата.</string>

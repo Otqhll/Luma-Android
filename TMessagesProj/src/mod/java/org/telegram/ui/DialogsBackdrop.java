@@ -10,8 +10,6 @@ import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
 
-import androidx.core.graphics.ColorUtils;
-
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -72,7 +70,8 @@ final class DialogsBackdrop {
         }
         if (MainScreenBackground.isProceduralLive(source)) {
             sceneView.setVisibility(View.VISIBLE);
-            sceneView.setConfig(source, MainScreenBackground.getBlurStep(), MainScreenBackground.isZoom(), false);
+            sceneView.setConfig(source, MainScreenBackground.getBlurStep(), MainScreenBackground.getStyle(),
+                    MainScreenBackground.isZoom(), false);
         } else {
             sceneView.setVisibility(View.GONE);
         }
@@ -137,16 +136,19 @@ final class DialogsBackdrop {
 
     void draw(Canvas canvas, int source, boolean glassCapture) {
         final boolean system = MainScreenBackground.isSystemLiveWallpaper(source);
+        int style = MainScreenBackground.getStyle();
+        float px = 0f, py = 0f;
         if (MainScreenBackground.isProceduralLive(source)) {
             if (sceneView.getVisibility() == View.VISIBLE) {
                 // Hardware glass captures reference the same child display list as the screen.
                 // The child alone advances physics and renders the blurred scene.
                 children.draw(canvas, sceneView, host.getDrawingTime());
-                MainScreenBackground.drawGlassMaterialOverlay(canvas, host.getWidth(), host.getHeight(), MainScreenBackground.getStyle());
             } else {
+                style = MainScreenBackground.STYLE_NORMAL;
                 canvas.drawColor(fragment.getThemedColor(Theme.key_windowBackgroundWhite));
             }
         } else if (system && !playing) {
+            style = MainScreenBackground.STYLE_NORMAL;
             canvas.drawColor(fragment.getThemedColor(Theme.key_windowBackgroundWhite));
         } else if (system && glassCapture) {
             // The system wallpaper belongs to a different window.
@@ -165,15 +167,12 @@ final class DialogsBackdrop {
                 }
                 children.draw(canvas, videoView, host.getDrawingTime());
             } else {
-                MainScreenBackground.drawBackgroundWithParallax(
-                        canvas, host.getWidth(), host.getHeight(),
-                        renderer.cameraX(), renderer.cameraY(), backdropReady
-                );
+                px = renderer.cameraX();
+                py = renderer.cameraY();
+                MainScreenBackground.drawBackgroundWithParallax(canvas, host.getWidth(), host.getHeight(),
+                        px, py, backdropReady);
             }
             renderer.drawInteractiveSwipeOverlay(canvas, host.getWidth(), host.getHeight());
-            if (system || video) {
-                MainScreenBackground.drawGlassMaterialOverlay(canvas, host.getWidth(), host.getHeight(), MainScreenBackground.getStyle());
-            }
             if (playing && !glassCapture && host.isShown()) {
                 if (moving) host.postInvalidateOnAnimation();
                 else if (!system && renderer.isDrifting()) host.postInvalidateDelayed(42);
@@ -181,12 +180,9 @@ final class DialogsBackdrop {
         }
         Theme.ResourcesProvider resourceProvider = fragment.getResourceProvider();
         final boolean darkTheme = resourceProvider != null ? resourceProvider.isDark() : Theme.isCurrentThemeDark();
-        final int surfaceAlpha = MainScreenBackground.getAdaptiveScrimAlpha(
-                host.getContext(), darkTheme, MainScreenBackground.getTransparencyStep(), MainScreenBackground.getBlurStep(), system
-        );
-        if (surfaceAlpha > 0) {
-            canvas.drawColor(ColorUtils.setAlphaComponent(fragment.getThemedColor(Theme.key_windowBackgroundWhite), surfaceAlpha));
-        }
+        MainScreenBackground.drawWallpaperFinish(canvas, host.getContext(), host.getWidth(), host.getHeight(),
+                fragment.getThemedColor(Theme.key_windowBackgroundWhite), darkTheme, MainScreenBackground.getTransparencyStep(),
+                MainScreenBackground.getBlurStep(), source, style, px, py);
     }
 
     private float liveTouchDownX;

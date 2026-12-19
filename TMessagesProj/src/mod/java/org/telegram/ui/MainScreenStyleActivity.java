@@ -460,11 +460,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         panel.addView(styleLabel, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 6));
         stylePicker = new GlassStylePicker(context, draft.style, skin.colors().rawAccent(), skin.colors().surface(), style -> {
             draft.style = style;
-            if (MainScreenBackground.isProceduralLive(draft.source) || MainScreenBackground.isLiveVideo(draft.source)) {
-                previewCard.invalidate();
-            } else {
-                requestPreviewRender();
-            }
+            requestPreviewRender();
         });
         skin.bind(stylePicker, (v, p) -> v.updateColors(p.rawAccent(), p.surface(), p.surfaceText(),
                 p.surfaceSecondary(), p.page()));
@@ -876,13 +872,16 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         boolean zoom = draft.zoom;
         int w = previewCard.getWidth(), h = previewCard.getHeight();
         if (w < 2 || h < 2) return;
-        float scale = Math.min(1f, (isExpanded() ? 1600f : 960f) / Math.max(w, h));
+        int maxEdge = style != MainScreenBackground.STYLE_NORMAL ? MainScreenBackground.GLASS_MAX_EDGE
+                : isExpanded() ? 1600 : 960;
+        float scale = Math.min(1f, maxEdge / (float) Math.max(w, h));
+        int photoStyle = MainScreenBackground.isSystemLiveWallpaper(draft.source) ? MainScreenBackground.STYLE_NORMAL : style;
         int targetW = Math.max(2, Math.round(w * scale)), targetH = Math.max(2, Math.round(h * scale));
         Utilities.globalQueue.postRunnable(() -> {
             if (previewRenderToken.get() != token) {
                 return;
             }
-            Bitmap rendered = MainScreenBackground.renderStyledBitmap(base, targetW, targetH, blur, style, zoom);
+            Bitmap rendered = MainScreenBackground.renderWallpaperBase(base, targetW, targetH, blur, photoStyle, zoom);
             AndroidUtilities.runOnUIThread(() -> {
                 if (previewRenderToken.get() == token && previewCard != null) {
                     previewCard.setRenderedBitmap(rendered);
@@ -1095,7 +1094,6 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         private boolean playbackActive;
         private boolean resumed = true;
         private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-        private final Paint tintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint uiPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private String title = "";
@@ -1162,7 +1160,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 if (liveProceduralView.getVisibility() != VISIBLE) {
                     liveProceduralView.setVisibility(VISIBLE);
                 }
-                liveProceduralView.setConfig(draft.source, draft.blur, draft.zoom, draft.newMedia);
+                liveProceduralView.setConfig(draft.source, draft.blur, draft.style, draft.zoom, draft.newMedia);
                 liveProceduralView.setAnimating(playbackActive);
             } else {
                 liveProceduralView.setAnimating(false);
@@ -1334,6 +1332,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             }
 
             int themeBg = skin.colors().surface();
+            float px = 0f, py = 0f;
 
             if (draft.source != MainScreenBackground.SOURCE_NONE) {
                 if (liveVideoView.getVisibility() == VISIBLE || liveProceduralView.getVisibility() == VISIBLE) {
@@ -1344,12 +1343,13 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                     }
                     // Let the live child schedule its own frames, including pauses.
                     super.dispatchDraw(canvas);
-                    MainScreenBackground.drawGlassMaterialOverlay(canvas, w, h, draft.style);
                 } else if (renderedBitmap != null && !renderedBitmap.isRecycled()) {
                     boolean moving = previewLiveRenderer.stepPhysics();
                     srcRect.set(0, 0, renderedBitmap.getWidth(), renderedBitmap.getHeight());
-                    MainScreenBackground.positionBackground(srcRect, dstRect, w, h,
-                            previewLiveRenderer.getParallaxX(), previewLiveRenderer.getParallaxY());
+                    boolean normal = draft.style == MainScreenBackground.STYLE_NORMAL;
+                    px = normal ? previewLiveRenderer.getParallaxX() : previewLiveRenderer.cameraX();
+                    py = normal ? previewLiveRenderer.getParallaxY() : previewLiveRenderer.cameraY();
+                    MainScreenBackground.positionBackground(srcRect, dstRect, w, h, px, py);
                     canvas.drawBitmap(renderedBitmap, srcRect, dstRect, bmpPaint);
                     if (moving && playbackActive) {
                         postInvalidateOnAnimation();
@@ -1358,14 +1358,13 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                     canvas.drawColor(themeBg);
                 }
 
+                if (isExpanded() && draft.style == MainScreenBackground.STYLE_NORMAL) return;
+                Theme.ResourcesProvider provider = getResourceProvider();
+                boolean dark = draft.style == MainScreenBackground.STYLE_NORMAL ? ColorUtils.calculateLuminance(themeBg) < .45
+                        : provider != null ? provider.isDark() : Theme.isCurrentThemeDark();
+                MainScreenBackground.drawWallpaperFinish(canvas, getContext(), w, h, themeBg, dark,
+                        draft.transparency, draft.blur, draft.source, draft.style, px, py);
                 if (isExpanded()) return;
-                boolean isDarkTheme = ColorUtils.calculateLuminance(themeBg) < 0.45;
-                int surfaceAlpha = MainScreenBackground.getAdaptiveScrimAlpha(
-                        getContext(), isDarkTheme, draft.transparency, draft.blur,
-                        MainScreenBackground.isSystemLiveWallpaper(draft.source)
-                );
-                tintPaint.setColor(ColorUtils.setAlphaComponent(themeBg, surfaceAlpha));
-                canvas.drawRect(0, 0, w, h, tintPaint);
             } else {
                 canvas.drawColor(themeBg);
             }

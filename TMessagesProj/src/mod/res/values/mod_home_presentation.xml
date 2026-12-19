@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ModHideHomeStories">Collapse the stories row</string>
-    <string name="ModHideHomeStoriesInfo">Keep story avatars in the chat header. Tap them to expand the row until you leave the chat list.</string>
+    <string name="ModHideHomeStoriesInfo">Tap the avatars at the top to show stories until you leave the chat list.</string>
     <string name="ModShowHomeStoriesNow">Show stories row</string>
     <string name="ModCollapseHomeStoriesNow">Collapse stories row</string>
     <string name="ModCompactChatStickers">Compact stickers</string>
-    <string name="ModCompactChatStickersInfo">Display smaller stickers in chats on this device. The originals you send stay unchanged.</string>
+    <string name="ModCompactChatStickersInfo">Only changes the display size on this device.</string>
 </resources>

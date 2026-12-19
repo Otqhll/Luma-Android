@@ -15,6 +15,7 @@ public class LiveProceduralBackdropView extends View {
     private final Runnable sceneReady = this::invalidate;
     private int source = MainScreenBackground.SOURCE_LIVE_SUPER_SATURN;
     private int blurStep = 0;
+    private int style = MainScreenBackground.STYLE_NORMAL;
     private boolean zoom = false;
     private boolean animating = true;
     private long draftVersion;
@@ -25,8 +26,9 @@ public class LiveProceduralBackdropView extends View {
         this.renderer = renderer;
     }
 
-    public void setConfig(int source, int blurStep, boolean zoom, boolean useDraftApkArt) {
+    public void setConfig(int source, int blurStep, int style, boolean zoom, boolean useDraftApkArt) {
         this.source = source;
+        this.style = style;
         this.blurStep = MainScreenBackground.clampStep(blurStep);
         this.zoom = zoom;
         this.useDraftApkArt = useDraftApkArt;
@@ -64,7 +66,7 @@ public class LiveProceduralBackdropView extends View {
         if (source == MainScreenBackground.SOURCE_LIVE_APK_ART) {
             renderer.prepareArtwork(useDraftApkArt, useDraftApkArt ? draftVersion : MainScreenBackground.getVersion(), sceneReady);
         }
-        renderer.drawProceduralBaseOnly(canvas, w, h, source, blurStep, zoom, 0, sceneReady);
+        renderer.drawProceduralBaseOnly(canvas, w, h, source, blurStep, style, zoom, 0, sceneReady);
         renderer.drawInteractiveSwipeOverlay(canvas, w, h);
         if (animating && isShown() && getWindowVisibility() == VISIBLE) {
             if (renderer.hasActiveEffects()) postInvalidateOnAnimation();

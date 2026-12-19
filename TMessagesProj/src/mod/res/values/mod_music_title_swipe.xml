@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ModMusicTitleSwipe">Swipe the title to skip tracks</string>
-    <string name="ModMusicTitleSwipeInfo">In Luma Music, swipe across the track title to move through the queue. Tap for the player menu. Paused music stays paused.</string>
+    <string name="ModMusicTitleSwipeInfo">Swipe left or right to change tracks. Tap the title for the player menu.</string>
 </resources>

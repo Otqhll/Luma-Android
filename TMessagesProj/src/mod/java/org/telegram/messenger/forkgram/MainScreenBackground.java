@@ -9,7 +9,6 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapRegionDecoder;
-import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -66,6 +65,7 @@ public class MainScreenBackground {
     public static final int STYLE_GRID = 4;
     public static final int STYLE_LIQUID = 5;
 
+    public static final int GLASS_MAX_EDGE = 1600;
     public static final int MAX_STEP = 5;
 
     private static final String PREF_VERSION = "fork_main_bg_version";
@@ -178,9 +178,12 @@ public class MainScreenBackground {
     }
 
     private static final Object LOCK = new Object();
-    private static Bitmap cachedMainBitmap;
-    private static String cachedMainKey;
-    private static String pendingMainKey;
+    private static final class BackdropCache {
+        Bitmap bitmap;
+        String key, pending;
+    }
+    private static final BackdropCache home = new BackdropCache();
+    private static final BackdropCache chat = new BackdropCache();
     private static final Paint drawPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private static final Rect srcRect = new Rect();
     private static final RectF dstRect = new RectF();
@@ -453,7 +456,7 @@ public class MainScreenBackground {
 
     public static Bitmap getCachedMainBitmap() {
         synchronized (LOCK) {
-            return (cachedMainBitmap != null && !cachedMainBitmap.isRecycled()) ? cachedMainBitmap : null;
+            return home.bitmap != null && !home.bitmap.isRecycled() ? home.bitmap : null;
         }
     }
 
@@ -468,7 +471,7 @@ public class MainScreenBackground {
             try {
                 Bitmap base = loadBaseBitmap(effectiveSource, false, Math.max(160, outW), Math.max(240, outH));
                 if (base != null) {
-                    result = renderStyledBitmap(base, Math.max(120, outW), Math.max(180, outH), 5, STYLE_NORMAL, true);
+                    result = renderWallpaperBase(base, Math.max(120, outW), Math.max(180, outH), 5, STYLE_NORMAL, true);
                     if (result != base && !base.isRecycled()) {
                         base.recycle();
                     }
@@ -496,10 +499,6 @@ public class MainScreenBackground {
         return dark ? SURFACE_ALPHAS_DARK[step] : SURFACE_ALPHAS_LIGHT[step];
     }
 
-    /**
-     * Contrast-safe scrim alpha guaranteeing text readability (>= 4.5:1) over bright wallpapers
-     * and compensating smoothly when system cross-window blur is unavailable on a ROM.
-     */
     public static int getAdaptiveScrimAlpha(Context context, boolean darkTheme, int transparencyStep, int blurStep, boolean systemLive) {
         int step = clampStep(transparencyStep);
         int base = darkTheme ? SURFACE_ALPHAS_DARK[step] : SURFACE_ALPHAS_LIGHT[step];
@@ -563,9 +562,9 @@ public class MainScreenBackground {
 
     public static void invalidateCache() {
         synchronized (LOCK) {
-            cachedMainBitmap = null;
-            cachedMainKey = null;
-            pendingMainKey = null;
+            home.bitmap = chat.bitmap = null;
+            home.key = chat.key = null;
+            home.pending = chat.pending = null;
         }
     }
 
@@ -729,19 +728,37 @@ public class MainScreenBackground {
     }
 
     public static void drawBackgroundWithParallax(Canvas canvas, int width, int height, float parallaxX, float parallaxY, Runnable invalidateCallback) {
-        if (width <= 0 || height <= 0) {
-            return;
+        drawPhoto(canvas, width, height, parallaxX, parallaxY, invalidateCallback, getStyle(), getBlurStep(), home);
+    }
+
+    public static boolean isPhoto(int source) {
+        return source == SOURCE_CUSTOM_PHOTO || source == SOURCE_PRESET_MOUNTAINS;
+    }
+
+    public static void drawChatPhoto(Canvas canvas, int width, int height, float px, float py, Runnable ready) {
+        int style = ChatGlassStyle.getStyle();
+        // Keep the home wallpaper intact for chats that inherit it, including animated transitions.
+        if (style == STYLE_NORMAL || !isPhoto(getSource())) {
+            drawBackgroundWithParallax(canvas, width, height, px, py, ready);
+            if (style == STYLE_NORMAL) positionGlass(canvas, width, height, getStyle(), px, py);
+        } else {
+            drawPhoto(canvas, width, height, px, py, ready, style, ChatGlassStyle.getBlurStep(), chat);
+            positionGlass(canvas, width, height, style, px, py);
         }
+    }
+
+    private static void drawPhoto(Canvas canvas, int width, int height, float parallaxX, float parallaxY,
+                                  Runnable invalidateCallback, int style, int blur, BackdropCache cache) {
+        if (width <= 0 || height <= 0) return;
         int source = getSource();
         if (source == SOURCE_NONE) {
             return;
         }
-        int blur = getBlurStep();
-        int style = getStyle();
         boolean zoom = isZoom();
         long version = getVersion();
 
-        int maxDim = source == SOURCE_PRESET_MOUNTAINS && blur <= 1 ? 1600 : 768;
+        int maxDim = style != STYLE_NORMAL ? GLASS_MAX_EDGE
+                : source == SOURCE_PRESET_MOUNTAINS && blur <= 1 ? 1600 : 768;
         float scale = Math.min(1f, maxDim / (float) Math.max(width, height));
         int renderW = Math.max(64, Math.round(width * scale));
         int renderH = Math.max(64, Math.round(height * scale));
@@ -750,11 +767,11 @@ public class MainScreenBackground {
         Bitmap bmpToDraw;
         boolean needRender = false;
         synchronized (LOCK) {
-            bmpToDraw = cachedMainBitmap;
-            if (key.equals(cachedMainKey)) {
-                pendingMainKey = null;
-            } else if (!key.equals(pendingMainKey)) {
-                pendingMainKey = key;
+            bmpToDraw = cache.bitmap;
+            if (key.equals(cache.key)) {
+                cache.pending = null;
+            } else if (!key.equals(cache.pending)) {
+                cache.pending = key;
                 needRender = true;
             }
         }
@@ -763,13 +780,13 @@ public class MainScreenBackground {
             Utilities.globalQueue.postRunnable(() -> {
                 // The key instance also identifies this particular request, including A → B → A.
                 synchronized (LOCK) {
-                    if (pendingMainKey != key) return;
+                    if (cache.pending != key) return;
                 }
                 Bitmap rendered = null;
                 try {
                     Bitmap base = loadBaseBitmap(source, false, renderW, renderH);
                     if (base != null) {
-                        rendered = renderStyledBitmap(base, renderW, renderH, blur, style, zoom);
+                        rendered = renderWallpaperBase(base, renderW, renderH, blur, style, zoom);
                         if (rendered != base) {
                             base.recycle();
                         }
@@ -778,12 +795,12 @@ public class MainScreenBackground {
                     FileLog.e(e);
                 }
                 synchronized (LOCK) {
-                    if (pendingMainKey != key) return;
+                    if (cache.pending != key) return;
                     if (rendered != null) {
-                        cachedMainBitmap = rendered;
-                        cachedMainKey = key;
+                        cache.bitmap = rendered;
+                        cache.key = key;
                     }
-                    pendingMainKey = null;
+                    cache.pending = null;
                 }
                 if (invalidateCallback != null && rendered != null) {
                     AndroidUtilities.runOnUIThread(invalidateCallback);
@@ -883,7 +900,14 @@ public class MainScreenBackground {
         }
     }
 
-    public static Bitmap renderStyledBitmap(Bitmap sourceBitmap, int outW, int outH, int blurStep, int style, boolean zoom) {
+    public static Bitmap renderStyleSample(Bitmap source, int style) {
+        int size = GlassPattern.SAMPLE_SIZE;
+        Bitmap sample = renderWallpaperBase(source, size, size, 0, STYLE_NORMAL, false);
+        if (sample != null) GlassMaterial.styleSample(sample, style);
+        return sample;
+    }
+
+    public static Bitmap renderWallpaperBase(Bitmap sourceBitmap, int outW, int outH, int blurStep, int style, boolean zoom) {
         if (sourceBitmap == null || sourceBitmap.isRecycled() || outW <= 1 || outH <= 1) {
             return null;
         }
@@ -904,8 +928,7 @@ public class MainScreenBackground {
         matrix.postTranslate(dx, dy);
         canvas.drawBitmap(sourceBitmap, matrix, drawPaint);
 
-        // Blur the background FIRST so glass textures (fluted stripes, grid, light, liquid)
-        // stay crisp in front of the blurred wallpaper at every blur level (0%..100%).
+        // Blur the photo before refraction. The highlights are drawn at display resolution.
         int clampedBlur = clampStep(blurStep);
         if (clampedBlur > 0) {
             int maxDim = Math.max(outW, outH);
@@ -927,199 +950,33 @@ public class MainScreenBackground {
             }
         }
 
-        if (style != STYLE_NORMAL) {
-            applyStyleEffect(out, canvas, outW, outH, style);
-        }
-
+        if (style != STYLE_NORMAL) GlassMaterial.refract(out, style);
         return out;
     }
 
-    private static void applyStyleEffect(Bitmap out, Canvas canvas, int w, int h, int style) {
-        if (style == STYLE_LIGHT) {
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setShader(new RadialGradient(w * 0.72f, h * 0.28f, Math.max(w, h) * 0.75f,
-                    new int[]{0x66FFF4DC, 0x2299C8FF, 0x00000000},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            canvas.drawRect(0, 0, w, h, p);
-
-            p.setShader(new LinearGradient(0, 0, w, h,
-                    new int[]{0x28FFFFFF, 0x00FFFFFF, 0x22000000},
-                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
-            canvas.drawRect(0, 0, w, h, p);
-            return;
-        }
-
-        int[] src = new int[w * h];
-        int[] dst = new int[w * h];
-        out.getPixels(src, 0, w, 0, 0, w, h);
-
-        if (style == STYLE_NARROW_STRIPES || style == STYLE_WIDE_STRIPES) {
-            int stripW = style == STYLE_NARROW_STRIPES ? Math.max(6, w / 28) : Math.max(16, w / 11);
-            int[] xLookup = new int[w];
-            int[] shadeLookup = new int[w];
-            for (int x = 0; x < w; x++) {
-                float phase = (x % stripW) / (float) stripW;
-                int offset = Math.round((phase - 0.5f) * stripW * 0.82f);
-                xLookup[x] = Math.max(0, Math.min(w - 1, x + offset));
-                // Authentic fluted glass rib: crisp bright leading edge + smooth concave shadow
-                float rib = phase < 0.14f ? (1f - phase / 0.14f) * 44f
-                        : (0.48f - phase) * 34f;
-                shadeLookup[x] = Math.round(rib);
-            }
-            for (int y = 0; y < h; y++) {
-                int row = y * w;
-                for (int x = 0; x < w; x++) {
-                    int pixel = src[row + xLookup[x]];
-                    dst[row + x] = adjustBrightness(pixel, shadeLookup[x]);
-                }
-            }
-            out.setPixels(dst, 0, w, 0, 0, w, h);
-        } else if (style == STYLE_GRID) {
-            int tile = Math.max(16, w / 8);
-            int[] xLookup = new int[w];
-            int[] yLookup = new int[h];
-            float[] xPhase = new float[w];
-            float[] yPhase = new float[h];
-            for (int x = 0; x < w; x++) {
-                float p = (x % tile) / (float) tile;
-                xPhase[x] = p;
-                xLookup[x] = Math.max(0, Math.min(w - 1, x + Math.round((p - 0.5f) * tile * 0.48f)));
-            }
-            for (int y = 0; y < h; y++) {
-                float p = (y % tile) / (float) tile;
-                yPhase[y] = p;
-                yLookup[y] = Math.max(0, Math.min(h - 1, y + Math.round((p - 0.5f) * tile * 0.48f)));
-            }
-            for (int y = 0; y < h; y++) {
-                int srcRow = yLookup[y] * w;
-                int dstRow = y * w;
-                float yp = yPhase[y];
-                for (int x = 0; x < w; x++) {
-                    int pixel = src[srcRow + xLookup[x]];
-                    float xp = xPhase[x];
-                    int shade = 0;
-                    if (xp < 0.08f || yp < 0.08f) {
-                        shade = 20;
-                    } else if (xp > 0.92f || yp > 0.92f) {
-                        shade = -16;
-                    } else {
-                        shade = Math.round((0.5f - (xp + yp) * 0.5f) * 14f);
-                    }
-                    dst[dstRow + x] = adjustBrightness(pixel, shade);
-                }
-            }
-            out.setPixels(dst, 0, w, 0, 0, w, h);
-        } else if (style == STYLE_LIQUID) {
-            float ampX = Math.max(4f, w * 0.036f);
-            float ampY = Math.max(4f, h * 0.022f);
-            double freqX = (Math.PI * 2.0) / Math.max(32f, w * 0.42f);
-            double freqY = (Math.PI * 2.0) / Math.max(32f, h * 0.28f);
-            int[] sinY = new int[h];
-            int[] cosX = new int[w];
-            for (int y = 0; y < h; y++) {
-                sinY[y] = (int) Math.round(Math.sin(y * freqY) * ampX);
-            }
-            for (int x = 0; x < w; x++) {
-                cosX[x] = (int) Math.round(Math.cos(x * freqX) * ampY);
-            }
-            for (int y = 0; y < h; y++) {
-                int dstRow = y * w;
-                int waveX = sinY[y];
-                for (int x = 0; x < w; x++) {
-                    int sx = Math.max(0, Math.min(w - 1, x + waveX + (cosX[x] >> 1)));
-                    int sy = Math.max(0, Math.min(h - 1, y + cosX[x]));
-                    int pixel = src[sy * w + sx];
-                    int sheen = (waveX + cosX[x]) >> 1;
-                    dst[dstRow + x] = adjustBrightness(pixel, sheen);
-                }
-            }
-            out.setPixels(dst, 0, w, 0, 0, w, h);
-        }
+    /** Draw glass at display resolution, after the wallpaper tint, before controls or text. */
+    public static void drawWallpaperFinish(Canvas canvas, Context context, int width, int height,
+                                           int surface, boolean dark, int transparency, int blur,
+                                           int source, int style, float px, float py) {
+        int alpha = getAdaptiveScrimAlpha(context, dark, transparency, blur, isSystemLiveWallpaper(source));
+        canvas.drawColor((surface & 0x00ffffff) | (alpha << 24));
+        // The live scene already includes camera motion. Only photos are cropped after refraction.
+        if (isPhoto(source)) positionGlass(canvas, width, height, style, px, py);
+        else drawGlassMaterialOverlay(canvas, width, height, style);
     }
 
-    private static int adjustBrightness(int color, int delta) {
-        if (delta == 0) {
-            return color;
-        }
-        int a = (color >>> 24) & 0xFF;
-        int r = Math.max(0, Math.min(255, ((color >>> 16) & 0xFF) + delta));
-        int g = Math.max(0, Math.min(255, ((color >>> 8) & 0xFF) + delta));
-        int b = Math.max(0, Math.min(255, (color & 0xFF) + delta));
-        return (a << 24) | (r << 16) | (g << 8) | b;
+    public static void positionGlass(Canvas canvas, int width, int height, int style, float px, float py) {
+        if (style == STYLE_NORMAL || width <= 0 || height <= 0) return;
+        srcRect.set(0, 0, width, height);
+        positionBackground(srcRect, dstRect, width, height, px, py);
+        int save = canvas.save();
+        canvas.clipRect(0, 0, width, height);
+        canvas.translate(dstRect.left, dstRect.top);
+        drawGlassMaterialOverlay(canvas, Math.round(dstRect.width()), Math.round(dstRect.height()), style);
+        canvas.restoreToCount(save);
     }
-
-    private static int cachedOverlayStyle = -1;
-    private static int lightWidth, lightHeight;
-    private static final Paint overlayShaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final Paint overlayLightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     public static void drawGlassMaterialOverlay(Canvas canvas, int w, int h, int style) {
-        if (style <= STYLE_NORMAL || w <= 0 || h <= 0) {
-            return;
-        }
-        if (style == STYLE_LIGHT) {
-            if (lightWidth != w || lightHeight != h) {
-                lightWidth = w;
-                lightHeight = h;
-                overlayLightPaint.setShader(new RadialGradient(w * 0.75f, h * 0.22f, Math.max(w, h) * 0.72f,
-                        new int[]{0x44FFF2D8, 0x1E8CC2FF, 0x00000000},
-                        new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
-            }
-            canvas.drawRect(0, 0, w, h, overlayLightPaint);
-            return;
-        }
-        if (cachedOverlayStyle != style || overlayShaderPaint.getShader() == null) {
-            Bitmap pattern = buildOverlayTile(style);
-            if (pattern != null) {
-                overlayShaderPaint.setShader(new BitmapShader(pattern, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
-                cachedOverlayStyle = style;
-            }
-        }
-        if (overlayShaderPaint.getShader() != null) {
-            canvas.drawRect(0, 0, w, h, overlayShaderPaint);
-        }
-    }
-
-    private static Bitmap buildOverlayTile(int style) {
-        if (style == STYLE_NARROW_STRIPES || style == STYLE_WIDE_STRIPES) {
-            int tw = style == STYLE_NARROW_STRIPES ? Math.max(9, AndroidUtilities.dp(10)) : Math.max(20, AndroidUtilities.dp(25));
-            int th = 16;
-            Bitmap tile = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(tile);
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setShader(new LinearGradient(0, 0, tw, 0,
-                    new int[]{0x44FFFFFF, 0x16FFFFFF, 0x00000000, 0x18000000, 0x3E000000},
-                    new float[]{0f, 0.14f, 0.48f, 0.82f, 1f}, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, tw, th, p);
-            return tile;
-        } else if (style == STYLE_GRID) {
-            int ts = Math.max(24, AndroidUtilities.dp(34));
-            Bitmap tile = Bitmap.createBitmap(ts, ts, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(tile);
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setShader(new LinearGradient(0, 0, ts, ts,
-                    new int[]{0x30FFFFFF, 0x08FFFFFF, 0x2C000000},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, ts, ts, p);
-            p.setShader(null);
-            p.setColor(0x40FFFFFF);
-            c.drawRect(0, 0, ts, 1.5f, p);
-            c.drawRect(0, 0, 1.5f, ts, p);
-            p.setColor(0x34000000);
-            c.drawRect(0, ts - 1.5f, ts, ts, p);
-            c.drawRect(ts - 1.5f, 0, ts, ts, p);
-            return tile;
-        } else if (style == STYLE_LIQUID) {
-            int ts = Math.max(48, AndroidUtilities.dp(72));
-            Bitmap tile = Bitmap.createBitmap(ts, ts, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(tile);
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setShader(new RadialGradient(ts * 0.35f, ts * 0.35f, ts * 0.65f,
-                    new int[]{0x38FFFFFF, 0x168AB8FF, 0x2C000000},
-                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, ts, ts, p);
-            return tile;
-        }
-        return null;
+        GlassMaterial.draw(canvas, w, h, style);
     }
 }

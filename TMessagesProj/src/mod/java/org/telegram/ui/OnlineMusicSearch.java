@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import javax.net.ssl.HttpsURLConnection;
 
@@ -63,44 +64,70 @@ final class OnlineMusicSearch {
         worker.shutdownNow();
     }
 
+    void soundCloudTitle(MusicLinks.SoundCloud link, Consumer<String> done) {
+        request(link.oEmbed(), data -> {
+            if (!"rich".equals(data.optString("type")) || !"SoundCloud".equals(data.optString("provider_name"))
+                    || !(data.opt("title") instanceof String title)) return null;
+            String name = MusicCatalog.clean(title);
+            return name.isEmpty() ? null : name;
+        }, done);
+    }
+
     void search(Shelf provider, String query, Consumer<List<Track>> done) {
-        boolean full = provider == Shelf.AUDIUS;
-        String url = full ? MusicLinks.audius(query) : MusicLinks.search(query);
-        if (url == null) return;
+        String url = switch (provider) {
+            case AUDIUS -> MusicLinks.audius(query);
+            case APPLE -> MusicLinks.search(query);
+            default -> null;
+        };
+        request(url, data -> songs(provider, data), done);
+    }
+
+    private <T> void request(String url, Function<JSONObject, T> parse, Consumer<T> done) {
+        if (url == null) {
+            done.accept(null);
+            return;
+        }
         int token = ++generation;
         worker.execute(() -> {
             if (token != generation) return;
             try {
                 String response = new String(read(url, 1024 * 1024), StandardCharsets.UTF_8);
-                JSONArray entries = new JSONObject(response).getJSONArray(full ? "data" : "results");
-                ArrayList<Track> results = new ArrayList<>();
-                HashSet<String> ids = new HashSet<>();
-                for (int i = 0; i < Math.min(25, entries.length()); i++) {
-                    JSONObject data = entries.optJSONObject(i);
-                    if (data == null) continue;
-                    Song song;
-                    if (full) {
-                        JSONObject user = data.optJSONObject("user");
-                        JSONObject access = data.optJSONObject("access");
-                        if (user == null || data.isNull("id") || !data.optBoolean("is_streamable")
-                                || data.optBoolean("is_stream_gated") || data.optBoolean("is_delete")
-                                || !data.optBoolean("is_available", true) || data.optBoolean("is_unlisted")
-                                || (access != null && !access.optBoolean("stream", true))
-                                || data.optLong("duration") <= 0 || data.optLong("duration") > 86400) continue;
-                        song = new Song(data, user);
-                        if (song.stream == null) continue;
-                    } else {
-                        if (data.optLong("trackId") <= 0 || !"song".equals(data.optString("kind"))) continue;
-                        song = new Song(data);
-                        if (song.page == null) continue;
-                    }
-                    if (!song.title.isEmpty() && ids.add(song.key)) results.add(song);
-                }
-                AndroidUtilities.runOnUIThread(() -> { if (token == generation) done.accept(results); });
+                T result = parse.apply(new JSONObject(response));
+                AndroidUtilities.runOnUIThread(() -> { if (token == generation) done.accept(result); });
             } catch (Exception e) {
                 AndroidUtilities.runOnUIThread(() -> { if (token == generation) done.accept(null); });
             }
         });
+    }
+
+    private static List<Track> songs(Shelf provider, JSONObject response) {
+        boolean full = provider == Shelf.AUDIUS;
+        JSONArray entries = response.optJSONArray(full ? "data" : "results");
+        if (entries == null) return null;
+        ArrayList<Track> results = new ArrayList<>();
+        HashSet<String> ids = new HashSet<>();
+        for (int i = 0; i < Math.min(25, entries.length()); i++) {
+            JSONObject data = entries.optJSONObject(i);
+            if (data == null) continue;
+            Song song;
+            if (full) {
+                JSONObject user = data.optJSONObject("user");
+                JSONObject access = data.optJSONObject("access");
+                if (user == null || data.isNull("id") || !data.optBoolean("is_streamable")
+                        || data.optBoolean("is_stream_gated") || data.optBoolean("is_delete")
+                        || !data.optBoolean("is_available", true) || data.optBoolean("is_unlisted")
+                        || (access != null && !access.optBoolean("stream", true))
+                        || data.optLong("duration") <= 0 || data.optLong("duration") > 86400) continue;
+                song = new Song(data, user);
+                if (song.stream == null) continue;
+            } else {
+                if (data.optLong("trackId") <= 0 || !"song".equals(data.optString("kind"))) continue;
+                song = new Song(data);
+                if (song.page == null) continue;
+            }
+            if (!song.title.isEmpty() && ids.add(song.key)) results.add(song);
+        }
+        return results;
     }
 
     void showCover(Song song, ImageView image) {

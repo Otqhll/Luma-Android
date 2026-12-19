@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="LumaMenuHiddenOnly">Only hidden</string>
-    <string name="LumaMenuHiddenOnlyHint">Show only sections with hidden Luma entries. Search still looks through all entries.</string>
+    <string name="LumaMenuHiddenOnlyHint">Show sections with hidden entries. Search still covers all sections.</string>
     <string name="LumaMenuNothingHidden">Nothing is hidden. Turn off the filter to see every section.</string>
 </resources>
