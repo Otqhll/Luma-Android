@@ -151,7 +151,7 @@ public final class WorkerAssistantClient {
             }
             active.setReadTimeout(remaining(start));
             int status = active.getResponseCode();
-            if (status != 200 && status != 400 && status != 429 && status != 500 && status != 502) {
+            if (status != 200 && status != 400 && status != 429 && status != 500 && status != 502 && status != 503) {
                 return result(status);
             }
             long declared = active.getContentLength();

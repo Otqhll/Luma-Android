@@ -2,7 +2,7 @@
 <resources>
     <string name="LumaCloudAssistantTitle">Онлайн-ассистент</string>
     <string name="LumaCloudAssistantIntro">Ответы с сервера</string>
-    <string name="LumaCloudAssistantPrivacy">После подтверждения Luma отправит этот запрос, до четырёх предыдущих реплик этого ассистента и ID твоего аккаунта Telegram на %1$s. Сервер использует ID для дневного лимита. Чаты и контакты не прикрепляются. Не вводи личные данные и сообщения из Telegram. При выходе Luma очистит этот диалог.</string>
+    <string name="LumaCloudAssistantPrivacy">После подтверждения Luma отправит запрос, до четырёх предыдущих реплик этого чата и ID твоего аккаунта Telegram на %1$s. Чаты Telegram и контакты не прикрепляются. Не вводи личные данные и сообщения из Telegram. Чаты ассистента хранятся только в памяти и очищаются при закрытии ассистента.</string>
     <string name="LumaCloudAssistantSend">Отправить на сервер</string>
     <string name="LumaCloudAssistantClear">Очистить диалог</string>
     <string name="LumaCloudAssistantConfirmTitle">Отправить данные серверу ИИ?</string>
@@ -15,4 +15,28 @@
     <string name="LumaCloudAssistantFailed">Сервер ИИ не обработал запрос. Попробуй позже.</string>
     <string name="LumaCloudAssistantExampleHint">Пример заполняет пустое поле. Без подтверждения ничего не отправится.</string>
     <string name="LumaCloudAssistantExampleInserted">Пример добавлен. Можешь изменить его или отправить.</string>
+    <string name="LumaCloudAssistantChatsTitle">Чаты</string>
+    <string name="LumaCloudAssistantActiveChat">Чат: %1$s</string>
+    <string name="LumaCloudAssistantNewChat">Новый чат</string>
+    <string name="LumaCloudAssistantUntitledChat">Чат %1$s</string>
+    <string name="LumaCloudAssistantDeleteChat">Удалить текущий чат</string>
+    <string name="LumaCloudAssistantDeleteChatConfirm">Удалить этот чат и его историю на устройстве? Остальные чаты останутся.</string>
+    <string name="LumaCloudAssistantTooManyChats">Уже открыто 12 чатов. Удали один, чтобы создать новый.</string>
+    <string name="LumaCloudAssistantEmptyChat">Здесь пока нет сообщений.</string>
+    <string name="LumaCloudAssistantYou">Ты</string>
+    <string name="LumaCloudAssistantReplyLabel">Qwen</string>
+    <string name="LumaCloudAssistantSettingsMode">Настройка с ИИ</string>
+    <string name="LumaCloudAssistantBackToChats">К чатам</string>
+    <string name="LumaCloudAssistantSettingsHint">Например: сделай счётчики непрочитанного меньше</string>
+    <string name="LumaCloudAssistantSettingsPrivacy">Luma отправит этот запрос, инструкции мастера и ID твоего аккаунта Telegram на %1$s. История чатов и текущие настройки не передаются. Мастер может предложить компактные счётчики, скрытие историй на главном экране или компактные стикеры в чатах. Ничего не изменится без твоего подтверждения.</string>
+    <string name="LumaCloudAssistantNoSetting">Подходящего предложения нет. Спроси про счётчики непрочитанного, истории на главном экране или размер стикеров в чатах.</string>
+    <string name="LumaCloudAssistantSuggestionReady">Qwen предложил изменение. Оно ещё не применено.</string>
+    <string name="LumaCloudAssistantReviewSetting">Посмотреть предлагаемое изменение</string>
+    <string name="LumaCloudAssistantApplySetting">Применить это изменение</string>
+    <string name="LumaCloudAssistantSettingPreview">%1$s\nБыло: %2$s\nСтанет: %3$s\n\nИзменение внешнего вида действует на этом устройстве для всех аккаунтов.</string>
+    <string name="LumaCloudAssistantSettingOn">Включено</string>
+    <string name="LumaCloudAssistantSettingOff">Выключено</string>
+    <string name="LumaCloudAssistantSettingApplied">Настройка внешнего вида применена.</string>
+    <string name="LumaCloudAssistantSettingUnchanged">У настройки уже было это значение.</string>
+    <string name="LumaCloudAssistantSettingStale">Настройка изменилась, пока был открыт предпросмотр. Перед применением спроси снова.</string>
 </resources>

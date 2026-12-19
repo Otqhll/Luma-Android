@@ -2,7 +2,7 @@
 <resources>
     <string name="LumaCloudAssistantTitle">Online assistant</string>
     <string name="LumaCloudAssistantIntro">Answers from the server</string>
-    <string name="LumaCloudAssistantPrivacy">When you confirm, Luma sends this prompt, up to four previous messages from this assistant, and your Telegram account ID to %1$s. The server uses the ID for its daily limit. No chats or contacts are attached. Do not enter private data or Telegram messages. Luma clears this conversation when you leave.</string>
+    <string name="LumaCloudAssistantPrivacy">When you confirm, Luma sends your prompt, up to four previous messages from this chat, and your Telegram account ID to %1$s. No Telegram chats or contacts are attached. Do not enter private data or Telegram messages. Assistant chats are kept in memory only and cleared when you close the assistant.</string>
     <string name="LumaCloudAssistantSend">Send to server</string>
     <string name="LumaCloudAssistantClear">Clear conversation</string>
     <string name="LumaCloudAssistantConfirmTitle">Send data to the AI server?</string>
@@ -15,4 +15,28 @@
     <string name="LumaCloudAssistantFailed">The AI server could not process the request. Try again later.</string>
     <string name="LumaCloudAssistantExampleHint">An example fills an empty field. Nothing is sent without confirmation.</string>
     <string name="LumaCloudAssistantExampleInserted">Example added. Edit it or send when ready.</string>
+    <string name="LumaCloudAssistantChatsTitle">Conversations</string>
+    <string name="LumaCloudAssistantActiveChat">Chat: %1$s</string>
+    <string name="LumaCloudAssistantNewChat">New chat</string>
+    <string name="LumaCloudAssistantUntitledChat">Untitled chat %1$s</string>
+    <string name="LumaCloudAssistantDeleteChat">Delete current chat</string>
+    <string name="LumaCloudAssistantDeleteChatConfirm">Delete this chat and its local history? Other chats stay open.</string>
+    <string name="LumaCloudAssistantTooManyChats">You have 12 open chats. Delete one to create another.</string>
+    <string name="LumaCloudAssistantEmptyChat">No messages here yet.</string>
+    <string name="LumaCloudAssistantYou">You</string>
+    <string name="LumaCloudAssistantReplyLabel">Qwen</string>
+    <string name="LumaCloudAssistantSettingsMode">Set up with AI</string>
+    <string name="LumaCloudAssistantBackToChats">Back to chats</string>
+    <string name="LumaCloudAssistantSettingsHint">For example: Make unread counters smaller</string>
+    <string name="LumaCloudAssistantSettingsPrivacy">Luma sends this prompt, setup instructions and your Telegram account ID to %1$s. It does not send chat history or the current settings. The wizard can suggest only compact unread counters, hiding the home stories bar or compact chat stickers. It changes nothing without your confirmation.</string>
+    <string name="LumaCloudAssistantNoSetting">No supported setting was suggested. Try asking about unread counters, stories on the home screen or chat sticker size.</string>
+    <string name="LumaCloudAssistantSuggestionReady">Qwen suggested a change. Nothing has been applied yet.</string>
+    <string name="LumaCloudAssistantReviewSetting">Review the suggested change</string>
+    <string name="LumaCloudAssistantApplySetting">Apply this change</string>
+    <string name="LumaCloudAssistantSettingPreview">%1$s\nBefore: %2$s\nAfter: %3$s\n\nThis changes the appearance on this device for all accounts.</string>
+    <string name="LumaCloudAssistantSettingOn">On</string>
+    <string name="LumaCloudAssistantSettingOff">Off</string>
+    <string name="LumaCloudAssistantSettingApplied">The appearance setting was applied.</string>
+    <string name="LumaCloudAssistantSettingUnchanged">The setting was already set to this value.</string>
+    <string name="LumaCloudAssistantSettingStale">This setting changed while the preview was open. Ask again before applying.</string>
 </resources>
