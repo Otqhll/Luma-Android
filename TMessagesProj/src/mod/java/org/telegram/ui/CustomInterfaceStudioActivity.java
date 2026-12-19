@@ -117,7 +117,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             R.string.CustomStudioPresetStealth, R.string.CustomStudioPresetDaylight
     };
 
-    static String presetName(int preset) {
+    public static String presetName(int preset) {
         return LocaleController.getString(preset >= 0 && preset < PRESET_NAMES.length
                 ? PRESET_NAMES[preset] : R.string.CustomStudioManual);
     }

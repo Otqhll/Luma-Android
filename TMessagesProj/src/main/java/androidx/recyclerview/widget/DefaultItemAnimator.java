@@ -15,6 +15,8 @@
  */
 package androidx.recyclerview.widget;
 
+import org.telegram.lumamotion.LumaMotion;
+
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.TimeInterpolator;
@@ -249,7 +251,7 @@ public class DefaultItemAnimator extends SimpleItemAnimator {
         animation
             .setDuration(getRemoveDuration())
             .setStartDelay(getRemoveDelay() + delay)
-            .setInterpolator(getRemoveInterpolator())
+            .setInterpolator(LumaMotion.listDefault(getRemoveInterpolator()))
             .alpha(0)
             .scaleX(1f - animateByScale(view))
             .scaleY(1f - animateByScale(view));
@@ -317,7 +319,7 @@ public class DefaultItemAnimator extends SimpleItemAnimator {
             .scaleY(1f)
             .setDuration(getAddDuration())
             .setStartDelay(getAddDelay() + delay)
-            .setInterpolator(getAddInterpolator());
+            .setInterpolator(LumaMotion.listDefault(getAddInterpolator()));
         if (Build.VERSION.SDK_INT >= 19) {
             animation.setUpdateListener(animation1 -> {
                 onAddAnimationUpdate(holder);
@@ -446,7 +448,7 @@ public class DefaultItemAnimator extends SimpleItemAnimator {
         if (translationInterpolator != null) {
             animation.setInterpolator(translationInterpolator);
         } else {
-            animation.setInterpolator(getMoveInterpolator());
+            animation.setInterpolator(LumaMotion.listDefault(getMoveInterpolator()));
         }
         beforeAnimateMoveImpl(holder);
         animation
@@ -551,7 +553,7 @@ public class DefaultItemAnimator extends SimpleItemAnimator {
             }
             oldViewAnim
                 .setStartDelay(delay)
-                .setInterpolator(getChangeInterpolator())
+                .setInterpolator(LumaMotion.listDefault(getChangeInterpolator()))
                 .setListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationStart(Animator animator) {
@@ -585,7 +587,7 @@ public class DefaultItemAnimator extends SimpleItemAnimator {
                 .translationX(0).translationY(0)
                 .setDuration(getChangeAddDuration())
                 .setStartDelay(getChangeDelay() + (getChangeDuration() - getChangeAddDuration()) + delay)
-                .setInterpolator(getChangeInterpolator())
+                .setInterpolator(LumaMotion.listDefault(getChangeInterpolator()))
                 .alpha(1);
             if (animateByScale(newView) > 0) {
                 newViewAnimation.scaleX(1f).scaleY(1f);

@@ -1,0 +1,4 @@
+<resources>
+    <string name="LumaMotionTitle">Анимации Luma</string>
+    <string name="LumaMotionHint">Плавные переходы между экранами, появление меню и движение списков.</string>
+</resources>

@@ -33,8 +33,8 @@ import org.telegram.ui.Components.WallpaperSpring;
 import java.lang.ref.WeakReference;
 
 /** Shared, non-interactive wallpaper layer beneath settings content. */
-final class SettingsBackdrop extends FrameLayout implements NotificationCenter.NotificationCenterDelegate {
-    static int getCardTransparency() {
+public final class SettingsBackdrop extends FrameLayout implements NotificationCenter.NotificationCenterDelegate {
+    public static int getCardTransparency() {
         try {
             return SettingsCardTransparency.clamp(MessagesController.getGlobalMainSettings()
                     .getInt(ModPreferenceKeys.PREF_SETTINGS_CARD_TRANSPARENCY, 0));
@@ -43,7 +43,7 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         }
     }
 
-    static void setCardTransparency(int percent) {
+    public static void setCardTransparency(int percent) {
         final int clamped = SettingsCardTransparency.clamp(percent);
         if (clamped == getCardTransparency()) return;
         MessagesController.getGlobalMainSettings().edit()

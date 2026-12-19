@@ -67,6 +67,7 @@ public final class ModPreferenceKeys {
     static final String P_SWITCH_STYLE = "fork_ui_switch_style";
     static final String P_POPUP_GLASS_RIM = "fork_ui_popup_glass_rim";
     static final String P_SHEET_DRAG_HANDLE = "fork_ui_sheet_drag_handle";
+    static final String P_LUMA_MOTION = "luma_motion";
     static final String P_UI_ANIM_SPEED = "fork_ui_anim_speed";
     static final String P_BULLETIN_STYLE = "fork_ui_bulletin_style";
     static final String P_SETTINGS_ICON_STYLE = "fork_ui_settings_icon_style";

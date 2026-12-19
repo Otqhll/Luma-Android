@@ -10,6 +10,8 @@ package org.telegram.ui.ActionBar;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
+import org.telegram.lumamotion.LumaMotion;
+
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
@@ -398,7 +400,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                         }
                     }
                 });
-                animatorSet.setInterpolator(decelerateInterpolator);
+                animatorSet.setInterpolator(LumaMotion.transition(decelerateInterpolator, true));
                 animatorSet.start();
                 if (itemAnimators == null) {
                     itemAnimators = new ArrayList<>();
@@ -978,6 +980,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                 childtranslations
         );
         windowAnimatorSet.setDuration(150 + 16 * visibleCount);
+        LumaMotion.tune(windowAnimatorSet, true);
         windowAnimatorSet.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
@@ -1047,6 +1050,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                     ObjectAnimator.ofFloat(content, "backScaleY", 0.0f, finalScaleY),
                     ObjectAnimator.ofInt(content, "backAlpha", 0, 255));
             windowAnimatorSet.setDuration(150 + 16 * visibleCount);
+            LumaMotion.tune(windowAnimatorSet, true);
             windowAnimatorSet.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
@@ -1152,6 +1156,7 @@ public class ActionBarPopupWindow extends PopupWindow {
                 windowAnimatorSet.setDuration(dismissAnimationDuration);
             }
 
+            LumaMotion.tune(windowAnimatorSet, false);
             windowAnimatorSet.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {

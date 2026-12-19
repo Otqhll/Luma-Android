@@ -1,0 +1,4 @@
+<resources>
+    <string name="LumaMotionTitle">Luma animations</string>
+    <string name="LumaMotionHint">Smooth transitions between screens, menus and list items.</string>
+</resources>

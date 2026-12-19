@@ -336,6 +336,7 @@ public class CustomUiConfig {
     private static volatile int alertBtnStyle;
     private static volatile boolean popupGlassRim;
     private static volatile boolean sheetDragHandle;
+    private static volatile boolean lumaMotion;
     private static volatile int uiAnimSpeedPct;
     private static volatile int wpAnimSpeedPct;
     private static volatile int wpThemeTintPct;
@@ -478,6 +479,7 @@ public class CustomUiConfig {
             alertBtnStyle = clamp(p.getInt(P_ALERT_BTN_STYLE, ALERT_BTN_SOFT_TINT), ALERT_BTN_NATIVE, ALERT_BTN_OUTLINED);
             popupGlassRim = p.getBoolean(P_POPUP_GLASS_RIM, false);
             sheetDragHandle = p.getBoolean(P_SHEET_DRAG_HANDLE, false);
+            lumaMotion = p.getBoolean(P_LUMA_MOTION, false);
             uiAnimSpeedPct = clamp(p.getInt(P_UI_ANIM_SPEED, 100), 50, 150);
             wpAnimSpeedPct = clamp(p.getInt(P_WP_ANIM_SPEED, 100), 25, 200);
             wpThemeTintPct = clamp(p.getInt(P_WP_THEME_TINT, 0), 0, 80);
@@ -1276,6 +1278,7 @@ public class CustomUiConfig {
         hapticLevel = 1;
         fabHideStoriesSub = false;
         secondaryFabAction = SEC_FAB_CONTROL_CENTER;
+        lumaMotion = false;
         uiAnimSpeedPct = 100;
         wpAnimSpeedPct = 100;
         wpThemeTintPct = 0;
@@ -1363,6 +1366,7 @@ public class CustomUiConfig {
                 .putInt(P_ALERT_BTN_STYLE, alertBtnStyle)
                 .putBoolean(P_POPUP_GLASS_RIM, popupGlassRim)
                 .putBoolean(P_SHEET_DRAG_HANDLE, sheetDragHandle)
+                .putBoolean(P_LUMA_MOTION, lumaMotion)
                 .putInt(P_UI_ANIM_SPEED, uiAnimSpeedPct)
                 .putInt(P_WP_ANIM_SPEED, wpAnimSpeedPct)
                 .putInt(P_WP_THEME_TINT, wpThemeTintPct)
@@ -2366,6 +2370,18 @@ public class CustomUiConfig {
         notifyChanged();
     }
 
+    // Interpolators can run before MessagesController is ready. Never initialize preferences from a frame.
+    public static boolean useLumaMotion() { return initialized && lumaMotion; }
+
+    public static boolean isLumaMotionEnabled() { ensureInit(); return lumaMotion; }
+
+    public static void setLumaMotionEnabled(boolean enabled) {
+        ensureInit();
+        lumaMotion = enabled;
+        prefs().edit().putBoolean(P_LUMA_MOTION, enabled).apply();
+        notifyChanged();
+    }
+
     public static void setUiAnimSpeedPct(int pct) {
         ensureInit();
         uiAnimSpeedPct = clamp(pct, 50, 150);
@@ -2634,6 +2650,7 @@ public class CustomUiConfig {
         j.put("alertStyle", alertBtnStyle);
         j.put("popupRim", popupGlassRim);
         j.put("sheetHandle", sheetDragHandle);
+        j.put("lumaMotion", lumaMotion);
         j.put("uiSpeed", uiAnimSpeedPct);
         j.put("wpSpeed", wpAnimSpeedPct);
         j.put("wpTint", wpThemeTintPct);
@@ -2787,6 +2804,7 @@ public class CustomUiConfig {
         alertBtnStyle = clamp(j.optInt("alertStyle", alertBtnStyle), ALERT_BTN_NATIVE, ALERT_BTN_OUTLINED);
         popupGlassRim = j.optBoolean("popupRim", popupGlassRim);
         sheetDragHandle = j.optBoolean("sheetHandle", sheetDragHandle);
+        lumaMotion = j.optBoolean("lumaMotion", lumaMotion);
         uiAnimSpeedPct = clamp(j.optInt("uiSpeed", uiAnimSpeedPct), 50, 150);
         wpAnimSpeedPct = clamp(j.optInt("wpSpeed", wpAnimSpeedPct), 25, 200);
         wpThemeTintPct = clamp(j.optInt("wpTint", wpThemeTintPct), 0, 80);

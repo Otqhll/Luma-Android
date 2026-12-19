@@ -13,6 +13,8 @@ import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 import static org.telegram.messenger.Utilities.clamp01;
 
+import org.telegram.lumamotion.LumaMotion;
+
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
@@ -1945,7 +1947,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     dt = 18;
                 }
                 lastFrameTime = newTime;
-                float duration = preview && open ? 190.0f : 150.0f;
+                float duration = LumaMotion.screenDuration(preview && open ? 190.0f : 150.0f, open);
                 animationProgress += dt / duration;
                 if (animationProgress > 1.0f) {
                     animationProgress = 1.0f;
@@ -1983,12 +1985,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 float interpolated;
                 if (preview) {
                     if (open) {
-                        interpolated = overshootInterpolator.getInterpolation(animationProgress);
+                        interpolated = LumaMotion.transition(overshootInterpolator, true).getInterpolation(animationProgress);
                     } else {
                         interpolated = CubicBezierInterpolator.EASE_OUT_QUINT.getInterpolation(animationProgress);
                     }
                 } else {
-                    interpolated = decelerateInterpolator.getInterpolation(animationProgress);
+                    interpolated = LumaMotion.transition(decelerateInterpolator, open).getInterpolation(animationProgress);
                 }
                 if (open) {
                     float clampedInterpolated = MathUtils.clamp(interpolated, 0, 1);

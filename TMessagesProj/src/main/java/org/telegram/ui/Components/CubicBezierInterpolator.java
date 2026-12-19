@@ -1,5 +1,7 @@
 package org.telegram.ui.Components;
 
+import org.telegram.lumamotion.LumaMotion;
+
 import android.graphics.PointF;
 import android.view.animation.Interpolator;
 import android.view.animation.PathInterpolator;
@@ -48,6 +50,8 @@ public class CubicBezierInterpolator implements Interpolator {
 
     @Override
     public float getInterpolation(float time) {
+        Interpolator motion = LumaMotion.replacement(this);
+        if (motion != null && time >= 0f && time <= 1f) return motion.getInterpolation(time);
         return getBezierCoordinateY(getXForTime(time));
     }
 

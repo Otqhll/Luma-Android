@@ -1,64 +1,68 @@
 package org.telegram.lumaassistant;
 
+import com.google.gson.JsonObject;
+
 import org.junit.Test;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
-import static org.telegram.lumaassistant.AssistantSettingsProposal.Setting.COMPACT_CHAT_STICKERS;
-import static org.telegram.lumaassistant.AssistantSettingsProposal.Setting.COMPACT_UNREAD_BADGES;
-import static org.telegram.lumaassistant.AssistantSettingsProposal.Setting.HIDE_HOME_STORIES;
+import static org.junit.Assert.*;
 import static org.telegram.lumaassistant.AssistantSettingsProposal.parse;
 
 public class AssistantSettingsProposalTest {
-    private static final String VALID = "{\"setting\":\"compact_unread_badges\",\"enabled\":true}";
-
-    @Test
-    public void decodesOnlyThreeTypedAppearanceSwitches() {
-        assertEquals(new AssistantSettingsProposal.Proposal(COMPACT_UNREAD_BADGES, true), parse(VALID));
-        assertEquals(new AssistantSettingsProposal.Proposal(HIDE_HOME_STORIES, false),
-                parse("{\"enabled\":false, \"setting\":\"hide_home_stories\"}"));
-        assertEquals(new AssistantSettingsProposal.Proposal(COMPACT_CHAT_STICKERS, true),
-                parse(" \r\n" + VALID.replace("compact_unread_badges", "compact_chat_stickers") + "\t "));
+    @Test public void decodesMultiSettingRequestsWithoutCoercion() {
+        JsonObject patch = parse("{\"settingsTransparency\":100,\"lumaMotion\":true,"
+                + "\"hide_home_stories\":false,\"accent\":\"#01feb0\",\"preset\":7,\"bubbleRad\":26}");
+        assertNotNull(patch);
+        assertEquals(6, patch.size());
+        assertEquals(100, patch.get("settingsTransparency").getAsInt());
+        assertEquals(0xff01feb0, patch.get("accent").getAsInt());
+        assertFalse(patch.get("hide_home_stories").getAsBoolean());
+        assertTrue(patch.get("lumaMotion").getAsBoolean());
     }
 
-    @Test
-    public void rejectsUnknownOrSecurityRelevantSettings() {
-        for (String id : new String[] {"privacy", "notifications", "account", "worker_endpoint",
-                "COMPACT_UNREAD_BADGES", " compact_unread_badges", "personal_compact_unread_badges"}) {
-            assertNull(id, parse(VALID.replace("compact_unread_badges", id)));
+    @Test public void rejectsEntireBatchOnUnknownKeysOrBadValues() {
+        for (String invalid : new String[] {
+                "\"user_id\":12", "\"privacy\":true", "\"password\":true", "\"v\":1",
+                "\"worker_endpoint\":true", "\"personal_hide_home_stories\":true", "\"lumaMotion\":false",
+                "\"wpSpeed\":201", "\"preset\":8", "\"bubbleRad\":3", "\"settingsTransparency\":101",
+                "\"settingsTransparency\":-1", "\"settingsTransparency\":1.0", "\"uiSpeed\":1e2",
+                "\"hide_home_stories\":null", "\"hide_home_stories\":1", "\"hide_home_stories\":\"true\"",
+                "\"accent\":\"#112233ff\"", "\"accent\":\"bad\"", "\"confirm_calls\":false",
+                "\"no_link_previews\":false", "\"confirm_sticker\":false", "\"confirm_gif\":false",
+                "\"contact_phone_share_unchecked\":false", "\"wpSpring\":{}", "\"chatGlass\":[]"
+        }) assertNull(invalid, parse("{\"lumaMotion\":true," + invalid + "}"));
+    }
+
+    @Test public void rejectsNonJsonAndTruncatedOrOversizedResponses() {
+        for (String invalid : new String[]{null, "", "{}", "[]", "true", "{", "{\"mode\":1", "{mode:1}",
+                "{\"mode\":1}{}", "{\"mode\":1} //extra", "text: {\"mode\":1}",
+                " ".repeat(4096) + "{\"mode\":1}"}) assertNull(invalid, parse(invalid));
+    }
+
+    @Test public void allListedKeysHaveAValidValueAndPromptFitsOneMessage() {
+        String prompt = AssistantSettingsProposal.SYSTEM_PROMPT;
+        assertTrue(prompt.length() + " chars", prompt.length() <= 4000);
+        String[] parts = prompt.split("Booleans: ")[1].split("\\. Other keys: ");
+        for (String key : parts[0].split(" ")) {
+            assertNotNull(key, parse("{\"" + key + "\":true}"));
+            assertNotNull(key, parse("{\"" + key + "\":false}"));
         }
-        assertNull(parse("{\"setting\":null,\"enabled\":true}"));
-    }
-
-    @Test
-    public void rejectsDuplicatesExtrasAndMultipleActions() {
-        assertNull(parse("{\"setting\":\"hide_home_stories\",\"setting\":\"compact_unread_badges\",\"enabled\":true}"));
-        assertNull(parse("{\"setting\":\"hide_home_stories\",\"enabled\":true,\"enabled\":false}"));
-        assertNull(parse("{\"setting\":\"hide_home_stories\",\"enabled\":true,\"account\":1}"));
-        assertNull(parse("[" + VALID + "," + VALID + "]"));
-        assertNull(parse(VALID + VALID));
-    }
-
-    @Test
-    public void rejectsCoercionAndNonJsonContent() {
-        assertNull(parse(VALID.replace("true", "\"true\"")));
-        assertNull(parse(VALID.replace("true", "1")));
-        assertNull(parse(VALID.replace("true", "null")));
-        assertNull(parse(VALID.replace("true", "TRUE")));
-        assertNull(parse(VALID.replace("\"enabled\"", "enabled")));
-        assertNull(parse("Proposed: " + VALID));
-        assertNull(parse("```json\n" + VALID + "\n```"));
-        assertNull(parse(VALID + " //extra"));
-    }
-
-    @Test
-    public void rejectsEmptyIncompleteAndOversizedData() {
-        assertNull(parse(null));
-        assertNull(parse(""));
-        assertNull(parse("{}"));
-        assertNull(parse("{\"setting\":\"hide_home_stories\"}"));
-        assertNull(parse("{\"enabled\":false}"));
-        assertNull(parse(VALID.substring(0, VALID.length() - 1)));
-        assertNull(parse(" ".repeat(256) + VALID));
+        for (String entry : parts[1].split(" ")) {
+            String[] pair = entry.split("=");
+            String key = pair[0], spec = pair[1];
+            if (spec.equals("true")) {
+                assertNotNull(key, parse("{\"" + key + "\":true}"));
+                assertNull(key, parse("{\"" + key + "\":false}"));
+            } else if (spec.equals("#RRGGBB")) {
+                assertNotNull(parse("{\"accent\":\"#000000\"}"));
+            } else {
+                String[] limits = spec.split("\\.\\.");
+                int min = limits.length == 2 ? Integer.parseInt(limits[0]) : 0;
+                int max = limits.length == 2 ? Integer.parseInt(limits[1]) : spec.split("/").length - 1;
+                assertNotNull(key, parse("{\"" + key + "\":" + min + "}"));
+                assertNotNull(key, parse("{\"" + key + "\":" + max + "}"));
+                assertNull(key, parse("{\"" + key + "\":" + (min - 1) + "}"));
+                assertNull(key, parse("{\"" + key + "\":" + (max + 1) + "}"));
+            }
+        }
     }
 }

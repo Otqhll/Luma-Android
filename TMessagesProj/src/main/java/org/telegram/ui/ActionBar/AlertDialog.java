@@ -10,6 +10,8 @@ package org.telegram.ui.ActionBar;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
+import org.telegram.lumamotion.LumaMotion;
+
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
@@ -2071,8 +2073,8 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
     private AnimatorSet createWindowAnimator(float scale, float alpha) {
         // decelerate_quint and decelerate_cubic of the system's animations
-        final Interpolator scaleInterpolator = new DecelerateInterpolator(2.5f);
-        final Interpolator alphaInterpolator = new DecelerateInterpolator(1.5f);
+        final Interpolator scaleInterpolator = LumaMotion.transition(new DecelerateInterpolator(2.5f), alpha > 0f);
+        final Interpolator alphaInterpolator = LumaMotion.transition(new DecelerateInterpolator(1.5f), alpha > 0f);
         final ArrayList<Animator> animators = new ArrayList<>();
         final ObjectAnimator scaleX = ObjectAnimator.ofFloat(containerView, View.SCALE_X, containerView.getScaleX(), scale);
         final ObjectAnimator scaleY = ObjectAnimator.ofFloat(containerView, View.SCALE_Y, containerView.getScaleY(), scale);

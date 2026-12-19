@@ -15,10 +15,10 @@ to a mod component.
 - **Gift tracking:** `messenger/forkgram/GiftReleaseAlerts.java`,
   `GiftReleaseLedger.java`, and `GiftReleasePollSchedule.java` own opt-in policy and timing.
   `StarsController` retains Telegram’s one in-flight request and transport. `GiftCatalogFreshness.java` coalesces unchanged tracker responses into infrequent storage-only updates, with the current catalog timestamp still fresh in memory.
-- **Offline assistant:** `src/mod/java/org/telegram/lumaassistant/` contains its standalone
-  screen, fixed-source model downloader, and CPU inference bridge. It has no chat or account imports.
-  The pinned runtime dependency lives in `Tools/mod/local-assistant.gradle`.
-  See [local assistant](local-assistant.md) for model and runtime limitations.
+- **Qwen** lives in `src/mod/java/org/telegram/lumaassistant/`. See [the assistant guide](cloud-assistant.md)
+  for consent, chat isolation, the settings protocol and undo.
+- **Animation curves** live in `src/mod/java/org/telegram/lumamotion/`. Upstream animation
+  entry points delegate to these curves when the user enables Luma motion.
 - **Resources and validation:** Luma strings are under `src/mod/res/`; prefer matching English and
   Russian entries. Run `bash Tools/mod/check_ui.sh` and the local Python tests before building.
   See [settings smoke test](settings-and-chat-smoke.md) and [gift tracker](gift-release-alerts.md).

@@ -60,6 +60,15 @@ public final class WorkerAssistantClient {
     /** Reply is nonempty only on HTTP 200; error contains plain display text or is null. */
     public record Result(int status, String reply, String error) {}
 
+    // Only this locally constructed message may use the system role. Neither history
+    // nor user input can promote a message to a privileged instruction.
+    private static final Message SETTINGS_SYSTEM =
+            new Message("system", AssistantSettingsProposal.SYSTEM_PROMPT);
+
+    static List<Message> settingsRequest(String prompt) {
+        return java.util.Arrays.asList(SETTINGS_SYSTEM, new Message("user", prompt));
+    }
+
     public static Call newCall(long userId, List<Message> messages) {
         return new Call(userId, messages, () -> (HttpURLConnection) new URL(ENDPOINT).openConnection(), TIMEOUT_MILLIS);
     }
@@ -201,7 +210,7 @@ public final class WorkerAssistantClient {
         if (messages != null) {
             for (int i = messages.size() - 1; i >= 0 && result.size() < MAX_MESSAGES; i--) {
                 Message m = messages.get(i);
-                if (m != null && ("user".equals(m.role()) || "assistant".equals(m.role())) && m.content() != null) {
+                if (m != null && (m == SETTINGS_SYSTEM || "user".equals(m.role()) || "assistant".equals(m.role())) && m.content() != null) {
                     result.add(m);
                 }
             }

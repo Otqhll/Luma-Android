@@ -68,7 +68,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private TextView basicHint;
     private TextView emptyTab;
     private AppearanceRow studio, background, wallpaper, glass, sorter;
-    private Switch carousel, autoHide, hideDock;
+    private Switch carousel, autoHide, hideDock, lumaMotion;
     private final EnumMap<PersonalOption, Switch> optionSwitches = new EnumMap<>(PersonalOption.class);
     private final EnumMap<PersonalOption, LumaOptionResetAction> resetActions = new EnumMap<>(PersonalOption.class);
     private final LinearLayout[] pages = new LinearLayout[SECTION_TITLES.length];
@@ -278,6 +278,10 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         LinearLayout appearance = section(pages[1], R.string.CustomStudioSectionTitle);
         studio = row(appearance, R.drawable.msg_palette, R.string.CustomStudioTitle, null,
                 () -> presentFragment(new CustomInterfaceStudioActivity()));
+        lumaMotion = new Switch(context);
+        row(appearance, R.drawable.msg_customize, R.string.LumaMotionTitle, lumaMotion,
+                () -> CustomUiConfig.setLumaMotionEnabled(!CustomUiConfig.isLumaMotionEnabled()))
+                .setDetail(getString(R.string.LumaMotionHint));
         modes = new InterfaceModeSelector(context, CustomUiConfig::setInterfaceMode);
         appearance.addView(modes, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 10, 4, 10, 4));
         visibility.item(appearance, modes, R.string.CustomStudioModeRow);
@@ -822,6 +826,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     }
 
     private void refreshBackground(boolean animated) {
+        lumaMotion.setChecked(CustomUiConfig.isLumaMotionEnabled(), animated);
         carousel.setChecked(MainScreenBackground.isFolderCarouselEnabled(), animated);
         autoHide.setChecked(MainScreenBackground.isAutoHideBarsEnabled(), animated);
         background.setDetail(MainScreenBackground.isActive()
