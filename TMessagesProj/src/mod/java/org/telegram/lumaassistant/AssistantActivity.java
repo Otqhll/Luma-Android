@@ -424,6 +424,13 @@ public final class AssistantActivity extends BaseFragment {
         });
     }
 
+    private static int size(ModelSpec spec) {
+        return switch (spec) {
+            case LITE -> R.string.LumaLocalAssistantLiteSize;
+            case FLAGSHIP, ULTRA -> R.string.LumaLocalAssistantLargeSize;
+        };
+    }
+
     private static int description(ModelSpec spec) {
         return switch (spec) {
             case LITE -> R.string.LumaLocalAssistantLiteDetail;
