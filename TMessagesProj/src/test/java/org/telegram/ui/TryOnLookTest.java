@@ -25,6 +25,18 @@ public class TryOnLookTest {
         assertEquals("Лена 🌙", TryOnLook.parse(bio).name);
     }
 
+    @Test public void roundTripsCompoundEmojiWithoutAcceptingOtherFormatControls() {
+        for (String name : new String[]{"Семья 👩‍👩‍👧‍👦", "Разработчик 👩‍💻"}) {
+            TryOnLook look = TryOnLook.create("", "", name);
+            assertNotNull(look);
+            assertEquals(name, TryOnLook.parse(look.applyTo("", 70)).name);
+        }
+        assertNull(TryOnLook.create("", "", "a\u200Db".repeat(22)));
+        assertNull(TryOnLook.create("", "", "\u200DLead"));
+        assertNull(TryOnLook.create("", "", "Double\u200D\u200DJoin"));
+        assertNull(TryOnLook.create("", "", "👩‍💻\u202Ehide"));
+    }
+
     @Test public void neverAcceptsLinksOrControlSequences() {
         for (String id : new String[]{"#0", "#9223372036854775808", "t.me/nft/Test-1", "x:y", "abc", "A-0"}) {
             assertNull(TryOnLook.create(id, "tag", "name"));

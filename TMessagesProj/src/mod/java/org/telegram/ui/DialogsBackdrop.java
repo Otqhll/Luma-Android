@@ -11,6 +11,7 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.messenger.forkgram.LiveWallpaperApkImporter;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -42,6 +43,7 @@ final class DialogsBackdrop {
         this.fragment = fragment;
         this.host = host;
         this.children = children;
+        LiveWallpaperApkImporter.scheduleCachePrune();
         backdropReady = host::invalidate;
         videoView = new LiveVideoBackdropView(host.getContext());
         sceneView = new LiveProceduralBackdropView(host.getContext(), renderer);
@@ -179,21 +181,19 @@ final class DialogsBackdrop {
         } else {
             final boolean moving = !glassCapture && renderer.stepPhysics();
             final boolean video = MainScreenBackground.isLiveVideo(source) && videoView.getVisibility() == View.VISIBLE;
+            if (video && !glassCapture) videoView.setPlaybackActive(playing);
             if (system) {
                 pushSystemWallpaperOffset();
-            } else if (video) {
-                if (!glassCapture) {
-                    videoView.setSwipeState(
-                            renderer.cameraX(), renderer.cameraY(),
-                            renderer.getVelocityX(), renderer.getVelocityY()
-                    );
-                }
-                children.draw(canvas, videoView, host.getDrawingTime());
-            } else {
+            } else if (!video || !videoView.isShowingVideo() || glassCapture) {
                 px = renderer.cameraX();
                 py = renderer.cameraY();
                 MainScreenBackground.drawBackgroundWithParallax(canvas, host.getWidth(), host.getHeight(),
                         source, px, py, backdropReady);
+            }
+            if (video && !glassCapture && videoView.canDrawVideo()) {
+                videoView.setSwipeState(renderer.cameraX(), renderer.cameraY(),
+                        renderer.getVelocityX(), renderer.getVelocityY());
+                children.draw(canvas, videoView, host.getDrawingTime());
             }
             renderer.drawInteractiveSwipeOverlay(canvas, host.getWidth(), host.getHeight());
             if (playing && !glassCapture && host.isShown()) {

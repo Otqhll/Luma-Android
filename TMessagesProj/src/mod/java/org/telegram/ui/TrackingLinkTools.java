@@ -1,5 +1,6 @@
 package org.telegram.ui;
 
+import java.net.IDN;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
@@ -19,6 +20,27 @@ final class TrackingLinkTools {
 
     private TrackingLinkTools() {}
 
+    private static boolean hasHost(URI uri) {
+        if (uri.getHost() != null) return uri.getRawUserInfo() == null;
+        String authority = uri.getRawAuthority();
+        if (authority == null || authority.chars().allMatch(c -> c < 128)
+                || authority.indexOf('@') >= 0 || authority.indexOf('%') >= 0) return false;
+        int colon = authority.indexOf(':');
+        String host = colon < 0 ? authority : authority.substring(0, colon);
+        String port = colon < 0 ? "" : authority.substring(colon + 1);
+        if (colon >= 0 && (port.isEmpty() || port.length() > 5
+                || !port.chars().allMatch(c -> c >= '0' && c <= '9')
+                || Integer.parseInt(port) > 65535)) return false;
+        try {
+            // Validate Unicode DNS labels using the platform IDN library, never rewrite the copied authority.
+            String ascii = IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES);
+            return !ascii.isEmpty() && ascii.length() <= 254
+                    && new URI("https://" + ascii).getHost() != null;
+        } catch (IllegalArgumentException | URISyntaxException ignored) {
+            return false;
+        }
+    }
+
     /** Returns null unless removing recognized marketing fields is possible without rewriting any other bytes. */
     static String withoutTracking(String value) {
         if (value == null || value.length() > 8192) return null;
@@ -29,7 +51,7 @@ final class TrackingLinkTools {
             return null;
         }
         if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
-                || uri.getHost() == null || uri.getRawUserInfo() != null) return null;
+                || !hasHost(uri)) return null;
 
         String query = uri.getRawQuery();
         if (query == null || query.isEmpty() || query.indexOf(';') >= 0) return null;

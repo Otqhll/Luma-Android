@@ -53,6 +53,8 @@ class AssistantEntryState {
         final List<String> messages = new ArrayList<>();
         long id = 4;
         int clears;
+        String draft = "";
+        void setDraft(String value) { draft = value; }
         long activeId() { return id; }
         List<String> transcript() { return messages; }
         void clearActive() { clears++; messages.clear(); }
@@ -61,6 +63,29 @@ class AssistantEntryState {
         String text = "";
         void setText(String value) { text = value; }
     }
+
+    static class View {
+        final Object parent;
+        final int top;
+        View(Object parent, int top) { this.parent = parent; this.top = top; }
+        Object getParent() { return parent; }
+        int getTop() { return top; }
+    }
+    static final class Transcript extends View {
+        final List<View> children = new ArrayList<>();
+        Transcript(View parent, int top) { super(parent, top); }
+        int getChildCount() { return children.size(); }
+        View getChildAt(int i) { return children.get(i); }
+    }
+    static final class ScrollView {
+        Runnable pending;
+        int target = -1;
+        void post(Runnable runnable) { pending = runnable; }
+        void smoothScrollTo(int x, int y) { target = y; }
+    }
+    final ScrollView assistantScroll = new ScrollView();
+    final Transcript transcript = new Transcript(new View(null, 220), 40);
+    static int dp(int value) { return value; }
 
     boolean cloud = true;
     boolean settingsMode;
@@ -153,6 +178,18 @@ class AssistantEntryState {
         screen.onComposerChanged("new question");
         expect(screen.pendingSetting == null && !screen.hasAnswer && screen.result.text.isEmpty()
                 && screen.status == 0 && screen.renders == before + 1, "A new draft kept the old proposal");
+
+        screen.settingsMode = false;
+        screen.transcript.children.add(new View(screen.transcript, 0));
+        screen.transcript.children.add(new View(screen.transcript, 1000));
+        screen.revealCloudAnswer();
+        screen.assistantScroll.pending.run();
+        expect(screen.assistantScroll.target == 1248, "Answer did not scroll to the top of its bubble");
+        screen.assistantScroll.target = -1;
+        screen.revealCloudAnswer();
+        screen.conversations.id++;
+        screen.assistantScroll.pending.run();
+        expect(screen.assistantScroll.target == -1, "Queued scroll affected another chat");
     }
 }
 """
@@ -162,7 +199,7 @@ class AssistantEntryStateTest(unittest.TestCase):
     def test_chat_clear_is_scoped_and_edit_invalidates_a_wizard_proposal(self):
         activity = ACTIVITY.read_text()
         handlers = []
-        for method in ("onComposerChanged", "clearCurrentEntry", "canUseScreen"):
+        for method in ("onComposerChanged", "clearCurrentEntry", "canUseScreen", "revealCloudAnswer"):
             pattern = rf"^    private (?:void|boolean) {method}\([^)]*\) \{{\n[\s\S]*?^    \}}"
             match = re.search(pattern, activity, re.MULTILINE)
             self.assertIsNotNone(match, method)

@@ -35,7 +35,7 @@ public final class MusicTrackSelection {
     }
 
     public List<Track> matches(String query) {
-        return MusicCatalog.filter(rows, Collections.emptySet(), Shelf.ALL, query);
+        return MusicCatalog.searchLocal(rows, Collections.emptySet(), Shelf.ALL, query).tracks();
     }
 
     public int limit() {

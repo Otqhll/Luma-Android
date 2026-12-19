@@ -34,6 +34,7 @@ import java.util.List;
 public final class GiftReleaseAlerts {
     private static final String ENABLED = "luma_gift_alerts_v1";
     private static final String SEEN = "luma_gift_types_seen_v1";
+    private static final String RECONCILED_HASH = "luma_gift_ledger_hash_v1";
     private static final String OLD_INITIAL_QUERY = "luma_gift_initial_query_v1";
     private static final String BASELINE_QUERY_AT = "luma_gift_baseline_query_at_v1";
     private static final String WAIT = "luma_gift_alerts_wait_until_v1";
@@ -118,7 +119,7 @@ public final class GiftReleaseAlerts {
         if (!enabled(account)) {
             generation[account]++;
             verifiedAt[account] = 0;
-            prefs(account).edit().remove(SEEN).remove(OLD_INITIAL_QUERY).remove(BASELINE_QUERY_AT)
+            prefs(account).edit().remove(SEEN).remove(RECONCILED_HASH).remove(OLD_INITIAL_QUERY).remove(BASELINE_QUERY_AT)
                     .putLong(ENABLED, UserConfig.getInstance(account).getClientUserId()).apply();
         }
         foreground(account);
@@ -130,7 +131,7 @@ public final class GiftReleaseAlerts {
         generation[account]++;
         // The server-imposed cooldown is transport state, not tracking history. Keep it until expiry
         // or normal account logout, including when a user disables and re-enables after a restart.
-        prefs(account).edit().remove(ENABLED).remove(SEEN).remove(OLD_INITIAL_QUERY).remove(BASELINE_QUERY_AT).apply();
+        prefs(account).edit().remove(ENABLED).remove(SEEN).remove(RECONCILED_HASH).remove(OLD_INITIAL_QUERY).remove(BASELINE_QUERY_AT).apply();
         verifiedAt[account] = 0;
         if (active == account) pause();
         cancelNotification(account);
@@ -346,17 +347,17 @@ public final class GiftReleaseAlerts {
         return active == account && foregroundUnlocked(account) && current(account, request);
     }
 
-    /** Request a full baseline only on an existing due native request; never add a new poll. */
+    /** Reconcile from a full vector only on an already due native request; never add a poll. */
     public static int initialCatalogHash(int account, Session request, int cachedHash) {
-        if (!live(account, request) || !canNotify(false) || hasBaseline(account)) return cachedHash;
+        if (!live(account, request) || !canNotify(false) || hasReconciled(account, cachedHash)) return cachedHash;
         final long nowElapsed = SystemClock.elapsedRealtime();
         if (remainingWait(account, nowElapsed) > 0 || retryNotBefore[account] > nowElapsed) return cachedHash;
         try {
             SharedPreferences p = prefs(account);
             long nowWall = System.currentTimeMillis();
             if (!GiftReleasePollSchedule.baselineRefreshDue(nowWall, p.getLong(BASELINE_QUERY_AT, 0))) return cachedHash;
-            // Do not permanently disarm baseline setup if this full response fails, arrives after
-            // closing the app, or has no usable types. Pace full vectors while the baseline is absent.
+            // The native catalog may have absorbed a new hash while alerts were inactive. A hash
+            // mismatch needs a real vector, not SQLite rows, but those retries are still paced.
             p.edit().putLong(BASELINE_QUERY_AT, nowWall).remove(OLD_INITIAL_QUERY).apply();
             return 0;
         } catch (RuntimeException unavailablePreferences) {
@@ -364,10 +365,20 @@ public final class GiftReleaseAlerts {
         }
     }
 
-    public static void confirmedUnchanged(int account, Session request) {
+    private static boolean hasReconciled(int account, int catalogHash) {
+        try {
+            SharedPreferences p = prefs(account);
+            Integer reconciled = p.contains(RECONCILED_HASH) ? p.getInt(RECONCILED_HASH, 0) : null;
+            return GiftReleasePollSchedule.isReconciled(hasBaseline(account), reconciled, catalogHash);
+        } catch (ClassCastException corruptHash) {
+            return false;
+        }
+    }
+
+    public static void confirmedUnchanged(int account, Session request, int catalogHash) {
         // The hash confirms no server change, not the completeness of rows surviving in local SQLite.
         // Never feed cached entries into the ledger or set up a first baseline from this reply.
-        if (live(account, request) && hasBaseline(account)) markVerified(account);
+        if (live(account, request) && canNotify(false) && hasReconciled(account, catalogHash)) markVerified(account);
     }
 
     private static void markVerified(int account) {
@@ -375,9 +386,11 @@ public final class GiftReleaseAlerts {
         changed(account);
     }
 
-    public static void received(int account, Session request, List<TL_stars.StarGift> catalog) {
+    public static void received(int account, Session request, int catalogHash, List<TL_stars.StarGift> catalog) {
         // Only a full server vector can enter the ledger. Validate the requesting consent/account again.
-        if (!live(account, request) || catalog == null) return;
+        // Native catalog reads still occur while Android notifications are muted. Do not mark
+        // their gifts as seen, or record their hash as reconciled, until the tracker can alert.
+        if (!live(account, request) || catalog == null || !canNotify(false)) return;
         SharedPreferences p = prefs(account);
         GiftReleaseLedger ledger;
         try {
@@ -394,8 +407,11 @@ public final class GiftReleaseAlerts {
                     g.availability_remains, g.limited_per_user, g.per_user_remains, g.require_premium,
                     premium, g.locked_until_date, now, g.stars));
         }
-        if (!ledger.hasCatalogType()) return;
-        if (ledger.shouldSave()) p.edit().putStringSet(SEEN, ledger.history).apply();
+        if (!ledger.hasCatalogType() || !canNotify(false)) return;
+        // The ledger and its server hash represent the same processed snapshot.
+        SharedPreferences.Editor snapshot = p.edit().putInt(RECONCILED_HASH, catalogHash);
+        if (ledger.shouldSave()) snapshot.putStringSet(SEEN, ledger.history);
+        snapshot.apply();
         markVerified(account);
         if (ledger.newCount > 0 && canNotify(true)) {
             try {

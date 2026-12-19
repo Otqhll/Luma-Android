@@ -49,7 +49,8 @@ final class WallpaperComparisonActivity extends BaseFragment {
     private final int transparency;
     private final int blur;
     private final boolean zoom;
-    private final boolean liveFallback;
+    private final boolean canLoadLiveStill;
+    private boolean liveFallback;
     private Bitmap wallpaper;
     private boolean loading;
     private boolean failed;
@@ -68,9 +69,9 @@ final class WallpaperComparisonActivity extends BaseFragment {
         this.transparency = transparency;
         this.blur = blur;
         this.zoom = zoom;
-        wallpaper = cachedOriginal != null && !cachedOriginal.isRecycled() ? cachedOriginal : null;
-        liveFallback = wallpaper == null && (MainScreenBackground.isLiveVideo(source)
-                || source == MainScreenBackground.SOURCE_LIVE_APK_ART);
+        canLoadLiveStill = MainScreenBackground.isLiveVideo(source) || source == MainScreenBackground.SOURCE_LIVE_APK_ART;
+        // The editor's cached bitmap for these sources may already be a substituted preset.
+        wallpaper = !canLoadLiveStill && cachedOriginal != null && !cachedOriginal.isRecycled() ? cachedOriginal : null;
     }
 
     @Override public View createView(Context context) {
@@ -268,13 +269,21 @@ final class WallpaperComparisonActivity extends BaseFragment {
     private void loadOriginal() {
         loading = true;
         final int token = ++generation;
-        final int selected = source == MainScreenBackground.SOURCE_NONE || liveFallback
+        final int selected = source == MainScreenBackground.SOURCE_NONE
                 ? MainScreenBackground.SOURCE_PRESET_MOUNTAINS : source;
+        final boolean realStill = canLoadLiveStill;
         final WeakReference<WallpaperComparisonActivity> owner = new WeakReference<>(this);
         Utilities.globalQueue.postRunnable(() -> {
             Bitmap result = null;
+            boolean usedFallback = false;
             try {
-                Bitmap original = MainScreenBackground.loadBaseBitmap(selected, false, 360, 640);
+                Bitmap original = realStill
+                        ? MainScreenBackground.loadLiveWallpaperStill(selected, false, 360, 640)
+                        : MainScreenBackground.loadBaseBitmap(selected, false, 360, 640);
+                if (realStill && original == null) {
+                    usedFallback = true;
+                    original = MainScreenBackground.loadBaseBitmap(MainScreenBackground.SOURCE_PRESET_MOUNTAINS, false, 360, 640);
+                }
                 if (original != null) {
                     int longest = Math.max(original.getWidth(), original.getHeight());
                     if (longest > MAX_BITMAP_EDGE) {
@@ -291,10 +300,15 @@ final class WallpaperComparisonActivity extends BaseFragment {
                 // Stay on the local color fallback rather than logging selected media metadata.
             }
             final Bitmap image = result;
+            final boolean fallback = usedFallback;
             AndroidUtilities.runOnUIThread(() -> {
                 WallpaperComparisonActivity activity = owner.get();
-                if (activity == null || activity.generation != token) return;
+                if (activity == null || activity.generation != token) {
+                    if (image != null) image.recycle();
+                    return;
+                }
                 activity.loading = false;
+                activity.liveFallback = fallback;
                 activity.failed = image == null;
                 activity.wallpaper = image;
                 if (activity.comparison != null) activity.comparison.invalidate();

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaVideoBlurUnavailable">Размытие видеообоев доступно начиная с Android 12.</string>
+</resources>

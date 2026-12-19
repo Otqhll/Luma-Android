@@ -110,6 +110,15 @@ final class MessageTools {
                 + LocaleController.getInstance().getFormatterDayWithSeconds().format(date * 1000L);
     }
 
+    private static void copyDetails(ChatActivity host, String value, int success) {
+        if (AndroidUtilities.addToClipboard(value)) {
+            BulletinFactory.of(host).createCopyBulletin(getString(success)).show();
+        } else {
+            android.widget.Toast.makeText(host.getParentActivity(), getString(R.string.ModMsgCopyFailed),
+                    android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
     static void show(ChatActivity host, MessageObject item, boolean copyAllowed) {
         if (!allowed(host, item)) return;
         Activity owner = host.getParentActivity();
@@ -155,21 +164,20 @@ final class MessageTools {
                     if (!(d instanceof AlertDialog current) || !current.isShowing() || current.isDismissed()
                             || current != host.getVisibleDialog() || owner != host.getParentActivity()
                             || account != host.getCurrentAccount() || peer != host.getDialogId() || topic != host.getTopicId()
-                            || self != UserConfig.getInstance(account).getClientUserId()
-                            || !allowed(host, item) || item.getId() != id) return;
+                            || self != UserConfig.getInstance(account).getClientUserId()) return;
+                    MessageObject latest = host.lumaCurrentMessageForDetails(id);
+                    if (latest == null || !allowed(host, latest) || latest.getId() != id) return;
                     if (index == 0) {
-                        AndroidUtilities.addToClipboard(Integer.toString(id));
-                        BulletinFactory.of(host).createCopyBulletin(getString(R.string.ModMessageNumberCopied)).show();
+                        copyDetails(host, Integer.toString(id), R.string.ModMessageNumberCopied);
                     } else if (index == 4 && sender != null) {
-                        TLRPC.User currentSender = sender(host, item);
+                        TLRPC.User currentSender = sender(host, latest);
                         if (currentSender != null && currentSender.id == sender.id) host.openLumaSenderSearch(currentSender);
-                    } else if (plain != null && plain.equals(text(item))) {
+                    } else if (plain != null && plain.equals(text(latest))) {
                         if (index == 1) {
-                            AndroidUtilities.addToClipboard(plain);
-                            BulletinFactory.of(host).createCopyBulletin(getString(R.string.TextCopied)).show();
+                            copyDetails(host, plain, R.string.TextCopied);
                         } else if (index == 2) {
                             new MessageReader(host, plain).show();
-                        } else if (index == 3 && !links.isEmpty() && links.equals(visibleLinks(item.messageOwner))
+                        } else if (index == 3 && !links.isEmpty() && links.equals(visibleLinks(latest.messageOwner))
                                 && AndroidUtilities.addToClipboard(links)) {
                             BulletinFactory.of(host).createCopyBulletin(getString(R.string.ModVisibleLinksCopied)).show();
                         }

@@ -53,12 +53,12 @@ public class BusinessChatbotController {
             loading = true;
             ConnectionsManager.getInstance(currentAccount).sendRequest(new TL_account.getConnectedBots(), (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                 loading = false;
-                value = res instanceof TL_account.connectedBots ? (TL_account.connectedBots) res : null;
-                if (value != null) {
+                if (err == null && res instanceof TL_account.connectedBots) {
+                    value = (TL_account.connectedBots) res;
                     MessagesController.getInstance(currentAccount).putUsers(value.users, false);
+                    lastTime = System.currentTimeMillis();
+                    loaded = true;
                 }
-                lastTime = System.currentTimeMillis();
-                loaded = true;
 
                 notifyUpdate();
             }));

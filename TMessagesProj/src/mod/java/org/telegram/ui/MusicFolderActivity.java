@@ -116,7 +116,8 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     private ImageView play, shuffle, repeat, options, sort;
     private Sort order = Sort.ORIGINAL, playlistOrder = Sort.ORIGINAL;
     private SeekBar seek;
-    private boolean seeking, loading, destroyed, picking;
+    private final MusicSeekGesture seekGesture = new MusicSeekGesture();
+    private boolean loading, destroyed, picking;
 
     public MusicFolderActivity(int account) {
         setCurrentAccount(account);
@@ -816,7 +817,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             library.tracks.add(new Track("neon", "Neon Steps", label(Shelf.ENERGY), 67000, Shelf.ENERGY, R.raw.mod_neon_steps));
             library.tracks.add(new Track("orbit", "Low Orbit", label(Shelf.ENERGY), 74000, Shelf.ENERGY, R.raw.mod_low_orbit));
             if (imported) {
-                if (mode == Shelf.ALL) select(Shelf.ALL);
+                if (!result.duplicate && mode == Shelf.ALL) select(Shelf.ALL);
                 toast(result.duplicate ? R.string.ModMusicDuplicate : R.string.ModMusicAdded);
             }
         } else {
@@ -1119,12 +1120,20 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         });
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {
-                if (user) time.setText(clock(value) + " / " + clock(bar.getMax()));
+                if (!user || !acceptsPlayerInput(bar)) return;
+                if (seekGesture.isDragging()) {
+                    if (seekGesture.isDraggingOn(player.current())) time.setText(clock(value) + " / " + clock(bar.getMax()));
+                } else {
+                    // Android only sends onStopTrackingTouch for touch; keyboard and accessibility
+                    // progress changes are already explicit seeks.
+                    player.seek(value);
+                }
             }
-            @Override public void onStartTrackingTouch(SeekBar bar) { seeking = true; }
+            @Override public void onStartTrackingTouch(SeekBar bar) {
+                seekGesture.begin(acceptsPlayerInput(bar) ? player.current() : null);
+            }
             @Override public void onStopTrackingTouch(SeekBar bar) {
-                seeking = false;
-                if (acceptsPlayerInput(bar)) player.seek(bar.getProgress());
+                if (seekGesture.end(player.current()) && acceptsPlayerInput(bar)) player.seek(bar.getProgress());
                 updateProgress();
             }
         });
@@ -2194,7 +2203,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         Track current = player.current();
         if (destroyed || current == null || controls == null) return;
         int position = player.position();
-        if (!seeking) {
+        if (!seekGesture.isDraggingOn(current)) {
             seek.setProgress(position);
             seek.setSecondaryProgress(player.buffered());
             time.setText(player.playing() && player.buffering() ? getString(R.string.Loading)
@@ -2206,6 +2215,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     private void refreshPlayer() {
         if (controls == null || destroyed) return;
         Track track = player.current();
+        seekGesture.trackChanged(track);
         if (visibleQueue != null) visibleQueue.updateCurrent(track);
         controls.setVisibility(track == null ? View.GONE : View.VISIBLE);
         if (track != null) {
@@ -2279,6 +2289,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
                     else if (catalogChange == interrupted) update(result, false);
                 });
             }
+            player.reconcileExpiredSleep();
             refreshPlayer();
         }
     }
@@ -2297,6 +2308,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         appendRequest++;
         cancelSubmitInput();
         if (titleGesture != null) titleGesture.interrupt();
+        seekGesture.interrupt();
         // Drop posted taps even if the same screen is resumed before the callback runs.
         if (controls != null) controls.cancelPendingInputEvents();
         if (list != null) list.cancelPendingInputEvents();

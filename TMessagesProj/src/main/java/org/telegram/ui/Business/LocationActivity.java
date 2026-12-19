@@ -362,6 +362,7 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
     private void processDone() {
         if (doneButton.isLoading()) return;
 
+        final String submittedAddress = address == null ? "" : address.trim();
         final boolean empty = geo == null && TextUtils.isEmpty(address);
         if (!empty) {
             if (!hasChanges()) {
@@ -369,8 +370,7 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
                 return;
             }
 
-            final String address = this.address == null ? "" : this.address.trim();
-            if (TextUtils.isEmpty(address) || address.length() > MAX_NAME_LENGTH) {
+            if (TextUtils.isEmpty(submittedAddress) || submittedAddress.length() > MAX_NAME_LENGTH) {
                 BotWebViewVibrationEffect.APP_ERROR.vibrate();
                 AndroidUtilities.shakeViewSpring(editText, shiftDp = -shiftDp);
                 return;
@@ -388,12 +388,12 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
                 req.geo_point._long = geo._long;
             }
             req.flags |= 1;
-            req.address = address;
+            req.address = submittedAddress;
 
             if (userFull != null) {
                 userFull.flags2 |= 2;
                 userFull.business_location = new TLRPC.TL_businessLocation();
-                userFull.business_location.address = address;
+                userFull.business_location.address = submittedAddress;
                 if (geo != null) {
                     userFull.business_location.flags |= 1;
                     userFull.business_location.geo_point = new TLRPC.TL_geoPoint();

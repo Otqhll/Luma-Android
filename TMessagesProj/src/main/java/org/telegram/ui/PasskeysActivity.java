@@ -405,11 +405,11 @@ public class PasskeysActivity extends BaseFragment {
                         ((PasskeysActivity) fragment).added(passkey);
                     } else if (fragment instanceof PrivacySettingsActivity) {
                         sheet.dismiss();
-                        ArrayList<TL_account.Passkey> passkeys = ((PrivacySettingsActivity) fragment).currentPasskeys;
-                        if (passkeys == null) passkeys = new ArrayList<>();
-                        passkeys.add(passkey);
-                        ((PrivacySettingsActivity) fragment).updateRows(true);
-                        fragment.presentFragment(new PasskeysActivity(passkeys));
+                        PrivacySettingsActivity privacy = (PrivacySettingsActivity) fragment;
+                        if (privacy.currentPasskeys == null) privacy.currentPasskeys = new ArrayList<>();
+                        privacy.currentPasskeys.add(passkey);
+                        privacy.updateRows(true);
+                        privacy.presentFragment(new PasskeysActivity(privacy.currentPasskeys));
                     } else {
                         ConnectionsManager.getInstance(currentAccount).sendRequestTyped(new TL_account.getPasskeys(), AndroidUtilities::runOnUIThread, (res, err) -> {
                             if (res != null) {

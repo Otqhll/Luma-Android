@@ -1,11 +1,9 @@
 package org.telegram.messenger.forkgram;
 
-import android.app.Activity;
 import android.content.SharedPreferences;
 import android.text.TextUtils;
 
 import org.telegram.messenger.AccountInstance;
-import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.LocaleController;
@@ -36,9 +34,11 @@ public class SmartChatSorter {
     public static final int MODE_SMART = 1;
     public static final int MODE_STRICT = 2;
 
-    private static final String PREF_PREFIX = "fork_chat_sorter_";
-    private static final String KEY_FOLDER_ID = "rare_folder_id";
-    private static final String KEY_SORTED_IDS = "sorted_dialog_ids";
+    private static final String KEY_FOLDER_ID = "luma_sorter_folder";
+    private static final String KEY_FOLDER_STAMP = "luma_sorter_folder_stamp";
+    private static final String KEY_SORTED_IDS = "luma_sorter_archived_ids";
+    private static final String VISITS = "luma_sorter_visit_";
+    private static final String VISIT_COUNT = "luma_sorter_visit_count_";
     private static final long DAY_MS = 24L * 60L * 60L * 1000L;
 
     public static class Candidate {
@@ -58,25 +58,29 @@ public class SmartChatSorter {
         public int sortedCount;
         public boolean folderUpdated;
         public boolean folderLimitReached;
+        public boolean selectionChanged;
+        public boolean serverRejected;
     }
 
     private static SharedPreferences prefs(int account) {
-        return ApplicationLoader.applicationContext.getSharedPreferences(PREF_PREFIX + account, Activity.MODE_PRIVATE);
+        // The native logout path clears this account's private preferences before slot reuse.
+        return UserConfig.getInstance(account).getPreferences();
     }
 
     /**
      * Records a channel/group visit in O(1) async SharedPreferences write.
      */
     public static void recordDialogVisit(int account, long dialogId) {
-        if (dialogId >= 0 || DialogObject.isEncryptedDialog(dialogId) || DialogObject.isFolderDialogId(dialogId)) {
+        if (UserConfig.getInstance(account).getClientUserId() == 0 || dialogId >= 0
+                || DialogObject.isEncryptedDialog(dialogId) || DialogObject.isFolderDialogId(dialogId)) {
             return;
         }
         try {
             SharedPreferences p = prefs(account);
-            int prevCount = p.getInt("cnt_" + dialogId, 0);
+            int prevCount = p.getInt(VISIT_COUNT + dialogId, 0);
             p.edit()
-                    .putLong("last_" + dialogId, System.currentTimeMillis())
-                    .putInt("cnt_" + dialogId, prevCount + 1)
+                    .putLong(VISITS + dialogId, System.currentTimeMillis())
+                    .putInt(VISIT_COUNT + dialogId, prevCount + 1)
                     .apply();
         } catch (Throwable ignored) {
         }
@@ -117,8 +121,8 @@ public class SmartChatSorter {
             }
 
             int unread = Math.max(0, mc.getDialogUnreadCount(d));
-            long lastVisitMs = p.getLong("last_" + d.id, 0L);
-            int visits = p.getInt("cnt_" + d.id, 0);
+            long lastVisitMs = p.getLong(VISITS + d.id, 0L);
+            int visits = p.getInt(VISIT_COUNT + d.id, 0);
             int daysSince = lastVisitMs > 0 ? (int) Math.max(0L, (now - lastVisitMs) / DAY_MS) : -1;
             boolean muted = mc.isDialogMuted(d.id, 0);
             int postGap = Math.max(0, d.top_message - d.read_inbox_max_id);
@@ -218,47 +222,15 @@ public class SmartChatSorter {
         NotificationsController nc = NotificationsController.getInstance(account);
         SharedPreferences p = prefs(account);
 
-        // 1. Mute notifications on every selected channel
-        if (muteNotifications) {
-            for (int i = 0; i < selectedIds.size(); i++) {
-                long did = selectedIds.get(i);
-                if (!mc.isDialogMuted(did, 0)) {
-                    nc.muteDialog(did, 0, true);
-                }
-            }
+        final long owner = UserConfig.getInstance(account).getClientUserId();
+        if (owner == 0 || fragment.getParentActivity() == null || !selectionStillEligible(mc, selectedIds)) {
+            result.selectionChanged = true;
+            if (onDone != null) onDone.run(result);
+            return;
         }
-
-        // 2. Move out of Main Screen (archive folder_id = 1)
-        if (hideFromMainScreen) {
-            mc.addDialogToFolder(new ArrayList<>(selectedIds), 1, -1, null, 0);
-            appendSavedSortedIds(p, selectedIds);
-        }
-
-        result.sortedCount = selectedIds.size();
-
-        // 3. Create or update dedicated Telegram Folder "Редкие каналы"
-        String folderName = LocaleController.getString(R.string.ChatSorterFolderName);
-        int savedFolderId = p.getInt(KEY_FOLDER_ID, -1);
-        MessagesController.DialogFilter targetFilter = null;
-
-        if (savedFolderId >= 2) {
-            targetFilter = mc.dialogFiltersById.get(savedFolderId);
-        }
-        if (targetFilter == null) {
-            ArrayList<MessagesController.DialogFilter> filters = mc.getDialogFilters();
-            if (filters != null) {
-                for (int i = 0; i < filters.size(); i++) {
-                    MessagesController.DialogFilter f = filters.get(i);
-                    if (f != null && !f.isDefault() && f.name != null &&
-                            (f.name.equalsIgnoreCase(folderName)
-                                    || f.name.equalsIgnoreCase("Редкие каналы")
-                                    || f.name.equalsIgnoreCase("Rare Channels"))) {
-                        targetFilter = f;
-                        break;
-                    }
-                }
-            }
-        }
+        final ArrayList<Long> selection = new ArrayList<>(new java.util.LinkedHashSet<>(selectedIds));
+        final String folderName = LocaleController.getString(R.string.ChatSorterFolderName);
+        MessagesController.DialogFilter targetFilter = findRareChannelsFilter(account);
 
         boolean isPremium = UserConfig.getInstance(account).isPremium();
         int maxFolders = isPremium ? mc.config.dialogFiltersLimitPremium.get() : mc.config.dialogFiltersLimitDefault.get();
@@ -299,167 +271,114 @@ public class SmartChatSorter {
             targetFilter.flags = 0; // Explicit alwaysShow list; exclude_archived = false so archived rare channels show here!
         }
 
-        // Merge existing alwaysShow + newly sorted channels up to Telegram's server limit
-        ArrayList<Long> mergedAlwaysShow = new ArrayList<>();
-        HashSet<Long> seen = new HashSet<>();
-        if (targetFilter.alwaysShow != null) {
-            for (int i = 0; i < targetFilter.alwaysShow.size(); i++) {
-                long id = targetFilter.alwaysShow.get(i);
-                if (seen.add(id) && mergedAlwaysShow.size() < maxChats) {
-                    mergedAlwaysShow.add(id);
-                }
-            }
-        }
-        for (int i = 0; i < selectedIds.size(); i++) {
-            long id = selectedIds.get(i);
-            if (seen.add(id) && mergedAlwaysShow.size() < maxChats) {
-                mergedAlwaysShow.add(id);
-            }
+        ArrayList<Long> mergedAlwaysShow = SorterFolderPlan.mergeWithinLimit(targetFilter.alwaysShow, selection, maxChats);
+        if (mergedAlwaysShow == null) {
+            result.folderLimitReached = true;
+            if (onDone != null) onDone.run(result);
+            return;
         }
 
         ArrayList<Long> neverShow = targetFilter.neverShow != null ? new ArrayList<>(targetFilter.neverShow) : new ArrayList<>();
         LongSparseIntArray pinned = targetFilter.pinnedDialogs != null ? targetFilter.pinnedDialogs.clone() : new LongSparseIntArray();
         // Ensure EXCLUDE_ARCHIVED is cleared so archived rare channels appear inside this folder!
         int flags = targetFilter.flags & ~MessagesController.DIALOG_FILTER_FLAG_EXCLUDE_ARCHIVED;
-        final int finalFolderId = targetFilter.id;
-
-        FilterCreateActivity.saveFilterToServer(
-                targetFilter,
+        final MessagesController.DialogFilter intendedFilter = targetFilter;
+        FilterCreateActivity.saveFilterToServerChecked(
+                intendedFilter,
                 flags,
-                creatingNew ? folderName : targetFilter.name,
-                targetFilter.entities != null ? new ArrayList<>(targetFilter.entities) : new ArrayList<>(),
-                targetFilter.title_noanimate,
-                targetFilter.color,
+                creatingNew ? folderName : intendedFilter.name,
+                intendedFilter.entities != null ? new ArrayList<>(intendedFilter.entities) : new ArrayList<>(),
+                intendedFilter.title_noanimate,
+                intendedFilter.color,
                 mergedAlwaysShow,
                 neverShow,
                 pinned,
                 creatingNew,
-                false,
-                true,
-                false,
-                false,
                 fragment,
                 () -> {
-                    p.edit().putInt(KEY_FOLDER_ID, finalFolderId).apply();
+                    if (UserConfig.getInstance(account).getClientUserId() != owner) return;
+                    p.edit().putInt(KEY_FOLDER_ID, intendedFilter.id)
+                            .putString(KEY_FOLDER_STAMP, stamp(intendedFilter)).apply();
                     result.folderUpdated = true;
+                    // Do not archive/mute stale selections after waiting for the server.
+                    if (selectionStillEligible(mc, selection)) {
+                        if (muteNotifications) {
+                            for (long did : selection) if (!mc.isDialogMuted(did, 0)) nc.muteDialog(did, 0, true);
+                        }
+                        if (hideFromMainScreen) {
+                            mc.addDialogToFolder(new ArrayList<>(selection), 1, -1, null, 0);
+                            appendSavedSortedIds(p, selection);
+                        }
+                        result.sortedCount = selection.size();
+                    } else {
+                        result.selectionChanged = true;
+                    }
+                    org.telegram.messenger.NotificationCenter.getInstance(account).postNotificationName(
+                            org.telegram.messenger.NotificationCenter.dialogFiltersUpdated);
                     org.telegram.messenger.NotificationCenter.getGlobalInstance().postNotificationName(
                             org.telegram.messenger.NotificationCenter.mainScreenBgChangedFork);
-                    if (onDone != null) {
-                        onDone.run(result);
-                    }
+                    if (onDone != null) onDone.run(result);
+                },
+                () -> {
+                    result.serverRejected = true;
+                    if (onDone != null) onDone.run(result);
                 }
         );
+    }
+
+    private static boolean selectionStillEligible(MessagesController mc, ArrayList<Long> ids) {
+        for (Long did : ids) {
+            if (did == null || did >= 0 || DialogObject.isFolderDialogId(did) || DialogObject.isEncryptedDialog(did)) return false;
+            TLRPC.Dialog dialog = mc.getDialog(did);
+            TLRPC.Chat chat = mc.getChat(-did);
+            if (dialog == null || dialog.pinned || dialog.folder_id != 0 || chat == null
+                    || chat.left || chat.kicked || !ChatObject.isChannelAndNotMegaGroup(chat)) return false;
+        }
+        return !ids.isEmpty();
+    }
+
+    private static String stamp(MessagesController.DialogFilter f) {
+        if (f == null || f.name == null) return "";
+        return SorterFolderPlan.stamp(f.name, f.color, f.flags, f.alwaysShow, f.neverShow, f.pinnedDialogs != null && f.pinnedDialogs.size() != 0);
     }
 
     public static MessagesController.DialogFilter findRareChannelsFilter(int account) {
         MessagesController mc = MessagesController.getInstance(account);
         SharedPreferences p = prefs(account);
-        int savedFolderId = p.getInt(KEY_FOLDER_ID, -1);
-        if (savedFolderId >= 2) {
-            MessagesController.DialogFilter f = mc.dialogFiltersById.get(savedFolderId);
-            if (f != null && !f.isDefault()) {
-                return f;
-            }
-        }
-        String folderName = LocaleController.getString(R.string.ChatSorterFolderName);
-        ArrayList<MessagesController.DialogFilter> filters = mc.getDialogFilters();
-        if (filters != null) {
-            for (int i = 0; i < filters.size(); i++) {
-                MessagesController.DialogFilter f = filters.get(i);
-                if (f != null && !f.isDefault() && f.name != null &&
-                        (f.name.equalsIgnoreCase(folderName)
-                                || f.name.equalsIgnoreCase("Редкие каналы")
-                                || f.name.equalsIgnoreCase("Rare Channels"))) {
-                    return f;
-                }
-            }
-        }
-        return null;
+        int id = p.getInt(KEY_FOLDER_ID, -1);
+        String expected = p.getString(KEY_FOLDER_STAMP, "");
+        MessagesController.DialogFilter f = id >= 2 ? mc.dialogFiltersById.get(id) : null;
+        // A matching title (or reused numeric ID) is not ownership.
+        return f != null && !f.isDefault() && !TextUtils.isEmpty(expected) && expected.equals(stamp(f)) ? f : null;
     }
 
-    /**
-     * Dynamically reads the live channel count from the actual MessagesController.DialogFilter,
-     * counting only dialogs that still exist in MessagesController.
-     */
     public static int getPreviouslySortedCount(int account) {
-        MessagesController mc = MessagesController.getInstance(account);
-        MessagesController.DialogFilter filter = findRareChannelsFilter(account);
-        if (filter != null && filter.alwaysShow != null) {
-            int alive = 0;
-            for (int i = 0; i < filter.alwaysShow.size(); i++) {
-                long id = filter.alwaysShow.get(i);
-                if (mc.dialogs_dict.get(id) != null) {
-                    alive++;
-                }
-            }
-            return alive;
-        }
-        return loadSavedSortedIds(prefs(account)).size();
+        return restorable(account).size();
     }
 
-    /**
-     * Restores channels from the "Rare Channels" folder back to Main Screen (folder_id = 0)
-     * and clears them from the folder filter so the live counter resets immediately.
-     */
+    private static ArrayList<Long> restorable(int account) {
+        ArrayList<Long> result = new ArrayList<>();
+        MessagesController mc = MessagesController.getInstance(account);
+        for (long id : loadSavedSortedIds(prefs(account))) {
+            TLRPC.Dialog dialog = mc.getDialog(id);
+            if (id < 0 && dialog != null && dialog.folder_id == 1 && !dialog.pinned) result.add(id);
+        }
+        return result;
+    }
+
     public static int restoreSortedChannels(BaseFragment fragment) {
-        if (fragment == null) {
-            return 0;
-        }
-        int account = fragment.getCurrentAccount();
-        SharedPreferences p = prefs(account);
-        HashSet<Long> merged = new HashSet<>(loadSavedSortedIds(p));
-        MessagesController.DialogFilter filter = findRareChannelsFilter(account);
-        if (filter != null && filter.alwaysShow != null) {
-            merged.addAll(filter.alwaysShow);
-        }
-        ArrayList<Long> ids = new ArrayList<>(merged);
-        if (ids.isEmpty()) {
-            return 0;
-        }
-        MessagesController.getInstance(account).addDialogToFolder(ids, 0, -1, null, 0);
-        p.edit().remove(KEY_SORTED_IDS).apply();
-        if (filter != null && filter.alwaysShow != null && !filter.alwaysShow.isEmpty()) {
-            ArrayList<Long> neverShow = filter.neverShow != null ? new ArrayList<>(filter.neverShow) : new ArrayList<>();
-            LongSparseIntArray pinned = new LongSparseIntArray();
-            FilterCreateActivity.saveFilterToServer(
-                    filter,
-                    filter.flags,
-                    filter.name,
-                    filter.entities != null ? new ArrayList<>(filter.entities) : new ArrayList<>(),
-                    filter.title_noanimate,
-                    filter.color,
-                    new ArrayList<>(),
-                    neverShow,
-                    pinned,
-                    false,
-                    false,
-                    true,
-                    false,
-                    false,
-                    fragment,
-                    () -> org.telegram.messenger.NotificationCenter.getGlobalInstance().postNotificationName(
-                            org.telegram.messenger.NotificationCenter.mainScreenBgChangedFork)
-            );
-        } else {
-            org.telegram.messenger.NotificationCenter.getGlobalInstance().postNotificationName(
-                    org.telegram.messenger.NotificationCenter.mainScreenBgChangedFork);
-        }
-        return ids.size();
+        return fragment == null ? 0 : restoreSortedChannels(fragment.getCurrentAccount());
     }
 
     public static int restoreSortedChannels(int account) {
-        SharedPreferences p = prefs(account);
-        HashSet<Long> merged = new HashSet<>(loadSavedSortedIds(p));
-        MessagesController.DialogFilter filter = findRareChannelsFilter(account);
-        if (filter != null && filter.alwaysShow != null) {
-            merged.addAll(filter.alwaysShow);
-        }
-        ArrayList<Long> ids = new ArrayList<>(merged);
-        if (ids.isEmpty()) {
-            return 0;
-        }
+        ArrayList<Long> ids = restorable(account);
+        if (ids.isEmpty()) return 0;
         MessagesController.getInstance(account).addDialogToFolder(ids, 0, -1, null, 0);
-        p.edit().remove(KEY_SORTED_IDS).apply();
+        // Do not touch custom folders or forget tracked chats absent from the current cache.
+        final SharedPreferences p = prefs(account);
+        final ArrayList<Long> remaining = loadSavedSortedIds(p);
+        remaining.removeAll(ids);
+        saveSortedIds(p, remaining);
         org.telegram.messenger.NotificationCenter.getGlobalInstance().postNotificationName(
                 org.telegram.messenger.NotificationCenter.mainScreenBgChangedFork);
         return ids.size();
@@ -486,8 +405,16 @@ public class SmartChatSorter {
     private static void appendSavedSortedIds(SharedPreferences p, ArrayList<Long> newIds) {
         HashSet<Long> set = new HashSet<>(loadSavedSortedIds(p));
         set.addAll(newIds);
+        saveSortedIds(p, set);
+    }
+
+    private static void saveSortedIds(SharedPreferences p, java.util.Collection<Long> ids) {
+        if (ids.isEmpty()) {
+            p.edit().remove(KEY_SORTED_IDS).apply();
+            return;
+        }
         StringBuilder sb = new StringBuilder();
-        for (Long id : set) {
+        for (Long id : ids) {
             if (sb.length() > 0) {
                 sb.append(',');
             }

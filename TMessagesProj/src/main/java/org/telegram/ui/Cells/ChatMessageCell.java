@@ -18176,7 +18176,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     currentBackgroundShadowDrawable.draw(canvas);
                 }
                 if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
-                        && org.telegram.messenger.forkgram.CustomUiConfig.isBubbleGlassRim()
+                        && (org.telegram.messenger.forkgram.CustomUiConfig.isBubbleGlassRim()
+                                || org.telegram.messenger.forkgram.CustomUiConfig.isBubbleShadowGlow())
                         && currentPosition == null
                         && alphaInternal > 0.1f
                         && currentBackgroundDrawable != null) {
@@ -18187,7 +18188,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         AndroidUtilities.rectTmp.set(b.left + leftInset, b.top + dp(1), b.right - rightInset, b.bottom - dp(1));
                         boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
                         int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
-                        org.telegram.ui.Components.CustomUiDrawHelper.drawBubbleGlassRim(
+                        org.telegram.ui.Components.CustomUiDrawHelper.drawBubbleDecoration(
                                 canvas, AndroidUtilities.rectTmp, dp(SharedConfig.bubbleRadius),
                                 org.telegram.messenger.forkgram.CustomUiConfig.getBubbleRimStrength(),
                                 isOutBubble, accent, dark);
@@ -18234,7 +18235,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     currentBackgroundShadowDrawable.draw(canvas);
                 }
                 if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
-                        && org.telegram.messenger.forkgram.CustomUiConfig.isBubbleGlassRim()
+                        && (org.telegram.messenger.forkgram.CustomUiConfig.isBubbleGlassRim()
+                                || org.telegram.messenger.forkgram.CustomUiConfig.isBubbleShadowGlow())
                         && currentPosition == null
                         && alphaInternal > 0.1f
                         && currentBackgroundDrawable != null) {
@@ -18245,7 +18247,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         AndroidUtilities.rectTmp.set(b.left + leftInset, b.top + dp(1), b.right - rightInset, b.bottom - dp(1));
                         boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
                         int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
-                        org.telegram.ui.Components.CustomUiDrawHelper.drawBubbleGlassRim(
+                        org.telegram.ui.Components.CustomUiDrawHelper.drawBubbleDecoration(
                                 canvas, AndroidUtilities.rectTmp, dp(SharedConfig.bubbleRadius),
                                 org.telegram.messenger.forkgram.CustomUiConfig.getBubbleRimStrength(),
                                 isOutBubble, accent, dark);

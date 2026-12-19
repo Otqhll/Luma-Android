@@ -66,6 +66,14 @@ public class ModResetGroupTest {
     }
 
     @Test
+    public void wallpaperResetIncludesSettingsOpacityEvenWhenItIsTheOnlySavedOption() {
+        Set<String> settings = new HashSet<>(Set.of(PREF_SETTINGS_CARD_TRANSPARENCY));
+        assertTrue(WALLPAPER.hasSettings(settings::contains));
+        remove(EnumSet.of(WALLPAPER), settings::remove);
+        assertTrue(settings.isEmpty());
+    }
+
+    @Test
     public void fullResetPreservesAccountsPrivacySavedProfilesAndUnknownKeys() {
         Set<String> protectedKeys = new HashSet<>(Arrays.asList("selectedAccount", "user", "hideSensitiveData",
                 "hideSensitivePhone", "fg_accountsOrder", "fg_forkSettingsLockHash", "fork_ui_user_slot_0",

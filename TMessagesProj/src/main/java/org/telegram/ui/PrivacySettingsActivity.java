@@ -92,6 +92,8 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
     private LinearLayoutManager layoutManager;
 
     private TL_account.Password currentPassword;
+    private boolean loadingPassword;
+    private boolean loadingPasskeys;
     public ArrayList<TL_account.Passkey> currentPasskeys;
 
     private int privacySectionRow;
@@ -180,7 +182,6 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
     private boolean noncontactsValue;
     private boolean feeValue;
 
-    private boolean[] clear = new boolean[2];
     private SessionsActivity devicesActivityPreload;
     private SessionsActivity webSessionsActivityPreload;
 
@@ -411,10 +412,12 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                             } catch (Exception e) {
                                 FileLog.e(e);
                             }
-                            if (response instanceof TLRPC.TL_boolTrue) {
+                            if (error == null && response instanceof TLRPC.TL_boolTrue) {
                                 deleteAccountUpdate = true;
                                 getContactsController().setDeleteAccountTTL(req.ttl.days);
-                                listAdapter.notifyDataSetChanged();
+                                if (listAdapter != null) listAdapter.notifyDataSetChanged();
+                            } else if (getParentActivity() != null) {
+                                BulletinFactory.of(this).showForError(error == null ? null : error.text);
                             }
                         }));
                     });
@@ -481,6 +484,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                         .show();
             } else if (position == passwordRow) {
                 if (currentPassword == null) {
+                    loadPasswordSettings();
                     return;
                 }
                 if (!TwoStepVerificationActivity.canHandleCurrentPassword(currentPassword, false)) {
@@ -501,7 +505,11 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                 }
             } else if (position == passkeysRow) {
                 if (Build.VERSION.SDK_INT < 28 || !BuildVars.SUPPORTS_PASSKEYS) return;
-                if (currentPasskeys != null && currentPasskeys.size() > 0) {
+                if (currentPasskeys == null) {
+                    loadPasskeys();
+                    return;
+                }
+                if (!currentPasskeys.isEmpty()) {
                     presentFragment(new PasskeysActivity(currentPasskeys));
                 } else {
                     PasskeysActivity.showLearnSheet(context, currentAccount, resourceProvider, true);
@@ -550,15 +558,9 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                     builder.setTitle(getString("SuggestContactsTitle", R.string.SuggestContactsTitle));
                     builder.setMessage(getString("SuggestContactsAlert", R.string.SuggestContactsAlert));
                     builder.setPositiveButton(getString("MuteDisable", R.string.MuteDisable), (dialogInterface, i) -> {
-                        TLRPC.TL_payments_clearSavedInfo req = new TLRPC.TL_payments_clearSavedInfo();
-                        req.credentials = clear[1];
-                        req.info = clear[0];
-                        getUserConfig().tmpPassword = null;
-                        getUserConfig().saveConfig(false);
-                        getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                            newSuggest = !newSuggest;
-                            cell.setChecked(newSuggest);
-                        }));
+                        // onFragmentDestroy saves this choice using contacts.toggleTopPeers.
+                        newSuggest = false;
+                        cell.setChecked(false);
                     });
                     builder.setNegativeButton(getString("Cancel", R.string.Cancel), null);
                     AlertDialog alertDialog = builder.create();
@@ -589,6 +591,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                 builder.setTitle(getString("PrivacyPaymentsClearAlertTitle", R.string.PrivacyPaymentsClearAlertTitle));
                 builder.setMessage(getString("PrivacyPaymentsClearAlertText", R.string.PrivacyPaymentsClearAlertText));
 
+                final boolean[] clear = new boolean[2];
                 LinearLayout linearLayout = new LinearLayout(getParentActivity());
                 linearLayout.setOrientation(LinearLayout.VERTICAL);
                 builder.setView(linearLayout);
@@ -616,39 +619,35 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                     });
                 }
                 builder.setPositiveButton(getString("ClearButton", R.string.ClearButton), (dialogInterface, i) -> {
-                    try {
-                        if (visibleDialog != null) {
-                            visibleDialog.dismiss();
-                        }
-                    } catch (Exception e) {
-                        FileLog.e(e);
-                    }
+                    final boolean clearShipping = clear[0];
+                    final boolean clearPayment = clear[1];
+                    if (!clearShipping && !clearPayment) return;
                     AlertDialog.Builder builder1 = new AlertDialog.Builder(getParentActivity());
                     builder1.setTitle(getString("PrivacyPaymentsClearAlertTitle", R.string.PrivacyPaymentsClearAlertTitle));
                     builder1.setMessage(getString("PrivacyPaymentsClearAlert", R.string.PrivacyPaymentsClearAlert));
                     builder1.setPositiveButton(getString("ClearButton", R.string.ClearButton), (dialogInterface2, i2) -> {
                         TLRPC.TL_payments_clearSavedInfo req = new TLRPC.TL_payments_clearSavedInfo();
-                        req.credentials = clear[1];
-                        req.info = clear[0];
-                        getUserConfig().tmpPassword = null;
-                        getUserConfig().saveConfig(false);
-                        getConnectionsManager().sendRequest(req, (response, error) -> {
-
-                        });
-                        String text;
-                        if (clear[0] && clear[1]) {
-                            text = getString("PrivacyPaymentsPaymentShippingCleared", R.string.PrivacyPaymentsPaymentShippingCleared);
-                        } else if (clear[0]) {
-                            text = getString("PrivacyPaymentsShippingInfoCleared", R.string.PrivacyPaymentsShippingInfoCleared);
-                        } else if (clear[1]) {
-                            text = getString("PrivacyPaymentsPaymentInfoCleared", R.string.PrivacyPaymentsPaymentInfoCleared);
-                        } else {
-                            return;
-                        }
-                        BulletinFactory.of(PrivacySettingsActivity.this).createSimpleBulletin(R.raw.chats_infotip, text).show();
+                        req.credentials = clearPayment;
+                        req.info = clearShipping;
+                        getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                            if (error != null || !(response instanceof TLRPC.TL_boolTrue)) {
+                                if (getParentActivity() != null) {
+                                    BulletinFactory.of(this).showForError(error == null ? null : error.text);
+                                }
+                                return;
+                            }
+                            if (clearPayment) {
+                                getUserConfig().tmpPassword = null;
+                                getUserConfig().saveConfig(false);
+                            }
+                            if (getParentActivity() == null) return;
+                            final int text = clearShipping && clearPayment ? R.string.PrivacyPaymentsPaymentShippingCleared
+                                    : clearShipping ? R.string.PrivacyPaymentsShippingInfoCleared
+                                    : R.string.PrivacyPaymentsPaymentInfoCleared;
+                            BulletinFactory.of(this).createSimpleBulletin(R.raw.chats_infotip, getString(text)).show();
+                        }));
                     });
                     builder1.setNegativeButton(getString("Cancel", R.string.Cancel), null);
-                    showDialog(builder1.create());
                     AlertDialog alertDialog = builder1.create();
                     showDialog(alertDialog);
                     TextView button = (TextView) alertDialog.getButton(DialogInterface.BUTTON_POSITIVE);
@@ -658,7 +657,6 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                 });
                 builder.setNegativeButton(getString("Cancel", R.string.Cancel), null);
 
-                showDialog(builder.create());
                 AlertDialog alertDialog = builder.create();
                 showDialog(alertDialog);
                 TextView button = (TextView) alertDialog.getButton(DialogInterface.BUTTON_POSITIVE);
@@ -857,23 +855,32 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
     }
 
     private void loadPasswordSettings() {
+        if (loadingPassword) return;
+        loadingPassword = true;
+        if (listAdapter != null && passwordRow >= 0) listAdapter.notifyItemChanged(passwordRow);
         TL_account.getPassword req = new TL_account.getPassword();
-        getConnectionsManager().sendRequest(req, (response, error) -> {
-            if (response != null) {
-                TL_account.Password password = (TL_account.Password) response;
-                AndroidUtilities.runOnUIThread(() -> {
-                    currentPassword = password;
-                    initPassword();
-                });
+        getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            loadingPassword = false;
+            if (error == null && response instanceof TL_account.Password) {
+                currentPassword = (TL_account.Password) response;
+                initPassword();
+            } else if (listAdapter != null && passwordRow >= 0) {
+                listAdapter.notifyItemChanged(passwordRow);
             }
-        }, ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin);
+        }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin);
     }
 
     private void loadPasskeys() {
+        if (loadingPasskeys || Build.VERSION.SDK_INT < 28 || !BuildVars.SUPPORTS_PASSKEYS) return;
+        loadingPasskeys = true;
+        if (listAdapter != null && passkeysRow >= 0) listAdapter.notifyItemChanged(passkeysRow);
         getConnectionsManager().sendRequestTyped(new TL_account.getPasskeys(), AndroidUtilities::runOnUIThread, (passkeys, error) -> {
-            if (passkeys != null) {
+            loadingPasskeys = false;
+            if (error == null && passkeys != null) {
                 currentPasskeys = passkeys.passkeys;
                 updateRows();
+            } else if (listAdapter != null && passkeysRow >= 0) {
+                listAdapter.notifyItemChanged(passkeysRow);
             }
         });
     }
@@ -1357,7 +1364,8 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                         value = "";
                         int icon = R.drawable.menu_2sv;
                         if (currentPassword == null) {
-                            showLoading = true;
+                            showLoading = loadingPassword;
+                            if (!loadingPassword) value = getString(R.string.Retry);
                         } else if (currentPassword.has_password) {
                             icon = R.drawable.menu_2sv_on;
                             value = getString(R.string.PasswordOn);
@@ -1368,7 +1376,8 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                     } else if (position == passkeysRow) {
                         value = "";
                         if (currentPasskeys == null) {
-                            showLoading = true;
+                            showLoading = loadingPasskeys;
+                            if (!loadingPasskeys) value = getString(R.string.Retry);
                         } else if (currentPasskeys.size() == 1 && textCell2.valueTextView.getPaint().measureText(currentPasskeys.get(0).name) < AndroidUtilities.displaySize.x / 3f) {
                             value = currentPasskeys.get(0).name;
                         } else if (currentPasskeys.size() > 0) {

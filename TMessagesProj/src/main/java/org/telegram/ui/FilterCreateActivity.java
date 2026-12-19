@@ -1126,9 +1126,54 @@ public class FilterCreateActivity extends BaseFragment {
     }
 
     public static void saveFilterToServer(MessagesController.DialogFilter filter, int newFilterFlags, String newFilterName, ArrayList<TLRPC.MessageEntity> newFilterNameEntities, boolean newFilterNoanimate, int newFilterColor, ArrayList<Long> newAlwaysShow, ArrayList<Long> newNeverShow, LongSparseIntArray newPinned, boolean creatingNew, boolean atBegin, boolean hasUserChanged, boolean resetUnreadCounter, boolean progress, BaseFragment fragment, Runnable onFinish) {
+        saveFilterToServer(filter, newFilterFlags, newFilterName, newFilterNameEntities, newFilterNoanimate,
+                newFilterColor, newAlwaysShow, newNeverShow, newPinned, creatingNew, atBegin, hasUserChanged,
+                resetUnreadCounter, progress, fragment, onFinish, null);
+    }
+
+    // Dialog filter IDs are upsert keys. Stock saves normally reserve them via immediate local insertion.
+    // The checked sorter waits for acknowledgement, so reserve that gap on the UI thread.
+    private static final java.util.HashSet<String> checkedFilterIds = new java.util.HashSet<>();
+
+    private static String filterReservation(int account, long owner, int id) {
+        return account + ":" + owner + ":" + id;
+    }
+
+    /** For mod actions with follow-up side effects. Wait for an acknowledged filter before editing local state. */
+    public static void saveFilterToServerChecked(MessagesController.DialogFilter filter, int newFilterFlags,
+            String newFilterName, ArrayList<TLRPC.MessageEntity> newFilterNameEntities, boolean newFilterNoanimate,
+            int newFilterColor, ArrayList<Long> newAlwaysShow, ArrayList<Long> newNeverShow,
+            LongSparseIntArray newPinned, boolean creatingNew, BaseFragment fragment, Runnable onFinish, Runnable onError) {
+        saveFilterToServer(filter, newFilterFlags, newFilterName, newFilterNameEntities, newFilterNoanimate,
+                newFilterColor, newAlwaysShow, newNeverShow, newPinned, creatingNew, false, true, false,
+                false, fragment, onFinish, onError);
+    }
+
+    private static void saveFilterToServer(MessagesController.DialogFilter filter, int newFilterFlags, String newFilterName,
+            ArrayList<TLRPC.MessageEntity> newFilterNameEntities, boolean newFilterNoanimate, int newFilterColor,
+            ArrayList<Long> newAlwaysShow, ArrayList<Long> newNeverShow, LongSparseIntArray newPinned, boolean creatingNew,
+            boolean atBegin, boolean hasUserChanged, boolean resetUnreadCounter, boolean progress,
+            BaseFragment fragment, Runnable onFinish, Runnable onError) {
         if (fragment == null || fragment.getParentActivity() == null) {
+            if (onError != null) onError.run();
             return;
         }
+        final int requestAccount = fragment.getCurrentAccount();
+        final long requestOwner = fragment.getUserConfig().getClientUserId();
+        if (creatingNew) {
+            MessagesController controller = fragment.getMessagesController();
+            // The initially displayed new folder may have been open while another save reserved its ID.
+            if (controller.dialogFiltersById.get(filter.id) != null
+                    || checkedFilterIds.contains(filterReservation(requestAccount, requestOwner, filter.id))) {
+                int available = 2;
+                while (controller.dialogFiltersById.get(available) != null
+                        || checkedFilterIds.contains(filterReservation(requestAccount, requestOwner, available))) {
+                    available++;
+                }
+                filter.id = available;
+            }
+        }
+        final String reservation = filterReservation(requestAccount, requestOwner, filter.id);
         AlertDialog progressDialog;
         if (progress) {
             progressDialog = new AlertDialog(fragment.getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
@@ -1227,8 +1272,29 @@ public class FilterCreateActivity extends BaseFragment {
                 }
             }
         }
+        if (onError != null && (requestOwner == 0
+                || req.filter.include_peers.size() + req.filter.pinned_peers.size() < newAlwaysShow.size())) {
+            onError.run();
+            return;
+        }
+        if (onError != null && !checkedFilterIds.add(reservation)) {
+            onError.run();
+            return;
+        }
         fragment.getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (progress) {
+            if (onError != null) {
+                checkedFilterIds.remove(reservation);
+                if (error != null || !(response instanceof TLRPC.TL_boolTrue)
+                        || fragment.getCurrentAccount() != requestAccount
+                        || fragment.getUserConfig().getClientUserId() != requestOwner
+                        || creatingNew && fragment.getMessagesController().dialogFiltersById.get(req.id) != null
+                        || !creatingNew && fragment.getMessagesController().dialogFiltersById.get(req.id) != filter) {
+                    onError.run();
+                    return;
+                }
+                processAddFilter(filter, newFilterFlags, newFilterName, newFilterNameEntities, newFilterNoanimate, newFilterColor,
+                        newAlwaysShow, newNeverShow, creatingNew, atBegin, hasUserChanged, resetUnreadCounter, fragment, onFinish);
+            } else if (progress) {
                 try {
                     if (progressDialog != null) {
                         progressDialog.dismiss();
@@ -1241,7 +1307,7 @@ public class FilterCreateActivity extends BaseFragment {
                 onFinish.run();
             }
         }));
-        if (!progress) {
+        if (!progress && onError == null) {
             processAddFilter(filter, newFilterFlags, newFilterName, newFilterNameEntities, newFilterNoanimate, newFilterColor, newAlwaysShow, newNeverShow, creatingNew, atBegin, hasUserChanged, resetUnreadCounter, fragment, null);
         }
     }

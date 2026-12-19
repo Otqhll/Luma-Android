@@ -188,73 +188,35 @@ public class OpeningHoursActivity extends BaseFragment implements NotificationCe
     }
 
     public static ArrayList<TL_account.TL_businessWeeklyOpen> adaptWeeklyOpen(ArrayList<TL_account.TL_businessWeeklyOpen> hours, int utc_offset) {
-        ArrayList<TL_account.TL_businessWeeklyOpen> array = new ArrayList<>(hours);
-
-//        // join together weeklies
-//        Collections.sort(array, (a, b) -> a.start_minute - b.start_minute);
-//        for (int i = 0; i < array.size() - 1; ++i) {
-//            if (i + 1 >= array.size()) continue;
-//            TLRPC.TL_businessWeeklyOpen weekly = array.get(i);
-//            TLRPC.TL_businessWeeklyOpen nextWeekly = array.get(i + 1);
-//            if (weekly.end_minute + 1 >= nextWeekly.start_minute) {
-//                TLRPC.TL_businessWeeklyOpen newWeekly = new TLRPC.TL_businessWeeklyOpen();
-//                newWeekly.start_minute = weekly.start_minute;
-//                newWeekly.end_minute = nextWeekly.end_minute;
-//                array.set(i, newWeekly);
-//                array.remove(i + 1);
-//                i--;
-//            }
-//        }
-
-        ArrayList<TL_account.TL_businessWeeklyOpen> array2 = new ArrayList<>(array.size());
-        for (int i = 0; i < array.size(); ++i) {
-            TL_account.TL_businessWeeklyOpen weekly = array.get(i);
-            TL_account.TL_businessWeeklyOpen newWeekly = new TL_account.TL_businessWeeklyOpen();
-
-            if (utc_offset != 0) {
-                int start = weekly.start_minute % (24 * 60);
-                int end = start + (weekly.end_minute - weekly.start_minute);
-                if (start == 0 && (end == 24 * 60 || end == 24 * 60 - 1)) {
-                    newWeekly.start_minute = weekly.start_minute;
-                    newWeekly.end_minute = weekly.end_minute;
-                    array2.add(newWeekly);
-                    continue;
-                }
+        final int week = 24 * 7 * 60;
+        final ArrayList<TL_account.TL_businessWeeklyOpen> result = new ArrayList<>();
+        for (TL_account.TL_businessWeeklyOpen period : hours) {
+            // Period ends are inclusive in the profile. Split a wrapped period at midnight
+            // without repeating a boundary minute or leaving an extra minute open.
+            final int duration = period.end_minute - period.start_minute;
+            if (duration < 0) continue;
+            if (duration >= week - 1) {
+                result.clear();
+                addWeeklyPeriod(result, 0, week - 1);
+                return result;
             }
-
-            newWeekly.start_minute = weekly.start_minute + utc_offset;
-            newWeekly.end_minute = weekly.end_minute + utc_offset;
-            array2.add(newWeekly);
-
-            if (newWeekly.start_minute < 0) {
-                if (newWeekly.end_minute < 0) {
-                    newWeekly.start_minute += 24 * 7 * 60;
-                    newWeekly.end_minute += 24 * 7 * 60;
-                } else {
-                    newWeekly.start_minute = 0;
-
-                    newWeekly = new TL_account.TL_businessWeeklyOpen();
-                    newWeekly.start_minute = 24 * 7 * 60 + weekly.start_minute + utc_offset;
-                    newWeekly.end_minute = (24 * 7 * 60 - 1);
-                    array2.add(newWeekly);
-                }
-            } else if (newWeekly.end_minute > 24 * 7 * 60) {
-                if (newWeekly.start_minute > 24 * 7 * 60) {
-                    newWeekly.start_minute -= 24 * 7 * 60;
-                    newWeekly.end_minute -= 24 * 7 * 60;
-                } else {
-                    newWeekly.end_minute = 24 * 7 * 60 - 1;
-
-                    newWeekly = new TL_account.TL_businessWeeklyOpen();
-                    newWeekly.start_minute = 0;
-                    newWeekly.end_minute = weekly.end_minute + utc_offset - (24 * 7 * 60 - 1);
-                    array2.add(newWeekly);
-                }
+            final int shiftedStart = (period.start_minute + utc_offset) % week;
+            final int start = shiftedStart < 0 ? shiftedStart + week : shiftedStart;
+            final int end = start + duration;
+            addWeeklyPeriod(result, start, Math.min(end, week - 1));
+            if (end >= week) {
+                addWeeklyPeriod(result, 0, end - week);
             }
         }
+        Collections.sort(result, (a, b) -> Integer.compare(a.start_minute, b.start_minute));
+        return result;
+    }
 
-        Collections.sort(array2, (a, b) -> a.start_minute - b.start_minute);
-        return array2;
+    private static void addWeeklyPeriod(ArrayList<TL_account.TL_businessWeeklyOpen> result, int start, int end) {
+        TL_account.TL_businessWeeklyOpen period = new TL_account.TL_businessWeeklyOpen();
+        period.start_minute = start;
+        period.end_minute = end;
+        result.add(period);
     }
 
     public static ArrayList<Period>[] getDaysHours(ArrayList<TL_account.TL_businessWeeklyOpen> hours) {

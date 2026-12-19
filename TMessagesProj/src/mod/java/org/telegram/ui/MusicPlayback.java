@@ -245,6 +245,14 @@ final class MusicPlayback implements Player.Listener {
         changed.run();
     }
 
+    void reconcileExpiredSleep() {
+        // Handler deadlines use uptime, while the displayed timer counts real elapsed time.
+        if (sleepAt > 0 && sleepAt <= SystemClock.elapsedRealtime()) {
+            handler.removeCallbacks(sleep);
+            stopOnTimer();
+        }
+    }
+
     int sleepRemaining() {
         if (stopAfterTrack) return -1;
         return (int) Math.max(0, sleepAt - SystemClock.elapsedRealtime());
@@ -370,8 +378,8 @@ final class MusicPlayback implements Player.Listener {
     void forget(String key) {
         int index = indexOf(key);
         if (index == C.INDEX_UNSET) return;
-        if (index == player.getCurrentMediaItemIndex()) close();
-        else player.removeMediaItem(index);
+        if (player.getMediaItemCount() == 1) close();
+        else player.removeMediaItem(index); // Media3 chooses the surviving current item without rebuilding the queue.
     }
 
     void toggle() {

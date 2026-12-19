@@ -18,10 +18,11 @@
     <string name="LumaCloudAssistantExampleInserted">Пример добавлен. Можешь изменить его или отправить.</string>
     <string name="LumaCloudAssistantChatsTitle">Чаты</string>
     <string name="LumaCloudAssistantActiveChat">Чат: %1$s</string>
+    <string name="LumaCloudAssistantCurrentChatOption">Текущий: %1$s</string>
     <string name="LumaCloudAssistantNewChat">Новый чат</string>
     <string name="LumaCloudAssistantUntitledChat">Чат %1$s</string>
     <string name="LumaCloudAssistantDeleteChat">Удалить текущий чат</string>
-    <string name="LumaCloudAssistantDeleteChatConfirm">Удалить этот чат и его историю на устройстве? Остальные чаты останутся.</string>
+    <string name="LumaCloudAssistantDeleteChatConfirm">Удалить чат %1$s и его историю на устройстве? Остальные чаты останутся.</string>
     <string name="LumaCloudAssistantTooManyChats">Уже открыто 12 чатов. Удали один, чтобы создать новый.</string>
     <string name="LumaCloudAssistantEmptyChat">Здесь пока нет сообщений.</string>
     <string name="LumaCloudAssistantYou">Ты</string>
@@ -29,7 +30,7 @@
     <string name="LumaCloudAssistantSettingsMode">Настройка с ИИ</string>
     <string name="LumaCloudAssistantBackToChats">К чатам</string>
     <string name="LumaCloudAssistantSettingsHint">Например: сделай счётчики непрочитанного меньше</string>
-    <string name="LumaCloudAssistantSettingsPrivacy">Luma отправит этот запрос, инструкции мастера и ID твоего аккаунта Telegram на %1$s. История чатов и текущие настройки не передаются. Мастер может предложить компактные счётчики, скрытие историй на главном экране или компактные стикеры в чатах. Ничего не изменится без твоего подтверждения.</string>
+    <string name="LumaCloudAssistantSettingsPrivacy">Luma отправит этот запрос, инструкции мастера и ID твоего аккаунта Telegram на %1$s. История чатов и текущие настройки не передаются. Мастер может предложить компактные счётчики, сворачивание ряда историй на главном экране или компактные стикеры в чатах. Ничего не изменится без твоего подтверждения.</string>
     <string name="LumaCloudAssistantNoSetting">Подходящего предложения нет. Спроси про счётчики непрочитанного, истории на главном экране или размер стикеров в чатах.</string>
     <string name="LumaCloudAssistantSuggestionReady">Qwen предложил изменение. Оно ещё не применено.</string>
     <string name="LumaCloudAssistantReviewSetting">Посмотреть предлагаемое изменение</string>

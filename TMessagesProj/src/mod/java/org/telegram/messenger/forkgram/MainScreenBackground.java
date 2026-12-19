@@ -678,12 +678,8 @@ public class MainScreenBackground {
                         out.flush();
                     }
                 }
-                if (total > 0) {
-                    thumb = extractVideoFirstFrame(part);
-                    if (thumb == null) {
-                        thumb = createPresetBitmap(SOURCE_PRESET_MOUNTAINS, 360, 640);
-                    }
-                }
+                // A failed decode must leave the currently selected draft untouched.
+                if (total > 0) thumb = extractVideoFirstFrame(part);
             } catch (Throwable e) {
                 FileLog.e(e);
                 thumb = null;
@@ -854,6 +850,21 @@ public class MainScreenBackground {
         }
     }
 
+    /** Returns only the real local still, never an unlabeled preset substituted for an unavailable file. */
+    public static Bitmap loadLiveWallpaperStill(int source, boolean useDraftIfAvailable, int targetW, int targetH) {
+        if (source == SOURCE_LIVE_VIDEO) {
+            File video = useDraftIfAvailable && getDraftLiveVideoFile().isFile() ? getDraftLiveVideoFile() : getLiveVideoFile();
+            return extractVideoFirstFrame(video);
+        }
+        if (source == SOURCE_LIVE_APK_ART) {
+            File art = useDraftIfAvailable && getDraftApkArtFile().isFile() ? getDraftApkArtFile() : getApkArtFile();
+            if (art.isFile()) {
+                return ImageLoader.loadBitmap(art.getAbsolutePath(), null, Math.max(targetW, 720), Math.max(targetH, 720), true);
+            }
+        }
+        return null;
+    }
+
     public static Bitmap loadBaseBitmap(int source, boolean useDraftIfAvailable, int targetW, int targetH) {
         if (source == SOURCE_CUSTOM_PHOTO) {
             File file = useDraftIfAvailable && getDraftPhotoFile().exists() ? getDraftPhotoFile() : getCustomPhotoFile();
@@ -865,8 +876,7 @@ public class MainScreenBackground {
             }
             return createPresetBitmap(SOURCE_PRESET_MOUNTAINS, Math.max(240, targetW), Math.max(240, targetH));
         } else if (source == SOURCE_LIVE_VIDEO) {
-            File file = useDraftIfAvailable && getDraftLiveVideoFile().exists() ? getDraftLiveVideoFile() : getLiveVideoFile();
-            Bitmap frame = extractVideoFirstFrame(file);
+            Bitmap frame = loadLiveWallpaperStill(source, useDraftIfAvailable, targetW, targetH);
             if (frame != null) {
                 return frame;
             }
@@ -874,13 +884,8 @@ public class MainScreenBackground {
         } else if (isOrbitalScene(source)) {
             return createPresetBitmap(source, Math.max(240, targetW), Math.max(240, targetH));
         } else if (source == SOURCE_LIVE_APK_ART) {
-            File f = useDraftIfAvailable && getDraftApkArtFile().exists() ? getDraftApkArtFile() : getApkArtFile();
-            if (f.exists()) {
-                Bitmap b = ImageLoader.loadBitmap(f.getAbsolutePath(), null, Math.max(targetW, 720), Math.max(targetH, 720), true);
-                if (b != null) {
-                    return b;
-                }
-            }
+            Bitmap art = loadLiveWallpaperStill(source, useDraftIfAvailable, targetW, targetH);
+            if (art != null) return art;
             return createPresetBitmap(SOURCE_LIVE_SUPER_SATURN, Math.max(240, targetW), Math.max(240, targetH));
         } else if (source == SOURCE_SYSTEM_LIVE) {
             return createNeutralStyleSampleBitmap(Math.max(160, targetW), Math.max(160, targetH));

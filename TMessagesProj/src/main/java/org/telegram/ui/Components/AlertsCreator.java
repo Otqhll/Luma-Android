@@ -141,6 +141,7 @@ import org.telegram.ui.PremiumFeatureCell;
 import org.telegram.ui.PremiumPreviewFragment;
 import org.telegram.ui.PrivacyControlActivity;
 import org.telegram.ui.ProfileActivity;
+import org.telegram.ui.HistoryDateWheel;
 import org.telegram.ui.ProfileNotificationsActivity;
 import org.telegram.ui.SelectChatUserSheet;
 import org.telegram.ui.Stars.StarGiftSheet;
@@ -6409,7 +6410,7 @@ public class AlertsCreator {
         int minYear = calendar.get(Calendar.YEAR);
         int minMonth = calendar.get(Calendar.MONTH);
         int minDay = calendar.get(Calendar.DAY_OF_MONTH);
-        calendar.setTimeInMillis(System.currentTimeMillis());
+        calendar.setTimeInMillis(HistoryDateWheel.latestInstant(minDate, System.currentTimeMillis()));
         int maxYear = calendar.get(Calendar.YEAR);
         int maxMonth = calendar.get(Calendar.MONTH);
         int maxDay = calendar.get(Calendar.DAY_OF_MONTH);
@@ -6422,6 +6423,8 @@ public class AlertsCreator {
         monthPicker.setMinValue(year == minYear ? minMonth : 0);
         month = monthPicker.getValue();
 
+        // Reset the day before changing the month: e.g. February 31 would normalize into March.
+        calendar.set(Calendar.DAY_OF_MONTH, 1);
         calendar.set(Calendar.YEAR, year);
         calendar.set(Calendar.MONTH, month);
 
@@ -6544,7 +6547,7 @@ public class AlertsCreator {
         Calendar calendar = Calendar.getInstance();
         calendar.setTimeInMillis(minDate);
         int minYear = calendar.get(Calendar.YEAR);
-        calendar.setTimeInMillis(System.currentTimeMillis());
+        calendar.setTimeInMillis(HistoryDateWheel.latestInstant(minDate, System.currentTimeMillis()));
         int maxYear = calendar.get(Calendar.YEAR);
 
         yearPicker.setMinValue(minYear);
@@ -6570,13 +6573,10 @@ public class AlertsCreator {
         container.addView(buttonTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, Gravity.LEFT | Gravity.BOTTOM, 16, 15, 16, 16));
         buttonTextView.setOnClickListener(v -> {
             checkCalendarDate(minDate, dayPicker, monthPicker, yearPicker);
-            calendar.set(Calendar.YEAR, yearPicker.getValue());
-            calendar.set(Calendar.MONTH, monthPicker.getValue());
-            calendar.set(Calendar.DAY_OF_MONTH, dayPicker.getValue());
-            calendar.set(Calendar.MINUTE, 0);
-            calendar.set(Calendar.HOUR_OF_DAY, 0);
-            calendar.set(Calendar.SECOND, 0);
-            callback.run((int) (calendar.getTimeInMillis() / 1000));
+            LocalDate day = LocalDate.of(yearPicker.getValue(), monthPicker.getValue() + 1, dayPicker.getValue());
+            int seconds = HistoryDateWheel.startSeconds(day, ZoneId.systemDefault());
+            if (seconds == 0) return;
+            callback.run(seconds);
             builder.getDismissRunnable().run();
         });
 

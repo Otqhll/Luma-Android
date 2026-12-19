@@ -101,6 +101,7 @@ class ChooseChannelFragment extends UniversalFragment {
 
     private final static int BUTTON_REMOVE = 1;
     private final static int BUTTON_CREATE = 2;
+    private final static int BUTTON_RETRY = 3;
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
@@ -127,7 +128,9 @@ class ChooseChannelFragment extends UniversalFragment {
             }
             items.add(UItem.asFilterChat(true, -chat.id).setChecked(selectedChannel == chat.id));
         }
-        if (TextUtils.isEmpty(query) && count == 0) {
+        if (channels.failed) {
+            items.add(UItem.asButton(BUTTON_RETRY, R.drawable.msg_retry, getString(R.string.Retry)).accent());
+        } else if (channels.loaded && TextUtils.isEmpty(query) && count == 0) {
             items.add(UItem.asButton(BUTTON_CREATE, R.drawable.msg_channel_create, getString(R.string.EditProfileChannelStartNew)).accent());
         }
         items.add(UItem.asShadow(null));
@@ -150,6 +153,7 @@ class ChooseChannelFragment extends UniversalFragment {
             });
             invalidateAfterPause = false;
         }
+        if (!channels.failed) channels.fetch();
     }
 
     @Override
@@ -157,6 +161,12 @@ class ChooseChannelFragment extends UniversalFragment {
         if (item.id == BUTTON_REMOVE) {
             whenSelected.run(null);
             finishFragment();
+        } else if (item.id == BUTTON_RETRY) {
+            channels.subscribe(() -> {
+                if (listView != null) listView.adapter.update(true);
+            });
+            channels.fetch();
+            listView.adapter.update(true);
         } else if (item.id == BUTTON_CREATE) {
             invalidateAfterPause = true;
             SharedPreferences preferences = MessagesController.getGlobalMainSettings();

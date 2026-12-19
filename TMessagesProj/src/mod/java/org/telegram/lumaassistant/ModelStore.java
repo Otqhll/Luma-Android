@@ -13,6 +13,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.BooleanSupplier;
@@ -33,6 +35,11 @@ public final class ModelStore {
     private static final int MAX_REDIRECTS = 5;
     private static final long FREE_MARGIN = 64L * 1024L * 1024L;
     private static final long MAX_DOWNLOAD_NANOS = TimeUnit.MINUTES.toNanos(30);
+    private static final Executor ABORTS = Executors.newCachedThreadPool(task -> {
+        Thread thread = new Thread(task, "Luma model download abort");
+        thread.setDaemon(true);
+        return thread;
+    });
     private static volatile Verified verified;
 
     public enum Problem { BUSY, STORAGE, NO_SPACE, NETWORK, INTEGRITY, CANCELED, REPLACEMENT_CHANGED }
@@ -99,7 +106,8 @@ public final class ModelStore {
             deleteParts();
             if (directory.getUsableSpace() < spec.bytes + FREE_MARGIN) throw new Failure(Problem.NO_SPACE);
 
-            connection = connect(new URL(spec.url), canceled);
+            connection = connect(new URL(spec.url), gate);
+            checkCanceled(canceled);
             long contentLength = parseContentLength(connection.getHeaderField("Content-Length"));
             if (contentLength != -1 && contentLength != spec.bytes) throw new Failure(Problem.INTEGRITY);
             String contentEncoding = connection.getHeaderField("Content-Encoding");
@@ -140,7 +148,8 @@ public final class ModelStore {
             }
             throw new Failure(connection == null ? Problem.NETWORK : Problem.STORAGE);
         } finally {
-            if (connection != null) connection.disconnect();
+            gate.clearAbortAction();
+            closeConnection(connection);
             if (temp != null && temp.exists()) temp.delete();
             LOCK.writeLock().unlock();
         }
@@ -278,7 +287,8 @@ public final class ModelStore {
                 || host.toLowerCase(java.util.Locale.ROOT).endsWith(".cdn.hf.co");
     }
 
-    private static HttpsURLConnection connect(URL url, BooleanSupplier canceled) throws IOException {
+    private static HttpsURLConnection connect(URL url, ModelDownloadGate gate) throws IOException {
+        BooleanSupplier canceled = gate::isCanceled;
         // Refuse to use a future app-wide cookie jar; this feature never sends account or browser cookies.
         if (CookieHandler.getDefault() != null) throw new Failure(Problem.NETWORK);
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -293,6 +303,8 @@ public final class ModelStore {
                 connection.setReadTimeout(15_000);
                 connection.setUseCaches(false);
                 connection.setRequestProperty("Accept-Encoding", "identity");
+                gate.setAbortAction(() -> ABORTS.execute(() -> closeConnection(connection)));
+                checkCanceled(canceled);
                 int code = connection.getResponseCode();
                 if (code == HttpURLConnection.HTTP_OK) {
                     returnConnection = true;
@@ -306,10 +318,22 @@ public final class ModelStore {
                 if (location == null || location.length() > 8192) throw new Failure(Problem.NETWORK);
                 url = new URL(url, location);
             } finally {
-                if (!returnConnection) connection.disconnect();
+                if (!returnConnection) {
+                    gate.clearAbortAction();
+                    closeConnection(connection);
+                }
             }
         }
         throw new Failure(Problem.NETWORK);
+    }
+
+    private static void closeConnection(HttpsURLConnection connection) {
+        if (connection == null) return;
+        try {
+            connection.disconnect();
+        } catch (RuntimeException ignored) {
+            // Best-effort transport cleanup must not prevent releasing the file lease.
+        }
     }
 
     private static long parseContentLength(String header) throws Failure {

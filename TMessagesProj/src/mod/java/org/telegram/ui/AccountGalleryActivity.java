@@ -271,7 +271,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         private float downX;
         private float downY;
         private float lastX;
-        private int dragMode = 0; // 0 = undecided, 1 = horizontal, 2 = vertical dismiss
+        private int dragMode = 0; // 0 = undecided, 1 = horizontal, 2 = vertical dismiss, 3 = non-tap
         private float dismissOffsetY = 0f;
         private ValueAnimator dismissSnapAnim;
 
@@ -485,12 +485,17 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
                 downY = y;
                 dragMode = 0;
                 return true;
+            } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                if (dragMode == 0) dragMode = 3;
+                return true;
             } else if (action == MotionEvent.ACTION_MOVE) {
                 if (dragMode == 0 && (Math.abs(x - downX) > touchSlop || Math.abs(y - downY) > touchSlop)) {
                     if (Math.abs(x - downX) >= Math.abs(y - downY) * 0.9f) {
                         dragMode = 1;
                     } else if (y > downY) {
                         dragMode = 2;
+                    } else {
+                        dragMode = 3;
                     }
                     if (dragMode != 0 && getParent() != null) {
                         getParent().requestDisallowInterceptTouchEvent(true);
@@ -536,7 +541,8 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
                         dismissOffsetY = 0;
                         invalidate();
                     }
-                } else if (dragMode == 0 && action == MotionEvent.ACTION_UP) {
+                } else if (dragMode == 0 && action == MotionEvent.ACTION_UP
+                        && Math.abs(x - downX) <= touchSlop && Math.abs(y - downY) <= touchSlop) {
                     handleTap(x, y);
                 } else {
                     snapTo(activeIdx);

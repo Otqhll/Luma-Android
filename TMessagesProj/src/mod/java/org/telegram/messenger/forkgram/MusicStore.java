@@ -419,10 +419,11 @@ public final class MusicStore {
         }
         File tmp = File.createTempFile("audio", ".part", folder);
         try {
-            String key;
+            MusicCatalog.Fingerprint candidate;
             try (FileOutputStream out = new FileOutputStream(tmp)) {
-                key = MusicCatalog.copy(input, out, Math.min(free, folder.getUsableSpace() - 8 * 1024 * 1024));
+                candidate = MusicCatalog.fingerprint(input, out, Math.min(free, folder.getUsableSpace() - 8 * 1024 * 1024), true);
             }
+            String key = candidate.key();
             File dest = file(key);
             try (Cursor c = db.rawQuery("SELECT 1 FROM tracks WHERE id=?", new String[]{key})) {
                 if (c.moveToFirst() && dest.isFile()) {
@@ -430,7 +431,7 @@ public final class MusicStore {
                     return;
                 }
             }
-            if (files.length >= 505) throw new IOException();
+            if (!candidate.writtenFully() || files.length >= 505) throw new IOException();
             ContentValues values = metadata(tmp, name);
             values.put("id", key);
             values.put("bot", bot ? 1 : 0);

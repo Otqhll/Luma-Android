@@ -545,9 +545,9 @@ public class CustomUiDrawHelper {
     }
 
     /**
-     * Draws a crisp specular rim around a chat message bubble.
+     * Draws independently enabled glow and specular rim around a chat message bubble.
      */
-    public static void drawBubbleGlassRim(
+    public static void drawBubbleDecoration(
             @NonNull Canvas canvas,
             @NonNull RectF rect,
             float radiusPx,
@@ -572,6 +572,7 @@ public class CustomUiDrawHelper {
             strokePaint.setColor(glowCol);
             canvas.drawRoundRect(tempRect, r + dpf2(1), r + dpf2(1), strokePaint);
         }
+        if (!CustomUiConfig.isBubbleGlassRim()) return;
         float strokePx = dpf2(0.55f + strength * 0.20f);
         tempRect.set(rect);
         tempRect.inset(strokePx * 0.5f, strokePx * 0.5f);

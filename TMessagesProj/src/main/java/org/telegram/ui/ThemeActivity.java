@@ -64,6 +64,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.time.SunDate;
 import org.telegram.tgnet.TLRPC;
@@ -441,6 +442,13 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         private int startRadius = 0;
         private int endRadius = 17;
 
+        private void refreshRadiusRange() {
+            boolean custom = CustomUiConfig.isCustomMode();
+            startRadius = custom ? CustomUiConfig.MIN_BUBBLE_RADIUS_DP : 0;
+            endRadius = custom ? CustomUiConfig.MAX_BUBBLE_RADIUS_DP : 17;
+            sizeBar.setSeparatorsCount(endRadius - startRadius + 1);
+        }
+
         private TextPaint textPaint;
 
         public BubbleRadiusCell(Context context) {
@@ -453,7 +461,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
 
             sizeBar = new SeekBarView(context);
             sizeBar.setReportChanges(true);
-            sizeBar.setSeparatorsCount(endRadius - startRadius + 1);
+            refreshRadiusRange();
             sizeBar.setDelegate(new SeekBarView.SeekBarViewDelegate() {
                 @Override
                 public void onSeekBarDrag(boolean stop, float progress) {
@@ -481,13 +489,14 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         @Override
         protected void onDraw(Canvas canvas) {
             textPaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteValueText));
-            canvas.drawText("" + SharedConfig.bubbleRadius, getMeasuredWidth() - dp(39), dp(28), textPaint);
+            canvas.drawText(String.valueOf(editableBubbleRadius()), getMeasuredWidth() - dp(39), dp(28), textPaint);
         }
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), heightMeasureSpec);
-            sizeBar.setProgress((SharedConfig.bubbleRadius - startRadius) / (float) (endRadius - startRadius));
+            refreshRadiusRange();
+            sizeBar.setProgress((editableBubbleRadius() - startRadius) / (float) (endRadius - startRadius));
         }
 
         @Override
@@ -569,13 +578,21 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         updateRows(true);
     }
 
+    private static int editableBubbleRadius() {
+        return CustomUiConfig.isCustomMode() ? CustomUiConfig.getBubbleRadiusDp() : SharedConfig.bubbleRadius;
+    }
+
     private boolean setBubbleRadius(int size, boolean layout) {
-        if (size != SharedConfig.bubbleRadius) {
-            SharedConfig.bubbleRadius = size;
-            SharedPreferences preferences = MessagesController.getGlobalMainSettings();
-            SharedPreferences.Editor editor = preferences.edit();
-            editor.putInt("bubbleRadius", SharedConfig.bubbleRadius);
-            editor.commit();
+        if (size != editableBubbleRadius()) {
+            if (CustomUiConfig.isCustomMode()) {
+                CustomUiConfig.setBubbleRadiusDp(size);
+            } else {
+                SharedConfig.bubbleRadius = size;
+                SharedPreferences preferences = MessagesController.getGlobalMainSettings();
+                SharedPreferences.Editor editor = preferences.edit();
+                editor.putInt("bubbleRadius", SharedConfig.bubbleRadius);
+                editor.commit();
+            }
 
             RecyclerView.ViewHolder holder = listView.findViewHolderForAdapterPosition(textSizeRow);
             if (holder != null && holder.itemView instanceof TextSizeCell) {
@@ -1788,7 +1805,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         }
         int fontSize = AndroidUtilities.isTablet() ? 18 : 16;
         Theme.ThemeInfo currentTheme = Theme.getCurrentTheme();
-        if (SharedConfig.fontSize != fontSize || SharedConfig.bubbleRadius != 17 || !currentTheme.firstAccentIsDefault || currentTheme.currentAccentId != Theme.DEFALT_THEME_ACCENT_ID || accent != null && accent.overrideWallpaper != null && !Theme.DEFAULT_BACKGROUND_SLUG.equals(accent.overrideWallpaper.slug)) {
+        if (SharedConfig.fontSize != fontSize || editableBubbleRadius() != 17 || !currentTheme.firstAccentIsDefault || currentTheme.currentAccentId != Theme.DEFALT_THEME_ACCENT_ID || accent != null && accent.overrideWallpaper != null && !Theme.DEFAULT_BACKGROUND_SLUG.equals(accent.overrideWallpaper.slug)) {
             menuItem.showSubItem(reset_settings);
         } else {
             menuItem.hideSubItem(reset_settings);

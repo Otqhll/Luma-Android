@@ -18,10 +18,11 @@
     <string name="LumaCloudAssistantExampleInserted">Example added. Edit it or send when ready.</string>
     <string name="LumaCloudAssistantChatsTitle">Conversations</string>
     <string name="LumaCloudAssistantActiveChat">Chat: %1$s</string>
+    <string name="LumaCloudAssistantCurrentChatOption">Current: %1$s</string>
     <string name="LumaCloudAssistantNewChat">New chat</string>
     <string name="LumaCloudAssistantUntitledChat">Untitled chat %1$s</string>
     <string name="LumaCloudAssistantDeleteChat">Delete current chat</string>
-    <string name="LumaCloudAssistantDeleteChatConfirm">Delete this chat and its local history? Other chats stay open.</string>
+    <string name="LumaCloudAssistantDeleteChatConfirm">Delete chat %1$s and its local history? Other chats stay open.</string>
     <string name="LumaCloudAssistantTooManyChats">You have 12 open chats. Delete one to create another.</string>
     <string name="LumaCloudAssistantEmptyChat">No messages here yet.</string>
     <string name="LumaCloudAssistantYou">You</string>
@@ -29,7 +30,7 @@
     <string name="LumaCloudAssistantSettingsMode">Set up with AI</string>
     <string name="LumaCloudAssistantBackToChats">Back to chats</string>
     <string name="LumaCloudAssistantSettingsHint">For example: Make unread counters smaller</string>
-    <string name="LumaCloudAssistantSettingsPrivacy">Luma sends this prompt, setup instructions and your Telegram account ID to %1$s. It does not send chat history or the current settings. The wizard can suggest only compact unread counters, hiding the home stories bar or compact chat stickers. It changes nothing without your confirmation.</string>
+    <string name="LumaCloudAssistantSettingsPrivacy">Luma sends this prompt, setup instructions and your Telegram account ID to %1$s. It does not send chat history or the current settings. The wizard can suggest only compact unread counters, collapsing the home stories row or compact chat stickers. It changes nothing without your confirmation.</string>
     <string name="LumaCloudAssistantNoSetting">No supported setting was suggested. Try asking about unread counters, stories on the home screen or chat sticker size.</string>
     <string name="LumaCloudAssistantSuggestionReady">Qwen suggested a change. Nothing has been applied yet.</string>
     <string name="LumaCloudAssistantReviewSetting">Review the suggested change</string>

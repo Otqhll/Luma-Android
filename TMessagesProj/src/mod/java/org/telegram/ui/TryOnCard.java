@@ -39,7 +39,16 @@ final class TryOnCard extends FrameLayout {
     private String fallback;
     private TryOnLook published;
     private Runnable cancelCatalog;
+    private final Runnable catalogTimeout = this::onCatalogTimeout;
     private boolean resolved;
+
+    private void onCatalogTimeout() {
+        if (cancelCatalog == null) return;
+        cancelCatalog.run();
+        cancelCatalog = null;
+        resolved = true;
+        giftName.setText(getString(R.string.ModGiftUnavailable));
+    }
 
     TryOnCard(Context context) {
         super(context);
@@ -134,7 +143,7 @@ final class TryOnCard extends FrameLayout {
         gift(null);
         resolved = look == null || look.gift.isEmpty();
         if (!resolved) {
-            giftName.setText(look.gift);
+            giftName.setText(getString(R.string.Loading));
             if (isAttachedToWindow()) resolve();
         }
     }
@@ -173,9 +182,11 @@ final class TryOnCard extends FrameLayout {
         if (published.gift.startsWith("#")) {
             cancelCatalog = StarsController.getInstance(account).getStarGift(Long.parseLong(published.gift.substring(1)), value -> {
                 if (token != generation) return;
+                AndroidUtilities.cancelRunOnUIThread(catalogTimeout);
                 resolved = true;
                 gift(value);
             });
+            if (!resolved) AndroidUtilities.runOnUIThread(catalogTimeout, 30_000L);
         } else {
             TL_stars.getUniqueStarGift req = new TL_stars.getUniqueStarGift();
             req.slug = published.gift;
@@ -196,6 +207,7 @@ final class TryOnCard extends FrameLayout {
     private void cancel() {
         generation++;
         if (requestId != 0) ConnectionsManager.getInstance(account).cancelRequest(requestId, true);
+        AndroidUtilities.cancelRunOnUIThread(catalogTimeout);
         if (cancelCatalog != null) cancelCatalog.run();
         cancelCatalog = null;
         requestId = 0;

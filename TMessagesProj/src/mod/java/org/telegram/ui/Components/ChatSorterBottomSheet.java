@@ -450,13 +450,26 @@ public class ChatSorterBottomSheet extends BottomSheet {
         SmartChatSorter.applySorting(parentFragment, selectedIds, muteEnabled, hideFromMainEnabled, result -> {
             AndroidUtilities.runOnUIThread(() -> {
                 applying = false;
-                if (result != null && result.sortedCount > 0 && hasCurrentOwner(sortActionButton)) {
-                    String msg = result.folderLimitReached
-                            ? LocaleController.formatString(R.string.ChatSorterDoneArchiveOnlyToast, result.sortedCount)
-                            : LocaleController.formatString(R.string.ChatSorterDoneToast, result.sortedCount, LocaleController.getString(R.string.ChatSorterFolderName));
-                    Toast.makeText(parentFragment.getParentActivity(), msg, Toast.LENGTH_LONG).show();
+                if (result == null || !hasCurrentOwner(sortActionButton)) {
+                    dismiss();
+                    return;
                 }
-                dismiss();
+                String msg;
+                if (result.folderLimitReached) {
+                    msg = LocaleController.getString(R.string.LumaSorterCapacityNoChanges);
+                } else if (result.selectionChanged) {
+                    msg = LocaleController.getString(result.folderUpdated
+                            ? R.string.LumaSorterSavedWithoutArchive : R.string.LumaSorterRefreshSelection);
+                } else if (result.serverRejected) {
+                    msg = LocaleController.getString(R.string.LumaSorterSaveFailed);
+                } else {
+                    msg = LocaleController.formatString(R.string.ChatSorterDoneToast, result.sortedCount,
+                            LocaleController.getString(R.string.ChatSorterFolderName));
+                }
+                Toast.makeText(parentFragment.getParentActivity(), msg, Toast.LENGTH_LONG).show();
+                if (result.sortedCount > 0 || result.folderUpdated) dismiss();
+                else if (result.selectionChanged) rescanAndBind(parentFragment.getParentActivity());
+                else updateSortButton();
             });
         });
     }

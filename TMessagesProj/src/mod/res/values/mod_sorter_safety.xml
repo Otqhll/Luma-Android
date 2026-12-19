@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaSorterCapacityNoChanges">Not enough room in the folder. No chats were moved or muted.</string>
+    <string name="LumaSorterRefreshSelection">The selection changed. Review the refreshed list and try again.</string>
+    <string name="LumaSorterSavedWithoutArchive">The folder was saved, but chat state changed. No chats were archived or muted.</string>
+    <string name="LumaSorterSaveFailed">Could not save the folder. No chats were moved or muted.</string>
+</resources>

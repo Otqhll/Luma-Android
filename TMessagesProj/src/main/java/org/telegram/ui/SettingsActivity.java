@@ -56,6 +56,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.collection.LongSparseArray;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.graphics.Insets;
 import androidx.core.math.MathUtils;
 import androidx.core.view.ViewCompat;
@@ -81,6 +82,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.messenger.SharedPrefsHelper;
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
@@ -667,6 +669,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         setInfo();
         if (listView != null && listView.adapter != null) {
             listView.adapter.update(false);
+            // Equal row contents do not re-bind after a Studio icon-style change.
+            for (int i = 0; i < listView.getChildCount(); i++) {
+                if (listView.getChildAt(i) instanceof SettingCell row) row.updateIconTile();
+            }
         }
     }
 
@@ -1361,7 +1367,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         private final Typeface stockSecondaryTypeface;
         private final boolean mini;
         private boolean wallpaperVisuals;
+        private int wallpaperTransparency;
         private boolean hasBackground = true;
+        private int iconColorTop, iconColorBottom;
 
         public SettingCell(Context context, Theme.ResourcesProvider resourcesProvider) {
             this(context, resourcesProvider, false);
@@ -1412,21 +1420,48 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
             final int secondary = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider);
             subtitleView.setTextColor(wallpaperVisuals ? SettingsWallpaperStyle.readableSecondary(secondary,
-                    Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)) : secondary);
+                    Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider), wallpaperTransparency) : secondary);
             valueView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
-            iconBackground.setDrawBorder(hasBackground && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark()));
+            updateIconTile();
+        }
+
+        private void updateIconTile() {
+            final int style = hasBackground && CustomUiConfig.isCustomMode()
+                    ? CustomUiConfig.getSettingsIconStyle() : CustomUiConfig.SETTINGS_ICON_NATIVE;
+            final boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+            iconBackground.setCornerRadius(dp(style == CustomUiConfig.SETTINGS_ICON_CIRCLE ? 14
+                    : style == CustomUiConfig.SETTINGS_ICON_SQUIRCLE ? 7 : 10));
+            if (style == CustomUiConfig.SETTINGS_ICON_SOFT_TINT) {
+                final int surface = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider) | 0xff000000;
+                final int accent = CustomUiConfig.getEffectiveAccent(
+                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
+                final int tint = ColorUtils.blendARGB(surface, accent, dark ? .20f : .14f);
+                iconBackground.setColor(tint, tint);
+                iconView.setColorFilter(org.telegram.ui.Components.CustomUiDrawHelper.readableText(accent, tint),
+                        PorterDuff.Mode.SRC_IN);
+                iconBackground.setDrawBorder(false);
+            } else {
+                iconBackground.setColor(iconColorTop, iconColorBottom);
+                iconView.clearColorFilter();
+                iconBackground.setDrawBorder(hasBackground && dark);
+            }
         }
         @Override
         public void addColorKeys(HashSet<Integer> colors) {
             colors.add(Theme.key_windowBackgroundWhiteBlackText);
             colors.add(Theme.key_windowBackgroundWhiteGrayText);
             colors.add(Theme.key_windowBackgroundWhiteBlueText);
+            colors.add(Theme.key_windowBackgroundWhite);
+            colors.add(Theme.key_featuredStickers_addButton);
         }
 
-        void setWallpaperVisuals(boolean active) {
-            if (wallpaperVisuals == active) return;
+        void setWallpaperVisuals(boolean active, int transparency) {
+            if (wallpaperVisuals == active && wallpaperTransparency == transparency) return;
+            if (wallpaperVisuals != active) {
+                subtitleView.setTypeface(active ? SettingsWallpaperStyle.SECONDARY_WEIGHT : stockSecondaryTypeface);
+            }
             wallpaperVisuals = active;
-            subtitleView.setTypeface(active ? SettingsWallpaperStyle.SECONDARY_WEIGHT : stockSecondaryTypeface);
+            wallpaperTransparency = transparency;
             updateColors();
         }
 
@@ -1443,7 +1478,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             titleView.setTranslationX(icon == 0 ? dp(2) : 0);
             subtitleView.setTranslationX(icon == 0 ? dp(2) : 0);
 
-            iconBackground.setColor(iconColorTop, iconColorBottom);
+            this.iconColorTop = iconColorTop;
+            this.iconColorBottom = iconColorBottom;
             iconView.setImageResource(icon);
             titleView.setText(title);
             subtitleView.setVisibility((twoLines = !TextUtils.isEmpty(subtitle)) ? View.VISIBLE : View.GONE);
@@ -1469,6 +1505,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             private LinearGradient gradient, strokeGradient;
+            private int topColor, bottomColor;
+            private float radius = dp(10);
             private final Matrix matrix = new Matrix();
 
             public Background() {
@@ -1478,18 +1516,30 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
 
             public void setColor(int topColor, int bottomColor) {
+                if (gradient != null && this.topColor == topColor && this.bottomColor == bottomColor) return;
+                this.topColor = topColor;
+                this.bottomColor = bottomColor;
                 gradient = new LinearGradient(0, 0, 0, dp(28), new int[] { topColor, bottomColor }, new float[] { 0, 1 }, Shader.TileMode.CLAMP);
                 paint.setShader(gradient);
+                invalidateSelf();
+            }
+
+            public void setCornerRadius(float radius) {
+                if (this.radius == radius) return;
+                this.radius = radius;
+                invalidateSelf();
             }
 
             private boolean border;
             public void setDrawBorder(boolean drawBorder) {
-                this.border = drawBorder;
+                if (border == drawBorder) return;
+                border = drawBorder;
+                invalidateSelf();
             }
 
             @Override
             public void draw(@NonNull Canvas canvas) {
-                final float r = dp(10);
+                final float r = radius;
                 AndroidUtilities.rectTmp.set(getBounds());
                 matrix.reset();
                 matrix.postTranslate(AndroidUtilities.rectTmp.left, AndroidUtilities.rectTmp.top);

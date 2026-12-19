@@ -2,6 +2,7 @@ package org.telegram.ui;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.os.SystemClock;
 import android.widget.ImageView;
 
 import org.json.JSONArray;
@@ -33,6 +34,7 @@ final class OnlineMusicSearch {
         final String page, stream, artwork;
         private Bitmap cover;
         private boolean requested;
+        private long retryArtworkAfter;
         private WeakReference<ImageView> target;
 
         Song(JSONObject entry) {
@@ -137,27 +139,37 @@ final class OnlineMusicSearch {
         }
         if (song.artwork == null || worker.isShutdown()) return;
         song.target = new WeakReference<>(image);
-        if (song.requested) return;
+        if (song.requested || SystemClock.elapsedRealtime() < song.retryArtworkAfter) return;
         song.requested = true;
         int token = generation;
         worker.execute(() -> {
-            if (token != generation) return;
-            try {
-                byte[] data = read(song.artwork, 128 * 1024);
-                BitmapFactory.Options dims = new BitmapFactory.Options();
-                dims.inJustDecodeBounds = true;
-                BitmapFactory.decodeByteArray(data, 0, data.length, dims);
-                if (dims.outWidth <= 0 || dims.outHeight <= 0 || dims.outWidth > 256 || dims.outHeight > 256) return;
-                Bitmap bitmap = BitmapFactory.decodeByteArray(data, 0, data.length);
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (token != generation || bitmap == null) return;
-                    song.cover = bitmap;
-                    ImageView target = song.target.get();
-                    if (target != null && target.getTag() == song) target.setImageBitmap(bitmap);
-                });
-            } catch (IOException ignored) {
-                // Keep the local music icon if artwork is unavailable.
+            Bitmap decoded = null;
+            if (token == generation) {
+                try {
+                    byte[] data = read(song.artwork, 128 * 1024);
+                    BitmapFactory.Options dims = new BitmapFactory.Options();
+                    dims.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(data, 0, data.length, dims);
+                    if (dims.outWidth > 0 && dims.outHeight > 0 && dims.outWidth <= 256 && dims.outHeight <= 256) {
+                        decoded = BitmapFactory.decodeByteArray(data, 0, data.length);
+                    }
+                } catch (IOException ignored) {
+                    // Keep the local music icon if artwork is unavailable.
+                }
             }
+            Bitmap bitmap = decoded;
+            AndroidUtilities.runOnUIThread(() -> {
+                song.requested = false;
+                if (token != generation) return;
+                if (bitmap == null) {
+                    // Retry on a subsequent row bind, never by polling or immediate retries.
+                    song.retryArtworkAfter = SystemClock.elapsedRealtime() + 10_000L;
+                    return;
+                }
+                song.cover = bitmap;
+                ImageView target = song.target == null ? null : song.target.get();
+                if (target != null && target.getTag() == song) target.setImageBitmap(bitmap);
+            });
         });
     }
 

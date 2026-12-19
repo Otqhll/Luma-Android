@@ -14,10 +14,7 @@ import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.text.Layout;
-import android.text.SpannableString;
-import android.text.Spanned;
 import android.text.TextUtils;
-import android.text.style.RelativeSizeSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -32,20 +29,17 @@ import androidx.core.widget.NestedScrollView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
-import org.telegram.messenger.FileLoader;
-import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.messenger.forkgram.MainScreenBackground;
-import org.telegram.messenger.forkgram.TemporaryCache;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
@@ -59,7 +53,7 @@ import java.util.EnumMap;
 
 /**
  * Native Telegram Quick Control Center BottomSheet with theme-consistent toggles,
- * live main-screen transparency preview slider, and real async temporary cache cleanup.
+ * live main-screen transparency preview slider, and a shortcut to Telegram storage management.
  */
 public class QuickControlCenterSheet extends BottomSheet {
 
@@ -70,19 +64,17 @@ public class QuickControlCenterSheet extends BottomSheet {
     private final EnumMap<ModPrivacy.Field, Switch> privacyBindings = new EnumMap<>(ModPrivacy.Field.class);
     private final Switch nightSwitch;
     private final Switch soundSwitch;
-    private final TextView clearCacheBtn;
+    private final int ownerAccount;
     private final ArrayList<Utilities.Callback<Integer>> accentBindings = new ArrayList<>();
     private final int surface = ColorUtils.blendARGB(Theme.getColor(Theme.key_dialogBackground),
             Theme.getColor(Theme.key_windowBackgroundGray), 0.72f);
     private final int primary = Theme.getColor(Theme.key_dialogTextBlack);
     private final int secondary = readableText(Theme.getColor(Theme.key_dialogTextGray3), surface);
-    private long cachedTempBytes;
-    private boolean clearingCache;
-    private AlertDialog cacheConfirmation;
 
     public QuickControlCenterSheet(BaseFragment fragment) {
         super(fragment.getParentActivity(), false);
         parentFragment = fragment;
+        ownerAccount = fragment.getCurrentAccount();
         Context context = fragment.getParentActivity();
         fixNavigationBar();
         DialogCapturePolicy.inherit(this, context);
@@ -151,7 +143,7 @@ public class QuickControlCenterSheet extends BottomSheet {
         soundSwitch = new Switch(context);
         switches.addView(actionRow(context, R.drawable.msg_notifications, R.string.ControlCenterSound,
                 0, soundSwitch, () -> {
-                    SharedPreferences prefs = MessagesController.getGlobalNotificationsSettings();
+                    SharedPreferences prefs = MessagesController.getNotificationsSettings(ownerAccount);
                     prefs.edit().putBoolean("EnableInAppSounds", !prefs.getBoolean("EnableInAppSounds", true)).apply();
                     refreshStates(true);
                 }), fullWidth(0, 0));
@@ -177,10 +169,6 @@ public class QuickControlCenterSheet extends BottomSheet {
         root.addView(appearance, fullWidth(0, 14));
 
         LinearLayout actions = horizontal(context, 8, 1.3f);
-        clearCacheBtn = button(context, R.string.ControlCenterClearCache, 14);
-        clearCacheBtn.setMinHeight(dp(54));
-        clearCacheBtn.setOnClickListener(v -> confirmAndClearTempCache());
-        actions.addView(clearCacheBtn, weighted());
         TextView storage = button(context, R.string.ControlCenterStorage, 14);
         storage.setMinHeight(dp(54));
         storage.setOnClickListener(v -> {
@@ -190,7 +178,6 @@ public class QuickControlCenterSheet extends BottomSheet {
         });
         actions.addView(storage, weighted());
         accentBindings.add(accent -> {
-            styleButton(clearCacheBtn, surface, primary);
             int fill = CustomUiDrawHelper.actionColor(accent, surface);
             styleButton(storage, fill, contrastText(fill));
         });
@@ -203,7 +190,6 @@ public class QuickControlCenterSheet extends BottomSheet {
         setCustomView(scroll);
         updateAppearance();
         refreshStates(false);
-        refreshTempCacheSizeAsync();
     }
 
     private static LinearLayout.LayoutParams fullWidth(int top, int bottom) {
@@ -452,92 +438,12 @@ public class QuickControlCenterSheet extends BottomSheet {
         parent.addView(slider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 12, 0, 12, 8));
     }
 
-    private static TemporaryCache temporaryCache() {
-        Context context = ApplicationLoader.applicationContext;
-        return new TemporaryCache(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE),
-                context.getCacheDir(), context.getExternalCacheDir());
-    }
-
-    private void showCacheSize(long bytes) {
-        cachedTempBytes = bytes;
-        clearCacheBtn.setEnabled(bytes > 0);
-        clearCacheBtn.setAlpha(bytes > 0 ? 1f : 0.6f);
-        String title = LocaleController.getString(R.string.ControlCenterClearCache);
-        SpannableString label = new SpannableString(title + "\n" + AndroidUtilities.formatFileSize(bytes));
-        label.setSpan(new RelativeSizeSpan(0.86f), title.length() + 1, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        clearCacheBtn.setText(label);
-    }
-
-    private void refreshTempCacheSizeAsync() {
-        clearCacheBtn.setEnabled(false);
-        Utilities.cacheClearQueue.postRunnable(() -> {
-            long bytes = temporaryCache().size();
-            AndroidUtilities.runOnUIThread(() -> showCacheSize(bytes));
-        });
-    }
-
-    @Override
-    public void onDismissAnimationStart() {
-        super.onDismissAnimationStart();
-        if (cacheConfirmation != null) cacheConfirmation.dismiss();
-    }
-
-    private boolean isControlCenterActive(Activity owner) {
-        return !isDismissed() && isShowing() && !parentFragment.isFinished && !parentFragment.isPaused()
-                && owner != null && owner == parentFragment.getParentActivity() && owner == AndroidUtilities.findActivity(getContext())
-                && !owner.isFinishing() && !owner.isDestroyed();
-    }
-
     private boolean canUseControls() {
-        return isControlCenterActive(parentFragment.getParentActivity())
-                && (cacheConfirmation == null || !cacheConfirmation.isShowing());
-    }
-
-    private boolean isCachePromptActive(Activity owner) {
-        return !clearingCache && cachedTempBytes > 0 && isControlCenterActive(owner);
-    }
-
-    private void confirmAndClearTempCache() {
-        Activity act = parentFragment.getParentActivity();
-        if (!isCachePromptActive(act) || (cacheConfirmation != null && cacheConfirmation.isShowing())) return;
-        AlertDialog.Builder b = new AlertDialog.Builder(act);
-        b.setTitle(LocaleController.getString(R.string.ControlCenterClearCache));
-        String sizeStr = AndroidUtilities.formatFileSize(Math.max(0L, cachedTempBytes));
-        b.setMessage(LocaleController.formatString(R.string.ControlCenterClearCacheConfirm, sizeStr));
-        b.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
-        b.setPositiveButton(LocaleController.getString(R.string.ClearButton), (dialog, which) -> {
-            if (dialog == cacheConfirmation && !dialog.isDismissed() && dialog.isShowing() && isCachePromptActive(act)) {
-                performClearTempCache();
-            }
-        });
-        b.setOnPreDismissListener(dialog -> {
-            if (dialog == cacheConfirmation) cacheConfirmation = null;
-        });
-        cacheConfirmation = b.create();
-        DialogCapturePolicy.inherit(cacheConfirmation, act, DialogCapturePolicy.protectedSource(clearCacheBtn));
-        cacheConfirmation.show();
-    }
-
-    private void performClearTempCache() {
-        if (clearingCache) return;
-        clearingCache = true;
-        clearCacheBtn.setText(LocaleController.getString(R.string.Loading));
-        clearCacheBtn.setEnabled(false);
-        Utilities.cacheClearQueue.postRunnable(() -> {
-            TemporaryCache cache = temporaryCache();
-            long freed = cache.clear();
-            long after = cache.size();
-            AndroidUtilities.runOnUIThread(() -> {
-                ImageLoader.getInstance().clearMemory();
-                clearingCache = false;
-                showCacheSize(after);
-                if (parentFragment.getParentActivity() != null) {
-                    Toast.makeText(parentFragment.getParentActivity(),
-                            LocaleController.formatString(R.string.ControlCenterCacheClearedToast, AndroidUtilities.formatFileSize(freed)),
-                            Toast.LENGTH_SHORT).show();
-                }
-            });
-        });
+        Activity owner = parentFragment.getParentActivity();
+        return !isDismissed() && isShowing() && !parentFragment.isFinished && !parentFragment.isPaused()
+                && ownerAccount == parentFragment.getCurrentAccount() && ownerAccount == UserConfig.selectedAccount
+                && owner != null && owner == AndroidUtilities.findActivity(getContext())
+                && !owner.isFinishing() && !owner.isDestroyed();
     }
 
     private void addPrivacyField(ModPrivacy.Field field, int icon, int title) {
@@ -613,24 +519,19 @@ public class QuickControlCenterSheet extends BottomSheet {
     }
 
     private void toggleDayNightTheme() {
-        boolean isDark = Theme.isCurrentThemeDark();
-        Theme.ThemeInfo targetTheme;
-        if (isDark) {
-            targetTheme = Theme.getTheme(MessagesController.getGlobalMainSettings().getString("dayTheme", "Blue"));
-            if (targetTheme == null) {
-                targetTheme = Theme.getTheme("Blue");
-            }
-        } else {
-            targetTheme = Theme.getTheme(MessagesController.getGlobalMainSettings().getString("nightTheme", "Dark Blue"));
-            if (targetTheme == null) {
-                targetTheme = Theme.getTheme("Dark Blue");
-            }
+        boolean toDark = !Theme.getActiveTheme().isDark();
+        SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE);
+        String fallback = toDark ? "Dark Blue" : "Blue";
+        Theme.ThemeInfo target = Theme.getTheme(preferences.getString(toDark ? "lastDarkTheme" : "lastDayTheme", fallback));
+        if (target == null || target.isDark() != toDark) {
+            target = Theme.getTheme(fallback);
         }
-        if (targetTheme != null) {
-            Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE;
-            Theme.saveAutoNightThemeConfig();
-            Theme.applyTheme(targetTheme, !isDark);
+        if (target != null) {
             dismiss();
+            // The false flag means a persisted manual theme change, not automatic night mode.
+            NotificationCenter.getGlobalInstance().postNotificationName(
+                    NotificationCenter.needSetDayNightTheme, target, false, null, -1);
+            Theme.turnOffAutoNight(parentFragment);
         }
     }
 
@@ -638,7 +539,7 @@ public class QuickControlCenterSheet extends BottomSheet {
         boolean proxyOn = isProxyActive();
         proxySwitch.setChecked(proxyOn, animated);
         refreshPrivacy(animated);
-        nightSwitch.setChecked(Theme.isCurrentThemeDark(), animated);
-        soundSwitch.setChecked(MessagesController.getGlobalNotificationsSettings().getBoolean("EnableInAppSounds", true), animated);
+        nightSwitch.setChecked(Theme.getActiveTheme().isDark(), animated);
+        soundSwitch.setChecked(MessagesController.getNotificationsSettings(ownerAccount).getBoolean("EnableInAppSounds", true), animated);
     }
 }

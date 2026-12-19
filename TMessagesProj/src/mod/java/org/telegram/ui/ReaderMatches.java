@@ -1,6 +1,9 @@
 package org.telegram.ui;
 
+import java.text.BreakIterator;
+import java.text.Normalizer;
 import java.util.Arrays;
+import java.util.Locale;
 
 /** Per-reader, non-overlapping literal matches. Never keep a copy of the message or search text. */
 final class ReaderMatches {
@@ -15,7 +18,19 @@ final class ReaderMatches {
         count = selected = 0;
         int units = query.length();
         tooLong = units > 2 * MAX_QUERY || units > MAX_QUERY && Character.codePointCount(query, 0, units) > MAX_QUERY;
-        if (units == 0 || tooLong || units > message.length()) return;
+        if (units == 0 || tooLong) return;
+        query = Normalizer.normalize(query, Normalizer.Form.NFC);
+        units = query.length();
+        if (Character.codePointCount(query, 0, units) > MAX_QUERY) {
+            tooLong = true;
+            return;
+        }
+        NormalizedMessage normalized = null;
+        if (!Normalizer.isNormalized(message, Normalizer.Form.NFC)) {
+            normalized = NormalizedMessage.from(message);
+            message = normalized.text();
+        }
+        if (units > message.length()) return;
 
         // A whole-string case conversion can change offsets. Fold code points one at
         // a time and use a prefix table to keep repeated-literal searches linear.
@@ -43,11 +58,50 @@ final class ReaderMatches {
             if (key == pattern[matched]) matched++;
             if (matched == length) {
                 if (2 * count == offsets.length) offsets = Arrays.copyOf(offsets, offsets.length * 2);
-                offsets[2 * count] = message.offsetByCodePoints(i, -length);
-                offsets[2 * count + 1] = i;
-                count++;
+                int from = message.offsetByCodePoints(i, -length);
+                int originalFrom = normalized == null ? from : normalized.start()[from];
+                int originalTo = normalized == null ? i : normalized.end()[i - 1];
+                // Multiple normalized scalars may come from one original text
+                // cluster. Do not return two hits on the same visible range.
+                if (count == 0 || originalFrom >= offsets[2 * count - 1]) {
+                    offsets[2 * count] = originalFrom;
+                    offsets[2 * count + 1] = originalTo;
+                    count++;
+                }
                 matched = 0;
             }
+        }
+    }
+
+    private record NormalizedMessage(String text, int[] start, int[] end) {
+        static NormalizedMessage from(String original) {
+            BreakIterator clusters = BreakIterator.getCharacterInstance(Locale.ROOT);
+            clusters.setText(original);
+            StringBuilder output = new StringBuilder(original.length());
+            int[] starts = new int[original.length()];
+            int[] ends = new int[original.length()];
+            for (int from = clusters.first(), to = clusters.next(); to != BreakIterator.DONE;
+                    from = to, to = clusters.next()) {
+                int offset = output.length();
+                String cluster = original.substring(from, to);
+                String composed = Normalizer.normalize(cluster, Normalizer.Form.NFC);
+                output.append(composed);
+                if (output.length() > starts.length) {
+                    int capacity = Math.max(output.length(), starts.length * 2);
+                    starts = Arrays.copyOf(starts, capacity);
+                    ends = Arrays.copyOf(ends, capacity);
+                }
+                if (cluster.equals(composed)) {
+                    for (int i = 0; i < cluster.length(); i++) {
+                        starts[offset + i] = from + i;
+                        ends[offset + i] = from + i + 1;
+                    }
+                } else {
+                    Arrays.fill(starts, offset, output.length(), from);
+                    Arrays.fill(ends, offset, output.length(), to);
+                }
+            }
+            return new NormalizedMessage(output.toString(), starts, ends);
         }
     }
 

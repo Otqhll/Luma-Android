@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaSorterCapacityNoChanges">В папке недостаточно места. Чаты не перемещены, уведомления не изменены.</string>
+    <string name="LumaSorterRefreshSelection">Список изменился. Проверь обновлённый выбор и попробуй снова.</string>
+    <string name="LumaSorterSavedWithoutArchive">Папка сохранена, но состояние чатов изменилось. Чаты не архивированы, уведомления не изменены.</string>
+    <string name="LumaSorterSaveFailed">Не удалось сохранить папку. Чаты не перемещены, уведомления не изменены.</string>
+</resources>

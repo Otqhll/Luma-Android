@@ -16,6 +16,15 @@ public class TrackingLinkToolsTest {
     }
 
     @Test
+    public void preservesVisibleUnicodeHostAndPortWhenRemovingTracking() {
+        assertEquals("https://пример.рф:8443/path?id=7#map",
+                TrackingLinkTools.withoutTracking("https://пример.рф:8443/path?utm_source=x&id=7#map"));
+        assertNull(TrackingLinkTools.withoutTracking("https://user@пример.рф/?utm_source=x"));
+        assertNull(TrackingLinkTools.withoutTracking("https://пример.рф:not-a-port/?utm_source=x"));
+        assertNull(TrackingLinkTools.withoutTracking("https://пример.рф/?utm_source=x&sig=123"));
+    }
+
+    @Test
     public void doesNotAlterUnsupportedSignedOrAmbiguousLinks() {
         assertNull(TrackingLinkTools.withoutTracking(null));
         assertNull(TrackingLinkTools.withoutTracking("tg://example.test/?utm_source=x"));

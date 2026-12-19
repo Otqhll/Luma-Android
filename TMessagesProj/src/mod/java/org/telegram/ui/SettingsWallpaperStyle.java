@@ -2,6 +2,7 @@ package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -10,6 +11,7 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.Utilities;
@@ -79,22 +81,47 @@ final class SettingsWallpaperStyle implements RecyclerView.OnChildAttachStateCha
     boolean setTransparency(int percent) {
         if (transparency == percent) return false;
         transparency = percent;
-        if (active) list.invalidate();
+        if (active) {
+            for (int i = 0; i < list.getChildCount(); i++) styleRow(list.getChildAt(i), true);
+            list.invalidate();
+        }
         return true;
     }
 
     void updateSubtitleColor(int stockColor, Theme.ResourcesProvider provider) {
         final int surface = Theme.getColor(Theme.key_windowBackgroundWhite, provider) | 0xff000000;
         capsule.setColor(SettingsCardTransparency.color(surface, active ? transparency : 0));
-        subtitle.setTextColor(active ? readableSecondary(stockColor, surface) : stockColor);
+        subtitle.setTextColor(active ? readableSecondary(stockColor, surface, transparency) : stockColor);
     }
 
     void refreshSubtitleVisibility() {
         subtitle.setVisibility(active && subtitle.length() == 0 ? View.INVISIBLE : View.VISIBLE);
     }
 
-    static int readableSecondary(int color, int opaqueSurface) {
-        return CustomUiDrawHelper.readableText(color, opaqueSurface);
+    static int readableSecondary(int color, int surface, int transparency) {
+        final int opaqueSurface = surface | 0xff000000;
+        if (transparency <= 0) return CustomUiDrawHelper.readableText(color, opaqueSurface);
+        final int card = SettingsCardTransparency.color(opaqueSurface, transparency);
+        // Any underlying image/scrim produces a color between these two extremes.
+        final int darkest = ColorUtils.compositeColors(card, Color.BLACK);
+        final int lightest = ColorUtils.compositeColors(card, Color.WHITE);
+        final int original = ColorUtils.compositeColors(color, opaqueSurface);
+        final boolean darkInk = ColorUtils.calculateContrast(Color.BLACK, darkest)
+                >= ColorUtils.calculateContrast(Color.WHITE, lightest);
+        final int target = darkInk ? Color.BLACK : Color.WHITE;
+        final int worst = darkInk ? darkest : lightest;
+        final double limit = Math.min(4.5, ColorUtils.calculateContrast(target, worst));
+        if (darkInk == (ColorUtils.calculateLuminance(original) <= ColorUtils.calculateLuminance(worst))
+                && ColorUtils.calculateContrast(original, worst) >= limit) return original;
+        float low = 0, high = 1;
+        for (int i = 0; i < 8; i++) {
+            float mid = (low + high) / 2f;
+            final int candidate = ColorUtils.blendARGB(original, target, mid);
+            if (darkInk == (ColorUtils.calculateLuminance(candidate) <= ColorUtils.calculateLuminance(worst))
+                    && ColorUtils.calculateContrast(candidate, worst) >= limit) high = mid;
+            else low = mid;
+        }
+        return ColorUtils.blendARGB(original, target, high);
     }
 
     @Override public void onChildViewAttachedToWindow(View view) {
@@ -106,7 +133,7 @@ final class SettingsWallpaperStyle implements RecyclerView.OnChildAttachStateCha
         styleRow(view, false);
     }
 
-    private static void styleRow(View view, boolean active) {
-        if (view instanceof SettingsActivity.SettingCell row) row.setWallpaperVisuals(active);
+    private void styleRow(View view, boolean active) {
+        if (view instanceof SettingsActivity.SettingCell row) row.setWallpaperVisuals(active, active ? transparency : 0);
     }
 }

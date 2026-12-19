@@ -90,4 +90,6 @@
     <string name="ModDraftReplaceEmptyResult">This would leave the draft blank.</string>
     <string name="ModDraftReplaceTooLong">Find and replace can’t handle text this long.</string>
     <string name="ModDraftReplaceInvalidText">This text contains incomplete Unicode characters.</string>
+    <string name="ModMsgCopyFailed">Could not copy to the clipboard.</string>
+    <string name="ModJumpToMigratedNumber">Jump by ID in old group history</string>
 </resources>

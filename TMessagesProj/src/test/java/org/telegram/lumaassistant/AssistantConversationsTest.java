@@ -137,6 +137,35 @@ public class AssistantConversationsTest {
         assertEquals(Arrays.asList("hello"), contents(request));
     }
 
+    @Test
+    public void draftsAreIsolatedByChatAndNeverEnterRemoteHistory() {
+        AssistantConversations chats = new AssistantConversations();
+        long first = chats.activeId();
+        chats.setDraft("private draft one");
+        long second = chats.create();
+        assertEquals("", chats.draft());
+        chats.setDraft("other draft");
+        assertTrue(chats.select(first));
+        assertEquals("private draft one", chats.draft());
+        assertEquals(Arrays.asList("sent prompt"), contents(chats.request("sent prompt")));
+        assertTrue(chats.select(second));
+        assertEquals("other draft", chats.draft());
+        chats.clearDrafts();
+        assertEquals("", chats.draft());
+        assertTrue(chats.select(first));
+        assertEquals("", chats.draft());
+    }
+
+    @Test
+    public void rejectsUnicodeSpaceOnlyPromptsAndAnswers() {
+        AssistantConversations chats = new AssistantConversations();
+        String unicodeSpaces = "\u00a0\u2003\u202f";
+        assertFalse(AssistantConversations.hasPromptContent(unicodeSpaces));
+        assertTrue(chats.request(unicodeSpaces).isEmpty());
+        assertFalse(chats.addTurn(chats.activeId(), "question", unicodeSpaces));
+        assertTrue(AssistantConversations.hasPromptContent(unicodeSpaces + "ответ"));
+    }
+
     private static List<String> contents(List<WorkerAssistantClient.Message> messages) {
         ArrayList<String> contents = new ArrayList<>();
         for (WorkerAssistantClient.Message message : messages) contents.add(message.content());

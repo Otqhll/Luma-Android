@@ -33,7 +33,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -46,6 +45,7 @@ import java.util.zip.ZipFile;
  */
 public class LiveWallpaperApkImporter {
 
+    private static boolean cachePruned;
     private static final long MAX_APK_BYTES = 360L * 1024L * 1024L;
 
     public static class ImportResult {
@@ -59,17 +59,55 @@ public class LiveWallpaperApkImporter {
         public String wallpaperServiceName = "";
         public Drawable appIcon;
         public Bitmap previewBitmap;
-        public File savedApkFile;
+        private File pendingApk;
+    }
+
+    /** Clearing a dismissed draft must never touch the previously confirmed APK. */
+    public static void discardPendingApk(ImportResult result) {
+        if (result == null || result.pendingApk == null) return;
+        File draft = result.pendingApk;
+        result.pendingApk = null;
+        draft.delete();
+    }
+
+    /** Keep the APK only after the user requests installation and its handoff starts. */
+    public static boolean installPendingApk(Activity activity, ImportResult result) {
+        if (result == null || !result.success || !result.hasWallpaperService || result.pendingApk == null) return false;
+        File selected = result.pendingApk;
+        if (!launchApkInstaller(activity, selected)) return false;
+        File previous = MainScreenBackground.getImportedApkFile();
+        MainScreenBackground.saveApkMetadata(result.appLabel, result.packageName, result.wallpaperServiceName,
+                selected.getAbsolutePath());
+        result.pendingApk = null;
+        if (!previous.equals(selected) && MainScreenBackground.getApkCacheDir().equals(previous.getParentFile())) {
+            previous.delete();
+        }
+        return true;
+    }
+
+    /** The global queue serializes this with imports, so current-process dialog files stay untouched. */
+    public static void scheduleCachePrune() {
+        Utilities.globalQueue.postRunnable(LiveWallpaperApkImporter::pruneCacheOnce);
+    }
+
+    private static void pruneCacheOnce() {
+        if (cachePruned) return;
+        try {
+            MainScreenBackground.pruneApkCacheDir();
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+        }
+        cachePruned = true;
     }
 
     public static void importApkFromUri(Context context, Uri uri, MainScreenBackground.DraftImportOwner owner,
                                         Utilities.Callback<ImportResult> callback) {
         Utilities.globalQueue.postRunnable(() -> {
+            pruneCacheOnce();
             ImportResult res = new ImportResult();
             Context ctx = context != null ? context : ApplicationLoader.applicationContext;
             res.fileName = queryDisplayName(ctx, uri);
 
-            File previous = MainScreenBackground.pruneApkCacheDir();
             File apkTarget = null;
             File stagedVideo = null;
             File tmp = new File(MainScreenBackground.getApkCacheDir(), "lw_tmp.part");
@@ -101,7 +139,6 @@ public class LiveWallpaperApkImporter {
                     copyFile(tmp, apkTarget);
                     tmp.delete();
                 }
-                res.savedApkFile = apkTarget;
 
                 // 1. Read REAL metadata directly from the freshly imported APK
                 PackageManager pm = ctx.getPackageManager();
@@ -128,8 +165,8 @@ public class LiveWallpaperApkImporter {
                             if (si == null) {
                                 continue;
                             }
-                            if ("android.permission.BIND_WALLPAPER".equals(si.permission)
-                                    || (si.name != null && si.name.toLowerCase(Locale.US).contains("wallpaper"))) {
+                            if (si.enabled && !TextUtils.isEmpty(si.name)
+                                    && "android.permission.BIND_WALLPAPER".equals(si.permission)) {
                                 res.wallpaperServiceName = si.name;
                                 res.hasWallpaperService = true;
                                 break;
@@ -157,19 +194,17 @@ public class LiveWallpaperApkImporter {
                         stagedVideo = File.createTempFile("lw_loop_", ".mp4", videoDraft.getParentFile());
                         WallpaperVideoImport.extract(zip, bestVideo, stagedVideo);
                         Bitmap thumb = MainScreenBackground.extractVideoFirstFrame(stagedVideo);
-                        if (thumb == null) {
-                            thumb = MainScreenBackground.createNeutralStyleSampleBitmap(360, 640);
+                        if (thumb != null) {
+                            res.success = true;
+                            res.hasEmbeddedVideo = true;
+                            res.detectedSource = MainScreenBackground.SOURCE_LIVE_VIDEO;
+                            res.previewBitmap = thumb;
                         }
+                    }
+                    if (!res.success && res.hasWallpaperService) {
+                        // A normal installable APK is not necessarily a system wallpaper.
                         res.success = true;
-                        res.hasEmbeddedVideo = true;
-                        res.detectedSource = MainScreenBackground.SOURCE_LIVE_VIDEO;
-                        res.previewBitmap = thumb;
-                    } else if (pkgInfo != null) {
-                        // Valid Android APK (native WallpaperService / Unity / OpenGL) -> install & use System Live Wallpaper
-                        res.success = true;
-                        res.hasEmbeddedVideo = false;
                         res.detectedSource = MainScreenBackground.SOURCE_SYSTEM_LIVE;
-                        res.previewBitmap = MainScreenBackground.createNeutralStyleSampleBitmap(360, 640);
                     }
                 }
             } catch (Throwable e) {
@@ -182,27 +217,23 @@ public class LiveWallpaperApkImporter {
             File selected = apkTarget;
             File pending = stagedVideo;
             AndroidUtilities.runOnUIThread(() -> {
-                boolean accepted = false;
+                boolean transferred = false;
                 try {
-                    // A newer selection or a closed editor must neither publish the loop nor change its label.
+                    // A newer selection or a closed editor must not publish the loop.
                     if (callback == null || !owner.isCurrent()) return;
                     res.success = res.success && selected != null && selected.isFile();
                     if (res.success && res.hasEmbeddedVideo) {
                         res.success = pending != null && res.previewBitmap != null
                                 && WallpaperDraftCommit.replace(pending, MainScreenBackground.getDraftLiveVideoFile());
-                    }
-                    if (res.success) {
-                        MainScreenBackground.saveApkMetadata(res.appLabel, res.packageName,
-                                res.wallpaperServiceName, selected.getAbsolutePath());
-                        accepted = true;
-                        if (previous != null && !previous.equals(selected)) previous.delete();
+                    } else if (res.success && res.hasWallpaperService) {
+                        res.pendingApk = selected;
                     }
                     callback.run(res);
+                    // An open install dialog owns this file; its dismissal discards it unless confirmed.
+                    transferred = res.pendingApk != null;
                 } finally {
-                    if (!accepted) {
-                        if (pending != null) pending.delete();
-                        if (selected != null) selected.delete();
-                    }
+                    if (pending != null) pending.delete();
+                    if (!transferred && selected != null) selected.delete();
                 }
             });
         });

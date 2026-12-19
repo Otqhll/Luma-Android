@@ -22,6 +22,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.MainScreenBackground;
+import org.telegram.messenger.forkgram.ModPreferenceKeys;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
@@ -33,12 +34,10 @@ import java.lang.ref.WeakReference;
 
 /** Shared, non-interactive wallpaper layer beneath settings content. */
 final class SettingsBackdrop extends FrameLayout implements NotificationCenter.NotificationCenterDelegate {
-    private static final String CARD_TRANSPARENCY_PREF = "luma_settings_card_transparency_pct";
-
     static int getCardTransparency() {
         try {
             return SettingsCardTransparency.clamp(MessagesController.getGlobalMainSettings()
-                    .getInt(CARD_TRANSPARENCY_PREF, 0));
+                    .getInt(ModPreferenceKeys.PREF_SETTINGS_CARD_TRANSPARENCY, 0));
         } catch (ClassCastException ignored) {
             return 0;
         }
@@ -48,7 +47,7 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         final int clamped = SettingsCardTransparency.clamp(percent);
         if (clamped == getCardTransparency()) return;
         MessagesController.getGlobalMainSettings().edit()
-                .putInt(CARD_TRANSPARENCY_PREF, clamped).apply();
+                .putInt(ModPreferenceKeys.PREF_SETTINGS_CARD_TRANSPARENCY, clamped).apply();
     }
 
     private static WeakReference<Drawable> snapshotSource = new WeakReference<>(null);
@@ -65,7 +64,7 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
     private boolean managesSectionTransparency;
     private int sectionTransparency;
     private final SharedPreferences.OnSharedPreferenceChangeListener transparencyListener = (prefs, key) -> {
-        if (CARD_TRANSPARENCY_PREF.equals(key)) refreshSectionTransparency();
+        if (ModPreferenceKeys.PREF_SETTINGS_CARD_TRANSPARENCY.equals(key)) refreshSectionTransparency();
     };
 
     private org.telegram.messenger.Utilities.Callback<Boolean> lumaWallpaperListener;
@@ -128,7 +127,9 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         } else {
             if (!scrollSpring.isMoving(0f)) scrollFrameAt = SystemClock.uptimeMillis();
             final float impulse = dy / (float) Math.max(1, AndroidUtilities.dp(180));
-            scrollSpring.addVelocity(Math.max(-.25f, Math.min(.25f, impulse)));
+            final float gain = CustomUiConfig.getWallpaperSwipeScale();
+            final float direction = CustomUiConfig.isWallpaperParallaxInvert() ? -1f : 1f;
+            scrollSpring.addVelocity(Math.max(-.25f, Math.min(.25f, impulse * gain * direction)));
             postInvalidateOnAnimation();
         }
     }
@@ -137,6 +138,7 @@ final class SettingsBackdrop extends FrameLayout implements NotificationCenter.N
         return !MainScreenBackground.isSystemLiveWallpaper(source)
                 && (source != MainScreenBackground.SOURCE_NONE || nativeWallpaper != null)
                 && CustomUiConfig.isWallpaperSwipeEnabled()
+                && CustomUiConfig.getWallpaperSwipeScale() > 0f
                 && CustomUiConfig.isWallpaperSpringInertiaEnabled()
                 && LiveWallpaperRenderer.areMotionAnimationsEnabled();
     }

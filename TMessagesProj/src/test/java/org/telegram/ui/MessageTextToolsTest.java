@@ -210,6 +210,10 @@ public class MessageTextToolsTest {
     public void acceptsOnlyPositiveServerIds() {
         assertEquals(7, MessageTextTools.messageId("0007"));
         assertEquals(123, MessageTextTools.messageId("١٢٣"));
+        assertEquals(7, MessageTextTools.messageId("𝟳"));
+        assertEquals(1000000000, MessageTextTools.messageId("𝟭" + "𝟬".repeat(9)));
+        assertEquals(0, MessageTextTools.messageId("𝟬".repeat(10) + "𝟳"));
+        assertEquals(0, MessageTextTools.messageId("\ud835"));
         assertEquals(Integer.MAX_VALUE, MessageTextTools.messageId("2147483647"));
         for (String id : new String[]{null, "", "0", "-1", "3.5", "1a", "1 2", "2147483648", "00000000001"}) {
             assertEquals(id, 0, MessageTextTools.messageId(id));

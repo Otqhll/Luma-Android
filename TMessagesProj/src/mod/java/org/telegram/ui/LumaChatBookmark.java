@@ -102,7 +102,11 @@ final class LumaChatBookmark {
     }
 
     static void clearKnown(ChatActivity host, int expected) {
-        if (!active(host)) return;
+        if (active(host)) clearAuthoritativeDeletion(host, expected);
+    }
+
+    // Background history updates may remove an exact marker without opening its dialog or showing a bulletin.
+    static void clearAuthoritativeDeletion(ChatActivity host, int expected) {
         int account = host.getCurrentAccount();
         ChatBookmarkIndex index = read(account);
         if (index.remove(host.getDialogId(), expected)) write(account, index);

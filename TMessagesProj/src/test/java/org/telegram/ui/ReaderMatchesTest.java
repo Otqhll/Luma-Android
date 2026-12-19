@@ -88,6 +88,21 @@ public class ReaderMatchesTest {
     }
 
     @Test
+    public void canonicalEquivalentsStillPointIntoOriginalText() {
+        ReaderMatches hits = new ReaderMatches();
+        String body = "🚀 café / CAFÉ / ä";
+        hits.find(body, "café");
+        assertEquals(2, hits.count());
+        assertEquals("café", body.substring(hits.start(), hits.end()));
+        hits.move(true);
+        assertEquals("CAFÉ", body.substring(hits.start(), hits.end()));
+        hits.find(body, "café");
+        assertEquals(2, hits.count());
+        hits.find(body, "ä");
+        assertEquals("ä", body.substring(hits.start(), hits.end()));
+    }
+
+    @Test
     public void edgeNavigationAndWrapRespectOriginalOffsets() {
         ReaderMatches hits = new ReaderMatches();
         hits.edge(true);

@@ -455,7 +455,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 previewView.refreshContent();
             }
         });
-        history.record(CustomUiConfig.exportProfileJson());
+        history.record(captureHistoryProfile());
         updateHistoryActions();
         refreshHeader();
         rebuildControls(context);
@@ -887,8 +887,31 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 night ? R.drawable.menu_day_mode_24 : R.drawable.menu_night_mode_24);
     }
 
+    // Keep home switches in the local undo snapshot without changing the transferable profile.
+    private static String captureHistoryProfile() {
+        return (MainScreenBackground.isAutoHideBarsEnabled() ? "1" : "0")
+                + (MainScreenBackground.isFolderCarouselEnabled() ? "1" : "0")
+                + CustomUiConfig.exportProfileJson();
+    }
+
+    private static boolean restoreHistoryProfile(String snapshot) {
+        final String profile = snapshot.substring(2);
+        if (!profile.equals(CustomUiConfig.exportProfileJson()) && !CustomUiConfig.importProfileJson(profile)) {
+            return false;
+        }
+        final boolean autoHide = snapshot.charAt(0) == '1';
+        final boolean carousel = snapshot.charAt(1) == '1';
+        if (autoHide != MainScreenBackground.isAutoHideBarsEnabled()) {
+            MainScreenBackground.setAutoHideBarsEnabled(autoHide);
+        }
+        if (carousel != MainScreenBackground.isFolderCarouselEnabled()) {
+            MainScreenBackground.setFolderCarouselEnabled(carousel);
+        }
+        return true;
+    }
+
     private void recordStyleChange() {
-        if (history.record(CustomUiConfig.exportProfileJson())) updateHistoryActions();
+        if (history.record(captureHistoryProfile())) updateHistoryActions();
     }
 
     private void updateHistoryActions() {
@@ -906,7 +929,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
 
     // A profile may have changed during a pause or before queued notifications arrived.
     private boolean syncCurrentProfile(Context context) {
-        if (!history.record(CustomUiConfig.exportProfileJson())) return false;
+        if (!history.record(captureHistoryProfile())) return false;
         refreshHeader();
         rebuildControls(context);
         updateHistoryActions();
@@ -915,7 +938,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
 
     private void moveInHistory(Context context, boolean redo) {
         if (sliderInteracting || !isStudioActive(context) || controlsContainer == null) return;
-        if (syncCurrentProfile(context) || !history.move(redo, CustomUiConfig::importProfileJson)) return;
+        if (syncCurrentProfile(context) || !history.move(redo, CustomInterfaceStudioActivity::restoreHistoryProfile)) return;
         pendingDestination = null;
         previewCompareBasic = false;
         refreshHeader();
@@ -1612,7 +1635,10 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         dockCard.addView(createToggleRow(context, StudioEntry.DOCK_TAB_BOUNCE, null,
                 CustomUiConfig.isDockTabScaleBounce(), CustomUiConfig::setDockTabScaleBounce));
         dockCard.addView(createToggleRow(context, StudioEntry.MAIN_BG_AUTO_HIDE_BARS, null,
-                MainScreenBackground.isAutoHideBarsEnabled(), MainScreenBackground::setAutoHideBarsEnabled));
+                MainScreenBackground.isAutoHideBarsEnabled(), enabled -> {
+                    MainScreenBackground.setAutoHideBarsEnabled(enabled);
+                    recordStyleChange();
+                }));
 
         controlsContainer.addView(dockCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
     }
@@ -1690,7 +1716,10 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         // 3D Folder Carousel
         LinearLayout fldCard = createSectionCard(context, StudioEntry.FOLDERS);
         fldCard.addView(createToggleRow(context, StudioEntry.MAIN_BG_FOLDER_CAROUSEL, null,
-                MainScreenBackground.isFolderCarouselEnabled(), MainScreenBackground::setFolderCarouselEnabled));
+                MainScreenBackground.isFolderCarouselEnabled(), enabled -> {
+                    MainScreenBackground.setFolderCarouselEnabled(enabled);
+                    recordStyleChange();
+                }));
         fldCard.addView(createSliderRow(context, StudioEntry.FOLDERS_RADIUS,
                 8, 24, 2, CustomUiConfig.getFolderCardRadiusDp(), " dp", CustomUiConfig::setFolderCardRadiusDp));
         fldCard.addView(createSliderRow(context, StudioEntry.FOLDER_TILT,
@@ -1704,7 +1733,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
     private void buildChatCategory(Context context) {
         LinearLayout bubbleCard = createSectionCard(context, StudioEntry.BUBBLES);
         bubbleCard.addView(createSliderRow(context, StudioEntry.BUBBLE_RADIUS,
-                4, 26, 1, CustomUiConfig.getBubbleRadiusDp(), " dp", CustomUiConfig::setBubbleRadiusDp));
+                CustomUiConfig.MIN_BUBBLE_RADIUS_DP, CustomUiConfig.MAX_BUBBLE_RADIUS_DP, 1, CustomUiConfig.getBubbleRadiusDp(), " dp", CustomUiConfig::setBubbleRadiusDp));
         bubbleCard.addView(createSliderRow(context, StudioEntry.BUBBLE_IN_ALPHA,
                 40, 100, 5, CustomUiConfig.getBubbleIncomingAlphaPct(), "%", CustomUiConfig::setBubbleIncomingAlphaPct));
         bubbleCard.addView(createSliderRow(context, StudioEntry.BUBBLE_OUT_ALPHA,
@@ -2954,7 +2983,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         private final ChatUnreadBadge unreadBadge = new ChatUnreadBadge();
         private boolean animating;
         private float sceneScale = 1f;
-        private int previewActiveTab = 0;
+        private int previewActiveTab = -1;
         private float previewFabPulse = 0f;
         private final RectF lastFabRect = new RectF();
         private final RectF lastDockRect = new RectF();
@@ -2986,9 +3015,11 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         private final DockTabGeometry dockTab = new DockTabGeometry();
         private final String[] dockLabels = {
                 LocaleController.getString(R.string.MainTabsChats), LocaleController.getString(R.string.MainTabsContacts),
-                LocaleController.getString(R.string.MainTabsCalls), LocaleController.getString(R.string.Settings)
+                LocaleController.getString(R.string.MainTabsCalls), LocaleController.getString(R.string.Settings),
+                LocaleController.getString(R.string.NewsTitle), LocaleController.getString(R.string.MainTabsProfile)
         };
-        private final int[] dockIcons = {R.drawable.msg_discussion, R.drawable.msg_contacts, R.drawable.msg_calls, R.drawable.msg_settings};
+        private final int[] dockIcons = {R.drawable.msg_discussion, R.drawable.msg_contacts, R.drawable.msg_calls,
+                R.drawable.msg_settings, R.drawable.news_chats, R.drawable.msg_openprofile};
         private final float[] waveHeights = {5f, 9f, 13f, 7f, 14f, 10f, 6f, 12f, 15f, 8f, 11f, 6f, 9f, 5f};
         private final SparseArray<Drawable> icons = new SparseArray<>();
         private final SparseIntArray iconColors = new SparseIntArray();
@@ -3593,7 +3624,10 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             // 4 Mini Dock Tabs + Active Indicator
             float tabW = dockW / 4f;
             int ind = custom ? CustomUiConfig.getDockIndicatorStyle() : CustomUiConfig.TAB_IND_SOFT_PILL;
-            float actCx = dockL + tabW * (previewActiveTab + 0.5f);
+            final boolean news = getMessagesController().newsFeedAllowed();
+            final boolean calls = getMessagesController().callsTabShown();
+            final int activeTab = previewActiveTab < 0 ? (news ? 1 : 0) : previewActiveTab;
+            float actCx = dockL + tabW * (activeTab + 0.5f);
             float marker = ind == CustomUiConfig.TAB_IND_UNDERLINE ? dpf2(2.8f)
                     : ind == CustomUiConfig.TAB_IND_GLOW_DOT ? dpf2(3.8f) : 0f;
             if (ind == CustomUiConfig.TAB_IND_UNDERLINE) {
@@ -3603,7 +3637,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 paint.setColor(accent);
                 canvas.drawCircle(actCx, rTmp.bottom - dpf2(1.9f), dpf2(1.4f), paint);
             } else if (ind != CustomUiConfig.TAB_IND_NONE) {
-                rTmp2.set(dockL + tabW * previewActiveTab + dp(3), dockT + dp(3), dockL + tabW * (previewActiveTab + 1) - dp(3), rTmp.bottom - dp(3));
+                rTmp2.set(dockL + tabW * activeTab + dp(3), dockT + dp(3), dockL + tabW * (activeTab + 1) - dp(3), rTmp.bottom - dp(3));
                 paint.setColor(ColorUtils.setAlphaComponent(accent, ind == CustomUiConfig.TAB_IND_ACCENT_GLOW ? 64 : 32));
                 canvas.drawRoundRect(rTmp2, dockR * 0.8f, dockR * 0.8f, paint);
                 if (ind == CustomUiConfig.TAB_IND_OUTLINED_RING) {
@@ -3614,18 +3648,24 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             }
             int labels = custom ? CustomUiConfig.getDockLabelMode() : CustomUiConfig.DOCK_LABELS_ALWAYS;
             int activeInk = CustomUiDrawHelper.readableText(accent, surface);
-            for (int t = 0; t < dockIcons.length; t++) {
+            for (int t = 0; t < 4; t++) {
+                final int item = switch (t) {
+                    case 0 -> news ? 4 : 0; // News precedes Chats, when enabled.
+                    case 1 -> news ? 0 : 1;
+                    case 2 -> calls ? 2 : 3;
+                    default -> 5; // Neutral profile icon, never the user's photo.
+                };
                 float tcx = dockL + tabW * (t + 0.5f);
-                boolean active = t == previewActiveTab;
+                boolean active = t == activeTab;
                 boolean showLabel = labels == CustomUiConfig.DOCK_LABELS_ALWAYS
                         || (labels == CustomUiConfig.DOCK_LABELS_ACTIVE_ONLY && active);
                 float iconSize = dpf2(15) * (custom ? CustomUiConfig.getDockIconScalePct() / 100f : 1f);
                 if (active && custom && CustomUiConfig.isDockTabScaleBounce()) iconSize *= 1.11f;
                 dockTab.measure(tabW, dockH, iconSize, dpf2(9f), showLabel ? 1f : 0f, marker, dpf2(0.65f));
                 int tint = active ? activeInk : ColorUtils.setAlphaComponent(textPrimary, 205);
-                icon(canvas, dockIcons[t], tcx, dockT + dockTab.iconCenterY, dockTab.iconSize, tint);
+                icon(canvas, dockIcons[item], tcx, dockT + dockTab.iconCenterY, dockTab.iconSize, tint);
                 if (showLabel) {
-                    label(canvas, dockLabels[t], tint, 7.5f, tcx, dockT + dockTab.labelTop + dpf2(4.5f),
+                    label(canvas, dockLabels[item], tint, 7.5f, tcx, dockT + dockTab.labelTop + dpf2(4.5f),
                             tabW - dp(4), Paint.Align.CENTER);
                 }
             }
@@ -3653,8 +3693,8 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             paint.setShader(null);
             paint.setColor(ColorUtils.setAlphaComponent(surface, inAlpha));
             canvas.drawRoundRect(rTmp, bubRad, bubRad, paint);
-            if (custom && CustomUiConfig.isBubbleGlassRim()) {
-                CustomUiDrawHelper.drawBubbleGlassRim(canvas, rTmp, bubRad, CustomUiConfig.getBubbleRimStrength(), false, accent, isDark);
+            if (custom && (CustomUiConfig.isBubbleGlassRim() || CustomUiConfig.isBubbleShadowGlow())) {
+                CustomUiDrawHelper.drawBubbleDecoration(canvas, rTmp, bubRad, CustomUiConfig.getBubbleRimStrength(), false, accent, isDark);
             }
             label(canvas, examples[2], textPrimary, 11, rTmp.left + dp(11), rTmp.centerY() - dp(3),
                     rTmp.width() - dp(22), Paint.Align.LEFT);
@@ -3680,8 +3720,8 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             int outColor = isDark ? ColorUtils.blendARGB(surface, accent, 0.55f) : ColorUtils.blendARGB(Color.WHITE, accent, 0.25f);
             paint.setColor(ColorUtils.setAlphaComponent(outColor, outAlpha));
             canvas.drawRoundRect(rTmp, bubRad, bubRad, paint);
-            if (custom && CustomUiConfig.isBubbleGlassRim()) {
-                CustomUiDrawHelper.drawBubbleGlassRim(canvas, rTmp, bubRad, CustomUiConfig.getBubbleRimStrength(), true, accent, isDark);
+            if (custom && (CustomUiConfig.isBubbleGlassRim() || CustomUiConfig.isBubbleShadowGlow())) {
+                CustomUiDrawHelper.drawBubbleDecoration(canvas, rTmp, bubRad, CustomUiConfig.getBubbleRimStrength(), true, accent, isDark);
             }
             int wfStyle = custom ? CustomUiConfig.getWaveformStyle() : CustomUiConfig.WAVEFORM_NATIVE;
             float barW = wfStyle == CustomUiConfig.WAVEFORM_PILL_BOLD ? dp(2.7f)

@@ -60,7 +60,14 @@ final class ChatDatePresets {
         local.set(y, m - 1, d, 0, 0, 0);
         long start = localStart(local, zone);
         if (local.get(Calendar.DAY_OF_MONTH) != d || local.get(Calendar.MONTH) != m - 1
-                || local.get(Calendar.YEAR) != y || start < FIRST_DATE_MILLIS || start > nowMillis) return 0;
+                || local.get(Calendar.YEAR) != y || start > nowMillis) return 0;
+        if (start < FIRST_DATE_MILLIS) {
+            // The wheel's minimum is a local calendar day, not the UTC instant within it.
+            Calendar first = new GregorianCalendar(zone, Locale.ROOT);
+            first.setTimeInMillis(FIRST_DATE_MILLIS);
+            if (first.get(Calendar.YEAR) != y || first.get(Calendar.MONTH) != m - 1
+                    || first.get(Calendar.DAY_OF_MONTH) != d) return 0;
+        }
         return (int) (start / 1000);
     }
 

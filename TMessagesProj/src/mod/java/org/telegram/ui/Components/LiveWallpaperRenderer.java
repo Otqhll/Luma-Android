@@ -330,11 +330,13 @@ public class LiveWallpaperRenderer {
     }
 
     public float getVelocityX() {
-        return springX.velocity() + impulseX * 0.45f;
+        float value = springX.velocity() + impulseX * 0.45f;
+        return CustomUiConfig.isWallpaperParallaxInvert() ? -value : value;
     }
 
     public float getVelocityY() {
-        return springY.velocity() + impulseY * 0.45f;
+        float value = springY.velocity() + impulseY * 0.45f;
+        return CustomUiConfig.isWallpaperParallaxInvert() ? -value : value;
     }
 
     public boolean hasActiveEffects() {
@@ -508,6 +510,11 @@ public class LiveWallpaperRenderer {
     /** Keep glass and touch feedback at the original resolution, outside the blur layer. */
     public void drawProceduralBaseOnly(Canvas canvas, int width, int height, int source, int blurStep,
                                        int style, boolean zoom, float chatRadius, Runnable onReady) {
+        drawProceduralBaseOnly(canvas, width, height, source, blurStep, style, zoom, chatRadius, true, onReady);
+    }
+
+    public void drawProceduralBaseOnly(Canvas canvas, int width, int height, int source, int blurStep,
+                                       int style, boolean zoom, float chatRadius, boolean animate, Runnable onReady) {
         if (width <= 0 || height <= 0) return;
         if (currentSource != source) {
             if (currentSource == MainScreenBackground.SOURCE_LIVE_APK_ART) releaseScene();
@@ -517,7 +524,7 @@ public class LiveWallpaperRenderer {
             }
             currentSource = source;
         }
-        boolean moving = stepPhysics();
+        boolean moving = animate && stepPhysics();
         if (blurStep <= 0 && style == MainScreenBackground.STYLE_NORMAL) {
             releaseBlur();
             snapshot(scene, source, zoom);

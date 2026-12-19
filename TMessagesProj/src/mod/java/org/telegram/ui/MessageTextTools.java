@@ -407,12 +407,15 @@ final class MessageTextTools {
     }
 
     static int messageId(CharSequence input) {
-        if (input == null || input.length() == 0 || input.length() > 10) return 0;
+        if (input == null || input.length() == 0 || input.length() > 20) return 0;
         long value = 0;
-        for (int i = 0; i < input.length(); i++) {
-            int digit = Character.digit(input.charAt(i), 10);
-            if (digit < 0) return 0;
+        int digits = 0;
+        for (int i = 0; i < input.length(); ) {
+            int point = Character.codePointAt(input, i);
+            int digit = Character.digit(point, 10);
+            if (digit < 0 || ++digits > 10) return 0;
             value = value * 10 + digit;
+            i += Character.charCount(point);
         }
         return value <= Integer.MAX_VALUE ? (int) value : 0;
     }

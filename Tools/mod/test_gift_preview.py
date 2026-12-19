@@ -67,6 +67,23 @@ class GiftSelectionCheck {
         positions = [callback.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
 
+    def test_authoritative_bio_is_read_before_removing_preview(self):
+        dialog = (UI / "GiftTryOnDialog.java").read_text()
+        self.assertIn("unpublish.setOnClickListener(v -> review(true))", dialog)
+        self.assertNotIn("unpublish.setVisibility(", dialog)
+        self.assertIn("readBio(before -> {", dialog)
+        self.assertIn("String after = remove ? TryOnLook.without(before)", dialog)
+        self.assertIn("if (after == null || before.equals(after))", dialog)
+        self.assertIn("readBio(latest -> {", dialog)
+
+    def test_missing_regular_gift_times_out_without_changing_gift(self):
+        card = (UI / "TryOnCard.java").read_text()
+        self.assertIn("if (!resolved) AndroidUtilities.runOnUIThread(catalogTimeout, 30_000L);", card)
+        self.assertIn("AndroidUtilities.cancelRunOnUIThread(catalogTimeout);", card)
+        self.assertIn("cancelCatalog.run();", card)
+        self.assertIn("giftName.setText(getString(R.string.ModGiftUnavailable));", card)
+        self.assertNotIn("giftName.setText(look.gift);", card)
+
     def test_editing_the_pending_lookup_preserves_the_new_draft(self):
         dialog = (UI / "GiftTryOnDialog.java").read_text()
         lookup = dialog.split("    private void lookup() {", 1)[1]

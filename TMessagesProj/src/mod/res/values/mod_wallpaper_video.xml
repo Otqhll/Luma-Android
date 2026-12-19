@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaVideoBlurUnavailable">Video wallpaper blur requires Android 12 or later.</string>
+</resources>

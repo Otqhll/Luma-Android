@@ -92,6 +92,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     private boolean applying;
 
     private Bitmap draftBaseBitmap;
+    private long observedWallpaperVersion;
     private final AtomicInteger previewRenderToken = new AtomicInteger(0);
     private final Runnable delayedStaticPreview = this::renderStaticPreview;
     private boolean staticPreviewPending;
@@ -198,6 +199,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         if (draft != null) return !isFinished;
         if (!super.onFragmentCreate()) return false;
         draft = new WallpaperDraft(savedSettings());
+        observedWallpaperVersion = MainScreenBackground.getVersion();
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.mainScreenBgChangedFork);
         if (WallpaperDraft.MEDIA_FILES.acquire(draft)) {
             MainScreenBackground.discardDraftPhoto();
@@ -277,7 +279,14 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         int previousBlur = draft.blur;
         int previousStyle = draft.style;
         boolean previousZoom = draft.zoom;
+        long savedVersion = MainScreenBackground.getVersion();
+        boolean savedVersionChanged = observedWallpaperVersion != savedVersion;
+        observedWallpaperVersion = savedVersion;
         draft.refresh(savedSettings());
+        boolean appliedMediaMayHaveChanged = savedVersionChanged && !draft.newMedia
+                && (draft.source == MainScreenBackground.SOURCE_CUSTOM_PHOTO
+                || draft.source == MainScreenBackground.SOURCE_LIVE_VIDEO
+                || draft.source == MainScreenBackground.SOURCE_LIVE_APK_ART);
         if (fragmentView == null) return;
         previewCard.updateTitle();
         transparencySlider.setStep(draft.transparency, false);
@@ -288,7 +297,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         carouselSwitch.setChecked(draft.folderCarousel, false);
         autoHideSwitch.setChecked(draft.autoHideBars, false);
         stylePicker.setSelectedStyle(draft.style, false);
-        if (previousSource != draft.source) {
+        if (previousSource != draft.source || appliedMediaMayHaveChanged) {
             loadDraftBaseAndRefresh();
         } else if (previousBlur != draft.blur || previousStyle != draft.style || previousZoom != draft.zoom) {
             requestPreviewRender();
@@ -399,6 +408,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         compare.setOnClickListener(v -> {
             final int source = MainScreenBackground.getSource();
             final Bitmap cachedOriginal = draft != null && draft.source == source && !draft.newMedia
+                    && observedWallpaperVersion == MainScreenBackground.getVersion()
                     && source != MainScreenBackground.SOURCE_NONE ? draftBaseBitmap : null;
             presentFragment(new WallpaperComparisonActivity(source, MainScreenBackground.getTransparencyStep(),
                     MainScreenBackground.getBlurStep(), MainScreenBackground.isZoom(), cachedOriginal));
@@ -694,9 +704,16 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         if (blurNoteText == null) {
             return;
         }
-        boolean showFallbackHint = MainScreenBackground.isSystemLiveWallpaper(draft.source)
+        final boolean videoBlurUnavailable = MainScreenBackground.isLiveVideo(draft.source)
+                && !LiveVideoBackdropView.supportsBlur();
+        // Keep the stored blur for photos/other devices instead of silently erasing it.
+        blurSlider.setVisibility(videoBlurUnavailable ? View.GONE : View.VISIBLE);
+        blurPercentText.setVisibility(videoBlurUnavailable ? View.GONE : View.VISIBLE);
+        final boolean showSystemFallback = MainScreenBackground.isSystemLiveWallpaper(draft.source)
                 && !MainScreenBackground.isCrossWindowBlurSupported(getParentActivity());
-        blurNoteText.setVisibility(showFallbackHint ? View.VISIBLE : View.GONE);
+        blurNoteText.setText(LocaleController.getString(videoBlurUnavailable
+                ? R.string.LumaVideoBlurUnavailable : R.string.MainBgSystemBlurFallbackHint));
+        blurNoteText.setVisibility(videoBlurUnavailable || showSystemFallback ? View.VISIBLE : View.GONE);
     }
 
     private void showBackgroundSourcePicker() {
@@ -791,6 +808,8 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                         }
                     } else if (getParentActivity() != null) {
                         showApkInstallDialog(getParentActivity(), res);
+                    } else {
+                        LiveWallpaperApkImporter.discardPendingApk(res);
                     }
                 } else if (getParentActivity() != null) {
                     Toast.makeText(getParentActivity(), LocaleController.getString(R.string.MainBgApkImportError), Toast.LENGTH_SHORT).show();
@@ -828,7 +847,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         if (previewCard != null) {
             previewCard.setRenderedBitmap(null);
             previewCard.syncLiveSource();
-            if (!MainScreenBackground.isLiveVideo(source)) requestPreviewRender();
+            requestPreviewRender();
         }
         requestThumbnailsRender();
     }
@@ -846,10 +865,13 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             LiveWallpaperApkImporter.openSystemLiveWallpaperChooser(activity);
         });
         b.setPositiveButton(LocaleController.getString(R.string.MainBgApkInstallBtn), (d, w) -> {
-            selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
-            LiveWallpaperApkImporter.launchApkInstaller(activity, res.savedApkFile);
+            if (isWallpaperEditorActive() && LiveWallpaperApkImporter.installPendingApk(activity, res)) {
+                selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
+            }
         });
-        showDialog(b.create());
+        if (showDialog(b.create(), dialog -> LiveWallpaperApkImporter.discardPendingApk(res)) == null) {
+            LiveWallpaperApkImporter.discardPendingApk(res);
+        }
     }
 
     private void loadDraftBaseAndRefresh() {
@@ -879,7 +901,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                     return;
                 }
                 draftBaseBitmap = loaded;
-                if (!MainScreenBackground.isProceduralLive(source) && !MainScreenBackground.isLiveVideo(source)) {
+                if (!MainScreenBackground.isProceduralLive(source)) {
                     requestPreviewRender();
                 }
                 requestThumbnailsRender();
@@ -899,10 +921,11 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             previewCard.setRenderedBitmap(null);
             return;
         }
-        if (MainScreenBackground.isProceduralLive(draft.source) || MainScreenBackground.isLiveVideo(draft.source)) {
+        if (MainScreenBackground.isProceduralLive(draft.source)) {
             previewCard.syncLiveSource();
             return;
         }
+        if (MainScreenBackground.isLiveVideo(draft.source)) previewCard.syncLiveSource();
         // The outstanding load will render with the latest slider values.
         if (draftBaseBitmap == null || draftBaseBitmap.isRecycled()) return;
         previewRenderToken.incrementAndGet();
@@ -1265,8 +1288,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         @Override
         protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
-            if (draftBaseBitmap != null && !MainScreenBackground.isProceduralLive(draft.source)
-                    && !MainScreenBackground.isLiveVideo(draft.source)) {
+            if (draftBaseBitmap != null && !MainScreenBackground.isProceduralLive(draft.source)) {
                 requestPreviewRender();
             }
             updateTitle();
@@ -1389,28 +1411,30 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             float px = 0f, py = 0f;
 
             if (draft.source != MainScreenBackground.SOURCE_NONE) {
-                if (liveVideoView.getVisibility() == VISIBLE || liveProceduralView.getVisibility() == VISIBLE) {
-                    if (liveVideoView.getVisibility() == VISIBLE) {
-                        boolean moving = previewLiveRenderer.stepPhysics();
-                        liveVideoView.setSwipeParallax(previewLiveRenderer.getParallaxX(), previewLiveRenderer.getParallaxY());
-                        if (moving && playbackActive) postInvalidateOnAnimation();
+                if (liveVideoView.getVisibility() == VISIBLE) liveVideoView.setPlaybackActive(playbackActive);
+                boolean showProcedural = liveProceduralView.getVisibility() == VISIBLE;
+                boolean drawVideo = liveVideoView.getVisibility() == VISIBLE && liveVideoView.canDrawVideo();
+                boolean moving = !showProcedural && playbackActive && previewLiveRenderer.stepPhysics();
+                if (!showProcedural && !liveVideoView.isShowingVideo()) {
+                    if (renderedBitmap != null && !renderedBitmap.isRecycled()) {
+                        srcRect.set(0, 0, renderedBitmap.getWidth(), renderedBitmap.getHeight());
+                        boolean normal = draft.style == MainScreenBackground.STYLE_NORMAL;
+                        px = normal ? previewLiveRenderer.getParallaxX() : previewLiveRenderer.cameraX();
+                        py = normal ? previewLiveRenderer.getParallaxY() : previewLiveRenderer.cameraY();
+                        MainScreenBackground.positionBackground(srcRect, dstRect, w, h, px, py);
+                        canvas.drawBitmap(renderedBitmap, srcRect, dstRect, bmpPaint);
+                    } else {
+                        canvas.drawColor(themeBg);
                     }
-                    // Let the live child schedule its own frames, including pauses.
-                    super.dispatchDraw(canvas);
-                } else if (renderedBitmap != null && !renderedBitmap.isRecycled()) {
-                    boolean moving = previewLiveRenderer.stepPhysics();
-                    srcRect.set(0, 0, renderedBitmap.getWidth(), renderedBitmap.getHeight());
-                    boolean normal = draft.style == MainScreenBackground.STYLE_NORMAL;
-                    px = normal ? previewLiveRenderer.getParallaxX() : previewLiveRenderer.cameraX();
-                    py = normal ? previewLiveRenderer.getParallaxY() : previewLiveRenderer.cameraY();
-                    MainScreenBackground.positionBackground(srcRect, dstRect, w, h, px, py);
-                    canvas.drawBitmap(renderedBitmap, srcRect, dstRect, bmpPaint);
-                    if (moving && playbackActive) {
-                        postInvalidateOnAnimation();
-                    }
-                } else {
-                    canvas.drawColor(themeBg);
                 }
+                if (drawVideo) {
+                    liveVideoView.setSwipeState(previewLiveRenderer.getParallaxX(), previewLiveRenderer.getParallaxY(),
+                            previewLiveRenderer.getVelocityX(), previewLiveRenderer.getVelocityY());
+                    drawChild(canvas, liveVideoView, getDrawingTime());
+                } else if (showProcedural) {
+                    drawChild(canvas, liveProceduralView, getDrawingTime());
+                }
+                if (moving) postInvalidateOnAnimation();
 
                 if (isExpanded() && draft.style == MainScreenBackground.STYLE_NORMAL) return;
                 Theme.ResourcesProvider provider = getResourceProvider();

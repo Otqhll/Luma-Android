@@ -56,7 +56,7 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
     private final Theme.ResourcesProvider resources;
     private final LinearLayout strip;
     private final TryOnCard card;
-    private final TextView publish, unpublish;
+    private final TextView publish;
     private AlertDialog confirmation;
     private int bioRequest;
     private boolean saving;
@@ -128,11 +128,10 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
         publish.setTextColor(Theme.getColor(Theme.key_dialogTextBlue, resources));
         publish.setOnClickListener(v -> review(false));
         content.addView(publish, LayoutHelper.createLinear(MATCH, 46));
-        unpublish = label(R.string.ModLookRemove);
+        TextView unpublish = label(R.string.ModLookRemove);
         unpublish.setTextColor(Theme.getColor(Theme.key_text_RedRegular, resources));
         unpublish.setOnClickListener(v -> review(true));
         content.addView(unpublish, LayoutHelper.createLinear(MATCH, 44));
-        if (info != null && TryOnLook.parse(info.about) == null) unpublish.setVisibility(View.GONE);
         dialog = new AlertDialog.Builder(context, resources).setTitle(getString(R.string.ModTryTitle))
                 .setView(content).setPositiveButton(getString(R.string.Close), null).create();
         DialogCapturePolicy.inherit(dialog, context);
@@ -290,7 +289,6 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
                 NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.userInfoDidLoad, owner, info);
             } else controller.loadFullUser(user, 0, true);
             if (active()) {
-                unpublish.setVisibility(TryOnLook.parse(about) == null ? View.GONE : View.VISIBLE);
                 caption.setText(getString(R.string.ModLookSaved));
             }
         }));

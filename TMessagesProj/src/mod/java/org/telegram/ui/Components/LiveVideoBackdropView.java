@@ -16,6 +16,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 
 import java.io.File;
 
@@ -38,6 +39,29 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
     private boolean playbackActive = true;
     private boolean surfaceReady = false;
     private boolean playerPrepared = false;
+    private boolean videoFrameReady;
+    private boolean playbackFailed;
+    private float appliedPlaybackSpeed;
+
+    /** Keep a still visible until a frame is available and whenever motion is disabled. */
+    public boolean isShowingVideo() {
+        return videoFrameReady && canDrawVideo();
+    }
+
+    /** Draw a transparent child while it acquires a Surface, but not after a playback failure. */
+    public boolean canDrawVideo() {
+        return currentFile != null && !playbackFailed && playbackActive && LiveWallpaperRenderer.areMotionAnimationsEnabled();
+    }
+
+    private void updateVideoFrameReady(boolean ready) {
+        if (videoFrameReady == ready) return;
+        videoFrameReady = ready;
+        requestParentVideoRedraw();
+    }
+
+    private void requestParentVideoRedraw() {
+        if (getParent() instanceof android.view.View) ((android.view.View) getParent()).invalidate();
+    }
 
     private int videoWidth;
     private int videoHeight;
@@ -65,7 +89,8 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
         this.zoomEnabled = zoom;
         applyBlurStep(blurStep);
 
-        if (fileChanged || (videoFile != null && surfaceReady && mediaPlayer == null)) {
+        if (fileChanged) playbackFailed = false;
+        if (fileChanged || (videoFile != null && surfaceReady && mediaPlayer == null && !playbackFailed)) {
             this.currentFile = videoFile;
             this.currentFileModified = mod;
             this.currentFileLength = len;
@@ -79,8 +104,12 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
         }
     }
 
+    public static boolean supportsBlur() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
+    }
+
     public void applyBlurStep(int blurStep) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && appliedBlurStep != blurStep) {
+        if (supportsBlur() && appliedBlurStep != blurStep) {
             appliedBlurStep = blurStep;
             if (blurStep > 0) {
                 float r = dp(blurStep * 6.8f);
@@ -116,10 +145,11 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
         this.playbackActive = active;
         if (mediaPlayer != null && playerPrepared) {
             try {
-                if (active) {
+                if (active && LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
                     if (!mediaPlayer.isPlaying()) {
                         mediaPlayer.start();
                     }
+                    applyPlaybackSpeed(mediaPlayer);
                 } else {
                     if (mediaPlayer.isPlaying()) {
                         mediaPlayer.pause();
@@ -128,6 +158,19 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
             } catch (Throwable e) {
                 FileLog.e(e);
             }
+        }
+    }
+
+    private void applyPlaybackSpeed(MediaPlayer player) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+        float speed = CustomUiConfig.getWallpaperAnimSpeedScale();
+        if (Math.abs(speed - appliedPlaybackSpeed) < .001f) return;
+        appliedPlaybackSpeed = speed;
+        try {
+            player.setPlaybackParams(player.getPlaybackParams().setSpeed(speed));
+        } catch (IllegalArgumentException | IllegalStateException unsupportedRate) {
+            // A device decoder may reject non-default rates; continue at its supported speed.
+            FileLog.e(unsupportedRate);
         }
     }
 
@@ -143,6 +186,7 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
         try {
             surface = new Surface(st);
             mediaPlayer = new MediaPlayer();
+            appliedPlaybackSpeed = 1f;
             mediaPlayer.setDataSource(currentFile.getAbsolutePath());
             mediaPlayer.setSurface(surface);
             mediaPlayer.setLooping(true);
@@ -159,26 +203,31 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
                 videoWidth = mp.getVideoWidth();
                 videoHeight = mp.getVideoHeight();
                 updateVideoTransform();
-                if (playbackActive) {
-                    try {
-                        mp.start();
-                    } catch (Throwable e) {
-                        FileLog.e(e);
-                    }
-                }
+                setPlaybackActive(playbackActive);
+            });
+            mediaPlayer.setOnInfoListener((mp, what, extra) -> {
+                if (mp != mediaPlayer || what != MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) return false;
+                updateVideoFrameReady(true);
+                return true;
             });
             mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                if (mp == mediaPlayer) releasePlayer();
+                if (mp == mediaPlayer) {
+                    playbackFailed = true;
+                    releasePlayer();
+                    requestParentVideoRedraw();
+                }
                 return true;
             });
             mediaPlayer.prepareAsync();
         } catch (Throwable e) {
             FileLog.e(e);
+            playbackFailed = true;
             releasePlayer();
         }
     }
 
     public void releasePlayer() {
+        updateVideoFrameReady(false);
         playerPrepared = false;
         if (mediaPlayer != null) {
             try {
@@ -270,5 +319,8 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
 
     @Override
     public void onSurfaceTextureUpdated(@NonNull SurfaceTexture st) {
+        if (playerPrepared && playbackActive && LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
+            updateVideoFrameReady(true);
+        }
     }
 }

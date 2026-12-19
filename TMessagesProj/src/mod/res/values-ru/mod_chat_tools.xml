@@ -90,4 +90,6 @@
     <string name="ModDraftReplaceEmptyResult">После замены черновик станет пустым.</string>
     <string name="ModDraftReplaceTooLong">Слишком длинный текст для поиска и замены.</string>
     <string name="ModDraftReplaceInvalidText">В тексте есть неполные символы Юникода.</string>
+    <string name="ModMsgCopyFailed">Не удалось скопировать в буфер обмена.</string>
+    <string name="ModJumpToMigratedNumber">По ID в истории старой группы</string>
 </resources>

@@ -34,6 +34,14 @@ public class GiftReleasePollScheduleTest {
         assertTrue(GiftReleasePollSchedule.baselineRefreshDue(9_000, 10_000));
     }
 
+    @Test public void nativeHashThatAdvancedWhilePausedNeedsAFullVector() {
+        assertTrue(GiftReleasePollSchedule.isReconciled(true, 101, 101));
+        assertFalse(GiftReleasePollSchedule.isReconciled(true, 101, 102));
+        assertTrue(GiftReleasePollSchedule.isReconciled(true, 102, 102));
+        assertFalse(GiftReleasePollSchedule.isReconciled(true, null, 102));
+        assertFalse(GiftReleasePollSchedule.isReconciled(false, 102, 102));
+    }
+
     @Test public void transientFailuresBackOffAndCap() {
         assertEquals(120_000, GiftReleasePollSchedule.retryDelay(1));
         assertEquals(240_000, GiftReleasePollSchedule.retryDelay(2));

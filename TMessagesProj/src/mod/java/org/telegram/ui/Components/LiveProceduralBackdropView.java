@@ -68,10 +68,11 @@ public class LiveProceduralBackdropView extends View {
         if (source == MainScreenBackground.SOURCE_LIVE_APK_ART) {
             renderer.prepareArtwork(useDraftApkArt, useDraftApkArt ? draftVersion : MainScreenBackground.getVersion(), sceneReady);
         }
-        renderer.drawProceduralBaseOnly(canvas, w, h, source, blurStep, style, zoom, 0, sceneReady);
-        renderer.drawInteractiveSwipeOverlay(canvas, w, h);
-        if (animating && isShown() && getWindowVisibility() == VISIBLE
-                && LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
+        boolean active = animating && isShown() && getWindowVisibility() == VISIBLE
+                && LiveWallpaperRenderer.areMotionAnimationsEnabled();
+        renderer.drawProceduralBaseOnly(canvas, w, h, source, blurStep, style, zoom, 0, active, sceneReady);
+        if (active) {
+            renderer.drawInteractiveSwipeOverlay(canvas, w, h);
             if (renderer.hasActiveEffects()) postInvalidateOnAnimation();
             else postInvalidateDelayed(25);
         }

@@ -38,6 +38,14 @@ public class MusicTrackSelectionTest {
         assertEquals(3, picks.number(b));
     }
 
+    @Test public void pickerUsesLocalAccentFallbackWhilePreservingPendingSelection() {
+        Track accent = new Track(song(1).key, "Beyoncé", "", 0, Shelf.FILES, 0);
+        MusicTrackSelection picks = new MusicTrackSelection(List.of(accent));
+        assertEquals(List.of(accent), picks.matches("Beyonce"));
+        assertEquals(ADDED, picks.toggle(accent));
+        assertEquals(List.of(accent), picks.snapshot());
+    }
+
     @Test public void rejectsUnknownRowsDuplicatesPreviewsAndRemoteKeys() {
         Track local = song(1), copy = song(1), online = new Track(local.key, "Online", "", 0, Shelf.AUDIUS, 0);
         Track preview = new Track("neon", "Preview", "", 0, Shelf.APPLE, 0);

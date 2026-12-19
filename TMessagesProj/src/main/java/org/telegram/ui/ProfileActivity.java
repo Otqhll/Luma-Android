@@ -4752,7 +4752,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     final int canScroll = view.getTop() - getHeaderExtraHeight();
                     if (!allowPullingDown && canScroll > dy) {
                         dy = canScroll;
-                        if (avatarsViewPager.hasImages() && avatarImage.getImageReceiver().hasNotThumb() && !AndroidUtilities.isAccessibilityScreenReaderEnabled() && (!isInLandscapeMode && !AndroidUtilities.isTablet() || hasMainTabs)) {
+                        if (!hideOwnMainProfilePhoto() && avatarsViewPager.hasImages() && avatarImage.getImageReceiver().hasNotThumb() && !AndroidUtilities.isAccessibilityScreenReaderEnabled() && (!isInLandscapeMode && !AndroidUtilities.isTablet() || hasMainTabs)) {
                             allowPullingDown = avatarBig == null;
                         }
                     } else if (allowPullingDown) {
@@ -5697,7 +5697,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     canvas.restore();
                     invalidate();
                 }
-                if (hasFallbackPhoto && photoDescriptionProgress != 0 && customAvatarProgress != 1f) {
+                if (!hideOwnMainProfilePhoto() && hasFallbackPhoto && photoDescriptionProgress != 0 && customAvatarProgress != 1f) {
                     float cy = onlineTextView.getY() + onlineTextView.getMeasuredHeight() / 2f;
                     float size = dp(22);
                     float x = dp(28) - customPhotoOffset + onlineTextView.getX() - size - getRatingViewTranslationXOffset();
@@ -5744,6 +5744,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             @Override
             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                if (hideOwnMainProfilePhoto() && (child == avatarsViewPager || child == avatarsBlurView
+                        || child == overlaysView || child == avatarsViewPagerIndicatorView)) return false;
                 // the selection of the media hides the profile's titles, the buttons under them stay
                 if (headerTitlesAlpha < 1f && child != actionsView && child != musicView && child != balanceView) {
                     if (headerTitlesAlpha <= 0f) {
@@ -5759,12 +5761,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             @Override
             public boolean onInterceptTouchEvent(MotionEvent ev) {
-                return (customAvatarProgress == 0 && canvasButton != null && canvasButton.checkTouchEvent(ev)) || super.onInterceptTouchEvent(ev);
+                return (!hideOwnMainProfilePhoto() && customAvatarProgress == 0 && canvasButton != null && canvasButton.checkTouchEvent(ev)) || super.onInterceptTouchEvent(ev);
             }
 
             @Override
             public boolean onTouchEvent(MotionEvent event) {
-                return (customAvatarProgress == 0 && canvasButton != null && canvasButton.checkTouchEvent(event)) || super.onTouchEvent(event);
+                return (!hideOwnMainProfilePhoto() && customAvatarProgress == 0 && canvasButton != null && canvasButton.checkTouchEvent(event)) || super.onTouchEvent(event);
             }
 
             @Override
@@ -5825,6 +5827,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         avatarImage.setPivotY(0);
         avatarContainer.addView(avatarImage, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         avatarImage.setOnClickListener(v -> {
+            if (hideOwnMainProfilePhoto()) return;
             if (avatarBig != null) {
                 return;
             }
@@ -5864,6 +5867,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         });
         avatarImage.setHasStories(needInsetForStories());
         avatarImage.setOnLongClickListener(v -> {
+            if (hideOwnMainProfilePhoto()) return false;
             if (avatarBig != null || isTopic) {
                 return false;
             }
@@ -6959,7 +6963,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private boolean expandAvatar() {
-        if ((hasMainTabs || !AndroidUtilities.isTablet() && !isInLandscapeMode) && avatarImage.getImageReceiver().hasNotThumb() && !AndroidUtilities.isAccessibilityScreenReaderEnabled()) {
+        if (!hideOwnMainProfilePhoto() && (hasMainTabs || !AndroidUtilities.isTablet() && !isInLandscapeMode) && avatarImage.getImageReceiver().hasNotThumb() && !AndroidUtilities.isAccessibilityScreenReaderEnabled()) {
             openingAvatar = true;
             allowPullingDown = true;
             View child = null;
@@ -8011,6 +8015,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     private boolean isOwnMainProfile() {
         return hasMainTabs && myProfile && userId != 0 && userId == getUserConfig().getClientUserId();
+    }
+
+    private boolean hideOwnMainProfilePhoto() {
+        return isOwnMainProfile() && ModPrivacy.hideSensitiveName();
     }
 
     private boolean hideOwnMainProfilePhone() {
@@ -12402,7 +12410,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (user.photo != null) {
                 photoBig = user.photo.photo_big;
             }
-            avatarDrawable.setInfo(currentAccount, user);
+            final boolean hidePhoto = hideOwnMainProfilePhoto();
+            if (hidePhoto) {
+                avatarDrawable.setInfo(user.id, ModPrivacy.getAccountName(currentAccount, user), null);
+            } else {
+                avatarDrawable.setInfo(currentAccount, user);
+            }
             final TLRPC.EmojiStatus emojiStatus = getMessagesController().isSuspiciousPeer(user.id) ? null : user.emoji_status;
 
             final MessagesController.PeerColor wasPeerColor = peerColor;
@@ -12439,7 +12452,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (avatar == null) {
                 avatarsViewPager.initIfEmpty(vectorAvatarThumbDrawable, imageLocation, thumbLocation, reload);
             }
-            if (avatarBig == null) {
+            if (hidePhoto) {
+                avatarImage.setImageDrawable(avatarDrawable);
+                avatarImage.setForegroundAlpha(0f);
+                avatarContainer2.invalidate();
+            } else if (avatarBig == null) {
                 if (vectorAvatar != null) {
                     avatarImage.setImageDrawable(vectorAvatarThumbDrawable);
                 } else if (videoThumbLocation != null && !user.photo.personal) {

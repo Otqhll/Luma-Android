@@ -1,7 +1,7 @@
 package org.telegram.messenger.forkgram;
 
 /** Resettable mod preferences. Keep stored names stable across upgrades. */
-final class ModPreferenceKeys {
+public final class ModPreferenceKeys {
     private ModPreferenceKeys() {}
 
     static final String P_MUSIC_TITLE_SWIPE = "personal_music_title_swipe";
@@ -38,6 +38,7 @@ final class ModPreferenceKeys {
     static final String PREF_SOURCE = "fork_main_bg_source";
     static final String PREF_BLUR = "fork_main_bg_blur";
     static final String PREF_TRANSPARENCY = "fork_main_bg_transparency";
+    public static final String PREF_SETTINGS_CARD_TRANSPARENCY = "luma_settings_card_transparency_pct";
     static final String PREF_STYLE = "fork_main_bg_style";
     static final String PREF_ZOOM = "fork_main_bg_zoom";
 

@@ -401,8 +401,10 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             final int percent = active ? SettingsBackdrop.getCardTransparency() : 0;
             if (settingsCardTransparency != percent) {
                 settingsCardTransparency = percent;
-                refreshCardSurfaces(Theme.getColor(Theme.key_windowBackgroundWhite),
-                        Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+                final int surface = Theme.getColor(Theme.key_windowBackgroundWhite);
+                final int primary = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
+                refreshCardSurfaces(surface, primary);
+                refreshRows(ColorUtils.setAlphaComponent(accentColor(), 255), surface, primary);
             }
         });
         refreshBackground(false);
@@ -764,7 +766,6 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         int surface = Theme.getColor(Theme.key_windowBackgroundWhite);
         int primary = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
         int gray = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
-        int secondary = CustomUiDrawHelper.readableText(gray, surface);
         int accent = ColorUtils.setAlphaComponent(accentColor(), 255);
         if (settingsBackdrop != null) settingsBackdrop.invalidate();
         if (searchResults != null) searchResults.refreshColors(accent);
@@ -772,7 +773,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         refreshOptions();
         refreshCardSurfaces(surface, primary);
         for (TextView note : notes) note.setTextColor(CustomUiDrawHelper.readableText(gray, base));
-        for (AppearanceRow row : rows) row.refresh(accent, surface, primary, secondary);
+        refreshRows(accent, surface, primary);
         modes.refresh(accent, base);
         boolean custom = CustomUiConfig.isCustomMode();
         refreshVisibility(custom);
@@ -785,6 +786,12 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             shortcut.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(12), tint,
                     Theme.getColor(Theme.key_listSelector), Color.WHITE));
         }
+    }
+
+    private void refreshRows(int accent, int surface, int primary) {
+        final int gray = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
+        final int secondary = SettingsWallpaperStyle.readableSecondary(gray, surface, settingsCardTransparency);
+        for (AppearanceRow row : rows) row.refresh(accent, surface, primary, secondary);
     }
 
     private void refreshCardSurfaces(int surface, int primary) {

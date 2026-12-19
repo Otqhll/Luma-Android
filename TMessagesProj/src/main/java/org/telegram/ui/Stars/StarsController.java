@@ -2318,7 +2318,7 @@ public class StarsController {
                     giftsRemoteTime = System.currentTimeMillis();
                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starGiftsLoaded);
                     saveStarGiftsCached(res.gifts, giftsHash, giftsRemoteTime);
-                    org.telegram.messenger.forkgram.GiftReleaseAlerts.received(currentAccount, releaseSession, res.gifts);
+                    org.telegram.messenger.forkgram.GiftReleaseAlerts.received(currentAccount, releaseSession, res.hash, res.gifts);
                 } else if (giftsRemote instanceof TL_stars.TL_starGiftsNotModified) {
                     giftsRemoteTime = System.currentTimeMillis();
                     if (releaseSession == null) {
@@ -2328,7 +2328,7 @@ public class StarsController {
                         lumaGiftFreshness.onUnchanged(currentAccount, giftsHash, giftsRemoteTime);
                     }
                     if (requestHash != 0 && requestHash == giftsHash) {
-                        org.telegram.messenger.forkgram.GiftReleaseAlerts.confirmedUnchanged(currentAccount, releaseSession);
+                        org.telegram.messenger.forkgram.GiftReleaseAlerts.confirmedUnchanged(currentAccount, releaseSession, requestHash);
                     }
                 }
             });

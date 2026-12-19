@@ -190,6 +190,7 @@ import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Cells.UnconfirmedAuthHintCell;
 import org.telegram.ui.Cells.UserCell;
+import org.telegram.ui.Components.LiveWallpaperRenderer;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimationProperties;
@@ -1718,7 +1719,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent ev) {
-            if (backdrop != null) backdrop.track(ev, canTrackWallpaperSwipe());
+            if (backdrop != null) backdrop.track(ev, canTrackWallpaperGesture()
+                    && (CustomUiConfig.isWallpaperSwipeEnabled() || CustomUiConfig.isWallpaperTouchRipplesEnabled()));
             return clickHelper.onTouchEvent(this, ev) || super.dispatchTouchEvent(ev);
         }
 
@@ -2898,8 +2900,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private boolean canTrackWallpaperSwipe() {
-        return parentChatsTabActive && !isPaused && canShowBackdrop()
-                && CustomUiConfig.isWallpaperSwipeEnabled() && isMainScreenBgActive();
+        return canTrackWallpaperGesture() && CustomUiConfig.isWallpaperSwipeEnabled();
+    }
+
+    private boolean canTrackWallpaperGesture() {
+        return parentChatsTabActive && !isPaused && canShowBackdrop() && isMainScreenBgActive()
+                && LiveWallpaperRenderer.areMotionAnimationsEnabled();
     }
 
     private void updateBackdropPlayback() {

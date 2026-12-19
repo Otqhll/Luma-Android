@@ -7,7 +7,11 @@ from xml.etree import ElementTree
 
 
 SOURCES = Path(__file__).resolve().parents[2] / "TMessagesProj/src"
-ARGUMENT = re.compile(r"%(?:\d+\$)?(?:\.[0-9]+)?[dsf]")
+FORMAT = re.compile(r"%%|%n|%(?:\d+\$)?[-#+ 0,(<]*\d*(?:\.\d+)?(?:[tT][a-zA-Z]|[bBhHsScCdoxXeEfgGaA])")
+
+
+def format_arguments(value):
+    return Counter(token for token in FORMAT.findall(value) if token not in {"%%", "%n"})
 
 
 class LocalizationTest(unittest.TestCase):
@@ -19,9 +23,13 @@ class LocalizationTest(unittest.TestCase):
                 self.assertNotIn(key, entries, str(file))
                 value = "".join(node.itertext()).strip()
                 self.assertTrue(value, key)
-                entries[key] = Counter(ARGUMENT.findall(value))
+                entries[key] = format_arguments(value)
         self.assertTrue(entries)
         return entries
+
+    def test_escaped_percent_is_not_an_argument(self):
+        self.assertEqual(Counter(), format_arguments("Discount %%d; line %n"))
+        self.assertEqual(Counter({"%d": 1, "%2$tY": 1}), format_arguments("Discount %d; year %2$tY"))
 
     def test_matching_labels_and_format_arguments(self):
         english = self.dictionary("values")

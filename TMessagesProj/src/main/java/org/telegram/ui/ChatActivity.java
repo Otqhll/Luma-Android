@@ -1107,6 +1107,7 @@ public class ChatActivity extends BaseFragment implements
     private int postponedScrollToLastMessageQueryIndex;
     private int postponedScrollMessageId;
     private LumaChatBookmark.Jump lumaBookmarkLoad;
+    private long lumaBookmarkOwner;
     private boolean fakePostponedScroll;
     private boolean postponedScrollIsCanceled;
     private ChatActivityTextSelectionHelper textSelectionHelper;
@@ -2712,6 +2713,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public boolean onFragmentCreate() {
+        lumaBookmarkOwner = getUserConfig().getClientUserId();
         if (arguments.getBoolean("from_news", false)) {
             getMessagesController().setSkipPeerDialogOnLoad(classGuid, true);
         }
@@ -13211,6 +13213,10 @@ public class ChatActivity extends BaseFragment implements
                 && !isInsideContainer && !isInPreviewMode() && !ChatObject.isMonoForum(currentChat);
     }
 
+    long lumaMigratedHistoryPeer() {
+        return mergeDialogId;
+    }
+
     private void updateLumaBookmarkMenu() {
         if (headerItem != null && headerItem.hasSubItem(mod_bookmark)) {
             if (canUseLumaBookmarkPeer()) headerItem.showSubItem(mod_bookmark);
@@ -13220,6 +13226,15 @@ public class ChatActivity extends BaseFragment implements
 
     boolean canUseLumaBookmarkPeer() {
         return LumaChatBookmark.allowsPeer(this, currentChat, currentUser, userInfo);
+    }
+
+    MessageObject lumaCurrentMessageForDetails(int messageId) {
+        MessageObject loaded = messagesDict[0].get(messageId);
+        if (loaded != null) return loaded;
+        MessageObject pinned = pinnedMessageObjects.get(messageId);
+        if (pinned != null) return pinned;
+        return chatAdapter != null && chatAdapter.isFiltered && filteredMessagesDict != null
+                ? filteredMessagesDict.get(messageId) : null;
     }
 
     MessageObject lumaBookmarkLoadedMessage(int messageId) {
@@ -23843,10 +23858,14 @@ public class ChatActivity extends BaseFragment implements
             final ArrayList<MessageObject> messages = new ArrayList<>();
             MessageObject conversionMessage = null;
             boolean conversion = false;
+            // Channel message IDs are only unique within their channel. Non-channel update
+            // IDs share the account namespace and must never close a channel discussion.
+            TLRPC.Peer threadPeer = threadMessageObject == null || threadMessageObject.messageOwner == null
+                    ? null : threadMessageObject.messageOwner.peer_id;
             boolean deletedThreadMessage = false;
             for (int msg_id : markAsDeletedMessages) {
                 MessageObject msg = messagesDict[0].get(msg_id);
-                if (msg_id == threadMessageId) {
+                if (msg_id == threadMessageId && threadPeer != null && threadPeer.channel_id == channelId) {
                     deletedThreadMessage = true;
                 }
                 if (msg != null) {
@@ -25342,7 +25361,9 @@ public class ChatActivity extends BaseFragment implements
                         BaseFragment fragment = parentLayout.getFragmentStack().get(a);
                         if (fragment != this && fragment instanceof ChatActivity) {
                             ChatActivity chatActivity = (ChatActivity) fragment;
-                            if (chatActivity.needRemovePreviousSameChatActivity && chatActivity.dialog_id == dialog_id && chatActivity.getTopicId() == getTopicId() && chatActivity.getChatMode() == getChatMode()) {
+                            if (chatActivity.needRemovePreviousSameChatActivity && chatActivity.currentAccount == currentAccount
+                                        && chatActivity.dialog_id == dialog_id && chatActivity.threadMessageId == threadMessageId
+                                        && chatActivity.getTopicId() == getTopicId() && chatActivity.getChatMode() == getChatMode()) {
                                 hasChatInBack = true;
                                 break;
                             }
@@ -27986,13 +28007,14 @@ public class ChatActivity extends BaseFragment implements
         } else if (channelId != 0) {
             return;
         }
-        if (loadIndex == 0 && LumaChatBookmark.active(this)) {
+        if (loadIndex == 0 && chatMode == MODE_DEFAULT && !isFinished && !isTopic && !isThreadChat()
+                && lumaBookmarkOwner != 0 && lumaBookmarkOwner == getUserConfig().getClientUserId()) {
             int marker = LumaChatBookmark.stored(this);
             if (marker > 0 && markAsDeletedMessages.contains(marker)) {
                 MessageObject marked = lumaBookmarkLoadedMessage(marker);
-                if (channelId != 0 && channelId == -dialog_id
-                        || marked != null && marked.getDialogId() == dialog_id && marked.currentAccount == currentAccount) {
-                    LumaChatBookmark.clearKnown(this, marker);
+                if ((channelId != 0 && channelId == -dialog_id)
+                        || (marked != null && marked.getDialogId() == dialog_id && marked.currentAccount == currentAccount)) {
+                    LumaChatBookmark.clearAuthoritativeDeletion(this, marker);
                 }
             }
         }
@@ -28017,7 +28039,9 @@ public class ChatActivity extends BaseFragment implements
                 BaseFragment fragment = parentLayout.getFragmentStack().get(a);
                 if (fragment != this && fragment instanceof ChatActivity) {
                     ChatActivity chatActivity = (ChatActivity) fragment;
-                    if (chatActivity.needRemovePreviousSameChatActivity && chatActivity.dialog_id == dialog_id && getTopicId() == getTopicId() && chatActivity.getChatMode() == getChatMode()) {
+                    if (chatActivity.needRemovePreviousSameChatActivity && chatActivity.currentAccount == currentAccount
+                            && chatActivity.dialog_id == dialog_id && chatActivity.threadMessageId == threadMessageId
+                            && chatActivity.getTopicId() == getTopicId() && chatActivity.getChatMode() == getChatMode()) {
                         hasChatInBack = true;
                         break;
                     }

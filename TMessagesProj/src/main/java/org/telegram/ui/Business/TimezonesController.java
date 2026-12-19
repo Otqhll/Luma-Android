@@ -74,9 +74,10 @@ public class TimezonesController {
         NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.timezonesUpdated);
 
         TLRPC.TL_help_getTimezonesList req = new TLRPC.TL_help_getTimezonesList();
-        req.hash = list == null ? 0 : list.hash;
+        final boolean hasCachedTimezones = list != null;
+        req.hash = hasCachedTimezones ? list.hash : 0;
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-            if (res instanceof TLRPC.TL_help_timezonesList) {
+            if (err == null && res instanceof TLRPC.TL_help_timezonesList) {
                 timezones.clear();
                 timezones.addAll(((TLRPC.TL_help_timezonesList) res).timezones);
                 SerializedData data = new SerializedData(res.getObjectSize());
@@ -84,7 +85,8 @@ public class TimezonesController {
                 prefs.edit().putString("timezones", Utilities.bytesToHex(data.toByteArray())).apply();
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.timezonesUpdated);
             }
-            loaded = true;
+            loaded = err == null && (res instanceof TLRPC.TL_help_timezonesList
+                    || hasCachedTimezones && res instanceof TLRPC.TL_help_timezonesListNotModified);
             loading = false;
         }));
     }

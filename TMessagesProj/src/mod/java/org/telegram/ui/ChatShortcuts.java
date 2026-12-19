@@ -60,10 +60,13 @@ final class ChatShortcuts {
         int account = host.getCurrentAccount();
         long self = UserConfig.getInstance(account).getClientUserId();
         Session session = new Session(host, host.getParentActivity(), account, self, host.getDialogId(), host.getTopicId());
+        long migratedPeer = host.lumaMigratedHistoryPeer();
         String[] actions = {getString(R.string.JumpToDate), getString(R.string.ModJumpToNumber),
                 host.getDialogId() == self ? null : getString(R.string.SavedMessages), getString(R.string.ModMusicTitle),
-                DraftTools.available(host) ? getString(R.string.ModDraftTools) : null};
-        int[] icons = {R.drawable.msg_calendar, R.drawable.msg_search, R.drawable.msg_saved, R.drawable.msg_filled_data_music, R.drawable.msg_text_outlined};
+                DraftTools.available(host) ? getString(R.string.ModDraftTools) : null,
+                migratedPeer != 0 ? getString(R.string.ModJumpToMigratedNumber) : null};
+        int[] icons = {R.drawable.msg_calendar, R.drawable.msg_search, R.drawable.msg_saved, R.drawable.msg_filled_data_music,
+                R.drawable.msg_text_outlined, R.drawable.msg_search};
         CompactDialogHeading title = CompactDialogHeading.forHost(host, R.string.ModChatShortcuts);
         AlertDialog.Builder builder = title.header(
                 new AlertDialog.Builder(host.getParentActivity(), host.getResourceProvider()), null)
@@ -71,7 +74,7 @@ final class ChatShortcuts {
                     if (!session.accepts(d)) return;
                     switch (index) {
                         case 0 -> calendar(session);
-                        case 1 -> askDestination(session, false);
+                        case 1 -> askDestination(session, false, 0);
                         case 2 -> {
                             Bundle args = new Bundle();
                             args.putLong("user_id", self);
@@ -81,20 +84,21 @@ final class ChatShortcuts {
                         }
                         case 3 -> host.presentFragment(new MusicFolderActivity(account));
                         case 4 -> DraftTools.show(host);
+                        case 5 -> askDestination(session, false, migratedPeer);
                     }
                 }).setNegativeButton(getString(R.string.Cancel), null);
-        int[] dates = ChatDatePresets.dates(System.currentTimeMillis(), TimeZone.getDefault());
+        boolean hasQuickDates = ChatDatePresets.dates(System.currentTimeMillis(), TimeZone.getDefault()).length > 0;
         boolean narrow = session.activity().getResources().getConfiguration().screenWidthDp < 384;
-        if (dates.length > 0) {
+        if (hasQuickDates) {
             builder.setNeutralButton(getString(narrow ? R.string.ModQuickDatesShort : R.string.ModQuickDates), (d, which) -> {
-                if (session.accepts(d)) quickDates(session, dates);
+                if (session.accepts(d)) quickDates(session);
             });
         }
         AlertDialog menu = builder.create();
         DialogCapturePolicy.inherit(menu, session.activity());
         if (host.showDialog(menu) == null) return;
         title.afterShow(menu);
-        if (dates.length > 0 && menu.getButton(DialogInterface.BUTTON_NEUTRAL) instanceof TextView action) {
+        if (hasQuickDates && menu.getButton(DialogInterface.BUTTON_NEUTRAL) instanceof TextView action) {
             String full = getString(R.string.ModQuickDates);
             String compact = getString(R.string.ModQuickDatesShort);
             action.setContentDescription(full);
@@ -121,7 +125,8 @@ final class ChatShortcuts {
         host.showDialog(selection.sheet);
     }
 
-    private static void quickDates(Session session, int[] dates) {
+    private static void quickDates(Session session) {
+        int[] dates = ChatDatePresets.dates(System.currentTimeMillis(), TimeZone.getDefault());
         ChatActivity host = session.host();
         int[] labels = {R.string.ModQuickYesterday, R.string.ModQuickWeek, R.string.ModQuickMonth};
         String[] items = new String[dates.length + 1];
@@ -133,7 +138,7 @@ final class ChatShortcuts {
         AlertDialog menu = title.header(new AlertDialog.Builder(session.activity(), host.getResourceProvider()), null)
                 .setItems(items, (d, index) -> {
                     if (!session.accepts(d)) return;
-                    if (index == dates.length) askDestination(session, true);
+                    if (index == dates.length) askDestination(session, true, 0);
                     else if (index >= 0 && index < dates.length) host.jumpToDate(dates[index]);
                 })
                 .setNegativeButton(getString(R.string.Cancel), null).create();
@@ -175,7 +180,7 @@ final class ChatShortcuts {
         if (!android.text.TextUtils.equals(action, go.getContentDescription())) go.setContentDescription(action);
     }
 
-    private static void askDestination(Session session, boolean date) {
+    private static void askDestination(Session session, boolean date, long migratedPeer) {
         ChatActivity host = session.host();
         FrameLayout box = new FrameLayout(host.getParentActivity());
         box.setPadding(dp(20), 0, dp(20), dp(8));
@@ -216,7 +221,8 @@ final class ChatShortcuts {
         }
         field.setImeOptions(options);
         box.addView(field, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        CompactDialogHeading title = CompactDialogHeading.forHost(host, date ? R.string.ModEnterDate : R.string.ModJumpToNumber);
+        CompactDialogHeading title = CompactDialogHeading.forHost(host, date ? R.string.ModEnterDate
+                : migratedPeer != 0 ? R.string.ModJumpToMigratedNumber : R.string.ModJumpToNumber);
         field.setId(View.generateViewId());
         title.label().setLabelFor(field.getId());
         AlertDialog dialog = title.header(new AlertDialog.Builder(host.getParentActivity(), host.getResourceProvider()), null)
@@ -227,7 +233,9 @@ final class ChatShortcuts {
                     int target = destination(field.getText(), date);
                     if (target <= 0) return;
                     if (date) host.jumpToDate(target);
-                    else host.scrollToMessageId(target, 0, true, 0, false, 0);
+                    else if (migratedPeer == 0 || migratedPeer == host.lumaMigratedHistoryPeer()) {
+                        host.scrollToMessageId(target, 0, true, migratedPeer == 0 ? 0 : 1, false, 0);
+                    }
                 }).create();
         DialogCapturePolicy.inherit(dialog, host.getParentActivity());
         dialog.setFocusable(true);

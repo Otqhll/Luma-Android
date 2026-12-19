@@ -26,6 +26,10 @@ final class GiftReleasePollSchedule {
                 || nowWall - lastAttemptWall >= BASELINE_REFRESH_INTERVAL);
     }
 
+    static boolean isReconciled(boolean hasBaseline, Integer reconciledHash, int catalogHash) {
+        return hasBaseline && reconciledHash != null && reconciledHash == catalogHash;
+    }
+
     static long retryDelay(int failures) {
         int shift = Math.min(3, Math.max(0, failures - 1));
         return Math.min(15 * INTERVAL, (2 * INTERVAL) << shift);

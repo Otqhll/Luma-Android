@@ -82,7 +82,7 @@ public class GlassBlurHelper {
             maxStep = (maximum - minimum + interval - 1) / interval;
             currentValue = Math.max(minimum, Math.min(maximum, value));
             currentStep = stepForValue(currentValue);
-            this.animatedStep = this.currentStep;
+            this.animatedStep = positionForValue(currentValue);
             this.listener = listener;
             setFocusable(true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) setDefaultFocusHighlightEnabled(false);
@@ -111,18 +111,23 @@ public class GlassBlurHelper {
 
                 @Override
                 protected void doScroll(View host, boolean backward) {
-                    changeStep(currentStep + (backward ? -1 : 1));
+                    changeAdjacentStep(backward);
                 }
             });
             accentColor = Theme.getColor(Theme.key_featuredStickers_addButton);
             setLightMode(!Theme.isCurrentThemeDark());
         }
 
+        private float positionForValue(float value) {
+            return SliderStepPosition.position(minimum, maximum, interval, value);
+        }
+
         private int stepForValue(float value) {
-            float bounded = Math.max(minimum, Math.min(maximum, value));
-            int lower = (int) ((bounded - minimum) / interval);
-            if (lower >= maxStep) return maxStep;
-            return bounded - valueForStep(lower) < valueForStep(lower + 1) - bounded ? lower : lower + 1;
+            return Math.round(positionForValue(value));
+        }
+
+        private boolean changeAdjacentStep(boolean backward) {
+            return changeStep(SliderStepPosition.adjacent(positionForValue(currentValue), backward));
         }
 
         private int valueForStep(int step) {
@@ -226,8 +231,8 @@ public class GlassBlurHelper {
         @Override
         public boolean onKeyDown(int keyCode, KeyEvent event) {
             int delta = LocaleController.isRTL ? -1 : 1;
-            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return changeStep(currentStep - delta);
-            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return changeStep(currentStep + delta);
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return changeAdjacentStep(delta > 0);
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return changeAdjacentStep(delta < 0);
             if (keyCode == KeyEvent.KEYCODE_MOVE_HOME) return changeStep(0);
             if (keyCode == KeyEvent.KEYCODE_MOVE_END) return changeStep(maxStep);
             return super.onKeyDown(keyCode, event);
@@ -305,7 +310,7 @@ public class GlassBlurHelper {
             finishTouch(true);
             if (slideAnim != null) slideAnim.cancel();
             if (pressAnim != null) pressAnim.cancel();
-            animatedStep = currentStep;
+            animatedStep = positionForValue(currentValue);
             pressFactor = 0;
             super.onDetachedFromWindow();
         }

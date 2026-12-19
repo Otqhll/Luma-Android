@@ -211,6 +211,10 @@ public class CustomUiConfig {
     public static final int REPLY_BAR_ACCENT_GLOW = 2;
     public static final int REPLY_BAR_GLASS_FRAME = 3;
 
+    // Bubble radius range shared by native settings and Studio in Custom mode.
+    public static final int MIN_BUBBLE_RADIUS_DP = 4;
+    public static final int MAX_BUBBLE_RADIUS_DP = 26;
+
     // Settings / Menu Row Icon Tile Styles
     public static final int SETTINGS_ICON_NATIVE = 0;
     public static final int SETTINGS_ICON_SQUIRCLE = 1;
@@ -440,7 +444,7 @@ public class CustomUiConfig {
             folderTiltPct = clamp(p.getInt(P_FOLDER_TILT, 110), 0, 150);
             folderOpacityPct = clamp(p.getInt(P_FOLDER_OPACITY, 78), 30, 100);
 
-            bubbleRadiusDp = clamp(p.getInt(P_BUBBLE_RADIUS, 20), 4, 26);
+            bubbleRadiusDp = clamp(p.getInt(P_BUBBLE_RADIUS, 20), MIN_BUBBLE_RADIUS_DP, MAX_BUBBLE_RADIUS_DP);
             bubbleIncomingAlphaPct = clamp(p.getInt(P_BUBBLE_IN_ALPHA, 86), 40, 100);
             bubbleOutgoingAlphaPct = clamp(p.getInt(P_BUBBLE_OUT_ALPHA, 90), 40, 100);
             bubbleGlassRim = p.getBoolean(P_BUBBLE_GLASS_RIM, false);
@@ -523,8 +527,8 @@ public class CustomUiConfig {
             p.edit().putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius).apply();
         }
         int target = interfaceMode == MODE_CUSTOM
-                ? clamp(Math.round(bubbleRadiusDp * (cornerScalePct / 100f)), 4, 26)
-                : clamp(new StyleInput(p).getInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius), 1, 26);
+                ? clamp(Math.round(bubbleRadiusDp * (cornerScalePct / 100f)), MIN_BUBBLE_RADIUS_DP, MAX_BUBBLE_RADIUS_DP)
+                : clamp(new StyleInput(p).getInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius), 0, MAX_BUBBLE_RADIUS_DP);
         if (SharedConfig.bubbleRadius != target) {
             SharedConfig.bubbleRadius = target;
             p.edit().putInt("bubbleRadius", target).apply();
@@ -1276,6 +1280,9 @@ public class CustomUiConfig {
         wpAnimSpeedPct = 100;
         wpThemeTintPct = 0;
         wpTouchEffectStyle = WP_TOUCH_RIPPLES_SPARKS;
+        wpGyroTilt = false;
+        wpSyncToChats = false;
+        wpParallaxInvert = false;
         applyPreset(PRESET_LIQUID_GLASS);
     }
 
@@ -1904,7 +1911,7 @@ public class CustomUiConfig {
 
     public static void setBubbleRadiusDp(int dpVal) {
         ensureInit();
-        bubbleRadiusDp = clamp(dpVal, 4, 26);
+        bubbleRadiusDp = clamp(dpVal, MIN_BUBBLE_RADIUS_DP, MAX_BUBBLE_RADIUS_DP);
         SharedPreferences.Editor ed = prefs().edit().putInt(P_BUBBLE_RADIUS, bubbleRadiusDp);
         markManualPreset(ed);
         ed.apply();
@@ -2007,7 +2014,7 @@ public class CustomUiConfig {
     public static boolean isWallpaperSwipeEnabled() { ensureInit(); return wpSwipeEnabled; }
     public static int getWallpaperSwipeIntensityPct() { ensureInit(); return wpSwipeIntensityPct; }
     public static float getWallpaperSwipeScale() { ensureInit(); return wpSwipeEnabled ? (wpSwipeIntensityPct / 100f) : 0f; }
-    public static boolean isWallpaperTouchRipplesEnabled() { ensureInit(); return wpSwipeEnabled && wpTouchRipples && wpTouchEffectStyle != WP_TOUCH_OFF; }
+    public static boolean isWallpaperTouchRipplesEnabled() { ensureInit(); return wpTouchRipples && wpTouchEffectStyle != WP_TOUCH_OFF; }
     public static boolean isWallpaperTouchRipplesRaw() { ensureInit(); return wpTouchRipples && wpTouchEffectStyle != WP_TOUCH_OFF; }
     public static int getWallpaperTouchEffectStyle() { ensureInit(); return wpTouchRipples ? wpTouchEffectStyle : WP_TOUCH_OFF; }
     public static int getWallpaperAnimSpeedPct() { ensureInit(); return wpAnimSpeedPct; }
@@ -2747,7 +2754,7 @@ public class CustomUiConfig {
         folderTiltPct = clamp(j.optInt("folderTilt", folderTiltPct), 0, 150);
         folderOpacityPct = clamp(j.optInt("folderOpacity", folderOpacityPct), 30, 100);
 
-        bubbleRadiusDp = clamp(j.optInt("bubbleRad", bubbleRadiusDp), 4, 26);
+        bubbleRadiusDp = clamp(j.optInt("bubbleRad", bubbleRadiusDp), MIN_BUBBLE_RADIUS_DP, MAX_BUBBLE_RADIUS_DP);
         bubbleIncomingAlphaPct = clamp(j.optInt("bubbleInAlpha", bubbleIncomingAlphaPct), 40, 100);
         bubbleOutgoingAlphaPct = clamp(j.optInt("bubbleOutAlpha", bubbleOutgoingAlphaPct), 40, 100);
         bubbleGlassRim = j.optBoolean("bubbleRim", bubbleGlassRim);

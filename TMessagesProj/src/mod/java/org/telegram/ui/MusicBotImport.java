@@ -61,34 +61,59 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
         else choose(R.string.ModMusicFromBot, names, i -> search(ids.get(i)));
     }
 
+    private static final int SEARCH_PAGE = 50;
+    private static final int SEARCH_MAX_PAGES = 3;
+
     private void search(long dialog) {
         host.busy(true);
+        searchPage(dialog, 0, SEARCH_MAX_PAGES, new ArrayList<>(), new HashSet<>());
+    }
+
+    private void searchPage(long dialog, int offset, int pagesLeft, ArrayList<MessageObject> tracks, HashSet<Integer> seen) {
         TLRPC.TL_messages_search req = new TLRPC.TL_messages_search();
         req.peer = host.getMessagesController().getInputPeer(dialog);
         req.q = "";
         req.filter = new TLRPC.TL_inputMessagesFilterMusic();
-        req.limit = 50;
+        req.offset_id = offset;
+        req.limit = SEARCH_PAGE;
         requestId = host.getConnectionsManager().sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, error) -> {
             if (requestId == 0 || !host.available()) return;
             requestId = 0;
-            host.busy(false);
             if (res == null) {
-                host.toast(R.string.ModMusicNetworkError);
+                finishSearch(tracks, R.string.ModMusicNetworkError);
                 return;
             }
-            ArrayList<MessageObject> tracks = new ArrayList<>();
-            ArrayList<String> labels = new ArrayList<>();
+            int next = 0;
             for (TLRPC.Message m : res.messages) {
-                if (m.out || m.id <= 0 || m.ttl != 0 || m.ttl_period != 0 || m.media == null || m.media.ttl_seconds != 0) continue;
+                if (m.id <= 0 || (offset > 0 && m.id >= offset)) continue;
+                // Advance using the full page, including entries intentionally excluded below.
+                if (next == 0 || m.id < next) next = m.id;
+                if (tracks.size() >= SEARCH_PAGE || !seen.add(m.id) || m.out || m.ttl != 0
+                        || m.ttl_period != 0 || m.media == null || m.media.ttl_seconds != 0) continue;
                 MessageObject obj = new MessageObject(account, m, false, false);
-                if (obj.getDialogId() != dialog || !eligible(obj)) continue;
-                tracks.add(obj);
-                labels.add(MusicCatalog.clean(obj.getMusicTitle()) + " · " + MusicCatalog.clean(obj.getMusicAuthor()));
+                if (obj.getDialogId() == dialog && eligible(obj)) tracks.add(obj);
             }
-            if (tracks.isEmpty()) host.toast(R.string.ModMusicNoTracks);
-            else choose(R.string.ModMusicChoose, labels, i -> download(tracks.get(i)));
+            if (pagesLeft > 1 && tracks.size() < SEARCH_PAGE && next > 0 && !host.isPaused()
+                    && (res.messages.size() >= SEARCH_PAGE || res.count > seen.size())) {
+                searchPage(dialog, next, pagesLeft - 1, tracks, seen);
+                return;
+            }
+            finishSearch(tracks, R.string.ModMusicNoTracks);
         });
         host.getConnectionsManager().bindRequestToGuid(requestId, host.getClassGuid());
+    }
+
+    private void finishSearch(ArrayList<MessageObject> tracks, int emptyMessage) {
+        host.busy(false);
+        if (tracks.isEmpty()) {
+            host.toast(emptyMessage);
+            return;
+        }
+        ArrayList<String> labels = new ArrayList<>(tracks.size());
+        for (MessageObject track : tracks) {
+            labels.add(MusicCatalog.clean(track.getMusicTitle()) + " · " + MusicCatalog.clean(track.getMusicAuthor()));
+        }
+        choose(R.string.ModMusicChoose, labels, i -> download(tracks.get(i)));
     }
 
     private boolean eligible(MessageObject obj) {

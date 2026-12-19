@@ -18,6 +18,7 @@ public final class AssistantConversations {
     private static final class Conversation {
         final ArrayDeque<WorkerAssistantClient.Message> messages = new ArrayDeque<>();
         String title = "";
+        String draft = "";
     }
 
     private final LinkedHashMap<Long, Conversation> conversations = new LinkedHashMap<>();
@@ -64,6 +65,29 @@ public final class AssistantConversations {
         return Collections.unmodifiableList(result);
     }
 
+    public String draft() {
+        return active().draft;
+    }
+
+    public void setDraft(String draft) {
+        active().draft = draft == null ? "" : draft;
+    }
+
+    public void clearDrafts() {
+        for (Conversation conversation : conversations.values()) conversation.draft = "";
+    }
+
+    /** Java trim misses non-breaking and other Unicode spaces commonly entered on phones. */
+    static boolean hasPromptContent(CharSequence value) {
+        if (value == null) return false;
+        for (int i = 0; i < value.length();) {
+            int cp = Character.codePointAt(value, i);
+            if (!Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) return true;
+            i += Character.charCount(cp);
+        }
+        return false;
+    }
+
     public List<WorkerAssistantClient.Message> transcript() {
         return Collections.unmodifiableList(new ArrayList<>(active().messages));
     }
@@ -73,7 +97,7 @@ public final class AssistantConversations {
      * turns so the slice always starts at a user message, plus the new prompt.
      */
     public List<WorkerAssistantClient.Message> request(String newPrompt) {
-        if (newPrompt == null || newPrompt.trim().isEmpty()) return Collections.emptyList();
+        if (!hasPromptContent(newPrompt)) return Collections.emptyList();
         ArrayDeque<WorkerAssistantClient.Message> messages = active().messages;
         ArrayList<WorkerAssistantClient.Message> request = new ArrayList<>(WIRE_HISTORY + 1);
         int skip = Math.max(0, messages.size() - WIRE_HISTORY);
@@ -88,8 +112,7 @@ public final class AssistantConversations {
     /** Commits a successful pair to the original chat, never the currently selected chat by accident. */
     public boolean addTurn(long id, String prompt, String reply) {
         Conversation conversation = conversations.get(id);
-        if (conversation == null || prompt == null || prompt.trim().isEmpty()
-                || reply == null || reply.trim().isEmpty()) return false;
+        if (conversation == null || !hasPromptContent(prompt) || !hasPromptContent(reply)) return false;
         if (conversation.title.isEmpty()) conversation.title = makeTitle(prompt);
         if (conversation.messages.size() == MAX_TURNS * 2) {
             conversation.messages.removeFirst();

@@ -73,10 +73,18 @@ public final class MusicCatalog {
         if (words.length == 0 || (words.length == 1 && words[0].isEmpty())) {
             return new QueuePositions(null, count);
         }
+        List<Integer> direct = queuePositions(queue, words, false);
+        if (!direct.isEmpty() || query.length() < 2 || query.length() > 96) return direct;
+        return queuePositions(queue, queryWords(foldAccents(normalize(query))), true);
+    }
+
+    private static List<Integer> queuePositions(List<Track> queue, String[] words, boolean folded) {
+        int count = queue.size();
         int[] offsets = null;
         int found = 0, index = 0;
         for (Track track : queue) {
-            if (matches(track, words)) {
+            if ((!folded && matches(track, words)) || (folded && track.source != Shelf.APPLE
+                    && track.source != Shelf.AUDIUS && matches(track.folded, words))) {
                 if (offsets == null && index != found) {
                     // Consecutive hits at the start do not need to store their indices.
                     offsets = new int[Math.min(count, Math.max(16, found + 1))];
@@ -260,6 +268,14 @@ public final class MusicCatalog {
 
     // Enforce the bound on bytes actually read. A document provider need not report an accurate size.
     static String copy(InputStream in, OutputStream out, long remaining) throws IOException {
+        return fingerprint(in, out, remaining, false).key();
+    }
+
+    record Fingerprint(String key, boolean writtenFully) {}
+
+    /** Classify duplicates without writing beyond the storage cap; still cap total bytes read. */
+    static Fingerprint fingerprint(InputStream in, OutputStream out, long remaining, boolean allowPartial) throws IOException {
+        remaining = Math.max(0, remaining);
         MessageDigest hash;
         try {
             hash = MessageDigest.getInstance("SHA-256");
@@ -270,16 +286,17 @@ public final class MusicCatalog {
         long total = 0;
         for (int n; (n = in.read(buffer)) != -1;) {
             total += n;
-            if (n == 0 || total > MAX_TRACK || total > remaining) throw new IOException();
+            if (n == 0 || total > MAX_TRACK || (!allowPartial && total > remaining)) throw new IOException();
             hash.update(buffer, 0, n);
-            out.write(buffer, 0, n);
+            int toWrite = (int) Math.min(n, Math.max(0, remaining - (total - n)));
+            if (toWrite > 0) out.write(buffer, 0, toWrite);
         }
         if (total == 0) throw new IOException();
         StringBuilder digest = new StringBuilder(64);
         for (byte b : hash.digest()) {
             digest.append(Character.forDigit((b & 255) >> 4, 16)).append(Character.forDigit(b & 15, 16));
         }
-        return digest.toString();
+        return new Fingerprint(digest.toString(), total <= remaining);
     }
 
     private MusicCatalog() {}

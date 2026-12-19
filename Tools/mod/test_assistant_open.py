@@ -57,10 +57,11 @@ public class AssistantOpenSmoke {
 
     static final class TextView extends View {
         String text = "";
+        int color;
         TextView(Object context) {}
         void setText(int rawResourceId) { throw new Resources.NotFoundException(rawResourceId); }
         void setText(CharSequence value) { text = value.toString(); }
-        void setTextColor(int color) {}
+        void setTextColor(int color) { this.color = color; }
         void setTypeface(Object family, int style) {}
         void setTextSize(int size) {}
         void setSaveEnabled(boolean enabled) {}
@@ -95,8 +96,10 @@ public class AssistantOpenSmoke {
 
     LinearLayout transcript = new LinearLayout(null);
     final ConversationFixture conversations = new ConversationFixture();
-    int surfaceSecondary() { return 1; }
-    int surfaceText() { return 1; }
+    final ArrayList<Runnable> transcriptPalettePainters = new ArrayList<>();
+    int themeColor = 1;
+    int surfaceSecondary() { return themeColor; }
+    int surfaceText() { return themeColor; }
     int pageColor() { return 2; }
     int surfaceColor() { return 2; }
     int accentOnSurface() { return 2; }
@@ -107,6 +110,7 @@ public class AssistantOpenSmoke {
     }
 
     /* PRODUCTION_RENDERER */
+    /* PRODUCTION_PAINTER */
 
     static List<String> visibleStrings(LinearLayout parent) {
         List<String> out = new ArrayList<>();
@@ -132,6 +136,13 @@ public class AssistantOpenSmoke {
         screen.conversations.messages.add(new WorkerAssistantClient.Message("assistant", "answer"));
         screen.renderCloudTranscript();
         check(screen, "You", "question", "Qwen", "answer");
+        LinearLayout firstBubble = (LinearLayout) screen.transcript.children.get(0);
+        TextView original = (TextView) firstBubble.children.get(0);
+        screen.themeColor = 17;
+        screen.transcriptPalettePainters.forEach(Runnable::run);
+        if (screen.transcript.children.get(0) != firstBubble || original.color != 17) {
+            throw new AssertionError("Theme colors must repaint existing message views");
+        }
 
         screen.conversations.messages.clear();
         screen.renderCloudTranscript();
@@ -150,7 +161,16 @@ def run_renderer(activity_source: str) -> subprocess.CompletedProcess:
     )
     if not match:
         raise AssertionError("Could not locate production transcript renderer")
-    source = HARNESS.replace("    /* PRODUCTION_RENDERER */", match.group(0))
+    painter = re.search(
+        r"^    private void paintTranscript\(Runnable painter\) \{\n[\s\S]*?^    \}",
+        activity_source,
+        re.MULTILINE,
+    )
+    if not painter:
+        raise AssertionError("Could not locate production transcript palette binder")
+    source = HARNESS.replace("    /* PRODUCTION_RENDERER */", match.group(0)).replace(
+        "    /* PRODUCTION_PAINTER */", painter.group(0)
+    )
     with tempfile.TemporaryDirectory() as work:
         entry = Path(work) / "AssistantOpenSmoke.java"
         entry.write_text(source)

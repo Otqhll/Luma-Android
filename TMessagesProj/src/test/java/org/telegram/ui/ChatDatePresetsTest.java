@@ -91,6 +91,27 @@ public class ChatDatePresetsTest {
     }
 
     @Test
+    public void wheelUsesTheEarliestMidnightAndPositiveSignedSeconds() {
+        ZoneId havana = ZoneId.of("America/Havana");
+        assertEquals(typed("2024-11-03", "America/Havana", "2024-11-04"),
+                HistoryDateWheel.startSeconds(LocalDate.of(2024, 11, 3), havana));
+        assertEquals(0, HistoryDateWheel.startSeconds(LocalDate.of(2040, 1, 1), ZoneId.of("UTC")));
+        assertEquals(0, HistoryDateWheel.startSeconds(LocalDate.of(2011, 12, 30), ZoneId.of("Pacific/Apia")));
+        assertEquals(Integer.MAX_VALUE * 1000L, HistoryDateWheel.latestInstant(ChatDatePresets.FIRST_DATE_MILLIS, Long.MAX_VALUE));
+        assertEquals(ChatDatePresets.FIRST_DATE_MILLIS, HistoryDateWheel.latestInstant(ChatDatePresets.FIRST_DATE_MILLIS, 0));
+    }
+
+    @Test
+    public void firstLocalWheelDayCanAlsoBeTyped() {
+        for (String id : new String[]{"Asia/Tokyo", "America/New_York", "Pacific/Kiritimati"}) {
+            ZoneId zone = ZoneId.of(id);
+            LocalDate first = java.time.Instant.ofEpochMilli(ChatDatePresets.FIRST_DATE_MILLIS).atZone(zone).toLocalDate();
+            assertEquals((int) first.atStartOfDay(zone).toEpochSecond(), typed(first.toString(), id, "2026-03-31"));
+            assertEquals(0, typed(first.minusDays(1).toString(), id, "2026-03-31"));
+        }
+    }
+
+    @Test
     public void respectsTheSignedHistoryRange() {
         TimeZone utc = TimeZone.getTimeZone("UTC");
         assertEquals((int) (ChatDatePresets.FIRST_DATE_MILLIS / 1000),

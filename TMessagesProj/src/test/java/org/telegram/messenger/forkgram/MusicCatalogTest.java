@@ -228,6 +228,16 @@ public class MusicCatalogTest {
         assertTrue(MusicCatalog.filter(tracks, Set.of(), Shelf.LIKED, "").isEmpty());
     }
 
+    @Test public void queueUsesLocalAccentFallbackWithoutReorderingOrBroadeningDirectMatches() {
+        Track accent = new Track("1", "Café", "", 0, Shelf.FILES, 0);
+        Track direct = new Track("2", "Cafe", "", 0, Shelf.FILES, 0);
+        Track remote = new Track("3", "Café", "", 0, Shelf.AUDIUS, 0);
+        assertEquals(List.of(1), MusicCatalog.queuePositions(List.of(remote, accent), "cafe"));
+        assertEquals(List.of(1), MusicCatalog.queuePositions(List.of(accent, direct, remote), "cafe"));
+        assertEquals(List.of(0, 2), MusicCatalog.queuePositions(List.of(accent, direct, remote), "café"));
+        assertEquals(List.of(0), MusicCatalog.queuePositions(List.of(direct), "CAFÉ"));
+    }
+
     @Test public void playlistReuseRequiresMatchingIdsInOrder() {
         List<String> ids = List.of("file", "bot", "rain");
         assertTrue(MusicCatalog.matchesQueue(tracks, ids.size(), ids::get));
@@ -253,6 +263,17 @@ public class MusicCatalogTest {
         assertFalse(MusicCatalog.isDigest("../" + id));
         assertFalse(MusicCatalog.isDigest(id.substring(1)));
         assertFalse(MusicCatalog.isDigest("rain"));
+    }
+
+    @Test public void duplicateFingerprintCanFinishAtQuotaWithoutCopyingPastIt() throws IOException {
+        byte[] bytes = "abc".getBytes(StandardCharsets.US_ASCII);
+        String existing = MusicCatalog.copy(new ByteArrayInputStream(bytes), new ByteArrayOutputStream(), 3);
+        ByteArrayOutputStream bounded = new ByteArrayOutputStream();
+        MusicCatalog.Fingerprint candidate = MusicCatalog.fingerprint(new ByteArrayInputStream(bytes), bounded, 1, true);
+        assertEquals(existing, candidate.key());
+        assertFalse(candidate.writtenFully());
+        assertArrayEquals(new byte[]{'a'}, bounded.toByteArray());
+        assertTrue(MusicCatalog.fingerprint(new ByteArrayInputStream(bytes), new ByteArrayOutputStream(), 3, true).writtenFully());
     }
 
     @Test public void emptyOrOversizeInputIsNotCommitted() {

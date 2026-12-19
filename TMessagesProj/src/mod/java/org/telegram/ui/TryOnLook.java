@@ -28,7 +28,11 @@ final class TryOnLook {
             }
         } else if (!gift.isEmpty() && !gift.equals(GiftLink.slug(gift))) return null;
         if (!tag.isEmpty() && !TAG.matcher(tag).matches()) return null;
-        if (!name.equals(name.trim()) || !NAME.matcher(name).matches()) return null;
+        // Joining characters are meaningful in compound emoji and several writing systems.
+        // Match every other character normally: bidi controls and separators stay disallowed.
+        if (!name.equals(name.trim()) || name.codePointCount(0, name.length()) > 64
+                || !NAME.matcher(name.replace("\u200D", "")).matches()
+                || name.startsWith("\u200D") || name.endsWith("\u200D") || name.contains("\u200D\u200D")) return null;
         return new TryOnLook(gift, tag, name);
     }
 

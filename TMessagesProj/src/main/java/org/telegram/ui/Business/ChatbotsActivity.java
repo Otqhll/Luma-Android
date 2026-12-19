@@ -713,14 +713,17 @@ public class ChatbotsActivity extends BaseFragment {
             return;
         }
 
-        final int[] requestsReceived = new int[] { 0 };
+        doneButton.setLoading(true, true);
+        final int[] requestsReceived = { 0 };
+        final int[] requestsFinished = { 0 };
         for (int i = 0; i < requests.size(); ++i) {
             getConnectionsManager().sendRequest(requests.get(i), (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                if (++requestsFinished[0] == requests.size() && doneButton != null) {
+                    doneButton.setLoading(false, true);
+                }
                 if (err != null) {
-                    doneButton.setLoading(false, true);
                     BulletinFactory.showError(err);
-                } else if (res instanceof TLRPC.TL_boolFalse) {
-                    doneButton.setLoading(false, true);
+                } else if (res == null || res instanceof TLRPC.TL_boolFalse) {
                     BulletinFactory.of(this).createErrorBulletin(LocaleController.getString(R.string.UnknownError)).show();
                 } else {
                     if (res instanceof TLRPC.Updates) {
