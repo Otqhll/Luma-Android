@@ -41,6 +41,7 @@ public final class WorkerAssistantClient {
     private static final int MAX_RESPONSE_BYTES = 64 * 1024;
     private static final int MAX_ERROR_CODE_POINTS = 512;
     private static final int FINISHED = 1;
+    private static final Pattern OWNER_TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
     private static final Pattern THINK_TAG = Pattern.compile("<(/?)think\\s*>", Pattern.CASE_INSENSITIVE);
     private static final ScheduledThreadPoolExecutor DEADLINES = new ScheduledThreadPoolExecutor(1, task -> {
         Thread thread = new Thread(task, "LumaWorkerDeadline");
@@ -70,7 +71,17 @@ public final class WorkerAssistantClient {
     }
 
     public static Call newCall(long userId, List<Message> messages) {
-        return new Call(userId, messages, () -> (HttpURLConnection) new URL(ENDPOINT).openConnection(), TIMEOUT_MILLIS);
+        return newCall(userId, messages, null);
+    }
+
+    static Call newCall(long userId, List<Message> messages, BearerSource bearer) {
+        return new Call(userId, messages, () -> (HttpURLConnection) new URL(ENDPOINT).openConnection(),
+                TIMEOUT_MILLIS, bearer);
+    }
+
+    @FunctionalInterface
+    interface BearerSource {
+        String load();
     }
 
     @FunctionalInterface
@@ -83,15 +94,22 @@ public final class WorkerAssistantClient {
         private final List<Message> messages;
         private final ConnectionFactory factory;
         private final int timeoutMillis;
+        private final BearerSource bearer;
         private final AtomicBoolean started = new AtomicBoolean();
         private final AtomicInteger state = new AtomicInteger();
         private volatile HttpURLConnection connection;
 
         Call(long userId, List<Message> messages, ConnectionFactory factory, int timeoutMillis) {
+            this(userId, messages, factory, timeoutMillis, null);
+        }
+
+        Call(long userId, List<Message> messages, ConnectionFactory factory, int timeoutMillis,
+                BearerSource bearer) {
             this.userId = userId;
             this.messages = latestMessages(messages);
             this.factory = factory;
             this.timeoutMillis = timeoutMillis;
+            this.bearer = bearer;
         }
 
         /** Blocks the calling thread: use a background executor. A call may execute only once. */
@@ -153,6 +171,13 @@ public final class WorkerAssistantClient {
             active.setRequestProperty("Accept", "application/json");
             active.setRequestProperty("User-Agent", "LumaAssistant/1");
             active.setRequestProperty("Cache-Control", "no-store");
+            if (userId > 0 && bearer != null && ENDPOINT.equals(active.getURL().toExternalForm())) {
+                String token = bearer.load();
+                if (token != null && OWNER_TOKEN.matcher(token).matches()) {
+                    remaining(start);
+                    active.setRequestProperty("Authorization", "Bearer " + token);
+                }
+            }
             active.setDoOutput(true);
             active.setFixedLengthStreamingMode(body.length);
             try (OutputStream output = active.getOutputStream()) {

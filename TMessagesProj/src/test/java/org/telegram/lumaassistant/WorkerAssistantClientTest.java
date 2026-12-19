@@ -40,6 +40,40 @@ public class WorkerAssistantClientTest {
         assertEquals(text, messages.get(1).getAsJsonObject().get("content").getAsString());
     }
 
+    @Test public void ownerBearerStaysInHeaderAndRedirectIsNeverFollowed() throws Exception {
+        String token = "A".repeat(43);
+        FakeConnection worker = new FakeConnection(new URL(WorkerAssistantClient.ENDPOINT), 302, "");
+        WorkerAssistantClient.Call call = new WorkerAssistantClient.Call(42, List.of(), () -> worker, 28_000, () -> token);
+        assertEquals(302, call.execute().status());
+        assertEquals("Bearer " + token, worker.getRequestProperty("Authorization"));
+        assertFalse(worker.getInstanceFollowRedirects());
+        assertFalse(worker.output.toString("UTF-8").contains(token));
+    }
+
+    @Test public void ownerBearerNeverReachesAnotherUrlOrAnAnonymousRequest() throws Exception {
+        AtomicInteger loads = new AtomicInteger();
+        WorkerAssistantClient.BearerSource source = () -> {
+            loads.incrementAndGet();
+            return "A".repeat(43);
+        };
+        FakeConnection anotherPath = new FakeConnection(new URL(WorkerAssistantClient.ENDPOINT + "other"), 200, "{\"reply\":\"ok\"}");
+        new WorkerAssistantClient.Call(42, List.of(), () -> anotherPath, 28_000, source).execute();
+        assertNull(anotherPath.getRequestProperty("Authorization"));
+        FakeConnection anonymous = new FakeConnection(new URL(WorkerAssistantClient.ENDPOINT), 200, "{\"reply\":\"ok\"}");
+        new WorkerAssistantClient.Call(0, List.of(), () -> anonymous, 28_000, source).execute();
+        assertNull(anonymous.getRequestProperty("Authorization"));
+        assertEquals(0, loads.get());
+    }
+
+    @Test public void missingOrMalformedOwnerBearerLeavesRegularRequestIntact() throws Exception {
+        for (String token : new String[]{null, "wrong", "A".repeat(42) + "+"}) {
+            FakeConnection worker = new FakeConnection(new URL(WorkerAssistantClient.ENDPOINT), 200, "{\"reply\":\"ok\"}");
+            WorkerAssistantClient.Call call = new WorkerAssistantClient.Call(42, List.of(), () -> worker, 28_000, () -> token);
+            assertEquals(200, call.execute().status());
+            assertNull(worker.getRequestProperty("Authorization"));
+        }
+    }
+
     @Test
     public void postsCurrentIdAndLatestSixMessagesUsingJson() throws Exception {
         List<WorkerAssistantClient.Message> history = new ArrayList<>();

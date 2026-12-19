@@ -14,6 +14,7 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -28,7 +29,7 @@ import java.util.concurrent.Executors;
 /** Qwen conversations and a separate, explicitly selected settings controller. */
 public final class AssistantActivity extends BaseFragment {
     private static final String CONSENT = "luma_qwen_consent_v1";
-    private static final int NEW = 1, CHATS = 2, CLEAR = 3, DELETE = 4, FORGET = 5;
+    private static final int NEW = 1, CHATS = 2, CLEAR = 3, DELETE = 4, FORGET = 5, OWNER_ACCESS = 6;
 
     private final AssistantConversations chats = new AssistantConversations();
     private final AssistantConversations setup = new AssistantConversations();
@@ -36,6 +37,7 @@ public final class AssistantActivity extends BaseFragment {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private AssistantChatView screen;
     private ActionBarMenuItem newChat, more;
+    private boolean ownerEnrollmentPending;
     private boolean settingsMode, destroyed;
     private long userId = Long.MIN_VALUE, epoch;
     private WorkerAssistantClient.Call call;
@@ -60,6 +62,7 @@ public final class AssistantActivity extends BaseFragment {
         more.addSubItem(CLEAR, R.drawable.msg_clear, getString(R.string.LumaCloudAssistantClear));
         more.addSubItem(DELETE, R.drawable.msg_delete, getString(R.string.LumaCloudAssistantDeleteChat));
         more.addSubItem(FORGET, R.drawable.msg_settings, getString(R.string.LumaCloudAssistantForget));
+        more.addSubItem(OWNER_ACCESS, R.drawable.msg_settings, getString(R.string.LumaCloudAssistantOwnerAccess));
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override public void onItemClick(int id) {
                 if (id == -1) {
@@ -76,6 +79,7 @@ public final class AssistantActivity extends BaseFragment {
                     case CHATS -> showChats();
                     case CLEAR -> confirmRemoval(false);
                     case DELETE -> confirmRemoval(true);
+                    case OWNER_ACCESS -> confirmOwnerEnrollment();
                     case FORGET -> {
                         getUserConfig().getPreferences().edit().remove(CONSENT).apply();
                         refresh();
@@ -134,6 +138,7 @@ public final class AssistantActivity extends BaseFragment {
         more.setSubItemShown(CHATS, !settingsMode);
         more.setSubItemShown(DELETE, !settingsMode);
         more.setSubItemShown(FORGET, consented());
+        more.setSubItemShown(OWNER_ACCESS, isSelectedIdentity(currentAccount, userId));
         screen.status(call == null ? null : getString(R.string.LumaCloudAssistantWorking));
         screen.render(settingsMode, active().transcript(), active().draft(),
                 call == null ? null : active().draft(), receipt != null);
@@ -230,12 +235,49 @@ public final class AssistantActivity extends BaseFragment {
                 }).create());
     }
 
+    private static boolean isSelectedIdentity(int account, long id) {
+        return id > 0 && account == UserConfig.selectedAccount
+                && UserConfig.getInstance(account).getClientUserId() == id;
+    }
+
+    private void confirmOwnerEnrollment() {
+        final int account = currentAccount;
+        final long id = userId;
+        if (ownerEnrollmentPending || !isSelectedIdentity(account, id)) return;
+        final Context app = getParentActivity().getApplicationContext();
+        showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle(getString(R.string.LumaCloudAssistantOwnerAccess))
+                .setMessage(getString(R.string.LumaCloudAssistantOwnerAccessAbout))
+                .setNegativeButton(getString(R.string.Cancel), null)
+                .setPositiveButton(getString(R.string.LumaCloudAssistantCopyFingerprint), (dialog, which) -> {
+                    if (!ready() || ownerEnrollmentPending || currentAccount != account
+                            || userId != id || !isSelectedIdentity(account, id)) return;
+                    ownerEnrollmentPending = true;
+                    worker.execute(() -> {
+                        String fingerprint = isSelectedIdentity(account, id)
+                                ? OwnerCredentialStore.createOrGetFingerprint(app, id) : null;
+                        ui.post(() -> {
+                            ownerEnrollmentPending = false;
+                            if (!canUseScreen() || currentAccount != account || userId != id
+                                    || !isSelectedIdentity(account, id)) return;
+                            boolean copied = fingerprint != null && AndroidUtilities.addToClipboard(fingerprint);
+                            screen.status(getString(copied ? R.string.LumaCloudAssistantFingerprintCopied
+                                    : R.string.LumaCloudAssistantFingerprintFailed));
+                        });
+                    });
+                }).create());
+    }
+
     private void send(String text) {
         final long ticket = ++epoch, id = active().activeId();
         final int account = currentAccount;
         final AssistantSettingsBridge.Snapshot before = settingsMode ? AssistantSettingsBridge.capture(account) : null;
-        final WorkerAssistantClient.Call request = WorkerAssistantClient.newCall(userId,
-                settingsMode ? WorkerAssistantClient.settingsRequest(text) : chats.request(text));
+        final long requestUserId = userId;
+        final Context app = getParentActivity().getApplicationContext();
+        final WorkerAssistantClient.Call request = WorkerAssistantClient.newCall(requestUserId,
+                settingsMode ? WorkerAssistantClient.settingsRequest(text) : chats.request(text),
+                () -> isSelectedIdentity(account, requestUserId)
+                        ? OwnerCredentialStore.existingToken(app, requestUserId) : null);
         call = request;
         refresh();
         timeout = () -> {

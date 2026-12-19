@@ -43,4 +43,9 @@
     <string name="LumaCloudAssistantWallpaperNeeded">To see the effect, select a Luma wallpaper.</string>
     <string name="LumaCloudAssistantForget">Ask before the next request</string>
     <string name="LumaCloudAssistantForgot">Qwen will ask before sending again.</string>
+    <string name="LumaCloudAssistantOwnerAccess">Owner access</string>
+    <string name="LumaCloudAssistantOwnerAccessAbout">Create or reuse a credential kept on this device for the selected Telegram account. Only the public fingerprint is copied. Access stays limited until the Worker administrator activates that fingerprint.</string>
+    <string name="LumaCloudAssistantCopyFingerprint">Copy fingerprint</string>
+    <string name="LumaCloudAssistantFingerprintCopied">Public fingerprint copied.</string>
+    <string name="LumaCloudAssistantFingerprintFailed">Could not create or copy the public fingerprint.</string>
 </resources>

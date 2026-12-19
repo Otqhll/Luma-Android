@@ -43,4 +43,9 @@
     <string name="LumaCloudAssistantWallpaperNeeded">Чтобы увидеть эффект, выбери обои Luma.</string>
     <string name="LumaCloudAssistantForget">Спросить перед следующим запросом</string>
     <string name="LumaCloudAssistantForgot">Следующая отправка потребует подтверждения.</string>
+    <string name="LumaCloudAssistantOwnerAccess">Доступ владельца</string>
+    <string name="LumaCloudAssistantOwnerAccessAbout">Для выбранного аккаунта Telegram будет создан или использован ключ, который хранится на этом устройстве. Копируется только публичный отпечаток. Пока администратор сервера не активирует отпечаток, обычные ограничения сохраняются.</string>
+    <string name="LumaCloudAssistantCopyFingerprint">Скопировать отпечаток</string>
+    <string name="LumaCloudAssistantFingerprintCopied">Публичный отпечаток скопирован.</string>
+    <string name="LumaCloudAssistantFingerprintFailed">Не удалось создать или скопировать публичный отпечаток.</string>
 </resources>
