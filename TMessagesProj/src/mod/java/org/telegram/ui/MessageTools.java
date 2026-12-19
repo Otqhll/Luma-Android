@@ -18,6 +18,9 @@ import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.DialogCapturePolicy;
 
+import java.util.LinkedHashSet;
+import java.util.TreeMap;
+
 /** Shows a short local summary of an ordinary chat message. Never exports the underlying TL object. */
 final class MessageTools {
     private MessageTools() {}
@@ -51,6 +54,18 @@ final class MessageTools {
         return ChatActivity.getMessageContent(item, 0, false).toString();
     }
 
+    private static String visibleLinks(TLRPC.Message message) {
+        TreeMap<Integer, String> byOffset = new TreeMap<>();
+        for (TLRPC.MessageEntity entity : message.entities) {
+            // Do not export TextUrl destinations behind unrelated link labels.
+            if (entity instanceof TLRPC.TL_messageEntityUrl) {
+                String url = MessageTextTools.visibleLink(message.message, entity.offset, entity.length);
+                if (url != null) byOffset.putIfAbsent(entity.offset, url);
+            }
+        }
+        return TextUtils.join("\n", new LinkedHashSet<>(byOffset.values()));
+    }
+
     private static String time(int date) {
         return LocaleController.formatSmallDateChat(date, true) + " · "
                 + LocaleController.getInstance().getFormatterDayWithSeconds().format(date * 1000L);
@@ -65,8 +80,13 @@ final class MessageTools {
         int id = item.getId();
         TLRPC.Message message = item.messageOwner;
         String plain = copyAllowed ? text(item) : null;
+        String links = plain != null ? visibleLinks(message) : "";
+        TLRPC.User sender = host.messageToolsSender(item);
         StringBuilder info = new StringBuilder("ID  ").append(id)
                 .append("\n").append(getString(R.string.ModMsgSent)).append("  ").append(time(message.date));
+        if (message.fwd_from != null && message.fwd_from.date > 0 && !message.fwd_from.imported) {
+            info.append("\n").append(getString(R.string.ModMsgOriginalSent)).append("  ").append(time(message.fwd_from.date));
+        }
         if (message.edit_date > 0 && !message.edit_hide) {
             info.append("\n").append(getString(R.string.ModMsgEdited)).append("  ").append(time(message.edit_date));
         }
@@ -84,8 +104,11 @@ final class MessageTools {
         }
         String[] actions = {getString(R.string.ModCopyMessageNumber),
                 plain != null ? getString(R.string.ModPlainCopy) : null,
-                plain != null ? getString(R.string.ModReadLarge) : null};
-        int[] icons = {R.drawable.msg_copy, R.drawable.msg_text_outlined, R.drawable.msg_zoomin};
+                plain != null ? getString(R.string.ModReadLarge) : null,
+                !links.isEmpty() ? getString(R.string.ModCopyVisibleLinks) : null,
+                sender != null ? getString(R.string.ModFindSenderMessages) : null};
+        int[] icons = {R.drawable.msg_copy, R.drawable.msg_text_outlined, R.drawable.msg_zoomin,
+                R.drawable.msg_link, R.drawable.msg_usersearch};
         CompactDialogHeading title = CompactDialogHeading.forHost(host, R.string.ModMessageDetails);
         AlertDialog dialog = title.header(new AlertDialog.Builder(owner, host.getResourceProvider()), info)
                 .setItems(actions, icons, (d, index) -> {
@@ -98,12 +121,17 @@ final class MessageTools {
                     if (index == 0) {
                         AndroidUtilities.addToClipboard(Integer.toString(id));
                         BulletinFactory.of(host).createCopyBulletin(getString(R.string.ModMessageNumberCopied)).show();
+                    } else if (index == 4 && sender != null) {
+                        host.searchMessageToolsSender(item, sender.id);
                     } else if (plain != null && plain.equals(text(item))) {
                         if (index == 1) {
                             AndroidUtilities.addToClipboard(plain);
                             BulletinFactory.of(host).createCopyBulletin(getString(R.string.TextCopied)).show();
-                        } else {
+                        } else if (index == 2) {
                             new MessageReader(host, plain).show();
+                        } else if (index == 3 && !links.isEmpty() && links.equals(visibleLinks(item.messageOwner))
+                                && AndroidUtilities.addToClipboard(links)) {
+                            BulletinFactory.of(host).createCopyBulletin(getString(R.string.ModVisibleLinksCopied)).show();
                         }
                     }
                 })

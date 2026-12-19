@@ -7,6 +7,9 @@ final class ModPreferenceKeys {
     static final String P_MUSIC_TITLE_SWIPE = "personal_music_title_swipe";
     static final String P_HOME_DOWNLOADS_SHORTCUT = "personal_home_downloads_shortcut";
     static final String P_HIDE_HOME_STORIES = "personal_hide_home_stories";
+    static final String P_HIDE_HOME_COMPOSE = "personal_hide_home_compose";
+    static final String P_TAP_ONLY_FOLDERS = "personal_tap_only_folders";
+    static final String P_COMPACT_UNREAD_BADGES = "personal_compact_unread_badges";
     static final String P_COMPACT_CHAT_STICKERS = "personal_compact_chat_stickers";
     static final String P_FIRST_MESSAGE = "personal_first_message";
     static final String P_COPY_PEER_ID = "personal_copy_peer_id";

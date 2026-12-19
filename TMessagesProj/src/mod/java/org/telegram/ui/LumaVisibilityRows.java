@@ -46,6 +46,9 @@ final class LumaVisibilityRows {
         if (label == R.string.ModGiftAlertsTitle) return "ModGiftAlertsTitle";
         if (label == R.string.CustomStudioTitle) return "CustomStudioTitle";
         if (label == R.string.ModHideHomeStories) return "ModHideHomeStories";
+        if (label == R.string.ModHideHomeCompose) return "ModHideHomeCompose";
+        if (label == R.string.ModTapOnlyFolders) return "ModTapOnlyFolders";
+        if (label == R.string.ModCompactUnreadBadges) return "ModCompactUnreadBadges";
         if (label == R.string.ModHomeDownloadsShortcut) return "ModHomeDownloadsShortcut";
         if (label == R.string.ModItemWallpapers) return "ModItemWallpapers";
         if (label == R.string.ModChannelWallpaper) return "ModChannelWallpaper";

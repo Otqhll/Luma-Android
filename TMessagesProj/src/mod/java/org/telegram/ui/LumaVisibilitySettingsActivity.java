@@ -109,6 +109,8 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
                 return super.dispatchKeyEvent(event);
             }
         };
+        setHasOwnBackground(true);
+        SettingsBackdrop.add(this, root, false);
         root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         scroll = new ScrollView(context);
         root.addView(scroll, LayoutHelper.createFrame(-1, -1));
@@ -393,7 +395,7 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
         int primary = getThemedColor(Theme.key_windowBackgroundWhiteBlackText);
         int gray = getThemedColor(Theme.key_windowBackgroundWhiteGrayText);
         int accent = getThemedColor(Theme.key_featuredStickers_addButton);
-        fragmentView.setBackgroundColor(base);
+        fragmentView.invalidate();
         if (results != null) results.refreshColors(accent);
         for (LinearLayout card : cards) card.setBackground(Theme.createRoundRectDrawable(dp(18), surface));
         for (TextView hint : hints) hint.setTextColor(CustomUiDrawHelper.readableText(gray, base));

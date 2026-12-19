@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModHideHomeCompose">Move New Message to menu</string>
+    <string name="ModTapOnlyFolders">Switch folders by tap</string>
+    <string name="ModCompactUnreadBadges">Compact unread badges</string>
+    <string name="ModHideHomeComposeInfo">Hide the floating button on the chat list. New Message remains in the top menu.</string>
+    <string name="ModTapOnlyFoldersInfo">Disable horizontal folder switching in the main chat list. Folder tabs still respond to taps.</string>
+    <string name="ModCompactUnreadBadgesInfo">Show 99+ for larger unread counts. Screen readers still announce the exact count.</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModMsgOriginalSent">Отправлено изначально</string>
+    <string name="ModCopyVisibleLinks">Копировать видимые ссылки</string>
+    <string name="ModVisibleLinksCopied">Ссылки скопированы</string>
+    <string name="ModFindSenderMessages">Найти сообщения автора</string>
+</resources>

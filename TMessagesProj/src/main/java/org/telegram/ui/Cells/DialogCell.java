@@ -86,6 +86,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.messenger.forkgram.UnreadBadgeText;
 import org.telegram.messenger.utils.DrawableUtils;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
@@ -721,6 +722,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private int statusDrawableLeft;
 
     private DialogsActivity parentFragment;
+    private boolean compactUnreadBadges;
 
     private StaticLayout swipeMessageTextLayout;
     private int swipeMessageTextId;
@@ -1309,9 +1311,12 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         if (isTransitionSupport) {
             return;
         }
+        final boolean desiredCompactBadges = parentFragment != null && parentFragment.useCompactUnreadBadges();
+        final boolean badgeFormatChanged = compactUnreadBadges != desiredCompactBadges;
+        compactUnreadBadges = desiredCompactBadges;
         if (isDialogCell) {
             boolean needUpdate = updateHelper.update();
-            if (!needUpdate && currentDialogFolderId == 0 && currentDialogCommunityId == 0 && encryptedChat == null) {
+            if (!needUpdate && !badgeFormatChanged && currentDialogFolderId == 0 && currentDialogCommunityId == 0 && encryptedChat == null) {
                 return;
             }
         }
@@ -1479,7 +1484,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
             if (customDialog.unread_count != 0) {
                 drawCount = true;
-                countString = String.format("%d", customDialog.unread_count);
+                countString = UnreadBadgeText.format(customDialog.unread_count, compactUnreadBadges);
             } else {
                 drawCount = false;
             }
@@ -2176,7 +2181,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         if (unreadCount > mentionCount) {
                             drawCount = true;
                             drawMention = false;
-                            countString = String.format("%d", unreadCount + mentionCount);
+                            countString = UnreadBadgeText.format(unreadCount + mentionCount, compactUnreadBadges);
                         } else {
                             drawCount = false;
                             drawMention = true;
@@ -2194,7 +2199,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         showChecks = false;
                     } else if (unreadCount != 0) {
                         drawCount = true;
-                        countString = String.format("%d", unreadCount);
+                        countString = UnreadBadgeText.format(unreadCount, compactUnreadBadges);
                     } else if (markUnread) {
                         drawCount = true;
                         countString = "";
@@ -3719,8 +3724,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     countAnimator.setInterpolator(CubicBezierInterpolator.DEFAULT);
                 }
                 if (drawCount && drawCount2 && countLayout != null) {
-                    String oldStr = String.format("%d", oldUnreadCount);
-                    String newStr = String.format("%d", unreadCount);
+                    String oldStr = UnreadBadgeText.format(oldUnreadCount, compactUnreadBadges);
+                    String newStr = UnreadBadgeText.format(unreadCount, compactUnreadBadges);
 
                     if (oldStr.length() == newStr.length()) {
                         SpannableStringBuilder oldSpannableStr = new SpannableStringBuilder(oldStr);
@@ -3850,6 +3855,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     }
 
     public void refreshCustomUiState() {
+        if (compactUnreadBadges != (parentFragment != null && parentFragment.useCompactUnreadBadges())) {
+            updateLayout = true;
+        }
         if (avatarImage != null) {
             avatarImage.setRoundRadius(computeEffectiveAvatarRadius());
         }

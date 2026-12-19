@@ -1213,6 +1213,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         listView = new RecyclerListView(context);
         listView.setSections();
         listView.setSectionsDrawBackground(true);
+        if (currentType == THEME_TYPE_BASIC) SettingsBackdrop.add(this, frameLayout, false).bindSections(listView);
         listView.setLayoutManager(layoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
         listView.setVerticalScrollBarEnabled(false);
         listView.setAdapter(listAdapter);

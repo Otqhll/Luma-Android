@@ -36,6 +36,9 @@ final class ModPersonalOptionReset {
             case MUSIC_TITLE_SWIPE -> R.string.ModMusicTitleSwipe;
             case HOME_DOWNLOADS_SHORTCUT -> R.string.ModHomeDownloadsShortcut;
             case HIDE_HOME_STORIES -> R.string.ModHideHomeStories;
+            case HIDE_HOME_COMPOSE -> R.string.ModHideHomeCompose;
+            case TAP_ONLY_FOLDERS -> R.string.ModTapOnlyFolders;
+            case COMPACT_UNREAD_BADGES -> R.string.ModCompactUnreadBadges;
             case COMPACT_CHAT_STICKERS -> R.string.ModCompactChatStickers;
             case FIRST_MESSAGE -> R.string.ModFirstMessage;
             case COPY_PEER_ID -> R.string.ModCopyPeerId;

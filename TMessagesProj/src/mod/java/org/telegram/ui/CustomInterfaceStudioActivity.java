@@ -410,7 +410,8 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             }
         };
         root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-        chrome.bind(root, (v, palette) -> v.setBackgroundColor(palette.page()));
+        setHasOwnBackground(true);
+        SettingsBackdrop.add(this, root, false);
         StudioLayout studio = new StudioLayout(context, previewPane, editor);
         root.addView(studio);
         fragmentView = root;

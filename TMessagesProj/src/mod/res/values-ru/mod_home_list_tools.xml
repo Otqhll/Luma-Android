@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModHideHomeCompose">Перенести «Новое сообщение» в меню</string>
+    <string name="ModTapOnlyFolders">Переключать папки нажатием</string>
+    <string name="ModCompactUnreadBadges">Компактные счётчики непрочитанного</string>
+    <string name="ModHideHomeComposeInfo">Скрыть плавающую кнопку в списке чатов. Пункт «Новое сообщение» останется в верхнем меню.</string>
+    <string name="ModTapOnlyFoldersInfo">Отключить горизонтальный свайп между папками в списке чатов. Вкладки продолжат реагировать на нажатия.</string>
+    <string name="ModCompactUnreadBadgesInfo">Показывать 99+ вместо больших чисел. Экранный диктор продолжит озвучивать точное число.</string>
+</resources>

@@ -78,6 +78,10 @@ final class DialogsBackdrop {
     }
 
     void setPlaying(boolean active) {
+        setPlaying(active, true);
+    }
+
+    void setPlaying(boolean active, boolean allowGyro) {
         if (active && !playing) renderer.resetClock();
         playing = active;
         if (!playing) cancelSwipe();
@@ -88,7 +92,7 @@ final class DialogsBackdrop {
             MainScreenBackground.syncSystemWallpaperWindow(fragment.getParentActivity(), system, MainScreenBackground.getBlurStep());
             systemVisible = system;
         }
-        boolean enabled = active && top && source != MainScreenBackground.SOURCE_NONE && CustomUiConfig.isWallpaperGyroEnabled();
+        boolean enabled = allowGyro && active && top && source != MainScreenBackground.SOURCE_NONE && CustomUiConfig.isWallpaperGyroEnabled();
         if (enabled && gyro == null) {
             gyro = new WallpaperParallaxEffect(host.getContext());
             gyro.setCallback((x, y, angle) -> {

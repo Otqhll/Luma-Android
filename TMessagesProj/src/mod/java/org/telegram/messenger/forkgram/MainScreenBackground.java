@@ -181,9 +181,11 @@ public class MainScreenBackground {
     private static final class BackdropCache {
         Bitmap bitmap;
         String key, pending;
+        java.util.ArrayList<Runnable> pendingCallbacks;
     }
     private static final BackdropCache home = new BackdropCache();
     private static final BackdropCache chat = new BackdropCache();
+    private static final BackdropCache settings = new BackdropCache();
     private static final Paint drawPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private static final Rect srcRect = new Rect();
     private static final RectF dstRect = new RectF();
@@ -562,9 +564,10 @@ public class MainScreenBackground {
 
     public static void invalidateCache() {
         synchronized (LOCK) {
-            home.bitmap = chat.bitmap = null;
-            home.key = chat.key = null;
-            home.pending = chat.pending = null;
+            home.bitmap = chat.bitmap = settings.bitmap = null;
+            home.key = chat.key = settings.key = null;
+            home.pending = chat.pending = settings.pending = null;
+            settings.pendingCallbacks = null;
         }
     }
 
@@ -716,6 +719,11 @@ public class MainScreenBackground {
         drawBackgroundWithParallax(canvas, width, height, 0f, 0f, invalidateCallback);
     }
 
+    /** A separate shared cache keeps differently sized settings and chat surfaces from invalidating each other. */
+    public static void drawSettingsBackground(Canvas canvas, int width, int height, Runnable invalidateCallback) {
+        drawPhoto(canvas, width, height, 0f, 0f, invalidateCallback, getStyle(), getBlurStep(), settings);
+    }
+
     /** Keep a fixed crop while a swipe settles, with enough space to pan in either direction. */
     public static void positionBackground(Rect source, RectF target, int width, int height, float px, float py) {
         float gain = Math.min(1.8f, Math.max(0f, CustomUiConfig.getWallpaperSwipeScale()));
@@ -770,9 +778,19 @@ public class MainScreenBackground {
             bmpToDraw = cache.bitmap;
             if (key.equals(cache.key)) {
                 cache.pending = null;
-            } else if (!key.equals(cache.pending)) {
-                cache.pending = key;
-                needRender = true;
+                cache.pendingCallbacks = null;
+            } else {
+                if (!key.equals(cache.pending)) {
+                    cache.pending = key;
+                    cache.pendingCallbacks = null;
+                    needRender = true;
+                }
+                if (cache == settings && invalidateCallback != null) {
+                    if (cache.pendingCallbacks == null) cache.pendingCallbacks = new java.util.ArrayList<>();
+                    if (!cache.pendingCallbacks.contains(invalidateCallback)) {
+                        cache.pendingCallbacks.add(invalidateCallback);
+                    }
+                }
             }
         }
 
@@ -794,16 +812,25 @@ public class MainScreenBackground {
                 } catch (Throwable e) {
                     FileLog.e(e);
                 }
+                final java.util.ArrayList<Runnable> callbacks;
                 synchronized (LOCK) {
                     if (cache.pending != key) return;
+                    callbacks = cache.pendingCallbacks;
+                    cache.pendingCallbacks = null;
                     if (rendered != null) {
                         cache.bitmap = rendered;
                         cache.key = key;
                     }
                     cache.pending = null;
                 }
-                if (invalidateCallback != null && rendered != null) {
-                    AndroidUtilities.runOnUIThread(invalidateCallback);
+                if (rendered != null) {
+                    if (callbacks != null) {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            for (Runnable callback : callbacks) callback.run();
+                        });
+                    } else if (invalidateCallback != null) {
+                        AndroidUtilities.runOnUIThread(invalidateCallback);
+                    }
                 }
             });
         }
@@ -812,7 +839,8 @@ public class MainScreenBackground {
             srcRect.set(0, 0, bmpToDraw.getWidth(), bmpToDraw.getHeight());
             positionBackground(srcRect, dstRect, width, height, parallaxX, parallaxY);
             canvas.drawBitmap(bmpToDraw, srcRect, dstRect, drawPaint);
-        } else {
+        } else if (cache != settings) {
+            // Settings already drew a theme-colored fallback below this layer.
             canvas.drawColor(0xFF10131C);
         }
     }

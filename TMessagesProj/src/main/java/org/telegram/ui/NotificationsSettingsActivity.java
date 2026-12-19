@@ -500,6 +500,7 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
         listView.setSections();
         listView.setItemAnimator(null);
         listView.setSectionsDrawBackground(true);
+        SettingsBackdrop.add(this, frameLayout, false).bindSections(listView);
         listView.setLayoutAnimation(null);
         listView.setLayoutManager(layoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false) {
             @Override

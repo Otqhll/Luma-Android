@@ -9,6 +9,20 @@ import static org.junit.Assert.assertNull;
 
 public class MessageTextToolsTest {
     @Test
+    public void extractsOnlyCompleteVisibleUrlEntities() {
+        String prefix = "🌟 ";
+        String url = "https://example.org/a?q=1#title";
+        String message = prefix + url + " end";
+        assertEquals(url, MessageTextTools.visibleLink(message, prefix.length(), url.length()));
+        assertEquals("t.me/example", MessageTextTools.visibleLink("t.me/example", 0, 12));
+        assertNull(MessageTextTools.visibleLink(message, 1, 3));
+        assertNull(MessageTextTools.visibleLink(message, 0, 1));
+        assertNull(MessageTextTools.visibleLink(message, prefix.length(), Integer.MAX_VALUE));
+        assertNull(MessageTextTools.visibleLink("one two", 0, 7));
+        assertNull(MessageTextTools.visibleLink("one\u202Etwo", 0, 7));
+    }
+
+    @Test
     public void collapseKeepsNormalParagraphsListsAndSingleBlankLinesExactly() {
         String ordinary = "  title  \n\n  - one\n  - two\r\n \t\r\n  text\u2028\u2028next\n";
         assertEquals(ordinary, MessageTextTools.collapseBlankLines(ordinary));

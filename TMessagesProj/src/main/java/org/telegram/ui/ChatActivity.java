@@ -37086,6 +37086,22 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    TLRPC.User messageToolsSender(MessageObject item) {
+        if (!canNavigateHistory() || currentChat == null || ChatObject.isChannelAndNotMegaGroup(currentChat)
+                || searchItem == null || mentionContainer == null || actionBar == null
+                || item == null || item.messageOwner == null || item.messageOwner.from_id == null
+                || item.getDialogId() != getDialogId()) return null;
+        long userId = item.messageOwner.from_id.user_id;
+        return userId > 0 ? getMessagesController().getUser(userId) : null;
+    }
+
+    void searchMessageToolsSender(MessageObject item, long expectedUserId) {
+        TLRPC.User sender = messageToolsSender(item);
+        if (sender != null && sender.id == expectedUserId) {
+            openSearchWithUser(sender);
+        }
+    }
+
     boolean preventReopenSearchWithText = false;
     private void openSearchWithUser(TLRPC.User user) {
         boolean delay = false;

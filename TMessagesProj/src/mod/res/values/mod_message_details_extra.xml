@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModMsgOriginalSent">Originally sent</string>
+    <string name="ModCopyVisibleLinks">Copy visible links</string>
+    <string name="ModVisibleLinksCopied">Links copied</string>
+    <string name="ModFindSenderMessages">Find messages from sender</string>
+</resources>

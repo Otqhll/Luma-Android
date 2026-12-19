@@ -312,6 +312,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
         listView = new RecyclerListView(context);
         listView.setSections();
         listView.setSectionsDrawBackground(true);
+        SettingsBackdrop.add(this, frameLayout, false).bindSections(listView);
         listView.setLayoutManager(layoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false) {
             @Override
             public boolean supportsPredictiveItemAnimations() {

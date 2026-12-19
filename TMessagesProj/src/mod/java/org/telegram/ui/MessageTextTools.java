@@ -10,6 +10,25 @@ import java.util.Locale;
 final class MessageTextTools {
     private MessageTextTools() {}
 
+    /** Extract an already-recognized, visibly written URL using Telegram's UTF-16 entity offsets. */
+    static String visibleLink(String text, int offset, int length) {
+        if (text == null || offset < 0 || offset >= text.length()
+                || length <= 0 || length > text.length() - offset) return null;
+        int end = offset + length;
+        if (Character.isLowSurrogate(text.charAt(offset)) || Character.isHighSurrogate(text.charAt(end - 1))) {
+            return null;
+        }
+        for (int i = offset; i < end; ) {
+            int cp = text.codePointAt(i);
+            if (Character.isWhitespace(cp) || Character.isSpaceChar(cp) || Character.isISOControl(cp)
+                    || Character.getType(cp) == Character.FORMAT || Character.getType(cp) == Character.SURROGATE) {
+                return null;
+            }
+            i += Character.charCount(cp);
+        }
+        return text.substring(offset, end);
+    }
+
     // QWERTY and ЙЦУКЕН keys in physical order, including the letter keys on punctuation.
     private static final String EN = "`qwertyuiop[]asdfghjkl;'zxcvbnm,." + "~QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>";
     private static final String RU = "ёйцукенгшщзхъфывапролджэячсмитьбю" + "ЁЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ";

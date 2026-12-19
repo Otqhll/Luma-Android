@@ -820,6 +820,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         private int startedTrackingPointerId;
+        private boolean blockFolderSwipe;
         private int startedTrackingX;
         private int startedTrackingY;
         private VelocityTracker velocityTracker;
@@ -1469,8 +1470,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
+            // Snapshot the setting at gesture start; never cancel an active transition mid-swipe.
+            if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                blockFolderSwipe = !startedTracking && !tabsAnimationInProgress && isMainScreenBgSupported()
+                        && PersonalOption.TAP_ONLY_FOLDERS.enabled();
+            }
             if (
-                    parentLayout != null &&
+                    !blockFolderSwipe && parentLayout != null &&
                             filterTabsView != null && !filterTabsView.isEditing() &&
                             !searching &&
                             !rightSlidingDialogContainer.hasFragment() &&
@@ -2870,6 +2876,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private boolean isMainScreenBgSupported() {
         return !onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT && folderId == 0 && communityId == 0 && TextUtils.isEmpty(searchString);
+    }
+
+    public boolean useCompactUnreadBadges() {
+        return isMainScreenBgSupported() && PersonalOption.COMPACT_UNREAD_BADGES.enabled();
     }
 
     private boolean isMainScreenBgActive() {
@@ -9382,14 +9392,21 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         return true;
     }
 
+    private boolean hideHomeCompose;
+
     private void updateFloatingButtonVisibility(boolean animated) {
+        final boolean wasHidden = hideHomeCompose;
+        hideHomeCompose = isMainScreenBgSupported() && PersonalOption.HIDE_HOME_COMPOSE.enabled();
         final boolean isVisible = !(onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden);
 
         if (floatingButton3 != null) {
-            floatingButton3.setButtonVisible(isVisible, animated);
+            floatingButton3.setButtonVisible(isVisible && !hideHomeCompose, animated);
         }
         if (floatingButtonStories != null) {
             floatingButtonStories.setButtonVisible(isVisible && shouldShowSecondaryFab(), animated);
+        }
+        if (wasHidden != hideHomeCompose) {
+            updateFloatingButtonOffset();
         }
     }
 
@@ -9402,9 +9419,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             floatingButton3.setTranslationY(baseTranslationY);
         }
         if (floatingButtonStories != null) {
-            floatingButtonStories.setTranslationY(baseTranslationY - dp(52));
+            final float secondaryY = baseTranslationY - (hideHomeCompose ? 0 : dp(52));
+            floatingButtonStories.setTranslationY(secondaryY);
             if (storyHint != null) {
-                storyHint.setTranslationY(baseTranslationY - dp(52));
+                storyHint.setTranslationY(secondaryY);
             }
         }
     }
@@ -14165,6 +14183,30 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         });
     }
 
+    private boolean canOpenHomeComposeFromMenu() {
+        return isMainScreenBgSupported() && PersonalOption.HIDE_HOME_COMPOSE.enabled() && isCurrentHomeAccount()
+                && parentChatsTabActive && !isPaused && !isInPreviewMode() && !searchIsShowed
+                && actionBar != null && !actionBar.isActionModeShowed()
+                && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment())
+                && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter;
+    }
+
+    private void addHomeComposeShortcut(ItemOptions menu) {
+        if (!canOpenHomeComposeFromMenu()) return;
+        final View ownerView = fragmentView;
+        final int ownerAccount = currentAccount;
+        final long ownerId = getUserConfig().getClientUserId();
+        menu.add(R.drawable.msg_edit, getString(R.string.NewMessageTitle), () -> {
+            if (ownerView != fragmentView || ownerAccount != currentAccount
+                    || ownerId != getUserConfig().getClientUserId() || !canOpenHomeComposeFromMenu()) return;
+            if (getMessagesController().isFrozen()) {
+                AccountFrozenAlert.show(currentAccount);
+                return;
+            }
+            openWriteContacts();
+        });
+    }
+
     private void showItemOptions() {
         ItemOptions io = ItemOptions.makeOptions(this, optionsItem);
         io.setColors(getThemedColor(Theme.key_actionBarDefaultTitle), getThemedColor(Theme.key_actionBarDefaultTitle));
@@ -14225,6 +14267,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         } else {
             isCurrentThemeDark = Theme.isCurrentThemeDark();
         }
+        addHomeComposeShortcut(io);
         addHomeDownloadsShortcut(io);
         if (homeStoryTray.available() && isCurrentHomeAccount()) {
             boolean reveal = homeStoryTray.compact();

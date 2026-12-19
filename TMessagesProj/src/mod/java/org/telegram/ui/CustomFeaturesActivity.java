@@ -84,6 +84,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private AppearanceRow giftAlertsRow;
     private int searchSession;
     private AppearanceRow quickControls, profileGallery;
+    private SettingsBackdrop settingsBackdrop;
+    private boolean settingsBackdropVisible;
     private int currentSection;
     private final LumaVisibilityRows visibility = new LumaVisibilityRows();
     private AppearanceRow manageVisibility;
@@ -120,7 +122,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     @Override
     public void onResume() {
         super.onResume();
-        MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), false, 0);
+        if (settingsBackdrop != null) settingsBackdrop.setForegroundActive(settingsBackdropVisible);
         if (fragmentView == null) return;
         refreshAppearance();
         refreshBackground(false);
@@ -188,10 +190,13 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         optionSwitches.clear();
         resetActions.clear();
         visibility.clear();
+        setHasOwnBackground(true);
+        final android.widget.FrameLayout host = new android.widget.FrameLayout(context);
+        settingsBackdrop = SettingsBackdrop.add(this, host, true);
         LinearLayout root = new LinearLayout(context) {
             @Override
             public boolean dispatchKeyEvent(KeyEvent event) {
-                if (fragmentView == this && findShortcut.handle(this, event)) return true;
+                if (fragmentView == host && findShortcut.handle(this, event)) return true;
                 return super.dispatchKeyEvent(event);
             }
         };
@@ -303,6 +308,12 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 .setDetail(getString(R.string.ModHideHomeStoriesInfo));
         option(main, PersonalOption.HOME_DOWNLOADS_SHORTCUT, R.drawable.msg_download, R.string.ModHomeDownloadsShortcut)
                 .setDetail(getString(R.string.ModHomeDownloadsShortcutInfo));
+        option(main, PersonalOption.HIDE_HOME_COMPOSE, R.drawable.msg_edit, R.string.ModHideHomeCompose)
+                .setDetail(getString(R.string.ModHideHomeComposeInfo));
+        option(main, PersonalOption.TAP_ONLY_FOLDERS, R.drawable.msg_folders, R.string.ModTapOnlyFolders)
+                .setDetail(getString(R.string.ModTapOnlyFoldersInfo));
+        option(main, PersonalOption.COMPACT_UNREAD_BADGES, R.drawable.msg_markread, R.string.ModCompactUnreadBadges)
+                .setDetail(getString(R.string.ModCompactUnreadBadgesInfo));
         wallpaper = row(main, R.drawable.msg_gallery, R.string.ModItemWallpapers, null,
                 () -> presentFragment(new MainScreenStyleActivity(true)));
         option(main, PersonalOption.CHANNEL_WALLPAPER, R.drawable.msg_background, R.string.ModChannelWallpaper)
@@ -362,10 +373,11 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         emptyTab.setVisibility(View.GONE);
         emptyTab.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
-        fragmentView = root;
+        host.addView(root, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        fragmentView = host;
         setupSearch(root, content);
         LumaVisibilityRows.observe(root, () -> {
-            if (fragmentView != root) return;
+            if (fragmentView != host) return;
             visibility.invalidateSelection();
             refreshVisibility(CustomUiConfig.isCustomMode());
             if (refreshFilteredSearch != null) refreshFilteredSearch.run();
@@ -375,7 +387,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         refreshBackground(false);
         refreshGlass();
         refreshSorter();
-        return root;
+        return host;
     }
 
     private void setupSearch(LinearLayout root, LinearLayout content) {
@@ -434,8 +446,37 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         });
     }
 
+    @Override
+    public void onTransitionAnimationStart(boolean isOpen, boolean backward) {
+        super.onTransitionAnimationStart(isOpen, backward);
+        if (!isOpen && settingsBackdrop != null) settingsBackdrop.setForegroundActive(false);
+    }
+
+    @Override
+    public void onTransitionAnimationEnd(boolean isOpen, boolean backward) {
+        super.onTransitionAnimationEnd(isOpen, backward);
+        if (isOpen && settingsBackdropVisible && !isPaused() && settingsBackdrop != null) {
+            settingsBackdrop.setForegroundActive(true);
+        }
+    }
+
+    @Override
+    public void onBecomeFullyHidden() {
+        settingsBackdropVisible = false;
+        if (settingsBackdrop != null) settingsBackdrop.setForegroundActive(false);
+        super.onBecomeFullyHidden();
+    }
+
+    @Override
+    public void onPause() {
+        if (settingsBackdrop != null) settingsBackdrop.setForegroundActive(false);
+        super.onPause();
+    }
+
     @Override public void onBecomeFullyVisible() {
         super.onBecomeFullyVisible();
+        settingsBackdropVisible = true;
+        if (settingsBackdrop != null) settingsBackdrop.setForegroundActive(!isPaused());
         if (!returnToVisibilityManager && !returnToVisibilityManagerA11y) return;
         boolean keyboard = returnToVisibilityManager;
         boolean assistive = returnToVisibilityManagerA11y;
@@ -552,6 +593,9 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             option.setEnabled(enabled);
             if (option == PersonalOption.CHANNEL_WALLPAPER) {
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
+            }
+            if (option == PersonalOption.HIDE_HOME_COMPOSE || option == PersonalOption.COMPACT_UNREAD_BADGES) {
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.customUiStyleChangedFork);
             }
             toggle.setChecked(enabled, SharedConfig.animationsEnabled());
             resetActions.get(option).refresh();
@@ -701,7 +745,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         int gray = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
         int secondary = CustomUiDrawHelper.readableText(gray, surface);
         int accent = ColorUtils.setAlphaComponent(accentColor(), 255);
-        fragmentView.setBackgroundColor(base);
+        if (settingsBackdrop != null) settingsBackdrop.invalidate();
         if (searchResults != null) searchResults.refreshColors(accent);
         refreshSections();
         refreshOptions();

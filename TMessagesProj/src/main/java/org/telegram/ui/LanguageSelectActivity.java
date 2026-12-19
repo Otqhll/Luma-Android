@@ -199,6 +199,7 @@ public class LanguageSelectActivity extends BaseFragment implements Notification
         listView.setEmptyView(emptyView);
         listView.setLayoutManager(new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
         listView.setSectionsDrawBackground(true);
+        SettingsBackdrop.add(this, frameLayout, false).bindSections(listView);
         listView.setVerticalScrollBarEnabled(false);
         listView.setAdapter(listAdapter);
         DefaultItemAnimator itemAnimator = new DefaultItemAnimator() {

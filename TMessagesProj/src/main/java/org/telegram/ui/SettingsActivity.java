@@ -234,6 +234,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         return super.onFragmentCreate();
     }
 
+    private SettingsBackdrop settingsBackdrop;
+    private boolean settingsBackdropVisible;
+
     private boolean ignoreClearViews;
     @Override
     public void clearViews() {
@@ -271,7 +274,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
             }
         };
-        ThemeBind.backgroundColor(contentView, Theme.key_windowBackgroundGray, getResourceProvider());
+        settingsBackdrop = SettingsBackdrop.add(this, contentView, true);
 
         simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
         leftButtonIsBack = true; // the view may be rebuilt (theme, language): checkUi_menuItems swaps it to QR again
@@ -343,6 +346,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         listView.adapter.setApplyBackground(false);
         listView.setSections();
         listView.setSectionsDrawBackground(true);
+        settingsBackdrop.bindSections(listView);
         BaseFragmentSimpleGlass.setListViewParams(listView, 0, 0, dp(12), additionNavigationBarHeight);
         listView.setClipToPadding(false);
         listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -643,11 +647,45 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     public void onResume() {
         super.onResume();
         if (shortcuts != null) shortcuts.updateColors(getResourceProvider());
-        org.telegram.messenger.forkgram.MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), false, 0);
+        if (settingsBackdrop != null) settingsBackdrop.setForegroundActive(settingsBackdropVisible);
         setInfo();
         if (listView != null && listView.adapter != null) {
             listView.adapter.update(false);
         }
+    }
+
+    @Override
+    public void onBecomeFullyVisible() {
+        super.onBecomeFullyVisible();
+        settingsBackdropVisible = true;
+        if (settingsBackdrop != null) settingsBackdrop.setForegroundActive(!isPaused());
+    }
+
+    @Override
+    public void onTransitionAnimationStart(boolean isOpen, boolean backward) {
+        super.onTransitionAnimationStart(isOpen, backward);
+        if (!isOpen && settingsBackdrop != null) settingsBackdrop.setForegroundActive(false);
+    }
+
+    @Override
+    public void onTransitionAnimationEnd(boolean isOpen, boolean backward) {
+        super.onTransitionAnimationEnd(isOpen, backward);
+        if (isOpen && settingsBackdropVisible && !isPaused() && settingsBackdrop != null) {
+            settingsBackdrop.setForegroundActive(true);
+        }
+    }
+
+    @Override
+    public void onBecomeFullyHidden() {
+        settingsBackdropVisible = false;
+        if (settingsBackdrop != null) settingsBackdrop.setForegroundActive(false);
+        super.onBecomeFullyHidden();
+    }
+
+    @Override
+    public void onPause() {
+        if (settingsBackdrop != null) settingsBackdrop.setForegroundActive(false);
+        super.onPause();
     }
 
     private void setActionBarVisibilityFactor(float factor) {
