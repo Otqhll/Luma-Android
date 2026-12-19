@@ -16,10 +16,10 @@ import java.util.WeakHashMap;
  * per host, never globally: side-by-side previews can have different resource providers.
  * Artwork, wallpaper and user-defined colors themselves are not recolored.
  */
-record LumaScreenPalette(int page, int surface, int text, int secondary, int accent,
+public record LumaScreenPalette(int page, int surface, int text, int secondary, int accent,
                          int surfaceText, int surfaceSecondary, int surfaceAccent,
                          int accentFill, int onAccent, int selector, int rawAccent) {
-    static LumaScreenPalette from(Theme.ResourcesProvider provider) {
+    public static LumaScreenPalette from(Theme.ResourcesProvider provider) {
         return resolve(Theme.getColor(Theme.key_windowBackgroundGray, provider),
                 Theme.getColor(Theme.key_windowBackgroundWhite, provider),
                 Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, provider),

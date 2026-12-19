@@ -101,7 +101,8 @@ public enum PersonalOption {
 
     public boolean enabled() {
         try {
-            return MessagesController.getGlobalMainSettings().getBoolean(key, false);
+            // An explicit false still wins after migration. With no Home wallpaper there's nothing to inherit.
+            return MessagesController.getGlobalMainSettings().getBoolean(key, this == CHANNEL_WALLPAPER);
         } catch (ClassCastException oldOrMalformedValue) {
             // Fail off without overwriting a value the user has not chosen to change.
             return false;

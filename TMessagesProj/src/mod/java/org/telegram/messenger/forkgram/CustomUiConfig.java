@@ -479,7 +479,7 @@ public class CustomUiConfig {
             wpSystemForward = p.getBoolean(P_WP_SYSTEM_FORWARD, false);
             wpChatParallax = p.getBoolean(P_WP_CHAT_PARALLAX, false);
             wpGyroTilt = p.getBoolean(P_WP_GYRO_TILT, false);
-            wpSyncToChats = p.getBoolean(P_WP_SYNC_TO_CHATS, false);
+            wpSyncToChats = p.getBoolean(P_WP_SYNC_TO_CHATS, true);
             chatRowDensity = clamp(p.getInt(P_ROW_DENSITY, DENSITY_STANDARD), DENSITY_COMPACT, DENSITY_SPACIOUS);
             chatRowShadow = p.getBoolean(P_ROW_SHADOW, false);
             switchStyle = clamp(p.getInt(P_SWITCH_STYLE, SWITCH_MODERN_PILL), SWITCH_CLASSIC, SWITCH_GLOWING);
@@ -1308,7 +1308,7 @@ public class CustomUiConfig {
         wpThemeTintPct = 0;
         wpTouchEffectStyle = WP_TOUCH_RIPPLES_SPARKS;
         wpGyroTilt = false;
-        wpSyncToChats = false;
+        wpSyncToChats = true;
         wpParallaxInvert = false;
         applyPreset(PRESET_LIQUID_GLASS);
     }

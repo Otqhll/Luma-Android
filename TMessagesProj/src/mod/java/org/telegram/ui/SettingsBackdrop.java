@@ -187,18 +187,22 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
         }
         if (sections != null) {
             // Keep the white section cards; only remove the gray fill between them.
-            final boolean hasWallpaper = nativeWallpaper != null
-                    || source != MainScreenBackground.SOURCE_NONE
-                    && !MainScreenBackground.isSystemLiveWallpaper(source);
-            sections.setSectionsDrawBackground(!hasWallpaper);
+            sections.setSectionsDrawBackground(!hasSelectedWallpaper());
         }
         refreshSectionTransparency();
         invalidate();
     }
 
+    boolean hasLumaWallpaper() {
+        return source != MainScreenBackground.SOURCE_NONE && !MainScreenBackground.isSystemLiveWallpaper(source);
+    }
+
+    boolean hasSelectedWallpaper() {
+        return nativeWallpaper != null || hasLumaWallpaper();
+    }
+
     private void refreshSectionTransparency() {
-        final boolean hasLumaWallpaper = source != MainScreenBackground.SOURCE_NONE
-                && !MainScreenBackground.isSystemLiveWallpaper(source);
+        final boolean hasLumaWallpaper = hasLumaWallpaper();
         if (managesSectionTransparency && sections != null) {
             final int percent = hasLumaWallpaper ? getCardTransparency() : 0;
             if (sectionTransparency != percent) {

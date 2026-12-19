@@ -187,8 +187,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private FrameLayout cameraButton;
     private FrameLayout cameraBackground;
     private ImageView cameraImageView;
-    private TextView titleView;
-    private TextView subtitleView;
+    private SettingsIdentityHeader identityHeader;
     private TextView versionView;
     public boolean hasMainTabs;
 
@@ -384,6 +383,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         imageUpdater.setDelegate(this);
 
         topView = new FrameLayout(context);
+        topView.setMinimumHeight(dp(200 - 12));
 
         // the avatar is drawn above the list, where it can hide into the camera cutout as in the profile;
         // this view in the list takes its touches, its place and its press scale
@@ -468,20 +468,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         cameraButton.setPivotY(0);
         contentView.addView(cameraButton, contentView.indexOfChild(avatarGooey) + 1, LayoutHelper.createFrame(34, 34, Gravity.LEFT | Gravity.TOP));
 
-        titleView = new TextView(context);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
-        titleView.setTypeface(AndroidUtilities.bold());
-        titleView.setGravity(Gravity.CENTER);
-        titleView.setSingleLine();
-        titleView.setEllipsize(TextUtils.TruncateAt.END);
-        topView.addView(titleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 138.333f - 12, 16, 0));
-
-        subtitleView = new TextView(context);
-        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-        subtitleView.setGravity(Gravity.CENTER);
-        subtitleView.setSingleLine();
-        subtitleView.setEllipsize(TextUtils.TruncateAt.END);
-        topView.addView(subtitleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 168 - 12, 0, 0));
+        identityHeader = new SettingsIdentityHeader(context);
+        topView.addView(identityHeader, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 136 - 12, 16, 6));
 
         versionView = new TextView(context);
         versionView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
@@ -515,13 +504,15 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         updateActionBarFadeHeight(mSystemInsets.top);
         updateActionBarVisible(true, false);
 
-        final SettingsWallpaperStyle style = new SettingsWallpaperStyle(listView, subtitleView);
+        final SettingsWallpaperStyle style = new SettingsWallpaperStyle(listView);
         wallpaperStyle = style;
         settingsBackdrop.setLumaWallpaperListener(active -> {
             if (wallpaperStyle != style) return;
             final boolean layoutChanged = style.setActive(active);
-            if (style.setTransparency(active ? SettingsBackdrop.getCardTransparency() : 0) || layoutChanged) {
-                style.updateSubtitleColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText), getResourceProvider());
+            final int transparency = active ? SettingsBackdrop.getCardTransparency() : 0;
+            shortcuts.setWallpaperTransparency(transparency, getResourceProvider());
+            if (style.setTransparency(transparency) || layoutChanged) {
+                updateIdentityColors();
             }
             if (layoutChanged) applySettingsListInsets(settingsTopInset, navigationBarHeight);
         });
@@ -564,7 +555,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (avatarUploadingRequest == -1 || ModPrivacy.hideSensitiveName()) {
             ModPrivacy.bindAvatar(avatarView, avatarDrawable, currentAccount, user);
         }
-        titleView.setText(ModPrivacy.getAccountName(currentAccount, user));
+        identityHeader.name.setText(ModPrivacy.getAccountName(currentAccount, user));
         final StringBuilder sb = new StringBuilder();
         if (user != null && !TextUtils.isEmpty(user.phone)) {
             sb.append(ModPrivacy.getAccountPhone(user));
@@ -574,8 +565,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             if (sb.length() > 0) sb.append(" • ");
             sb.append("@").append(username);
         }
-        subtitleView.setText(sb);
-        if (wallpaperStyle != null) wallpaperStyle.refreshSubtitleVisibility();
+        identityHeader.detail.setText(sb);
+        identityHeader.updateDetailVisibility();
 
         versionView.setText(getVersionName());
     }
@@ -594,12 +585,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         actionBarFadeView.setBackground(scrim);
     }
 
+    private void updateIdentityColors() {
+        if (identityHeader == null) return;
+        final boolean withWallpaper = wallpaperStyle != null && wallpaperStyle.isActive();
+        identityHeader.updateColors(withWallpaper, withWallpaper ? wallpaperStyle.getTransparency() : 0,
+                getThemedColor(Theme.key_windowBackgroundWhite),
+                getThemedColor(Theme.key_windowBackgroundWhiteBlackText),
+                getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
+    }
+
     public void updateColors() {
         shortcuts.updateColors(getResourceProvider());
-        titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-        final int subtitleColor = getThemedColor(Theme.key_windowBackgroundWhiteGrayText);
-        if (wallpaperStyle != null) wallpaperStyle.updateSubtitleColor(subtitleColor, getResourceProvider());
-        else subtitleView.setTextColor(subtitleColor);
+        updateIdentityColors();
         searchItem.updateColor();
         updateActionBarBackingColor();
 
@@ -817,7 +814,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             return;
         }
 
-        items.add(UItem.asCustomShadow(topView, 200 - 12));
+        items.add(UItem.asCustomShadow(topView, LayoutHelper.WRAP_CONTENT));
 
         ModPrivacy.collectVisibleAccountNumbers(accountNumbers, currentAccount);
 
@@ -1391,18 +1388,21 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             textLayout = new LinearLayout(context);
             textLayout.setOrientation(VERTICAL);
+            textLayout.setPadding(0, dp(5), 0, dp(5));
 
             titleView = new TextView(context);
-            titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
             textLayout.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 0));
 
             subtitleView = new TextView(context);
             stockSecondaryTypeface = subtitleView.getTypeface();
-            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             textLayout.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
 
             valueView = new TextView(context);
-            valueView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            valueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            valueView.setMaxLines(2);
+            valueView.setEllipsize(TextUtils.TruncateAt.END);
             if (LocaleController.isRTL) {
                 addView(valueView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 20, 0, 0, 0));
                 addView(textLayout, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL, 20, 0, mini ? 12 : 18, 0));
@@ -1465,8 +1465,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             updateColors();
         }
 
-        private boolean twoLines;
-
         public void set(
             int iconColorTop, int iconColorBottom, int icon,
             CharSequence title,
@@ -1482,7 +1480,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             this.iconColorBottom = iconColorBottom;
             iconView.setImageResource(icon);
             titleView.setText(title);
-            subtitleView.setVisibility((twoLines = !TextUtils.isEmpty(subtitle)) ? View.VISIBLE : View.GONE);
+            final boolean twoLines = !TextUtils.isEmpty(subtitle);
+            // Give translated strings and system font scaling room to wrap.
+            final int minHeight = dp(mini ? 48 : twoLines ? 60 : 50);
+            if (getMinimumHeight() != minHeight) setMinimumHeight(minHeight);
+            subtitleView.setVisibility(twoLines ? View.VISIBLE : View.GONE);
             subtitleView.setText(subtitle);
             setValue(value);
             updateColors();
@@ -1495,10 +1497,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            super.onMeasure(
-                MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(dp(mini ? 44 : twoLines ? 60 : 50), MeasureSpec.EXACTLY)
-            );
+            // A localized value or a long balance must not crowd the setting label out.
+            if (valueView.getVisibility() != View.GONE && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                int valueWidth = (int) (MeasureSpec.getSize(widthMeasureSpec) * .34f);
+                if (valueView.getMaxWidth() != valueWidth) valueView.setMaxWidth(valueWidth);
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         }
 
         public static class Background extends Drawable {

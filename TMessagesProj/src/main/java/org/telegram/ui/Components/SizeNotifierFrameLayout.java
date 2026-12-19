@@ -61,13 +61,19 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     private float swipeVx, swipeVy;
     private long swipeTime;
     private int syncedSource;
+    private boolean chatWallpaperStylingAllowed;
 
     protected boolean isWallpaperChannel() {
         return false;
     }
 
+    /** Subclasses with a protected/preview surface or a dialog's own wallpaper keep native rendering. */
+    protected boolean mayStyleChatWallpaper() {
+        return true;
+    }
+
     private int selectedWallpaper() {
-        if (!chatGlassStyleEnabled) return MainScreenBackground.SOURCE_NONE;
+        if (!chatGlassStyleEnabled || !mayStyleChatWallpaper()) return MainScreenBackground.SOURCE_NONE;
         boolean sync = isWallpaperChannel() ? PersonalOption.CHANNEL_WALLPAPER.enabled()
                 : CustomUiConfig.isWallpaperSyncToChats();
         return sync ? MainScreenBackground.getSource() : MainScreenBackground.SOURCE_NONE;
@@ -78,7 +84,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     }
 
     private float nativeWallpaperParallaxGain() {
-        if (!chatGlassStyleEnabled || syncedSource != MainScreenBackground.SOURCE_NONE
+        if (!chatWallpaperStylingAllowed || syncedSource != MainScreenBackground.SOURCE_NONE
                 || !CustomUiConfig.isWallpaperChatParallaxEnabled()
                 || !LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
             return 0f;
@@ -87,7 +93,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     }
 
     public void addChatWallpaperParallax(float dxPx, float dyPx) {
-        if (!chatGlassStyleEnabled || !CustomUiConfig.isWallpaperChatParallaxEnabled()
+        if (!chatWallpaperStylingAllowed || !CustomUiConfig.isWallpaperChatParallaxEnabled()
                 || !LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
             return;
         }
@@ -120,7 +126,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
 
     public void onChatTouchEvent(MotionEvent ev) {
         if (ev == null || ev.getPointerCount() > 1 || ev.getActionMasked() == MotionEvent.ACTION_CANCEL
-                || !chatGlassStyleEnabled
+                || !chatWallpaperStylingAllowed
                 || (!CustomUiConfig.isWallpaperSwipeEnabled() && !CustomUiConfig.isWallpaperTouchRipplesEnabled())
                 || !LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
             cancelChatWallpaperGesture();
@@ -212,36 +218,31 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         }
     }
 
-    private boolean hasChatPhotoGlass() {
-        return MainScreenBackground.isPhoto(syncedSource) && ChatGlassStyle.getStyle() != MainScreenBackground.STYLE_NORMAL;
+    private boolean usesHomeWallpaper() {
+        return syncedSource != MainScreenBackground.SOURCE_NONE;
     }
 
-    private boolean usesHomeChannelWallpaper() {
-        return isWallpaperChannel() && syncedSource != MainScreenBackground.SOURCE_NONE;
-    }
-
-    private int wallpaperStyle(boolean home) {
-        return home ? MainScreenBackground.getStyle() : ChatGlassStyle.getStyle();
-    }
-
-    private int wallpaperBlur(boolean home) {
-        return home ? MainScreenBackground.getBlurStep() : ChatGlassStyle.getBlurStep();
-    }
-
-    private int syncedVideoBlur() {
-        return usesHomeChannelWallpaper() || ChatGlassStyle.getStyle() == MainScreenBackground.STYLE_NORMAL
-                ? MainScreenBackground.getBlurStep() : 0;
+    private int wallpaperStyle() {
+        if (usesHomeWallpaper()) return MainScreenBackground.getStyle();
+        return chatWallpaperStylingAllowed ? ChatGlassStyle.getStyle() : MainScreenBackground.STYLE_NORMAL;
     }
 
     private int legacyBackgroundBlur() {
-        // Home photos, video, scenes and the system window already apply their chosen blur.
-        return chatGlassStyleEnabled && !usesHomeChannelWallpaper()
-                && !MainScreenBackground.isProceduralLive(syncedSource) && !hasChatPhotoGlass()
-                ? ChatGlassStyle.getBlurStep() : 0;
+        // Every inherited source uses the Home renderer/blur path, never a second root effect.
+        return chatWallpaperStylingAllowed && !usesHomeWallpaper() ? ChatGlassStyle.getBlurStep() : 0;
     }
 
     public void updateChatGlassStyle() {
+        int previousSource = syncedSource;
+        chatWallpaperStylingAllowed = chatGlassStyleEnabled && mayStyleChatWallpaper();
         syncedSource = selectedWallpaper();
+        if (previousSource != syncedSource || !chatWallpaperStylingAllowed) {
+            cancelChatWallpaperGesture();
+            if (chatLiveRenderer != null) {
+                chatLiveRenderer.pauseMotion();
+                if (previousSource != syncedSource) chatLiveRenderer.releaseScene();
+            }
+        }
         if (backgroundView instanceof BackgroundView view) view.syncVideo();
         updateBackgroundBlur(legacyBackgroundBlur());
         if (backgroundView != null) {
@@ -320,7 +321,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     video = new LiveVideoBackdropView(getContext());
                     addView(video, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
                 }
-                video.setVideoConfig(MainScreenBackground.getLiveVideoFile(), MainScreenBackground.isZoom(), syncedVideoBlur());
+                video.setVideoConfig(MainScreenBackground.getLiveVideoFile(), MainScreenBackground.isZoom(), MainScreenBackground.getBlurStep());
                 video.setPlaybackActive(getVisibility() == VISIBLE);
             } else if (video != null) {
                 video.releasePlayer();
@@ -356,11 +357,9 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     if (source == MainScreenBackground.SOURCE_LIVE_APK_ART) {
                         chatLiveRenderer.prepareArtwork(false, MainScreenBackground.getVersion(), sceneReady);
                     }
-                    boolean home = usesHomeChannelWallpaper();
-                    int blurStep = wallpaperBlur(home);
                     chatLiveRenderer.drawProceduralBaseOnly(
-                            canvas, bw, bh, source, blurStep, wallpaperStyle(home), MainScreenBackground.isZoom(),
-                            home ? 0f : AndroidUtilities.dpf2(blurStep * 7.2f), sceneReady
+                            canvas, bw, bh, source, MainScreenBackground.getBlurStep(), MainScreenBackground.getStyle(),
+                            MainScreenBackground.isZoom(), 0f, !paused, sceneReady
                     );
                     if (!paused && isShown() && getWindowVisibility() == VISIBLE
                             && LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
@@ -377,13 +376,8 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                 if (MainScreenBackground.isSystemLiveWallpaper(source)) return;
                 if (chatLiveRenderer == null) chatLiveRenderer = new LiveWallpaperRenderer();
                 boolean moving = chatLiveRenderer.stepPhysics();
-                if (usesHomeChannelWallpaper()) {
-                    MainScreenBackground.drawInheritedChatWallpaper(canvas, getWidth(), getHeight(), source,
-                            chatLiveRenderer.cameraX(), chatLiveRenderer.cameraY(), sceneReady);
-                } else {
-                    MainScreenBackground.drawChatPhoto(canvas, getWidth(), getHeight(), source,
-                            chatLiveRenderer.cameraX(), chatLiveRenderer.cameraY(), sceneReady);
-                }
+                MainScreenBackground.drawInheritedChatWallpaper(canvas, getWidth(), getHeight(), source,
+                        chatLiveRenderer.cameraX(), chatLiveRenderer.cameraY(), sceneReady);
                 if (video != null) {
                     video.setPlaybackActive(!paused && getVisibility() == VISIBLE);
                     video.setAlpha(video.canDrawVideo() ? 1f : 0f);
@@ -610,13 +604,9 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             if (themeAnimationValue != 1f) {
                 backgroundView.invalidate();
             }
-            if (chatGlassStyleEnabled) {
-                int blurStep = ChatGlassStyle.getBlurStep();
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    updateBackgroundBlur(blurStep);
-                } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && blurStep > 0) {
-                    canvas.drawColor((blurStep * 22) << 24);
-                }
+            int blurStep = legacyBackgroundBlur();
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && blurStep > 0) {
+                canvas.drawColor((blurStep * 22) << 24);
             }
         }
 
@@ -794,7 +784,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
 
     private void checkMotion() {
         boolean motion = oldBackgroundMotion || backgroundMotion
-                || (chatGlassStyleEnabled && syncedSource != MainScreenBackground.SOURCE_NONE && CustomUiConfig.isWallpaperGyroEnabled());
+                || (chatWallpaperStylingAllowed && usesHomeWallpaper() && CustomUiConfig.isWallpaperGyroEnabled());
         if (motion) {
             if (parallaxEffect == null) {
                 parallaxEffect = new WallpaperParallaxEffect(getContext());
@@ -838,7 +828,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         if (backgroundView == null) {
             return;
         }
-        final boolean liveOrParallaxChat = chatGlassStyleEnabled
+        final boolean liveOrParallaxChat = chatWallpaperStylingAllowed
                 && (CustomUiConfig.isWallpaperChatParallaxEnabled()
                 || syncedSource != MainScreenBackground.SOURCE_NONE);
         final boolean cache = !liveOrParallaxChat
@@ -898,11 +888,11 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         boolean result = super.drawChild(canvas, child, drawingTime);
-        if (chatGlassStyleEnabled && child == backgroundView && backgroundView != null && backgroundView.getVisibility() == VISIBLE) {
-            // Synced photos already have the material overlay aligned with the crop.
-            final boolean home = usesHomeChannelWallpaper();
-            final boolean finishedPhoto = home ? MainScreenBackground.isPhoto(syncedSource) : hasChatPhotoGlass();
-            int glassStyle = finishedPhoto ? MainScreenBackground.STYLE_NORMAL : wallpaperStyle(home);
+        if (chatWallpaperStylingAllowed && !skipBackgroundDrawing && child == backgroundView
+                && backgroundView != null && backgroundView.getVisibility() == VISIBLE) {
+            // An inherited photograph already carries its cropped material pass.
+            final boolean finishedPhoto = usesHomeWallpaper() && MainScreenBackground.isPhoto(syncedSource);
+            int glassStyle = finishedPhoto ? MainScreenBackground.STYLE_NORMAL : wallpaperStyle();
             boolean drawRipples = chatLiveRenderer != null && CustomUiConfig.isWallpaperTouchRipplesEnabled() && chatLiveRenderer.hasActiveEffects();
             if (glassStyle > MainScreenBackground.STYLE_NORMAL || drawRipples) {
                 canvas.save();

@@ -4363,7 +4363,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
                 final int tpColor = timeLayout.getPaint().getColor();
                 // the shared paint has the global theme's date colour; a cell with its own colours takes them
-                final int timeColor = timeTextPaint == Theme.dialogs_timePaint && resourcesProvider != null ? Theme.getColor(Theme.key_chats_date, resourcesProvider) : timeTextPaint.getColor();
+                final boolean regularDate = timeTextPaint == Theme.dialogs_timePaint;
+                final int rawTimeColor = regularDate && resourcesProvider != null
+                        ? Theme.getColor(Theme.key_chats_date, resourcesProvider) : timeTextPaint.getColor();
+                final int timeColor = regularDate && parentFragment != null ? parentFragment.getHomeListReadableInk(rawTimeColor) : rawTimeColor;
                 final boolean updateTextColor = tpColor != timeColor;
                 if (updateTextColor) {
                     timeLayout.getPaint().setColor(timeColor);
@@ -4424,33 +4427,43 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if ((!(useForceThreeLines || SharedConfig.useThreeLinesLayout) || isForumCell()) && hasTags()) {
                     top -= dp(isForumCell() ? 10 : 11);
                 }
-                if (updateHelper.typingProgres != 1f) {
-                    canvas.save();
-                    canvas.translate(messageLeft, top);
-                    int oldAlpha = messageLayout.getPaint().getAlpha();
-                    messageLayout.getPaint().setAlpha((int) (oldAlpha * (1f - updateHelper.typingProgres)));
-                    if (!spoilers.isEmpty()) {
-                        try {
-                            canvas.save();
-                            SpoilerEffect.clipOutCanvas(canvas, spoilers);
-                            messageLayout.draw(canvas);
-                            AnimatedEmojiSpan.drawAnimatedEmojis(canvas, messageLayout, animatedEmojiStack, -.075f, spoilers, 0, 0, 0, 1f, getAdaptiveEmojiColorFilter(2, messageLayout.getPaint().getColor()));
-                            canvas.restore();
+                final TextPaint previewPaint = messageLayout.getPaint();
+                final int rawPreviewColor = previewPaint.getColor();
+                final int previewColor = parentFragment != null && currentDialogFolderId == 0
+                        && previewPaint == Theme.dialogs_messagePaint[paintIndex]
+                        ? parentFragment.getHomeListReadableInk(rawPreviewColor) : rawPreviewColor;
+                if (previewColor != rawPreviewColor) previewPaint.setColor(previewColor);
+                try {
+                    if (updateHelper.typingProgres != 1f) {
+                        canvas.save();
+                        canvas.translate(messageLeft, top);
+                        int oldAlpha = messageLayout.getPaint().getAlpha();
+                        messageLayout.getPaint().setAlpha((int) (oldAlpha * (1f - updateHelper.typingProgres)));
+                        if (!spoilers.isEmpty()) {
+                            try {
+                                canvas.save();
+                                SpoilerEffect.clipOutCanvas(canvas, spoilers);
+                                messageLayout.draw(canvas);
+                                AnimatedEmojiSpan.drawAnimatedEmojis(canvas, messageLayout, animatedEmojiStack, -.075f, spoilers, 0, 0, 0, 1f, getAdaptiveEmojiColorFilter(2, messageLayout.getPaint().getColor()));
+                                canvas.restore();
 
-                            for (int i = 0; i < spoilers.size(); i++) {
-                                SpoilerEffect eff = spoilers.get(i);
-                                eff.setColor(messageLayout.getPaint().getColor());
-                                eff.draw(canvas);
+                                for (int i = 0; i < spoilers.size(); i++) {
+                                    SpoilerEffect eff = spoilers.get(i);
+                                    eff.setColor(messageLayout.getPaint().getColor());
+                                    eff.draw(canvas);
+                                }
+                            } catch (Exception e) {
+                                FileLog.e(e);
                             }
-                        } catch (Exception e) {
-                            FileLog.e(e);
+                        } else {
+                            messageLayout.draw(canvas);
+                            AnimatedEmojiSpan.drawAnimatedEmojis(canvas, messageLayout, animatedEmojiStack, -.075f, null, 0, 0, 0, 1f, getAdaptiveEmojiColorFilter(2, messageLayout.getPaint().getColor()));
                         }
-                    } else {
-                        messageLayout.draw(canvas);
-                        AnimatedEmojiSpan.drawAnimatedEmojis(canvas, messageLayout, animatedEmojiStack, -.075f, null, 0, 0, 0, 1f, getAdaptiveEmojiColorFilter(2, messageLayout.getPaint().getColor()));
+                        messageLayout.getPaint().setAlpha(oldAlpha);
+                        canvas.restore();
                     }
-                    messageLayout.getPaint().setAlpha(oldAlpha);
-                    canvas.restore();
+                } finally {
+                    if (previewColor != rawPreviewColor) previewPaint.setColor(rawPreviewColor);
                 }
 
                 canvas.save();

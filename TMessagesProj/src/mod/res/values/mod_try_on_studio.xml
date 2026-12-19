@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModTryOnIdentitySection">Name and tag</string>
+    <string name="ModTryOnGiftSection">Gift</string>
+    <string name="ModTryOnBioSection">Share to your bio</string>
+    <string name="ModTryOnInvalidLink">Use a collectible link such as t.me/nft/Name-123 or its identifier, Name-123.</string>
+    <string name="ModTryOnClearGift">Clear gift from preview</string>
+</resources>

@@ -6,6 +6,7 @@
 // kept range; on release they leave the field. Resuming the recording continues the same text.
 package org.telegram.ui.VoiceLive;
 
+import org.telegram.lumastyle.ConversationIsland;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 
@@ -41,7 +42,6 @@ import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AiButtonDrawable;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
-import org.telegram.ui.Components.chat.ChatInputViewsContainer;
 import org.telegram.ui.Dictation.DictationController;
 import org.telegram.ui.Dictation.DictationGlow;
 
@@ -849,7 +849,7 @@ public class VoiceFieldOverlay extends View {
         scroll = dragging ? targetScroll : approach(scroll, targetScroll, dt, .12f);
 
         field.set(curL, curB - curH, curR, curB);
-        final float rad = Math.min(dp(ChatInputViewsContainer.INPUT_BUBBLE_RADIUS), curH / 2f);
+        final float rad = Math.min(ConversationIsland.radiusPx(), curH / 2f);
 
         // ---- enter / exit: rises a little out of the bar, scales about its bottom-left
         final float ev = visT * visT * (3 - 2 * visT);

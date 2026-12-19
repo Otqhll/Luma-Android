@@ -21,6 +21,7 @@ import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.LumaSettingsSurface;
 
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -29,6 +30,7 @@ import java.util.concurrent.Executors;
 /** Qwen conversations and a separate, explicitly selected settings controller. */
 public final class AssistantActivity extends BaseFragment {
     private static final String CONSENT = "luma_qwen_consent_v1";
+    private static final String SETTINGS_UNDO = "luma_qwen_settings_undo_v1";
     private static final int NEW = 1, CHATS = 2, CLEAR = 3, DELETE = 4, FORGET = 5, OWNER_ACCESS = 6;
 
     private final AssistantConversations chats = new AssistantConversations();
@@ -82,6 +84,7 @@ public final class AssistantActivity extends BaseFragment {
                     case OWNER_ACCESS -> confirmOwnerEnrollment();
                     case FORGET -> {
                         getUserConfig().getPreferences().edit().remove(CONSENT).apply();
+                        clearSettingsUndo();
                         refresh();
                         screen.status(getString(R.string.LumaCloudAssistantForgot));
                     }
@@ -89,7 +92,7 @@ public final class AssistantActivity extends BaseFragment {
             }
         });
         screen = new AssistantChatView(context, this);
-        fragmentView = screen;
+        fragmentView = LumaSettingsSurface.wrap(this, screen, screen::setWallpaperVisible);
         if (synchronizeIdentity()) refresh();
         return fragmentView;
     }
@@ -109,6 +112,7 @@ public final class AssistantActivity extends BaseFragment {
         if (userId == current) return true;
         if (userId == Long.MIN_VALUE) {
             userId = current;
+            restoreSettingsUndo();
             return true;
         }
         invalidateRequest();
@@ -116,7 +120,7 @@ public final class AssistantActivity extends BaseFragment {
         chats.reset();
         setup.reset();
         settingsMode = false;
-        receipt = null;
+        restoreSettingsUndo();
         refresh();
         return false;
     }
@@ -140,7 +144,7 @@ public final class AssistantActivity extends BaseFragment {
         more.setSubItemShown(FORGET, consented());
         more.setSubItemShown(OWNER_ACCESS, isSelectedIdentity(currentAccount, userId));
         screen.status(call == null ? null : getString(R.string.LumaCloudAssistantWorking));
-        screen.render(settingsMode, active().transcript(), active().draft(),
+        screen.render(settingsMode, active().activeId(), userId, active().transcript(), active().draft(),
                 call == null ? null : active().draft(), receipt != null);
     }
 
@@ -205,7 +209,7 @@ public final class AssistantActivity extends BaseFragment {
                     if (!ready() || epoch != ticket || target != active() || id != target.activeId()) return;
                     if (delete) target.delete(id);
                     else target.clearActive();
-                    if (settingsMode) receipt = null;
+                    if (settingsMode) clearSettingsUndo();
                     refresh();
                 }).create());
     }
@@ -325,15 +329,56 @@ public final class AssistantActivity extends BaseFragment {
         if (result == null) return getString(R.string.LumaCloudAssistantSettingStale);
         if (!result.changed()) return getString(R.string.LumaCloudAssistantSettingUnchanged);
         receipt = result;
+        persistSettingsUndo(result);
         return AssistantSettingsSummary.describe(result);
     }
 
     void undo() {
         if (!ready() || !settingsMode || receipt == null) return;
         boolean restored = receipt.undo();
-        receipt = null;
+        clearSettingsUndo();
         refresh();
         screen.status(getString(restored ? R.string.LumaCloudAssistantSettingUndone : R.string.LumaCloudAssistantSettingStale));
+    }
+
+    private void persistSettingsUndo(AssistantSettingsBridge.Receipt applied) {
+        var before = applied.before();
+        var after = applied.after();
+        String value = AssistantUndoJournal.encode(userId,
+                new AssistantUndoJournal.State(before.profile(), before.local()),
+                new AssistantUndoJournal.State(after.profile(), after.local()));
+        var edit = getUserConfig().getPreferences().edit();
+        if (value == null) edit.remove(SETTINGS_UNDO);
+        else edit.putString(SETTINGS_UNDO, value);
+        edit.apply();
+    }
+
+    private void restoreSettingsUndo() {
+        receipt = null;
+        if (userId <= 0) return;
+        try {
+            var prefs = getUserConfig().getPreferences();
+            String saved = prefs.getString(SETTINGS_UNDO, null);
+            if (saved == null) return;
+            var after = AssistantSettingsBridge.capture(currentAccount);
+            var entry = AssistantUndoJournal.restoreIfCurrent(userId, saved,
+                    new AssistantUndoJournal.State(after.profile(), after.local()));
+            if (entry != null) {
+                var before = new AssistantSettingsBridge.Snapshot(currentAccount,
+                        entry.before().profile(), entry.before().local());
+                receipt = new AssistantSettingsBridge.Receipt(before, after, new JsonObject());
+                return;
+            }
+            // Never rewind manual edits or restore a receipt left in an account slot by another identity.
+            prefs.edit().remove(SETTINGS_UNDO).apply();
+        } catch (ClassCastException ignored) {
+            getUserConfig().getPreferences().edit().remove(SETTINGS_UNDO).apply();
+        }
+    }
+
+    private void clearSettingsUndo() {
+        receipt = null;
+        getUserConfig().getPreferences().edit().remove(SETTINGS_UNDO).apply();
     }
 
     private void invalidateRequest() {

@@ -8,6 +8,7 @@
 
 package org.telegram.ui;
 
+import org.telegram.lumastyle.ConversationIsland;
 import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.lerp;
@@ -4728,7 +4729,9 @@ public class ChatActivity extends BaseFragment implements
         chatInputViewsContainer.setClipChildren(false);
         chatInputViewsContainer.setWindowInsetsProvider(windowInsetsStateHolder);
         chatInputViewsContainer.setInputIslandBubbleDrawable(
-            glassBackgroundDrawableFactory.create(chatInputViewsContainer, blurredBackgroundColorProvider));
+            glassBackgroundDrawableFactory.create(chatInputViewsContainer,
+                new ConversationIsland(blurredBackgroundColorProvider, themeDelegate)));
+        ConversationIsland.refresh(chatInputViewsContainer);
         chatInputViewsContainer.setUnderKeyboardBackgroundDrawable(
             glassBackgroundDrawableFactoryFrosted.create(chatInputViewsContainer, blurredBackgroundColorProvider));
 
@@ -18482,6 +18485,14 @@ public class ChatActivity extends BaseFragment implements
             return ChatObject.isChannelAndNotMegaGroup(currentChat);
         }
 
+        @Override
+        protected boolean mayStyleChatWallpaper() {
+            if (chatMode != MODE_DEFAULT || currentEncryptedChat != null || isInPreviewMode()
+                    || inBubbleMode || isPeerNoForwards()) return false;
+            // Keep the native image/pattern in this dialog; a per-chat wallpaper wins over the Home link.
+            return themeDelegate == null || !themeDelegate.hasOwnWallpaper();
+        }
+
 
         @Override
         public int measureKeyboardHeight() {
@@ -21960,11 +21971,11 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void didReceivedNotification(int id, int account, final Object... args) {
         if (id == NotificationCenter.mainScreenBgChangedFork || id == NotificationCenter.chatGlassStyleChangedFork || id == NotificationCenter.customUiStyleChangedFork) {
-            if (!isPaused()) syncWallpaperWindow();
-            if (contentView != null) {
-                contentView.updateChatGlassStyle();
-                contentView.invalidate();
+            if (id == NotificationCenter.customUiStyleChangedFork) {
+                ConversationIsland.refresh(chatInputViewsContainer);
+                if (chatActivityEnterView != null) chatActivityEnterView.updateDraftTypography();
             }
+            refreshConversationWallpaper();
             if (actionBar != null) {
                 actionBar.invalidate();
             }
@@ -23514,6 +23525,7 @@ public class ChatActivity extends BaseFragment implements
                 }
                 currentChat = chat;
                 boolean fwdChanged = isPeerNoForwards() != fwdBefore;
+                if (fwdChanged) refreshConversationWallpaper();
                 updateSubtitle = !isThreadChat();
                 updateBottomOverlay();
                 if (chatActivityEnterView != null) {
@@ -25512,7 +25524,9 @@ public class ChatActivity extends BaseFragment implements
         } else if (id == NotificationCenter.userInfoDidLoad) {
             Long uid = (Long) args[0];
             if (currentUser != null && currentUser.id == uid) {
+                boolean fwdBefore = isPeerNoForwards();
                 userInfo = (TLRPC.UserFull) args[1];
+                if (isPeerNoForwards() != fwdBefore) refreshConversationWallpaper();
                 updateLumaBookmarkMenu();
                 updateGreetingLock();
                 updateGreetInfo();
@@ -31484,6 +31498,7 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void setInPreviewMode(boolean value) {
         super.setInPreviewMode(value);
+        refreshConversationWallpaper();
         if (currentUser != null && audioCallIconItem != null) {
             TLRPC.UserFull userFull = getMessagesController().getUserFull(currentUser.id);
             if (userFull != null && userFull.phone_calls_available) {
@@ -31567,8 +31582,16 @@ public class ChatActivity extends BaseFragment implements
 
     Bulletin.Delegate bulletinDelegate;
 
+    private boolean conversationWallpaperWindow;
+
+    private void refreshConversationWallpaper() {
+        if (contentView != null) contentView.updateChatGlassStyle();
+        if (!isPaused()) syncWallpaperWindow();
+    }
+
     private void syncWallpaperWindow() {
         boolean system = contentView != null && contentView.usesSystemWallpaper();
+        conversationWallpaperWindow = system;
         org.telegram.messenger.forkgram.MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), system,
                 system ? org.telegram.messenger.forkgram.MainScreenBackground.getBlurStep() : 0);
         if (contentView != null) contentView.setBackgroundColor(system ? Color.TRANSPARENT : getThemedColor(Theme.key_windowBackgroundWhite));
@@ -31577,6 +31600,7 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onResume() {
         super.onResume();
+        if (chatActivityEnterView != null) chatActivityEnterView.updateDraftTypography();
         if (chatListView != null) {
             chatListView.setKeepScreenOn(chatMode == MODE_DEFAULT && !isInPreviewMode()
                     && !isInsideContainer && PersonalOption.KEEP_CHAT_AWAKE.enabled());
@@ -31812,7 +31836,8 @@ public class ChatActivity extends BaseFragment implements
     public void onPause() {
         if (chatListView != null) chatListView.setKeepScreenOn(false);
         if (channelMembershipMenu != null) channelMembershipMenu.dismissImmediately();
-        if (contentView != null && contentView.usesSystemWallpaper()) {
+        if (conversationWallpaperWindow) {
+            conversationWallpaperWindow = false;
             org.telegram.messenger.forkgram.MainScreenBackground.syncSystemWallpaperWindow(getParentActivity(), false, 0);
         }
         org.telegram.messenger.FeedReports.pendingLink.left(); // a link cancelled here sends nothing later
@@ -45248,6 +45273,10 @@ public class ChatActivity extends BaseFragment implements
             return chatTheme;
         }
 
+        boolean hasOwnWallpaper() {
+            return wallpaper != null || backgroundDrawable != null || chatTheme != null && !chatTheme.showAsDefaultStub;
+        }
+
         @Override
         public Drawable getWallpaperDrawable() {
             return backgroundDrawable != null ? backgroundDrawable : Theme.getCachedWallpaperNonBlocking();
@@ -45317,10 +45346,8 @@ public class ChatActivity extends BaseFragment implements
             animationSettings.afterStartDescriptionsAddedRunnable = () -> {
                 setupChatTheme(chatTheme, newWallpaper, animated, true);
                 initServiceMessageColors(backgroundDrawable);
-                //updateBackground();
-                if (contentView != null) {
-                    contentView.invalidateBackground();
-                }
+                // Re-select the route before drawing the newly applied per-dialog wallpaper.
+                refreshConversationWallpaper();
             };
             if (animated) {
                 animationSettings.animationProgress = new ActionBarLayout.ThemeAnimationSettings.onAnimationProgress() {

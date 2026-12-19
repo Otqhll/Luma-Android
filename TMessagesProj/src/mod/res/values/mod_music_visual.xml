@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModMusicVisualEmptyTitle">Add your first track</string>
+    <string name="ModMusicVisualEmptyHint">Import an audio file or pick a track from a music bot. Your tracks will appear here.</string>
+    <string name="ModMusicVisualNowPlaying">%1$s. %2$s</string>
+    <string name="ModMusicVisualQueueMeta">%1$d · %2$s</string>
+</resources>

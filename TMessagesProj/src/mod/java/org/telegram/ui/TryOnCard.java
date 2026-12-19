@@ -6,6 +6,7 @@ import static org.telegram.ui.Components.LayoutHelper.MATCH_PARENT;
 import static org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT;
 
 import android.content.Context;
+import android.os.Build;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
@@ -54,21 +55,29 @@ final class TryOnCard extends FrameLayout {
         super(context);
         surface = new FrameLayout(context);
         surface.setClipToOutline(true);
-        addView(surface, LayoutHelper.createFrame(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER, 0, 6, 0, 8));
+        addView(surface, LayoutHelper.createFrame(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER, 0, 4, 0, 4));
         pattern = image();
         pattern.setRotation(-16);
-        pattern.setAlpha(.16f);
+        pattern.setAlpha(.09f);
         pattern.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        surface.addView(pattern, LayoutHelper.createFrame(152, 152, Gravity.BOTTOM | Gravity.END, 0, 0, -22, -24));
+        surface.addView(pattern, LayoutHelper.createFrameRelatively(152, 152, Gravity.BOTTOM | Gravity.END, 0, 0, -22, -24));
 
         LinearLayout body = new LinearLayout(context);
-        body.setPadding(dp(16), dp(14), dp(16), dp(14));
+        body.setPadding(dp(16), dp(16), dp(16), dp(14));
         body.setOrientation(LinearLayout.VERTICAL);
         surface.addView(body, LayoutHelper.createFrame(MATCH_PARENT, WRAP_CONTENT));
         title = label(12, true);
-        title.setTextColor(0xffced7e3);
+        title.setTextColor(0xfff0e9ff);
+        title.setSingleLine(false);
+        title.setPaddingRelative(dp(10), dp(4), dp(10), dp(4));
+        GradientDrawable badge = new GradientDrawable();
+        badge.setCornerRadius(dp(10));
+        badge.setColor(0xff3d3852);
+        badge.setStroke(dp(1), 0xff6a607d);
+        title.setBackground(badge);
+        if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
         title.setText(getString(R.string.ModLookTitle));
-        body.addView(title);
+        body.addView(title, LayoutHelper.createLinear(WRAP_CONTENT, WRAP_CONTENT, LayoutHelper.getAbsoluteGravityStart()));
 
         LinearLayout identity = row();
         avatar = image();
@@ -78,28 +87,33 @@ final class TryOnCard extends FrameLayout {
         LinearLayout text = new LinearLayout(context);
         text.setOrientation(LinearLayout.VERTICAL);
         text.setPaddingRelative(dp(10), 0, 0, 0);
-        name = label(18, true);
+        name = label(20, true);
         text.addView(name);
         tag = label(14, false);
-        tag.setTextColor(0xffced7e3);
+        tag.setTextColor(0xffe6ebf4);
         text.addView(tag);
         identity.addView(text, LayoutHelper.createLinear(0, WRAP_CONTENT, 1f));
-        body.addView(identity, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, 10, 0, 5));
+        body.addView(identity, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, 12, 0, 12));
 
         LinearLayout gift = row();
-        gift.setMinimumHeight(dp(54));
+        gift.setMinimumHeight(dp(52));
+        GradientDrawable well = new GradientDrawable();
+        well.setColor(0x7a10131a);
+        well.setCornerRadius(dp(12));
+        gift.setBackground(well);
+        gift.setPaddingRelative(dp(12), dp(7), dp(6), dp(7));
         LinearLayout labels = new LinearLayout(context);
         labels.setOrientation(LinearLayout.VERTICAL);
         TextView giftLabel = label(12, false);
-        giftLabel.setTextColor(0xffced7e3);
+        giftLabel.setTextColor(0xffe6ebf4);
         giftLabel.setText(getString(R.string.ModLookInventory));
         labels.addView(giftLabel);
         giftName = label(16, true);
         labels.addView(giftName);
         gift.addView(labels, LayoutHelper.createLinear(0, WRAP_CONTENT, 1f));
         tile = image();
-        gift.addView(tile, LayoutHelper.createLinear(64, 64));
-        body.addView(gift, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, 2, 0, 0));
+        gift.addView(tile, LayoutHelper.createLinear(52, 52));
+        body.addView(gift, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT));
         GiftTapAnimation.bind(tile);
     }
 
@@ -113,8 +127,8 @@ final class TryOnCard extends FrameLayout {
         TextView text = new TextView(getContext());
         text.setTextColor(Color.WHITE);
         text.setTextSize(size);
-        text.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        text.setSingleLine(true);
+        text.setGravity(LayoutHelper.getAbsoluteGravityStart() | Gravity.CENTER_VERTICAL);
+        text.setMaxLines(2);
         text.setEllipsize(TextUtils.TruncateAt.END);
         if (bold) text.setTypeface(AndroidUtilities.bold());
         return text;
@@ -160,12 +174,12 @@ final class TryOnCard extends FrameLayout {
         TL_stars.starGiftAttributePattern symbol = gift == null ? null :
                 StarsController.findAttribute(gift.attributes, TL_stars.starGiftAttributePattern.class);
         int start = bg != null ? bg.center_color : gift != null && gift.background != null
-                ? gift.background.center_color : 0x3c4656;
+                ? gift.background.center_color : 0x4c4466;
         int end = bg != null ? bg.edge_color : gift != null && gift.background != null
-                ? gift.background.edge_color : 0x192233;
+                ? gift.background.edge_color : 0x232836;
         GradientDrawable cover = new GradientDrawable(GradientDrawable.Orientation.TR_BL, new int[]{
-                ColorUtils.blendARGB(start | 0xff000000, Color.BLACK, .63f),
-                ColorUtils.blendARGB(end | 0xff000000, Color.BLACK, .72f)});
+                ColorUtils.blendARGB(start | 0xff000000, 0xff201e29, .76f),
+                ColorUtils.blendARGB(end | 0xff000000, 0xff141820, .84f)});
         cover.setCornerRadius(dp(20));
         cover.setStroke(dp(1), 0x3dffffff);
         surface.setBackground(cover);

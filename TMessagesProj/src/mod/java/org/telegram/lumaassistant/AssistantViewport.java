@@ -1,0 +1,44 @@
+package org.telegram.lumaassistant;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Objects;
+
+/** Screen-local reading positions; never serialized and discarded on an identity change. */
+final class AssistantViewport {
+    record Change(boolean rebuild, Integer restoreY) {}
+
+    private final LinkedHashMap<Long, Integer> offsets = new LinkedHashMap<>(16, .75f, true);
+    private long identity = Long.MIN_VALUE, active = Long.MIN_VALUE;
+    private List<WorkerAssistantClient.Message> messages = Collections.emptyList();
+    private String pending;
+
+    Change change(long user, boolean setup, long id, List<WorkerAssistantClient.Message> next, String nextPending,
+                  int previousY) {
+        if (identity != user) {
+            offsets.clear();
+            active = Long.MIN_VALUE;
+            messages = Collections.emptyList();
+            pending = null;
+            identity = user;
+        }
+        // IDs are positive and monotonically allocated independently by the chat and setup stores.
+        long key = setup ? -id : id;
+        boolean switched = key != active;
+        if (!switched && next.equals(messages) && Objects.equals(nextPending, pending)) {
+            return new Change(false, null);
+        }
+        if (switched && active != Long.MIN_VALUE) {
+            offsets.put(active, Math.max(0, previousY));
+            if (offsets.size() > AssistantConversations.MAX_CONVERSATIONS + 1) {
+                offsets.remove(offsets.keySet().iterator().next());
+            }
+        }
+        Integer restore = switched ? offsets.get(key) : null;
+        active = key;
+        messages = next;
+        pending = nextPending;
+        return new Change(true, restore);
+    }
+}

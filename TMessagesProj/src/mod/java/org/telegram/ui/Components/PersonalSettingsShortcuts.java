@@ -31,11 +31,13 @@ public final class PersonalSettingsShortcuts extends ViewGroup {
     private int columns;
     private boolean sideIcons;
     private boolean rtl;
+    private int transparency;
+    private SettingsActionInk.Colors colors;
 
     public PersonalSettingsShortcuts(Context context, Runnable profiles, Runnable preview, Runnable wallpapers, Runnable controls) {
         super(context);
         setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
-        setPadding(dp(9), dp(4), dp(9), dp(12));
+        setPadding(dp(11), dp(4), dp(11), dp(12));
         addTile(R.drawable.msg_limit_accounts, R.string.AccountGalleryTitle, profiles);
         addTile(R.drawable.msg_gift_premium, R.string.ModTryShortcut, preview);
         addTile(R.drawable.msg_gallery, R.string.ModShortcutWallpapers, wallpapers);
@@ -61,7 +63,7 @@ public final class PersonalSettingsShortcuts extends ViewGroup {
         tile.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tile.setTypeface(AndroidUtilities.bold());
         tile.setMinHeight(dp(52));
-        tile.setCompoundDrawablePadding(dp(6));
+        tile.setCompoundDrawablePadding(dp(5));
         tile.setFocusable(true);
         tile.setOnClickListener(v -> action.run());
         addView(tile, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
@@ -78,10 +80,11 @@ public final class PersonalSettingsShortcuts extends ViewGroup {
             tile.setGravity(side ? LayoutHelper.getAbsoluteGravityStart() | Gravity.CENTER_VERTICAL : Gravity.CENTER);
             tile.setCompoundDrawablesWithIntrinsicBounds(side && !rtl ? icon : null, side ? null : icon,
                     side && rtl ? icon : null, null);
-            int x = dp(side ? 8 : 2);
-            int y = dp(side ? 8 : 12);
+            int x = dp(side ? 12 : 3);
+            int y = dp(side ? 8 : 9);
             tile.setPadding(x, y, x, y);
         }
+        paintTiles();
     }
 
     // Reflow the existing buttons, preserving their IDs, focus and callbacks across split-screen changes.
@@ -94,13 +97,14 @@ public final class PersonalSettingsShortcuts extends ViewGroup {
             widest = Math.max(widest, (int) Math.ceil(Layout.getDesiredWidth(tile.getText(), tile.getPaint())));
             iconWidth = Math.max(iconWidth, icons[i].getIntrinsicWidth());
         }
-        int gutter = 2 * dp(3);
+        int gutter = 2 * dp(1);
         int padding = getPaddingLeft() + getPaddingRight();
-        int cell = Math.max(dp(48), Math.max(widest, iconWidth) + 2 * dp(2)) + gutter;
+        int cell = Math.max(dp(48), Math.max(widest, iconWidth) + 2 * dp(3)) + gutter;
         int width = resolveSize(padding + cell * 4, widthSpec);
         int space = Math.max(0, width - padding);
         int count = space >= 4 * cell ? 4 : space >= 2 * cell ? 2 : 1;
-        arrange(count, count == 1 && space >= widest + iconWidth + dp(6) + 2 * dp(8) + gutter);
+        // Side-by-side icons make the two-row layout less tall; never squeeze the label.
+        arrange(count, count < 4 && space / count >= widest + iconWidth + dp(5) + 2 * dp(12) + gutter);
         int height = getPaddingTop() + getPaddingBottom();
         for (int start = 0; start < getChildCount(); start += columns) {
             int rowHeight = 0;
@@ -131,30 +135,49 @@ public final class PersonalSettingsShortcuts extends ViewGroup {
         for (int i = 0; i < getChildCount(); i++) {
             View tile = getChildAt(i);
             int column = rtl ? columns - 1 - i % columns : i % columns;
-            int x = getPaddingLeft() + column * space / columns + dp(3);
+            int x = getPaddingLeft() + column * space / columns + dp(1);
             tile.layout(x, y, x + tile.getMeasuredWidth(), y + tile.getMeasuredHeight());
-            if ((i + 1) % columns == 0) y += tile.getMeasuredHeight() + 2 * dp(3);
+            if ((i + 1) % columns == 0) y += tile.getMeasuredHeight() + 2 * dp(1);
         }
+    }
+
+    public void setWallpaperTransparency(int percent, Theme.ResourcesProvider resources) {
+        if (transparency == percent) return;
+        transparency = percent;
+        updateColors(resources);
     }
 
     public void updateColors(Theme.ResourcesProvider resources) {
         int surface = Theme.getColor(Theme.key_windowBackgroundWhite, resources);
         int accent = CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton, resources));
-        int tint = CustomUiDrawHelper.readableText(accent, surface);
         int text = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resources);
+        SettingsActionInk.Colors next = SettingsActionInk.resolve(surface, text, accent, transparency);
+        if (next.equals(colors)) return;
+        colors = next;
+        paintTiles();
+    }
+
+    private void paintTiles() {
+        if (colors == null || columns == 0) return;
+        int outer = dp(18), inner = dp(5);
         for (int i = 0; i < getChildCount(); i++) {
             TextView tile = (TextView) getChildAt(i);
-            tile.setTextColor(text);
-            icons[i].setTint(tint);
+            tile.setTextColor(colors.ink());
+            icons[i].setTint(colors.accent());
+            int col = rtl ? columns - 1 - i % columns : i % columns;
+            boolean firstRow = i < columns, lastRow = i + columns >= getChildCount();
+            int tl = firstRow && col == 0 ? outer : inner, tr = firstRow && col == columns - 1 ? outer : inner;
+            int br = lastRow && col == columns - 1 ? outer : inner, bl = lastRow && col == 0 ? outer : inner;
             GradientDrawable ring = new GradientDrawable();
-            ring.setCornerRadius(dp(14));
-            ring.setStroke(dp(2), tint);
+            ring.setColor(Color.TRANSPARENT);
+            ring.setCornerRadii(new float[]{tl, tl, tr, tr, br, br, bl, bl});
+            ring.setStroke(dp(2), colors.accent());
             StateListDrawable outline = new StateListDrawable();
             outline.addState(new int[]{android.R.attr.state_enabled, android.R.attr.state_focused},
                     new InsetDrawable(ring, dp(2)));
             tile.setForeground(outline);
-            tile.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(16), surface,
-                    ColorUtils.setAlphaComponent(tint, 35), Color.WHITE));
+            tile.setBackground(Theme.createSimpleSelectorRoundRectDrawable(tl, tr, br, bl, colors.fill(),
+                    ColorUtils.setAlphaComponent(colors.accent(), 35), Color.WHITE));
         }
     }
 }

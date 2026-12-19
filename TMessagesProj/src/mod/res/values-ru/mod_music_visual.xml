@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ModMusicVisualEmptyTitle">Добавьте первый трек</string>
+    <string name="ModMusicVisualEmptyHint">Загрузите аудиофайл или выберите трек из музыкального бота. Ваши треки появятся здесь.</string>
+    <string name="ModMusicVisualNowPlaying">%1$s. %2$s</string>
+    <string name="ModMusicVisualQueueMeta">%1$d · %2$s</string>
+</resources>

@@ -10,6 +10,16 @@ Music searches go to the selected service only when you submit them. Audius and 
 
 See the [Luma code layout and update guide](Tools/mod/architecture.md) before integrating upstream changes.
 
+## Download
+
+**Source code** · [Download ZIP](https://github.com/ico154551-commits/Telegram-Android/archive/refs/heads/dev.zip), or open the [`dev` branch](https://github.com/ico154551-commits/Telegram-Android/tree/dev) and choose **Code → Download ZIP**. The ZIP is source code, not an installer. To build, clone `dev` with its submodules:
+
+```bash
+git clone --branch dev --recurse-submodules https://github.com/ico154551-commits/Telegram-Android.git
+```
+
+**Android installer (APK)** · No public APK is published. If an installable build is released, it will be listed under **Assets** on [GitHub Releases](https://github.com/ico154551-commits/Telegram-Android/releases). The “Source code” archives in Releases are not APKs.
+
 ## Building Luma
 
 Use the `dev` branch, JDK 21, the Android SDK and your own [Telegram application credentials](https://core.telegram.org/api/obtaining_api_id).

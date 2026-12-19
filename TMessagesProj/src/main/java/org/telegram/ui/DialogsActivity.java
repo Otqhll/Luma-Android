@@ -203,6 +203,7 @@ import org.telegram.ui.Components.DialogsActivityStatusLayout;
 import org.telegram.ui.Components.DialogsActivityTopBubblesFadeView;
 import org.telegram.ui.Components.DialogsActivityTopPanelLayout;
 import org.telegram.ui.Components.FolderCarouselView;
+import org.telegram.ui.Components.LumaHomeLayout;
 import org.telegram.ui.Components.FragmentFloatingButton;
 import org.telegram.ui.Components.FragmentSearchField;
 import org.telegram.ui.Components.IconBackgroundColors;
@@ -1201,19 +1202,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             updateContextViewPosition();
             updateStoriesViewAlpha(storiesAlpha);
-            final boolean useUiLayer = isMainScreenBgActive()
-                    && !searching
-                    && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment())
-                    && (actionBar == null || !actionBar.isActionModeShowed());
-            final float uiAlpha = useUiLayer ? MainScreenBackground.getUiAlpha() : 1f;
-            int uiLayer = -1;
-            if (useUiLayer && uiAlpha < 0.999f) {
-                uiLayer = canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), Math.round(255f * uiAlpha), Canvas.ALL_SAVE_FLAG);
-            }
+            // Wallpaper transparency belongs to the material, never to text, avatars, or controls.
             super.dispatchDraw(canvas);
-            if (uiLayer != -1) {
-                canvas.restoreToCount(uiLayer);
-            }
             drawHeaderShadow(canvas, top + actionBarHeight);
 
             /*if (fragmentContextView != null && fragmentContextView.isCallStyle()) {
@@ -1829,6 +1819,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         private boolean firstLayout = true;
         private boolean ignoreLayout;
         private final ViewPage parentPage;
+        private final HomeReadingLane readingLane = new HomeReadingLane();
         private int appliedPaddingTop;
         private int lastTop;
         private int lastListPadding;
@@ -1907,6 +1898,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         public void onDraw(Canvas canvas) {
+            if (backdrop != null && isMainScreenBgActive() && canShowBackdrop() && progressToActionMode == 0f) {
+                readingLane.draw(canvas, getWidth(), getHeight(), AndroidUtilities.dpf2(1f), LocaleController.isRTL,
+                        getThemedColor(Theme.key_windowBackgroundWhite), MainScreenBackground.getTransparencyFraction());
+            }
             if (parentPage.pullForegroundDrawable != null && viewOffset != 0) {
                 int pTop = getPaddingTop();
                 if (pTop != 0) {
@@ -2882,6 +2877,20 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     public boolean useCompactUnreadBadges() {
         return isMainScreenBgSupported() && PersonalOption.COMPACT_UNREAD_BADGES.enabled();
+    }
+
+    private final LumaHomeContrast homeListContrast = new LumaHomeContrast();
+
+    /** Only the ordinary timestamp/preview colours on the wallpaper-bearing list are adjusted. */
+    public int getHomeListReadableInk(int color) {
+        if (backdrop == null || !isMainScreenBgActive() || !canShowBackdrop() || progressToActionMode != 0f) return color;
+        final boolean dark = resourceProvider != null ? resourceProvider.isDark() : Theme.isCurrentThemeDark();
+        // The extra system-wallpaper scrim can only strengthen contrast. Use its baseline
+        // rather than querying cross-window blur for every painted chat row.
+        final int scrim = MainScreenBackground.getAdaptiveScrimAlpha(null, dark,
+                MainScreenBackground.getTransparencyStep(), 0, false);
+        return homeListContrast.ink(color, getThemedColor(Theme.key_windowBackgroundWhite), scrim,
+                LumaHomeContrast.laneAlpha(MainScreenBackground.getTransparencyFraction()), dark);
     }
 
     private boolean isMainScreenBgActive() {
@@ -14677,7 +14686,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         final float factor0 = isSupportSearch() ? 1 : 0;
         final float factor1 = (1f - actionModeVisible) * (1f - animatorDoneButtonVisible.getFloatValue());
-        final float factor2 = Math.max(searchFieldVisible, alphaByScrollOffset * (1f - getRightSlidingProgress()));
+        // An idle hint sliding behind a transparent toolbar must not overlap the title or story avatars.
+        // Active search keeps its own animation and focus, including keyboard-initiated transitions.
+        final float passiveAlpha = isMainScreenBgActive() && getRightSlidingProgress() == 0f
+                ? LumaHomeLayout.passiveSearchAlpha(alphaByScrollOffset) : alphaByScrollOffset;
+        final float factor2 = Math.max(searchFieldVisible, passiveAlpha * (1f - getRightSlidingProgress()));
 
         final float alpha = factor0 * factor1 * factor2;
 

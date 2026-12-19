@@ -64,7 +64,7 @@ class WallpaperMotionCheck {
         float getY() { return 100; }
         long getEventTime() { return time; }
     }
-    boolean chatGlassStyleEnabled = true, chatTouchTracking, chatTouchMovedFar;
+    boolean chatWallpaperStylingAllowed = true, chatTouchTracking, chatTouchMovedFar;
     int syncedSource;
     float chatParallaxTargetX, chatParallaxTargetY, chatTouchDownX, chatTouchDownY,
           chatTouchLastX, chatTouchLastY, swipeVx, swipeVy;
@@ -106,6 +106,11 @@ class WallpaperMotionCheck {
         onChatTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 1, 50, 80));
         onChatTouchEvent(new MotionEvent(MotionEvent.ACTION_UP, 1, 50, 90));
         require(chatLiveRenderer.taps == 1);
+        chatWallpaperStylingAllowed = false;  // A protected route cannot create new synthetic ripples.
+        int before = chatLiveRenderer.taps;
+        onChatTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 1, 120, 400));
+        onChatTouchEvent(new MotionEvent(MotionEvent.ACTION_UP, 1, 120, 401));
+        require(chatLiveRenderer.taps == before && !chatTouchTracking);
     }
     public static void main(String[] args) { new WallpaperMotionCheck().verify(); }
 }

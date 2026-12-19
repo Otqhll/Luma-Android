@@ -8,6 +8,8 @@
 
 package org.telegram.ui.Cells;
 
+import org.telegram.lumastyle.ConversationBubbleRim;
+import org.telegram.lumastyle.ConversationContrast;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.find;
@@ -1837,6 +1839,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private int currentFocusedVirtualView = -1;
     public boolean drawFromPinchToZoom;
 
+    private final ConversationContrast.BubbleCache conversationInk = new ConversationContrast.BubbleCache();
     private MessageDrawable.PathDrawParams backgroundCacheParams = new MessageDrawable.PathDrawParams();
 
     VideoForwardDrawable videoForwardDrawable;
@@ -18160,7 +18163,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 alphaInternal *= getAlpha();
             }
             final boolean isOutBubble = currentMessageObject != null && currentMessageObject.isOutOwner();
-            final float bubbleBgAlpha = alphaInternal * org.telegram.messenger.forkgram.CustomUiConfig.getEffectiveBubbleAlphaFactor(isOutBubble);
+            float opacity = org.telegram.messenger.forkgram.CustomUiConfig.getEffectiveBubbleAlphaFactor(isOutBubble);
+            // Preserve explicit gradient/media rendering; protect regular text on busy photo wallpapers.
+            if (opacity < 1f && org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
+                    && currentMessageObject != null && currentMessageObject.type == MessageObject.TYPE_TEXT
+                    && !mediaBackground && currentBackgroundDrawable.overrideColor == null && !Theme.isCompactMode(resourcesProvider)
+                    && (!isOutBubble || getThemedColor(Theme.key_chat_outBubbleGradient1) == 0)) {
+                opacity = conversationInk.alpha(getThemedColor(isOutBubble ? Theme.key_chat_outBubble : Theme.key_chat_inBubble),
+                        getThemedColor(isOutBubble ? Theme.key_chat_messageTextOut : Theme.key_chat_messageTextIn),
+                        getThemedColor(isOutBubble ? Theme.key_chat_outTimeText : Theme.key_chat_inTimeText), opacity);
+            }
+            final float bubbleBgAlpha = alphaInternal * opacity;
             if (hasSelectionOverlay()) {
 //                if ((isPressed() && isCheckPressed || !isCheckPressed && isPressed) && !textIsSelectionMode()) {
 //                    currentSelectedBackgroundAlpha = 1f;
@@ -18175,25 +18188,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     currentBackgroundShadowDrawable.setAlpha((int) (255 * bubbleBgAlpha));
                     currentBackgroundShadowDrawable.draw(canvas);
                 }
-                if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
-                        && (org.telegram.messenger.forkgram.CustomUiConfig.isBubbleGlassRim()
-                                || org.telegram.messenger.forkgram.CustomUiConfig.isBubbleShadowGlow())
-                        && currentPosition == null
-                        && alphaInternal > 0.1f
-                        && currentBackgroundDrawable != null) {
-                    Rect b = currentBackgroundDrawable.getBounds();
-                    if (b.width() > dp(18) && b.height() > dp(14)) {
-                        float leftInset = isOutBubble ? dp(2) : dp(7);
-                        float rightInset = isOutBubble ? dp(7) : dp(2);
-                        AndroidUtilities.rectTmp.set(b.left + leftInset, b.top + dp(1), b.right - rightInset, b.bottom - dp(1));
-                        boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
-                        int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
-                        org.telegram.ui.Components.CustomUiDrawHelper.drawBubbleDecoration(
-                                canvas, AndroidUtilities.rectTmp, dp(SharedConfig.bubbleRadius),
-                                org.telegram.messenger.forkgram.CustomUiConfig.getBubbleRimStrength(),
-                                isOutBubble, accent, dark);
-                    }
-                }
+                drawConversationRim(canvas, isOutBubble, alphaInternal);
             } else {
                 if (isHighlightedAnimated) {
                     currentBackgroundDrawable.setAlpha((int) (255 * bubbleBgAlpha));
@@ -18234,25 +18229,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     currentBackgroundShadowDrawable.setAlpha((int) (255 * bubbleBgAlpha));
                     currentBackgroundShadowDrawable.draw(canvas);
                 }
-                if (org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
-                        && (org.telegram.messenger.forkgram.CustomUiConfig.isBubbleGlassRim()
-                                || org.telegram.messenger.forkgram.CustomUiConfig.isBubbleShadowGlow())
-                        && currentPosition == null
-                        && alphaInternal > 0.1f
-                        && currentBackgroundDrawable != null) {
-                    Rect b = currentBackgroundDrawable.getBounds();
-                    if (b.width() > dp(18) && b.height() > dp(14)) {
-                        float leftInset = isOutBubble ? dp(2) : dp(7);
-                        float rightInset = isOutBubble ? dp(7) : dp(2);
-                        AndroidUtilities.rectTmp.set(b.left + leftInset, b.top + dp(1), b.right - rightInset, b.bottom - dp(1));
-                        boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
-                        int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
-                        org.telegram.ui.Components.CustomUiDrawHelper.drawBubbleDecoration(
-                                canvas, AndroidUtilities.rectTmp, dp(SharedConfig.bubbleRadius),
-                                org.telegram.messenger.forkgram.CustomUiConfig.getBubbleRimStrength(),
-                                isOutBubble, accent, dark);
-                    }
-                }
+                drawConversationRim(canvas, isOutBubble, alphaInternal);
 
                 if (transitionParams.changePinnedBottomProgress != 1f && currentPosition == null) {
                     if (currentMessageObject.isOutOwner()) {
@@ -18343,6 +18320,22 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 ((View) getParent()).invalidate();
             }
         }
+    }
+
+    private void drawConversationRim(Canvas canvas, boolean out, float alpha) {
+        if (alpha <= 0f || currentPosition != null || currentBackgroundDrawable == null
+                || !org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
+                || (!org.telegram.messenger.forkgram.CustomUiConfig.isBubbleGlassRim()
+                && !org.telegram.messenger.forkgram.CustomUiConfig.isBubbleShadowGlow())) return;
+        // Compact intentionally omits the incoming fill; don't leave an empty outline behind it.
+        if (!out && Theme.isCompactMode(resourcesProvider) && currentBackgroundDrawable.overrideColor == null) return;
+        Rect bounds = currentBackgroundDrawable.getBounds();
+        if (bounds.width() <= dp(18) || bounds.height() <= dp(14)) return;
+        AndroidUtilities.rectTmp.set(bounds);
+        boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+        ConversationBubbleRim.draw(canvas, AndroidUtilities.rectTmp, currentBackgroundDrawable.makePath(), 0f,
+                org.telegram.messenger.forkgram.CustomUiConfig.getBubbleRimStrength(), out,
+                getThemedColor(Theme.key_chat_messagePanelSend), dark, alpha);
     }
 
     public boolean drawBackgroundInParent() {

@@ -60,13 +60,7 @@ import org.telegram.utils.glass.source.GlassSourceRenderNode;
 
 import java.util.ArrayList;
 
-/**
- * Flagship Liquid-Glass / ColorOS 17 3D Folder Cards Carousel with:
- * - Real live hardware-accelerated backdrop blur inside each rotating 3D glass card & pill
- * - Procedural micro-frost crystal grain & dynamic 3D tilt-tracking specular light sweep
- * - Prismatic iridescent glass rim & per-folder jewel tint palette
- * - Interactive vertical 3D fold-to-pill morph & scroll-reactive 3D fold-away animation
- */
+/** Theme-aware folder rail with hardware backdrop, compact mode, touch and keyboard navigation. */
 public class FolderCarouselView extends View {
 
     public static final int ACTION_SELECT_FILTER = 0;
@@ -137,12 +131,17 @@ public class FolderCarouselView extends View {
         float titleWidth, counterWidth;
         int counterFill, preferredInk, counterInk;
         final ArrayList<ImageReceiver> avatars = new ArrayList<>(3);
+        final RectF touchBounds = new RectF();
     }
 
     private final int currentAccount;
     private final Delegate delegate;
     private final ArrayList<CardItem> cards = new ArrayList<>();
     private boolean attached;
+    // Hit order matches the last paint order, including perspectives and partially visible neighbours.
+    private final ArrayList<CardItem> drawnCards = new ArrayList<>(8);
+    private CardItem pressedCard;
+    private boolean pressedCollapseHandle;
 
     @Nullable
     private GlassSourceRenderNode frostedGlassSource;
@@ -193,7 +192,6 @@ public class FolderCarouselView extends View {
 
     private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint cardFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint noisePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -216,6 +214,7 @@ public class FolderCarouselView extends View {
     private final Path chevronPath = new Path();
     private final Camera camera = new Camera();
     private final Matrix matrix3d = new Matrix();
+    private final Matrix railTouchTransform = new Matrix(), cardTouchTransform = new Matrix();
 
     public FolderCarouselView(Context context, int currentAccount, Delegate delegate) {
         super(context);
@@ -242,7 +241,7 @@ public class FolderCarouselView extends View {
         chevronPaint.setStrokeWidth(dpf2(1.7f));
 
         longPressRunnable = () -> {
-            if (dragAxis == 0 && touchActive && controlsAvailable()) {
+            if (dragAxis == 0 && touchActive && controlsAvailable() && pressedCard != null) {
                 longPressTriggered = true;
                 try {
                     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
@@ -261,9 +260,9 @@ public class FolderCarouselView extends View {
     private void updateTextSizes() {
         // Fit the fixed-height glass pill without ignoring the user's preferred font scale.
         textVersion++;
-        titlePaint.setTextSize(textSize(13.5f, 20));
-        subtitlePaint.setTextSize(textSize(10.5f, 14));
-        badgeTextPaint.setTextSize(textSize(10.5f, 13));
+        titlePaint.setTextSize(textSize(15f, 20));
+        subtitlePaint.setTextSize(textSize(11.5f, 15));
+        badgeTextPaint.setTextSize(textSize(11f, 14));
     }
 
     private void measureCard(CardItem item) {
@@ -469,6 +468,10 @@ public class FolderCarouselView extends View {
 
     public void reloadFolders(int activeFilterId) {
         cancelInput();
+        if (snapAnimator != null) snapAnimator.cancel();
+        drawnCards.clear();
+        pillTouchRect.setEmpty();
+        collapseHandleRect.setEmpty();
         detachCurrentAvatars();
         cards.clear();
 
@@ -564,12 +567,9 @@ public class FolderCarouselView extends View {
         if (targetIdx < 0) {
             targetIdx = 0;
         }
-        if (selectedIndex != targetIdx && snapAnimator != null) snapAnimator.cancel();
         selectedIndex = targetIdx;
         updateFocusability();
-        if (snapAnimator == null || !snapAnimator.isRunning()) {
-            scrollPosition = selectedIndex;
-        }
+        scrollPosition = selectedIndex;
         invalidate();
     }
 
@@ -741,7 +741,8 @@ public class FolderCarouselView extends View {
         }
         float maxIdx = Math.max(1f, cards.size() - 1);
         float norm = (scrollPosition / maxIdx) * 2f - 1f;
-        delegate.onCarouselScroll(Math.max(-1f, Math.min(1f, norm)), delta);
+        int direction = LumaHomeLayout.direction(LocaleController.isRTL);
+        delegate.onCarouselScroll(Math.max(-1f, Math.min(1f, norm)) * direction, delta * direction);
     }
 
     private boolean controlsAvailable() {
@@ -769,17 +770,22 @@ public class FolderCarouselView extends View {
 
     private void cancelInput() {
         clearPreview();
+        pressedCard = null;
+        pressedCollapseHandle = false;
         removeCallbacks(longPressRunnable);
         if (velocityTracker != null) {
             velocityTracker.recycle();
             velocityTracker = null;
         }
         if (touchActive) {
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
             if (touchGlowAnimator != null) touchGlowAnimator.cancel();
             touchActive = false;
             touchGlowProgress = 0f;
+            final boolean restoreCompact = dragAxis == 2;
             dragAxis = 0;
             scrollPosition = selectedIndex;
+            if (restoreCompact) setCompactMode(compactMode, false);
             invalidate();
         }
     }
@@ -844,6 +850,7 @@ public class FolderCarouselView extends View {
     }
 
     private boolean verifyTarget(int index) {
+        if (index < 0 || index >= cards.size()) return false;
         if (currentTarget(cards.get(index))) return true;
         // A removed id would make DialogsActivity.scrollToFolder fall back to the last tab.
         reloadFolders(cards.get(selectedIndex).filterId);
@@ -873,9 +880,9 @@ public class FolderCarouselView extends View {
             pendingCard = null;
             return false;
         }
-        // The canvas positions higher indices to the right, independent of the language.
-        if (code == KeyEvent.KEYCODE_DPAD_LEFT) return preview(shownIndex() - 1);
-        if (code == KeyEvent.KEYCODE_DPAD_RIGHT) return preview(shownIndex() + 1);
+        final int direction = LumaHomeLayout.direction(LocaleController.isRTL);
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT) return preview(shownIndex() - direction);
+        if (code == KeyEvent.KEYCODE_DPAD_RIGHT) return preview(shownIndex() + direction);
         if (code == KeyEvent.KEYCODE_MOVE_HOME) return preview(0);
         if (code == KeyEvent.KEYCODE_MOVE_END) return preview(cards.size() - 1);
         if (code == KeyEvent.KEYCODE_ESCAPE && (previewIndex >= 0 || pendingCard != null)) {
@@ -933,10 +940,12 @@ public class FolderCarouselView extends View {
         if (!controlsAvailable() || touchActive) return;
         int index = shownIndex();
         if (!currentTarget(cards.get(index))) return;
-        String title = cards.get(index).title;
+        CardItem item = cards.get(index);
         String position = LocaleController.formatString(R.string.Of, index + 1, cards.size());
+        String label = TextUtils.isEmpty(item.title) ? position : item.title + ", " + position;
+        if (item.unreadCount > 0) label += ", " + LocaleController.formatPluralString("NewMessages", item.unreadCount);
         info.setClassName(Button.class.getName());
-        info.setContentDescription(TextUtils.isEmpty(title) ? position : title + ", " + position);
+        info.setContentDescription(label);
         info.setClickable(true);
         info.setLongClickable(true);
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
@@ -983,16 +992,29 @@ public class FolderCarouselView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
-        if (!controlsAvailable() || (action != MotionEvent.ACTION_DOWN && !touchActive)) return false;
+        if (!controlsAvailable()) {
+            if (touchActive) cancelInput();
+            return false;
+        }
+        if (action != MotionEvent.ACTION_DOWN && !touchActive) return false;
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            cancelInput();
+            animateToIndex(selectedIndex);
+            return true;
+        }
         float x = event.getX();
         float y = event.getY();
+        final int direction = LumaHomeLayout.direction(LocaleController.isRTL);
 
         if (action == MotionEvent.ACTION_DOWN) {
+            if (drawnCards.isEmpty()) return false;
             if (compactMode && morphProgress > 0.65f && !pillTouchRect.contains(x, y)) {
                 return false;
             }
             pendingCard = null;
             previewIndex = -1;
+            pressedCard = findTappedCard(x, y);
+            pressedCollapseHandle = collapseHandleRect.contains(x, y);
             if (velocityTracker == null) {
                 velocityTracker = VelocityTracker.obtain();
             } else {
@@ -1008,7 +1030,7 @@ public class FolderCarouselView extends View {
             dragStartMorph = morphProgress;
             longPressTriggered = false;
             animateTouchGlow(true);
-            postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
+            if (pressedCard != null) postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
             return true;
         }
 
@@ -1034,8 +1056,8 @@ public class FolderCarouselView extends View {
                 }
             }
             if (dragAxis == 1) {
-                float stepPx = Math.max(dp(110), getWidth() * 0.36f);
-                float delta = (lastTouchX - x) / stepPx;
+                float stepPx = LumaHomeLayout.pitch(getWidth(), dpf2(1f), morphProgress);
+                float delta = (lastTouchX - x) * direction / stepPx;
                 // Elastic rubber-band resistance past ends
                 float next = scrollPosition + delta;
                 if (next < 0f || next > cards.size() - 1) {
@@ -1060,16 +1082,17 @@ public class FolderCarouselView extends View {
             return true;
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             removeCallbacks(longPressRunnable);
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
             animateTouchGlow(false);
             if (!longPressTriggered) {
                 if (dragAxis == 1 && action == MotionEvent.ACTION_UP) {
                     velocityTracker.computeCurrentVelocity(1000);
-                    float vx = velocityTracker.getXVelocity();
+                    float vx = velocityTracker.getXVelocity() * direction;
                     int target;
                     if (compactMode) {
-                        if (vx < -280 || (x - downX) < -dp(26)) {
+                        if (vx < -280 || (x - downX) * direction < -dp(26)) {
                             target = Math.min(cards.size() - 1, selectedIndex + 1);
-                        } else if (vx > 280 || (x - downX) > dp(26)) {
+                        } else if (vx > 280 || (x - downX) * direction > dp(26)) {
                             target = Math.max(0, selectedIndex - 1);
                         } else {
                             target = selectedIndex;
@@ -1100,25 +1123,23 @@ public class FolderCarouselView extends View {
                         setCompactMode(compactMode, true);
                     }
                 } else if (dragAxis == 0 && action == MotionEvent.ACTION_UP) {
-                    if (compactMode) {
+                    if (compactMode && pillTouchRect.contains(x, y)) {
                         try {
                             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                         } catch (Exception ignored) {
                         }
                         setCompactMode(false, true);
-                    } else if (collapseHandleRect.contains(x, y)) {
+                    } else if (!compactMode && pressedCollapseHandle && collapseHandleRect.contains(x, y)) {
                         try {
                             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                         } catch (Exception ignored) {
                         }
                         setCompactMode(true, true);
                     } else {
-                        int tapped = findTappedCardIndex(x);
-                        if (tapped >= 0 && tapped < cards.size()) {
-                            if (verifyTarget(tapped)) selectAndNotify(tapped);
-                        } else {
-                            animateToIndex(selectedIndex);
-                        }
+                        CardItem target = findTappedCard(x, y);
+                        int tapped = target != null && target == pressedCard ? cards.indexOf(target) : -1;
+                        if (!compactMode && verifyTarget(tapped)) selectAndNotify(tapped);
+                        else animateToIndex(selectedIndex);
                     }
                 } else {
                     animateToIndex(selectedIndex);
@@ -1130,26 +1151,22 @@ public class FolderCarouselView extends View {
                 velocityTracker = null;
             }
             dragAxis = 0;
+            pressedCard = null;
+            pressedCollapseHandle = false;
             return true;
         }
         return super.onTouchEvent(event);
     }
 
-    private int findTappedCardIndex(float touchX) {
-        float centerX = getWidth() * 0.5f;
-        float spacing = Math.min(dp(140), getWidth() * 0.37f);
-        int best = -1;
-        float bestDist = dp(86);
-        for (int i = 0; i < cards.size(); i++) {
-            float diff = i - scrollPosition;
-            float cx = centerX + diff * spacing;
-            float d = Math.abs(touchX - cx);
-            if (d < bestDist) {
-                bestDist = d;
-                best = i;
-            }
+    private CardItem findTappedCard(float x, float y) {
+        if (compactMode && morphProgress > 0.65f && pillTouchRect.contains(x, y)) {
+            return drawnCards.isEmpty() ? null : drawnCards.get(drawnCards.size() - 1);
         }
-        return best;
+        for (int i = drawnCards.size() - 1; i >= 0; i--) {
+            CardItem item = drawnCards.get(i);
+            if (item.touchBounds.contains(x, y)) return item;
+        }
+        return null;
     }
 
     private void selectAndNotify(int index) {
@@ -1174,6 +1191,9 @@ public class FolderCarouselView extends View {
 
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
+        drawnCards.clear();
+        collapseHandleRect.setEmpty();
+        pillTouchRect.setEmpty();
         if (cards.isEmpty() || getWidth() <= 0 || getHeight() <= 0 || scrollHideProgress >= 0.995f) {
             return;
         }
@@ -1192,6 +1212,7 @@ public class FolderCarouselView extends View {
 
         canvas.save();
 
+        railTouchTransform.reset();
         // Scroll-driven 3D perspective fold-up animation
         if (hide > 0.001f) {
             float pivotX = w * 0.5f;
@@ -1205,6 +1226,8 @@ public class FolderCarouselView extends View {
             canvas.concat(matrix3d);
             float sc = lerp(1f, 0.86f, hide);
             canvas.scale(sc, sc, pivotX, pivotY);
+            railTouchTransform.set(matrix3d);
+            railTouchTransform.preScale(sc, sc, pivotX, pivotY);
         }
 
         final float morph = morphProgress;
@@ -1213,15 +1236,11 @@ public class FolderCarouselView extends View {
 
         float sideVis = Math.max(0f, 1f - morph * 1.45f) * globalAlpha;
         if (sideVis > 0.01f) {
-            for (int dist = n; dist >= 1; dist--) {
+            for (int dist = LumaHomeLayout.visibleNeighbours(w, dpf2(1f), morph, n); dist >= 1; dist--) {
                 int left = centerNearest - dist;
-                if (left >= 0 && Math.abs(left - scrollPosition) <= 2.3f) {
-                    drawCard(canvas, left, dark, sideVis, morph, false, hasLiveBlur);
-                }
+                if (left >= 0) drawCard(canvas, left, dark, sideVis, morph, false, hasLiveBlur);
                 int right = centerNearest + dist;
-                if (right < n && Math.abs(right - scrollPosition) <= 2.3f) {
-                    drawCard(canvas, right, dark, sideVis, morph, false, hasLiveBlur);
-                }
+                if (right < n) drawCard(canvas, right, dark, sideVis, morph, false, hasLiveBlur);
             }
         }
 
@@ -1239,27 +1258,34 @@ public class FolderCarouselView extends View {
 
     private void drawBottomIndicators(Canvas canvas, float w, float h, boolean dark, float alpha) {
         int n = cards.size();
+        if (n < 2) return;
         float dotY = h - dp(7);
-        float activeW = dp(16);
-        float inactiveW = dp(4.5f);
-        float gap = dp(5);
-        float totalW = activeW + Math.max(0, n - 1) * (inactiveW + gap);
-        float startX = (w - totalW) * 0.5f;
+        float activeW = dpf2(16f);
+        float inactiveW = dpf2(4.5f);
+        float gap = dpf2(5f);
+        final int count = LumaHomeLayout.indicatorCount(n, w, dpf2(1f));
+        if (count == 0) return;
+        final int first = Math.max(0, Math.min(n - count, Math.round(scrollPosition) - count / 2));
+        final int direction = LumaHomeLayout.direction(LocaleController.isRTL);
+        float totalW = activeW + (count - 1) * (inactiveW + gap);
+        final float startX = (w - totalW) * 0.5f;
+        final float endX = (w + totalW) * 0.5f;
 
-        collapseHandleRect.set(w * 0.5f - Math.max(dp(44), totalW * 0.65f), h - dp(20),
-                w * 0.5f + Math.max(dp(44), totalW * 0.65f), h + dp(4));
+        float handleHalf = Math.min(w * 0.5f, Math.max(dp(44), totalW * 0.6f));
+        collapseHandleRect.set(w * 0.5f - handleHalf, h - dp(18), w * 0.5f + handleHalf, h);
+        railTouchTransform.mapRect(collapseHandleRect);
 
-        int activeColor = dark ? 0xE6FFFFFF : 0xCC1B2433;
-        int idleColor = dark ? 0x4CFFFFFF : 0x381B2433;
-
+        int activeColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
+        int idleColor = ColorUtils.setAlphaComponent(activeColor, dark ? 100 : 80);
         float x = startX;
-        for (int i = 0; i < n; i++) {
+        for (int slot = 0; slot < count; slot++) {
+            final int i = first + (direction == 1 ? slot : count - 1 - slot);
             float f = Math.max(0f, 1f - Math.abs(i - scrollPosition));
             float dw = lerp(inactiveW, activeW, f);
-            float dh = dp(3.5f);
+            float dh = dpf2(3.5f);
             int blended = ColorUtils.blendARGB(idleColor, activeColor, f);
             indicatorPaint.setColor(ColorUtils.setAlphaComponent(blended, Math.round(Color.alpha(blended) * alpha)));
-            badgeRect.set(x, dotY - dh * 0.5f, x + dw, dotY + dh * 0.5f);
+            badgeRect.set(x, dotY - dh * 0.5f, Math.min(endX, x + dw), dotY + dh * 0.5f);
             canvas.drawRoundRect(badgeRect, dh * 0.5f, dh * 0.5f, indicatorPaint);
             x += dw + gap;
         }
@@ -1268,13 +1294,12 @@ public class FolderCarouselView extends View {
     private void drawCard(Canvas canvas, int index, boolean dark, float layerAlpha, float morph,
                           boolean isCenterSlot, boolean hasLiveBlur) {
         CardItem item = cards.get(index);
-        float diff = index - scrollPosition;
+        float diff = (index - scrollPosition) * LumaHomeLayout.direction(LocaleController.isRTL);
         float absDiff = Math.abs(diff);
 
         float w = getWidth();
-        float expandedCardW = Math.min(dp(168), w * 0.455f);
+        float expandedCardW = LumaHomeLayout.cardWidth(w, dpf2(1f));
         float expandedCardH = dp(82);
-        float spacing = Math.min(dp(136), w * 0.36f) * (1f - morph * 0.65f);
 
         measureCard(item);
         float pillTitleW = Math.min(dp(150), item.titleWidth);
@@ -1284,8 +1309,10 @@ public class FolderCarouselView extends View {
 
         float cardW = isCenterSlot ? lerp(expandedCardW, compactPillW, morph) : expandedCardW;
         float cardH = isCenterSlot ? lerp(expandedCardH, compactPillH, morph) : expandedCardH;
+        if (cardW < dpf2(12f)) return;
 
-        float cx = w * 0.5f + diff * spacing;
+        float cx = LumaHomeLayout.center(w, dpf2(1f), scrollPosition, index, morph, LocaleController.isRTL);
+        if (!isCenterSlot && (cx + cardW * 0.5f + dp(8) < 0f || cx - cardW * 0.5f - dp(8) > w)) return;
         float expandedCy = dp(44);
         float compactCy = dp(21);
         float cy = isCenterSlot ? lerp(expandedCy, compactCy, morph) : lerp(expandedCy, compactCy, morph * 0.6f);
@@ -1293,14 +1320,15 @@ public class FolderCarouselView extends View {
         float focus = Math.max(0f, 1f - absDiff);
         float pressDip = (isCenterSlot && touchGlowProgress > 0.01f && dragAxis == 0) ? (1f - 0.025f * touchGlowProgress) : 1f;
         float scale = (isCenterSlot
-                ? lerp(0.84f + 0.16f * focus, 1f, morph)
-                : (0.82f + 0.14f * focus) * (1f - morph * 0.18f)) * pressDip;
-        float alphaFactor = Math.max(0.28f, 1f - absDiff * 0.35f) * layerAlpha;
+                ? lerp(0.94f + 0.06f * focus, 1f, morph)
+                : (0.94f + 0.06f * focus) * (1f - morph * 0.18f)) * pressDip;
+        float alphaFactor = Math.max(0.52f, 1f - absDiff * 0.18f) * layerAlpha;
         float tiltMul = CustomUiConfig.isCustomMode() ? (CustomUiConfig.getFolderTiltPct() / 100f) : 1f;
-        float rotY = Math.max(-36f, Math.min(36f, -diff * 17f * tiltMul)) * (1f - morph);
+        float rotY = Math.max(-36f, Math.min(36f, -diff * 8f * tiltMul)) * (1f - morph);
         float foldRotX = isCenterSlot ? (float) Math.sin(morph * Math.PI) * 14f * Math.min(1.2f, Math.max(0.3f, tiltMul)) : morph * 22f;
 
         canvas.save();
+        cardTouchTransform.set(railTouchTransform);
 
         if (Math.abs(rotY) > 0.1f || Math.abs(foldRotX) > 0.1f) {
             camera.save();
@@ -1311,8 +1339,10 @@ public class FolderCarouselView extends View {
             matrix3d.preTranslate(-cx, -cy);
             matrix3d.postTranslate(cx, cy);
             canvas.concat(matrix3d);
+            cardTouchTransform.preConcat(matrix3d);
         }
         canvas.scale(scale, scale, cx, cy);
+        cardTouchTransform.preScale(scale, scale, cx, cy);
 
         float left = cx - cardW * 0.5f;
         float top = cy - cardH * 0.5f;
@@ -1324,21 +1354,17 @@ public class FolderCarouselView extends View {
                 : dp(20);
         float radius = lerp(baseCardRad, cardH * 0.5f, isCenterSlot ? morph : 0f);
 
+        item.touchBounds.set(cardRect);
+        cardTouchTransform.mapRect(item.touchBounds);
+        if (item.touchBounds.intersect(0, 0, w, getHeight())) drawnCards.add(item);
         if (isCenterSlot) {
             pillTouchRect.set(left - dp(12), top - dp(8), right + dp(12), bottom + dp(10));
+            cardTouchTransform.mapRect(pillTouchRect);
         }
 
-        // Soft floating elevation shadow + luminous ambient underglow under active 3D card
-        int baseAccentPre = item.accentColor != 0 ? item.accentColor : Theme.getColor(Theme.key_featuredStickers_addButton);
-        int glowColPre = (CustomUiConfig.isCustomMode() && CustomUiConfig.getAccentOverride() != 0)
-                ? CustomUiConfig.getEffectiveAccent(baseAccentPre) : baseAccentPre;
-        if (focus > 0.52f && CustomUiConfig.isCustomMode()) {
-            shadowPaint.setColor(ColorUtils.setAlphaComponent(glowColPre, Math.round((dark ? 62 : 34) * focus * alphaFactor)));
-            badgeRect.set(left + dp(6), top + dp(8), right - dp(6), bottom + dp(8.5f));
-            canvas.drawRoundRect(badgeRect, radius, radius, shadowPaint);
-        }
-        shadowPaint.setColor(ColorUtils.setAlphaComponent(0xFF000000, Math.round((dark ? 82 : 38) * alphaFactor)));
-        badgeRect.set(left + dp(2), top + dp(3.5f), right - dp(2), bottom + dp(5));
+        // A single short shadow separates the rail without making the selected item look stacked.
+        shadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK, Math.round((dark ? 38 : 20) * alphaFactor)));
+        badgeRect.set(left + dp(1), top + dp(2), right - dp(1), bottom + dp(2));
         canvas.drawRoundRect(badgeRect, radius, radius, shadowPaint);
 
         // Clip rounded glass prism interior
@@ -1361,36 +1387,17 @@ public class FolderCarouselView extends View {
 
         // 2. Theme-adaptive frosted surface fill matching active Telegram theme
         int themeBg = Theme.getColor(Theme.key_windowBackgroundWhite);
-        int baseStart = dark
-                ? ColorUtils.blendARGB(themeBg, Color.WHITE, 0.05f)
-                : ColorUtils.blendARGB(themeBg, Color.WHITE, 0.25f);
-        int baseEnd = dark
-                ? ColorUtils.blendARGB(themeBg, Color.BLACK, 0.14f)
-                : ColorUtils.blendARGB(themeBg, Theme.getColor(Theme.key_windowBackgroundGray), 0.35f);
-        int targetOpacity = hasLiveBlur
-                ? (dark ? (focus > 0.5f ? 148 : 124) : (focus > 0.5f ? 176 : 152))
-                : (dark ? (focus > 0.5f ? 214 : 182) : (focus > 0.5f ? 232 : 204));
+        int railAccent = CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton));
+        int muted = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2);
+        // Keep category colours on their icon, rather than washing the entire rail in a second accent.
+        int glowColor = ColorUtils.blendARGB(muted, railAccent, focus);
+        int targetOpacity = hasLiveBlur ? (dark ? 218 : 226) : (dark ? 234 : 241);
         if (CustomUiConfig.isCustomMode()) {
-            targetOpacity = Math.round(targetOpacity * (CustomUiConfig.getFolderOpacityPct() / 78f));
-            targetOpacity = Math.max(60, Math.min(246, targetOpacity));
+            targetOpacity = Math.max(60, Math.min(250, Math.round(targetOpacity * (CustomUiConfig.getFolderOpacityPct() / 78f))));
         }
-        int baseAlpha = Math.round(targetOpacity * alphaFactor);
-        cardFillPaint.setShader(new LinearGradient(left, top, right, bottom,
-                ColorUtils.setAlphaComponent(baseStart, baseAlpha),
-                ColorUtils.setAlphaComponent(baseEnd, Math.min(255, baseAlpha + 16)),
-                Shader.TileMode.CLAMP));
+        int surface = ColorUtils.blendARGB(themeBg, railAccent, focus * (dark ? 0.075f : 0.045f));
+        cardFillPaint.setColor(ColorUtils.setAlphaComponent(surface, Math.round(targetOpacity * alphaFactor)));
         canvas.drawRect(cardRect, cardFillPaint);
-
-        // 3. Subtle folder-accent radial tint
-        int baseAccent = item.accentColor != 0 ? item.accentColor : Theme.getColor(Theme.key_featuredStickers_addButton);
-        int glowColor = (CustomUiConfig.isCustomMode() && CustomUiConfig.getAccentOverride() != 0)
-                ? CustomUiConfig.getEffectiveAccent(baseAccent) : baseAccent;
-        int glowAlpha = Math.round((focus > 0.52f ? (dark ? 42 : 28) : (dark ? 20 : 14)) * alphaFactor);
-        float glareX = left + cardW * Math.max(0.08f, Math.min(0.92f, 0.26f - diff * 0.30f));
-        glowPaint.setShader(new RadialGradient(glareX, top + cardH * 0.20f, Math.max(cardW, cardH) * 0.86f,
-                ColorUtils.setAlphaComponent(glowColor, glowAlpha),
-                0x00000000, Shader.TileMode.CLAMP));
-        canvas.drawRect(cardRect, glowPaint);
 
         // 4. Interactive touch specular highlight under finger
         if (isCenterSlot && touchGlowProgress > 0.02f) {
@@ -1401,14 +1408,14 @@ public class FolderCarouselView extends View {
         }
 
         // 5. Subtle specular highlight across the glass surface
-        if (!CustomUiConfig.isCustomMode() || CustomUiConfig.isGlassSpecularSheen()) {
+        if (CustomUiConfig.isCustomMode() && CustomUiConfig.isGlassSpecularSheen()) {
             float sweepShift = -diff * cardW * 0.30f;
             sheenPaint.setShader(new LinearGradient(
                     left + sweepShift, top,
                     left + cardW * 0.65f + sweepShift, bottom,
                     new int[]{
-                            ColorUtils.setAlphaComponent(Color.WHITE, Math.round((dark ? 34 : 84) * alphaFactor)),
-                            ColorUtils.setAlphaComponent(Color.WHITE, Math.round((dark ? 8 : 20) * alphaFactor)),
+                            ColorUtils.setAlphaComponent(Color.WHITE, Math.round((dark ? 18 : 30) * alphaFactor)),
+                            ColorUtils.setAlphaComponent(Color.WHITE, Math.round((dark ? 5 : 10) * alphaFactor)),
                             0x00FFFFFF
                     },
                     new float[]{0f, 0.38f, 1f}, Shader.TileMode.CLAMP));
@@ -1428,23 +1435,19 @@ public class FolderCarouselView extends View {
 
         canvas.restoreToCount(clipSave);
 
-        // 7. Liquid Prism Glass / crystal border rim
+        // A quiet keyline at rest; the optional prism finish remains an explicit custom choice.
         int dividerCol = Theme.getColor(Theme.key_divider);
-        borderPaint.setStrokeWidth(dpf2(focus > 0.52f ? 1.28f : 0.85f));
-        if (focus > 0.52f) {
-            int prismEnd = CustomUiConfig.isEffectiveGlassPrismRim()
-                    ? CustomUiDrawHelper.shiftHue(glowColor, 52f)
-                    : dividerCol;
+        borderPaint.setStrokeWidth(dpf2(focus > 0.52f ? 1f : 0.75f));
+        if (focus > 0.52f && CustomUiConfig.isCustomMode() && CustomUiConfig.isEffectiveGlassPrismRim()) {
+            borderPaint.setColor(Color.WHITE);
             borderPaint.setShader(new LinearGradient(left, top, right, bottom,
-                    new int[]{
-                            ColorUtils.setAlphaComponent(dark ? Color.WHITE : glowColor, Math.round((dark ? 138 : 132) * alphaFactor)),
-                            ColorUtils.setAlphaComponent(glowColor, Math.round(125 * alphaFactor)),
-                            ColorUtils.setAlphaComponent(prismEnd, Math.round((CustomUiConfig.isEffectiveGlassPrismRim() ? 105 : 70) * alphaFactor))
-                    },
-                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+                    ColorUtils.setAlphaComponent(railAccent, Math.round(122 * alphaFactor)),
+                    ColorUtils.setAlphaComponent(CustomUiDrawHelper.shiftHue(railAccent, 52f), Math.round(78 * alphaFactor)),
+                    Shader.TileMode.CLAMP));
         } else {
             borderPaint.setShader(null);
-            borderPaint.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : dividerCol, Math.round((dark ? 48 : 96) * alphaFactor)));
+            borderPaint.setColor(ColorUtils.setAlphaComponent(focus > 0.52f ? railAccent : dividerCol,
+                    Math.round((focus > 0.52f ? 100 : 55) * alphaFactor)));
         }
         float hs = borderPaint.getStrokeWidth() * 0.5f;
         badgeRect.set(left + hs, top + hs, right - hs, bottom - hs);
@@ -1491,15 +1494,14 @@ public class FolderCarouselView extends View {
         if (iconR >= dp(8)) {
             float iconCx = rtl ? right - dp(10) - iconR : left + dp(10) + iconR;
             float iconCy = top + dp(23);
-            iconBgPaint.setColor(ColorUtils.setAlphaComponent(glowColor, Math.round((focus > 0.52f ? 78 : 50) * alpha)));
+            int iconTint = item.accentColor != 0 ? item.accentColor : glowColor;
+            iconBgPaint.setColor(ColorUtils.setAlphaComponent(iconTint, Math.round((focus > 0.52f ? 49 : 32) * alpha)));
             canvas.drawCircle(iconCx, iconCy, iconR, iconBgPaint);
             iconRingPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.round((focus > 0.52f ? 102 : 46) * alpha)));
             canvas.drawCircle(iconCx, iconCy, iconR, iconRingPaint);
 
             if (item.cachedIcon != null) {
-                int tint = focus > 0.52f
-                        ? (dark ? ColorUtils.blendARGB(glowColor, Color.WHITE, 0.72f) : ColorUtils.blendARGB(glowColor, 0xFF0F172A, 0.45f))
-                        : ColorUtils.blendARGB(glowColor, dark ? Color.WHITE : 0xFF1E293B, 0.55f);
+                int tint = ColorUtils.blendARGB(iconTint, Theme.getColor(Theme.key_windowBackgroundWhiteBlackText), dark ? 0.55f : 0.36f);
                 item.cachedIcon.setColorFilter(new PorterDuffColorFilter(
                         ColorUtils.setAlphaComponent(tint, Math.round(255 * alpha)), PorterDuff.Mode.MULTIPLY));
                 int half = (int) Math.min(dp(8.5f), iconR * 0.67f);
@@ -1516,8 +1518,8 @@ public class FolderCarouselView extends View {
 
         // Hide only the extra decorative avatars when they would crowd the folder name.
         String title = item.title == null ? "" : item.title;
-        float minLabel = Math.min(item.titleWidth, 5f * titlePaint.getTextSize());
-        int avCount = item.avatars.size();
+        float minLabel = Math.min(item.titleWidth, 8f * titlePaint.getTextSize());
+        int avCount = Math.min(2, item.avatars.size());
         float avSize = dp(18);
         float avOverlap = dp(12);
         float available = Math.max(0, cardW - dp(22));
@@ -1573,7 +1575,7 @@ public class FolderCarouselView extends View {
 
         if (rtl) start = chevCx + dp(9);
         else end = chevCx - dp(9);
-        if (item.counter != null) {
+        if (item.counter != null && end - start >= badgeSpace + dp(20)) {
             float badgeW = badgeSpace - dp(7);
             drawCounter(canvas, item, rtl ? start : end - badgeW, cy, badgeW, true, glowColor, alpha);
             if (rtl) start += badgeSpace;

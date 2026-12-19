@@ -567,54 +567,8 @@ public class CustomUiDrawHelper {
             int accentColor,
             boolean isDark
     ) {
-        if (rect.width() <= dp(8) || rect.height() <= dp(8)) {
-            return;
-        }
-        float r = Math.min(Math.min(rect.width(), rect.height()) * 0.5f, Math.max(dpf2(2), radiusPx));
-        if (CustomUiConfig.isBubbleShadowGlow()) {
-            tempRect.set(rect);
-            tempRect.inset(-dpf2(1.4f), -dpf2(1.0f));
-            tempRect.offset(0, dpf2(1.8f));
-            strokePaint.setShader(null);
-            strokePaint.setStrokeWidth(dpf2(2.6f));
-            int glowCol = isOut
-                    ? ColorUtils.setAlphaComponent(CustomUiConfig.getEffectiveAccent(accentColor), isDark ? 68 : 42)
-                    : (isDark ? 0x36000000 : 0x1E000000);
-            strokePaint.setColor(glowCol);
-            canvas.drawRoundRect(tempRect, r + dpf2(1), r + dpf2(1), strokePaint);
-        }
-        if (!CustomUiConfig.isBubbleGlassRim()) return;
-        float strokePx = dpf2(0.55f + strength * 0.20f);
-        tempRect.set(rect);
-        tempRect.inset(strokePx * 0.5f, strokePx * 0.5f);
-        strokePaint.setStrokeWidth(strokePx);
-        int topAlpha = Math.min(220, (isDark ? 42 : 56) + strength * 24);
-        int botAlpha = Math.min(140, (isDark ? 18 : 22) + strength * 12);
-        int effAcc = CustomUiConfig.getEffectiveAccent(accentColor);
-        if (CustomUiConfig.isEffectiveGlassPrismRim()) {
-            int prism = shiftHue(effAcc, 52f);
-            strokePaint.setShader(new LinearGradient(
-                    tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
-                    new int[]{
-                            ColorUtils.setAlphaComponent(0xFFFFFFFF, topAlpha),
-                            ColorUtils.setAlphaComponent(effAcc, Math.min(210, (isOut ? topAlpha : botAlpha + 40))),
-                            ColorUtils.setAlphaComponent(prism, Math.min(180, botAlpha + 35))
-                    },
-                    new float[]{0f, 0.52f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-        } else {
-            int rimTint = isOut && CustomUiConfig.getAccentOverride() != 0
-                    ? ColorUtils.blendARGB(0xFFFFFFFF, effAcc, 0.35f)
-                    : 0xFFFFFFFF;
-            strokePaint.setShader(new LinearGradient(
-                    0, tempRect.top, 0, tempRect.bottom,
-                    ColorUtils.setAlphaComponent(rimTint, topAlpha),
-                    ColorUtils.setAlphaComponent(isDark ? rimTint : 0xFF000000, botAlpha),
-                    Shader.TileMode.CLAMP
-            ));
-        }
-        canvas.drawRoundRect(tempRect, r, r, strokePaint);
+        org.telegram.lumastyle.ConversationBubbleRim.draw(canvas, rect, null, radiusPx,
+                strength, isOut, accentColor, isDark, 1f);
     }
 
     /**

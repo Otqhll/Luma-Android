@@ -52,6 +52,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.messenger.forkgram.ModTabs;
@@ -85,6 +86,7 @@ import org.telegram.utils.glass.GlassSettings;
 import org.telegram.utils.glass.source.GlassSourceColor;
 import org.telegram.utils.glass.source.GlassSourceRenderNode;
 import org.telegram.ui.Components.chat.ViewPositionWatcher;
+import org.telegram.ui.Components.LiveWallpaperRenderer;
 import org.telegram.ui.Components.glass.DockDecoration;
 import org.telegram.ui.Components.glass.DockGestureLayout;
 import org.telegram.ui.Components.glass.DockRestoreHandleView;
@@ -154,6 +156,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private boolean tabsScrollHidden = false;
     private boolean tabsPinnedHidden = false;
     private boolean tabsUserSwipedHidden = false;
+    // Do not change saved/pinned visibility when a bottom-docked keyboard covers the bar.
+    private boolean dockCoveredByIme;
 
     private IUpdateLayout updateLayout;
 
@@ -332,6 +336,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         updateLayout();
+        if (tabsView != null) {
+            tabsView.refreshPrimaryNavigation(true);
+            applyCustomDockStyle();
+        }
     }
 
     @Override
@@ -435,6 +443,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             tabsView.addView(tabs[index]);
             tabsView.setViewVisible(view, true, false);
         }
+        tabsView.markPrimaryNavigationDock();
         checkUi_optionalTabsVisible(false);
 
         selectTab(viewPager.getCurrentPosition(), false);
@@ -450,7 +459,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         iBlur3FactoryGlass.setSourceRootView(viewPositionWatcher, contentView);
         iBlur3FactoryGlass.setLiquidGlassEffectAllowed(true);
 
-        tabsViewBackground = iBlur3FactoryGlass.create(tabsView, BlurredBackgroundProviderImpl.mainTabs(resourceProvider));
+        tabsViewBackground = iBlur3FactoryGlass.create(tabsView, BlurredBackgroundProviderImpl.mainTabs(resourceProvider, true));
         tabsViewBackground.setRadius(dp(DialogsActivity.MAIN_TABS_HEIGHT / 2f));
         tabsViewBackground.setPadding(dp(DialogsActivity.MAIN_TABS_MARGIN - 0.334f));
         tabsView.setBackground(tabsViewBackground);
@@ -473,12 +482,14 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             updateEffectiveTabsVisibility(true);
         });
         tabsViewWrapper.setOnClickListener(v -> {});
+        // The wrapper absorbs taps in the gutter but is not a separate destination.
+        tabsViewWrapper.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         tabsViewWrapper.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         tabsViewWrapper.setClipToPadding(false);
         tabsViewWrapper.setClipChildren(false);
         contentView.addView(tabsViewWrapper, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
 
-        dockRestoreHandle = new DockRestoreHandleView(context, this::restoreTabsFromHandle, direction -> {
+        dockRestoreHandle = new DockRestoreHandleView(context, resourceProvider, this::restoreTabsFromHandle, direction -> {
             if (viewPager == null || viewPager.isManualScrolling() || viewPager.isTouch()) return false;
             int next = viewPager.getCurrentPosition() + direction;
             if (next < 0 || next >= getFragmentsCount()) return false;
@@ -511,12 +522,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
 
         final int unreadCount = MessagesStorage.getInstance(currentAccount).getMainUnreadCount();
-        if (unreadCount > 0) {
-            final String unreadCountFmt = LocaleController.formatNumber(unreadCount, ',');
-            tabs[INDEX_CHATS].setCounter(unreadCountFmt, false, animated);
-        } else {
-            tabs[INDEX_CHATS].setCounter(null, false, animated);
-        }
+        tabs[INDEX_CHATS].setMainUnreadCount(unreadCount, animated);
         if (dockRestoreHandle != null) {
             dockRestoreHandle.setUnreadCount(unreadCount);
         }
@@ -975,8 +981,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private void updateEffectiveTabsVisibility(boolean animated) {
-        boolean visible = tabsAllowedByFragment && !tabsScrollHidden && !tabsPinnedHidden && !tabsUserSwipedHidden;
-        animatorTabsVisible.setValue(visible, animated);
+        boolean visible = !dockCoveredByIme && tabsAllowedByFragment && !tabsScrollHidden && !tabsPinnedHidden && !tabsUserSwipedHidden;
+        animatorTabsVisible.setValue(visible, animated && (!CustomUiConfig.isCustomMode()
+                || LiveWallpaperRenderer.areMotionAnimationsEnabled()));
         checkUi_tabsPosition();
     }
 
@@ -1076,6 +1083,13 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         insetRight = systemInsets.right;
 
         navigationBarHeight = systemInsets.bottom;
+        final boolean keyboardCoversDock = insets.isVisible(WindowInsetsCompat.Type.ime())
+                && insets.getInsets(WindowInsetsCompat.Type.ime()).bottom > navigationBarHeight;
+        if (dockCoveredByIme != keyboardCoversDock) {
+            dockCoveredByIme = keyboardCoversDock;
+            // Do not leave an invisible tab or the restore handle in keyboard/TalkBack traversal.
+            updateEffectiveTabsVisibility(false);
+        }
         final boolean isUpdateLayoutVisible = updateLayoutWrapper.isUpdateLayoutVisible();
         final int updateLayoutHeight = isUpdateLayoutVisible ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
         updateLayoutWrapper.setPadding(0, 0, 0, navigationBarHeight);
@@ -1107,6 +1121,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (dockRestoreHandle != null) {
             ViewGroup.MarginLayoutParams hlp = (ViewGroup.MarginLayoutParams) dockRestoreHandle.getLayoutParams();
             int desiredBottom = navigationBarHeight + updateLayoutHeight + dp(2);
+            // The dock is centered within its padded wrapper, not the physical screen.
+            dockRestoreHandle.setTranslationX((systemInsets.left - systemInsets.right) * .5f);
             if (hlp.bottomMargin != desiredBottom) {
                 hlp.bottomMargin = desiredBottom;
                 dockRestoreHandle.setLayoutParams(hlp);
@@ -1267,6 +1283,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             tabsView.setViewVisible(tabs[INDEX_CONTACTS], !newsTabShown, animated);
             tabsView.setViewVisible(tabs[INDEX_SETTINGS], !callsTabShown, animated);
             tabsView.setViewVisible(tabs[INDEX_CALLS], callsTabShown, animated);
+            tabsView.refreshPrimaryNavigation(false);
         }
     }
 
@@ -1352,8 +1369,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         final int updateLayoutHeight = isUpdateLayoutVisible ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
         float factor = animatorTabsVisible.getFloatValue();
         tabsViewWrapper.updatePosition(tabsView, updateLayoutHeight, navigationBarHeight, animatorTabsVisible.getValue(), factor);
-        boolean showHandle = tabsAllowedByFragment && (tabsScrollHidden || tabsPinnedHidden || tabsUserSwipedHidden);
-        dockRestoreHandle.updatePosition(showHandle, factor);
+        boolean showHandle = !dockCoveredByIme && tabsAllowedByFragment && (tabsScrollHidden || tabsPinnedHidden || tabsUserSwipedHidden);
+        if (dockRestoreHandle != null) dockRestoreHandle.updatePosition(showHandle, factor);
     }
 
     @Override

@@ -1,5 +1,6 @@
 package org.telegram.ui.Components.glass;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -35,5 +36,53 @@ public class DockTabGeometryTest {
         tab.measure(24, 38, 31, 16, 0, 6, 1);
         assertEquals(16, tab.iconCenterY, 0.001f);
         assertEquals(22, tab.iconSize, 0.001f);
+    }
+
+    @Test
+    public void longLocalizedTitlesCannotStealShortTabHitAreas() {
+        float[] widths = {13, 144, 0, 37, 46, 80};
+        int[] pixels = new int[widths.length];
+        DockTabGeometry.fitTouchTargets(widths, widths.length, 320, 48, pixels);
+        assertEquals(0, pixels[2]);
+        assertEquals(48, pixels[0]);
+        assertEquals(48, pixels[3]);
+        assertTrue(pixels[1] > pixels[5]);
+        assertEquals(320, java.util.Arrays.stream(pixels).sum());
+    }
+
+    @Test
+    public void compactDockAndSplitScreenNeverOverflowTheAvailableArea() {
+        java.util.Random random = new java.util.Random(0x1d04d10b);
+        for (int count = 1; count <= 6; count++) {
+            for (int width = 0; width <= 416; width++) {
+                float[] ideal = new float[count];
+                int[] actual = new int[count];
+                int visible = 0;
+                for (int i = 0; i < count; i++) {
+                    if (random.nextInt(5) != 0) {
+                        ideal[i] = 4f + 150f * random.nextFloat();
+                        visible++;
+                    }
+                }
+                DockTabGeometry.fitTouchTargets(ideal, count, width, 48, actual);
+                int floor = visible == 0 ? 0 : Math.min(48, width / visible);
+                int total = 0;
+                double idealSum = 0;
+                for (int i = 0; i < count; i++) {
+                    total += actual[i];
+                    idealSum += ideal[i];
+                    if (ideal[i] > 0) assertTrue(actual[i] >= floor);
+                    else assertEquals(0, actual[i]);
+                }
+                assertEquals(Math.min(width, Math.max((int) Math.round(idealSum), visible * floor)), total);
+            }
+        }
+    }
+
+    @Test
+    public void staleWidthsAreClearedWhenTheTabGroupDisappears() {
+        int[] output = {99, 99, 99};
+        DockTabGeometry.fitTouchTargets(new float[]{0, 0, 0}, 3, 320, 48, output);
+        assertArrayEquals(new int[]{0, 0, 0}, output);
     }
 }

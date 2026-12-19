@@ -3091,8 +3091,10 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             boolean chat = previewMode == 1;
             source = chat && !CustomUiConfig.isWallpaperSyncToChats()
                     ? MainScreenBackground.SOURCE_NONE : selected;
-            blur = chat ? ChatGlassStyle.getBlurStep() : pendingBlur >= 0 ? pendingBlur : MainScreenBackground.getBlurStep();
-            style = chat ? ChatGlassStyle.getStyle() : MainScreenBackground.getStyle();
+            boolean inheritsHome = chat && source != MainScreenBackground.SOURCE_NONE;
+            blur = chat && !inheritsHome ? ChatGlassStyle.getBlurStep()
+                    : pendingBlur >= 0 ? pendingBlur : MainScreenBackground.getBlurStep();
+            style = chat && !inheritsHome ? ChatGlassStyle.getStyle() : MainScreenBackground.getStyle();
             transparency = pendingTransparency >= 0 ? pendingTransparency : MainScreenBackground.getTransparencyStep();
             zoom = MainScreenBackground.isZoom();
             title = MainScreenBackground.getClientTitle();

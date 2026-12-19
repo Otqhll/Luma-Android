@@ -1,0 +1,106 @@
+package org.telegram.ui.Components.glass;
+
+import static org.telegram.messenger.AndroidUtilities.dpf2;
+
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
+
+import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.ui.ActionBar.Theme;
+
+/** The main dock's selected destination. A single accent follows the active Telegram/Luma theme.
+ *  Art is drawn behind the native icon, label and unread badge; this class does not handle input. */
+final class DockSelectionPainter {
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rect = new RectF();
+    private int haloColor;
+    private boolean hasHalo;
+
+    DockSelectionPainter() {
+        rim.setStyle(Paint.Style.STROKE);
+    }
+
+    private void updateHalo(int color) {
+        if (hasHalo && color == haloColor) return;
+        hasHalo = true;
+        haloColor = color;
+        // A unit shader can be scaled to any dot/capsule. Progress and layout never recreate it.
+        halo.setShader(new RadialGradient(0f, 0f, 1f,
+                new int[]{color | 0xff000000, (color & 0x00ffffff) | 0x61000000, color & 0x00ffffff},
+                new float[]{0f, .52f, 1f}, Shader.TileMode.CLAMP));
+    }
+
+    private void drawHalo(Canvas c, float x, float y, float rx, float ry, float alpha, int color) {
+        if (rx <= 0f || ry <= 0f) return;
+        updateHalo(color);
+        halo.setAlpha(Math.round(255f * alpha));
+        c.save();
+        c.translate(x, y);
+        c.scale(rx, ry);
+        c.drawCircle(0f, 0f, 1f, halo);
+        c.restore();
+    }
+
+    void draw(Canvas c, int style, float width, float height, float progress, float alpha,
+              float attachScale, int color, boolean dark) {
+        if (style == CustomUiConfig.TAB_IND_NONE || width <= 0f || height <= 0f) return;
+        final float cx = width * .5f;
+        if (style == CustomUiConfig.TAB_IND_UNDERLINE) {
+            float half = Math.min(width * .24f, dpf2(13f)) * (.65f + .35f * progress);
+            float h = dpf2(2.5f);
+            float top = height - dpf2(4f);
+            fill.setColor(Theme.multAlpha(color, alpha));
+            c.drawRoundRect(cx - half, top, cx + half, top + h, h / 2f, h / 2f, fill);
+            return;
+        }
+        if (style == CustomUiConfig.TAB_IND_GLOW_DOT) {
+            float radius = dpf2(2.1f) * (.65f + .35f * progress);
+            float cy = height - dpf2(3.2f);
+            drawHalo(c, cx, cy, radius * 2.8f, radius * 1.6f, .34f * alpha, color);
+            fill.setColor(Theme.multAlpha(color, alpha));
+            c.drawCircle(cx, cy, radius, fill);
+            return;
+        }
+
+        final float xInset = dpf2(2.5f), yInset = dpf2(2f);
+        rect.set(xInset, yInset, width - xInset, height - yInset);
+        if (rect.isEmpty()) return;
+        final float r = Math.min(Math.min(rect.width(), rect.height()) / 2f,
+                CustomUiConfig.scaleRadiusPx(CustomUiConfig.getDockCornerRadiusDp()));
+        final boolean glow = style == CustomUiConfig.TAB_IND_ACCENT_GLOW;
+        final boolean outline = style == CustomUiConfig.TAB_IND_OUTLINED_RING;
+        final float s = (.90f + .10f * progress) * Math.max(0f, Math.min(1f, attachScale));
+        c.save();
+        c.scale(s, s, rect.centerX(), rect.centerY());
+        fill.setColor(Theme.multAlpha(color, alpha * (dark ? .16f : .11f)));
+        c.drawRoundRect(rect, r, r, fill);
+        if (glow) {
+            // Keep the tonal pool inside the rounded surface, including custom square/small corners.
+            drawHalo(c, rect.centerX(), rect.centerY(), rect.width() * .48f, rect.height() * .48f,
+                    alpha * (dark ? .18f : .12f), color);
+        }
+        if (outline || (glow && CustomUiConfig.isEffectiveGlassSheen())) {
+            rim.setStrokeWidth(dpf2(outline ? 1.3f : .85f));
+            rim.setColor(Theme.multAlpha(color, alpha * (outline ? .78f : dark ? .40f : .28f)));
+            c.drawRoundRect(rect, r, r, rim);
+        }
+        c.restore();
+    }
+
+    /** Focus is a separate cue: keyboard users can distinguish focus from the selected tab. */
+    void drawFocus(Canvas c, float width, float height, int color) {
+        float inset = dpf2(1.25f);
+        rect.set(inset, inset, width - inset, height - inset);
+        if (rect.isEmpty()) return;
+        float radius = Math.min(Math.min(rect.width(), rect.height()) / 2f,
+                CustomUiConfig.scaleRadiusPx(CustomUiConfig.getDockCornerRadiusDp()));
+        rim.setStrokeWidth(dpf2(2f));
+        rim.setColor(color);
+        c.drawRoundRect(rect, radius, radius, rim);
+    }
+}

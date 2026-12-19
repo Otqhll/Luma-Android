@@ -22,7 +22,12 @@ final class BackdropRenderKey {
 
     static boolean matches(BackdropRenderKey key, int source, long version, int blur, int style,
                            boolean zoom, int width, int height) {
+        return sameAppearance(key, source, version, blur, style, zoom)
+                && key.width == width && key.height == height;
+    }
+
+    static boolean sameAppearance(BackdropRenderKey key, int source, long version, int blur, int style, boolean zoom) {
         return key != null && key.source == source && key.version == version && key.blur == blur
-                && key.style == style && key.zoom == zoom && key.width == width && key.height == height;
+                && key.style == style && key.zoom == zoom;
     }
 }

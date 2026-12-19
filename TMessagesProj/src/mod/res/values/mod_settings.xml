@@ -41,7 +41,7 @@
     <string name="ModGiftLink">t.me/nft/Name-123</string>
     <string name="ModTry">Try on</string>
     <string name="ModGiftUnavailable">NFT not found. Check the link.</string>
-    <string name="ModChannelWallpaper">Wallpaper in channels</string>
+    <string name="ModChannelWallpaper">Use Home wallpaper in channels</string>
     <string name="ModChannelWallpaperHint">Use your home wallpaper in channels on this device.</string>
     <string name="ModLocalLogin">Sign-in failed</string>
     <string name="ModLocalLoginRejected">Sign-in is unavailable. Install a build with a matching APP_ID and APP_HASH.</string>

@@ -49,6 +49,7 @@ import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.LiveWallpaperRenderer;
 import org.telegram.ui.Components.Premium.PremiumGradient;
 import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.RLottieImageView;
@@ -66,6 +67,35 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private Theme.ResourcesProvider resourcesProvider;
     private final Paint paintCounterBackground = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint customIndicatorStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private boolean primaryNavigationTab;
+    private int navigationColumn = -1;
+    private @StringRes int navigationTitleRes;
+    public void markPrimaryNavigationTab() {
+        primaryNavigationTab = true;
+        dockPalette = new DockPalette();
+        updateColorsLottie();
+        // One destination, one focus target: icon, avatar and label are purely decorative.
+        for (int i = 0; i < getChildCount(); i++) {
+            getChildAt(i).setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+    }
+
+    public void setNavigationColumn(int column, boolean configurationChanged) {
+        navigationColumn = column;
+        if (!configurationChanged || navigationTitleRes == 0) return;
+        textView.setText(LocaleController.getString(navigationTitleRes));
+        if (mainUnreadCount >= 0) {
+            int count = mainUnreadCount;
+            mainUnreadCount = -1; // re-localize the full spoken quantity, even when it is unchanged
+            setMainUnreadCount(count, false);
+        }
+    }
+
+    private DockSelectionPainter dockSelection;
+    private DockPalette dockPalette;
+    private int mainUnreadCount = -1;
+    private boolean compactUnread;
+    private String unreadDescription;
     private final AnimatedTextView.AnimatedTextDrawable counter;
     private boolean isMainDockTab;
     private final DockTabGeometry geometry = new DockTabGeometry();
@@ -129,6 +159,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         if (!isMainDockTab) {
             return;
         }
+        if (mainUnreadCount >= 0) setMainUnreadCount(mainUnreadCount, false);
         updateColorsLottie();
         applyCustomIconAndLabelLayout();
         invalidate();
@@ -189,9 +220,18 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
         if (!isMainDockTab) return;
+        if (primaryNavigationTab) {
+            info.setClassName(android.widget.Button.class.getName());
+            if (navigationColumn >= 0) {
+                info.setCollectionItemInfo(AccessibilityNodeInfo.CollectionItemInfo.obtain(
+                        0, 1, navigationColumn, 1, false, isTabSelected()));
+            }
+        }
         info.setSelected(isTabSelected());
         if (TextUtils.isEmpty(info.getContentDescription())) {
-            CharSequence count = counter.getText();
+            boolean separateState = primaryNavigationTab && mainUnreadCount >= 0
+                    && android.os.Build.VERSION.SDK_INT >= 30;
+            CharSequence count = separateState ? null : unreadDescription == null ? counter.getText() : unreadDescription;
             info.setContentDescription(TextUtils.isEmpty(count) ? textView.getText()
                     : TextUtils.concat(textView.getText(), ", ", count));
         }
@@ -247,7 +287,14 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     protected void dispatchDraw(@NonNull Canvas canvas) {
         final float viewWidth = hasVisualWidth ? visualWidth : getWidth();
         final float selectedFactor = hasGestureSelectedOverride ? gestureSelectedOverride : isSelectedAnimator.getFloatValue();
-        if (selectedFactor > 0 && !skipDrawSelector) {
+        final boolean drawSelection = selectedFactor > 0 && !skipDrawSelector;
+        if (drawSelection && primaryNavigationTab && CustomUiConfig.isCustomMode()) {
+            if (dockSelection == null) dockSelection = new DockSelectionPainter();
+            float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
+            boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+            dockSelection.draw(canvas, CustomUiConfig.getDockIndicatorStyle(), viewWidth, getHeight(),
+                    selectedFactor, alpha, attachScale, dockIndicatorColor, dark);
+        } else if (drawSelection) {
             final float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
             final boolean custom = isMainDockTab && CustomUiConfig.isCustomMode();
             final int indStyle = custom ? CustomUiConfig.getDockIndicatorStyle() : CustomUiConfig.TAB_IND_SOFT_PILL;
@@ -344,14 +391,20 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             canvas.save();
 
             final float gap = dpf2(1.33f);
-            final float height = dpf2(16);
-            final float width = Math.max(height, counter.getCurrentWidth() + dp(8));
             final boolean customDock = isMainDockTab && CustomUiConfig.isCustomMode();
+            final float normalHeight = dpf2(16);
+            final float naturalWidth = Math.max(normalHeight, counter.getCurrentWidth() + dp(8));
+            final boolean dotOnly = primaryNavigationTab && customDock && !usePremiumCounter
+                    && naturalWidth + gap * 2f > viewWidth;
+            // A tiny split-screen viewport may not even fit "99+". Preserve the notification cue
+            // and its full accessible description rather than letting it spill into the next tab.
+            final float height = dotOnly ? Math.min(dpf2(6f), Math.max(0f, viewWidth - gap * 2f)) : normalHeight;
+            final float width = dotOnly ? height : naturalWidth;
             final float offset = customDock ? Math.max(0, Math.min(dpf2(11), (viewWidth - width) / 2f - gap)) : dpf2(11);
             final float cx = viewWidth / 2f + (customDock && LocaleController.isRTL ? -offset : offset);
             final float cy = dpf2(10);
-            final float rOuter = dpf2(9.333f);
-            final float rInner = dpf2(8f);
+            final float rInner = height / 2f;
+            final float rOuter = rInner + gap;
             tmpRectF.set(
                     cx - width / 2f - gap,
                     cy - height / 2f - gap,
@@ -375,17 +428,24 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
                 premiumStarDrawable.setBounds(x, y, x + dp(14), y + dp(14));
                 premiumStarDrawable.draw(canvas);
             } else {
-                int normalBadge = customDock
-                        ? CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_telegram_color))
+                final boolean unifiedDock = primaryNavigationTab && customDock;
+                int normalBadge = unifiedDock ? dockPalette.fill : customDock
+                        ? CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_telegram_color, resourcesProvider))
                         : Theme.getColor(Theme.key_telegram_color);
+                float error = isHasCounterErrorAnimator.getFloatValue();
+                int warning = unifiedDock ? Theme.getColor(Theme.key_fill_RedNormal, resourcesProvider)
+                        : Theme.getColor(Theme.key_fill_RedNormal);
                 paintCounterBackground.setShader(null);
-                paintCounterBackground.setColor(ColorUtils.blendARGB(normalBadge, Theme.getColor(Theme.key_fill_RedNormal), isHasCounterErrorAnimator.getFloatValue()));
+                paintCounterBackground.setColor(ColorUtils.blendARGB(normalBadge, warning, error));
                 canvas.drawRoundRect(tmpRectF, rInner, rInner, paintCounterBackground);
                 if (isMainDockTab) {
-                    counter.setTextColor(customDock ? CustomUiDrawHelper.contrastText(paintCounterBackground.getColor()) : Color.WHITE);
+                    counter.setTextColor(unifiedDock && error == 0f ? dockPalette.badgeInk
+                            : customDock ? CustomUiDrawHelper.contrastText(paintCounterBackground.getColor()) : Color.WHITE);
                 }
-                counter.setBounds(tmpRectF);
-                counter.draw(canvas);
+                if (!dotOnly) {
+                    counter.setBounds(tmpRectF);
+                    counter.draw(canvas);
+                }
             }
             canvas.restore();
         }
@@ -393,11 +453,40 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         if (saveLayer) {
             canvas.restore();
         }
+        if (primaryNavigationTab && isFocused() && !isInTouchMode() && CustomUiConfig.isCustomMode()) {
+            if (dockSelection == null) dockSelection = new DockSelectionPainter();
+            dockSelection.drawFocus(canvas, viewWidth, getHeight(), dockIndicatorColor);
+        }
     }
 
     private Drawable premiumStarDrawable;
+    private int dockIndicatorColor;
+
+    /** Keep large counters out of neighbouring touch areas without losing the exact accessible count. */
+    public void setMainUnreadCount(int value, boolean animated) {
+        final int count = Math.max(0, value);
+        final boolean compact = CustomUiConfig.isCustomMode() && count > 99;
+        if (mainUnreadCount == count && compactUnread == compact) return;
+        boolean sameBadge = mainUnreadCount >= 0 && compactUnread && compact;
+        if (mainUnreadCount != count) {
+            unreadDescription = count > 0 ? LocaleController.formatPluralString("NewMessages", count) : null;
+            // Keep the action (Chats) and exact state (N new messages) separate where available.
+            if (android.os.Build.VERSION.SDK_INT >= 30) setStateDescription(unreadDescription);
+        }
+        mainUnreadCount = count;
+        compactUnread = compact;
+        if (sameBadge) return; // still says 99+; don't animate or remeasure identical glyphs
+        String label = count == 0 ? null : compact ? LocaleController.formatNumber(99, ',') + "+"
+                : LocaleController.formatNumber(count, ',');
+        setCounter(label, false, animated);
+    }
+
+    private boolean reducedDockMotion() {
+        return primaryNavigationTab && CustomUiConfig.isCustomMode() && !LiveWallpaperRenderer.areMotionAnimationsEnabled();
+    }
 
     public void setCounter(String text, boolean isError, boolean animated) {
+        if (animated && reducedDockMotion()) animated = false;
         counter.setText(text, animated);
         isHasCounterAnimator.setValue(!TextUtils.isEmpty(text), animated);
         isHasCounterErrorAnimator.setValue(isError, animated);
@@ -408,7 +497,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     }
 
     public void setSelected(boolean selected, boolean animated) {
+        if (animated && reducedDockMotion()) animated = false;
         isSelectedAnimator.setValue(selected, animated);
+        if (primaryNavigationTab) super.setSelected(selected);
         checkPlayAnimation(animated);
 
         textView.setTypeface(selected ? AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_EXTRA_BOLD) : AndroidUtilities.bold());
@@ -431,14 +522,21 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     private void applyColors() {
         if (isMainDockTab) selectedSurface = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
-        int effSelected = colorSelected;
-        int effSelectedText = colorSelectedText;
-        if (isMainDockTab && CustomUiConfig.isCustomMode()) {
-            effSelected = CustomUiDrawHelper.ensureContrast(CustomUiConfig.getEffectiveAccent(colorSelected), selectedSurface, 3);
+        int effSelected = colorSelected, effSelectedText = colorSelectedText;
+        int idleIcon = colorDefault, idleText = colorDefault;
+        if (primaryNavigationTab && CustomUiConfig.isCustomMode()) {
+            dockPalette.update(resourcesProvider);
+            dockIndicatorColor = dockPalette.fill;
+            effSelected = dockPalette.icon;
+            effSelectedText = dockPalette.text;
+            idleIcon = dockPalette.mutedIcon;
+            idleText = dockPalette.mutedText;
+        } else if (isMainDockTab && CustomUiConfig.isCustomMode()) {
+            dockIndicatorColor = effSelected = CustomUiDrawHelper.ensureContrast(CustomUiConfig.getEffectiveAccent(colorSelected), selectedSurface, 3);
             effSelectedText = CustomUiDrawHelper.readableText(CustomUiConfig.getEffectiveAccent(colorSelectedText), selectedSurface);
         }
-        final int color = ColorUtils.blendARGB(colorDefault, effSelected, isSelectedAnimator.getFloatValue());
-        final int colorText = ColorUtils.blendARGB(colorDefault, effSelectedText, isSelectedAnimator.getFloatValue());
+        final int color = ColorUtils.blendARGB(idleIcon, effSelected, isSelectedAnimator.getFloatValue());
+        final int colorText = ColorUtils.blendARGB(idleText, effSelectedText, isSelectedAnimator.getFloatValue());
 
         final PorterDuffColorFilter filter = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
         if (backupImageView != null && needUpdateBackupViewColor) {
@@ -455,7 +553,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         if (colorDefault != Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider) ||
             colorSelected != Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider) ||
             colorSelectedText != Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider) ||
-            isMainDockTab && selectedSurface != Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)) {
+            isMainDockTab && selectedSurface != Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider) ||
+            primaryNavigationTab && CustomUiConfig.isCustomMode() && dockPalette.update(resourcesProvider)) {
             updateColorsLottie();
         }
     }
@@ -464,6 +563,11 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     public void addColorKeys(java.util.HashSet<Integer> colors) {
         colors.add(Theme.key_glass_tabUnselected);
         if (isMainDockTab) colors.add(Theme.key_windowBackgroundWhite);
+        if (primaryNavigationTab) {
+            colors.add(Theme.key_glass_targetMainTabs);
+            colors.add(Theme.key_featuredStickers_addButton);
+            colors.add(Theme.key_windowBackgroundWhiteBlackText);
+        }
         colors.add(Theme.key_glass_tabSelected);
         colors.add(Theme.key_glass_tabSelectedText);
     }
@@ -528,7 +632,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             return;
         }
 
-        if (!animated && iconJumpsWithoutAnimation) {
+        if (!animated && (iconJumpsWithoutAnimation || reducedDockMotion())) {
             showIconStateNow(isSelected);
             return;
         }
@@ -662,6 +766,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         tab.setFocusable(true);
         tab.resourcesProvider = resourcesProvider;
         tab.tabAnimation = tabAnimation;
+        tab.navigationTitleRes = stringRes;
         tab.textView.setText(LocaleController.getString(stringRes));
         tab.checkPlayAnimation(false);
         tab.imageView.setLayoutParams(LayoutHelper.createFrame(24, 24, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 4, 0, 0));
@@ -679,6 +784,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         tab.textView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         tab.setFocusable(true);
         tab.resourcesProvider = resourcesProvider;
+        tab.navigationTitleRes = stringRes;
         tab.textView.setText(LocaleController.getString(stringRes));
         tab.imageView.setVisibility(GONE);
 
@@ -794,17 +900,29 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         if (scaledTextPaint == null) {
             scaledTextPaint = new TextPaint(defaultTextPaint);
         }
-        scaledTextPaint.setTextSize(dp(textSizeDp));
+        scaledTextPaint.setTextSize(labelSizePx(textSizeDp));
         return scaledTextPaint.measureText(textView.getText().toString());
     }
 
     @Override
     public void setTextSizeDp(float textSizeDp) {
-        final float px = dp(textSizeDp);
+        final float px = labelSizePx(textSizeDp);
         if (textView.getTextSize() != px) {
-            textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, textSizeDp);
+            if (primaryNavigationTab && CustomUiConfig.isCustomMode()) {
+                textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
+            } else {
+                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, textSizeDp);
+            }
             defaultTextPaint.setTextSize(px);
         }
+    }
+
+    private float labelSizePx(float size) {
+        // applyDimension honours Android 14's nonlinear font scaling. Width measurement and
+        // TextView render must agree, especially for Russian titles in narrow Split screen.
+        return primaryNavigationTab && CustomUiConfig.isCustomMode()
+                ? TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, getResources().getDisplayMetrics())
+                : dp(size);
     }
 
     private enum TabAnimationType {

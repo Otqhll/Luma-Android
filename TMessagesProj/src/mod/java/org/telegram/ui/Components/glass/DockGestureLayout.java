@@ -19,6 +19,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.forkgram.ModTabs;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.CustomUiDrawHelper;
+import org.telegram.ui.Components.LiveWallpaperRenderer;
 
 /** Only takes a drag after vertical intent is clear. Tab taps and horizontal gestures stay with Telegram. */
 public final class DockGestureLayout extends FrameLayout {
@@ -57,8 +58,11 @@ public final class DockGestureLayout extends FrameLayout {
         }
         setScaleX(scale);
         setScaleY(scale);
-        tabsView.setClickable(rawFactor > 0.5f && offset < dp(12));
-        tabsView.setEnabled(rawFactor > 0.5f && offset < dp(12));
+        boolean interactive = visible && rawFactor > .5f && offset < dp(12);
+        tabsView.setClickable(interactive);
+        tabsView.setEnabled(interactive);
+        int accessibility = interactive ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS;
+        if (tabsView.getImportantForAccessibility() != accessibility) tabsView.setImportantForAccessibility(accessibility);
         tabsView.setAlpha(alpha);
         setVisibility(rawFactor > 0.005f ? VISIBLE : INVISIBLE);
 
@@ -79,6 +83,20 @@ public final class DockGestureLayout extends FrameLayout {
 
     public float getDragOffset() {
         return offset;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            // The wrapper spans the whole window plus navigation insets. Only the dock owns
+            // this gesture; an empty gutter or a bottom system inset belongs to the page/OS.
+            if (!isEnabled() || getChildCount() == 0) return false;
+            View dock = getChildAt(0);
+            float x = event.getX() - dock.getX(), y = event.getY() - dock.getY();
+            if (dock.getVisibility() != VISIBLE || !dock.isEnabled() || x < 0 || y < 0
+                    || x >= dock.getWidth() || y >= dock.getHeight()) return false;
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     @Override
@@ -129,6 +147,11 @@ public final class DockGestureLayout extends FrameLayout {
             if (action == MotionEvent.ACTION_UP && (dy > dp(30) || (dy > threshold && dy * 1000 / elapsed > dp(360)))) {
                 CustomUiDrawHelper.performHaptic(this, false);
                 onDismiss.run();
+            }
+            if (!LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
+                offset = 0;
+                onMove.run();
+                return true;
             }
             settle = ValueAnimator.ofFloat(offset, 0);
             settle.setDuration(240);

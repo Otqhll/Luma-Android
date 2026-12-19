@@ -41,7 +41,7 @@
     <string name="ModGiftLink">t.me/nft/Name-123</string>
     <string name="ModTry">Примерить</string>
     <string name="ModGiftUnavailable">Не удалось найти NFT. Проверьте ссылку.</string>
-    <string name="ModChannelWallpaper">Обои в каналах</string>
+    <string name="ModChannelWallpaper">Обои главного экрана в каналах</string>
     <string name="ModChannelWallpaperHint">Использовать обои главного экрана в каналах на этом устройстве.</string>
     <string name="ModLocalLogin">Не удалось войти</string>
     <string name="ModLocalLoginRejected">Параметры приложения не подходят для входа. Установите сборку с корректной парой APP_ID и APP_HASH.</string>

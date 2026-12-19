@@ -75,6 +75,7 @@ class AssistantEntryState {
     void send(String text) { sends++; }
     String title(Object ignored) { return "test"; }
     void refresh() {}
+    void clearSettingsUndo() { receipt = null; }
     void invalidateRequest() { call = null; epoch++; }
 
     /* PRODUCTION_HANDLERS */

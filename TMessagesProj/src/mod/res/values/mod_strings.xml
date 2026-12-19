@@ -279,7 +279,7 @@
     <string name="CustomStudioExampleThemeName">Ocean</string>
     <string name="CustomStudioHoldCompare">Compare with the default look. Tap to switch or press and hold for a quick look.</string>
     <string name="CustomStudioWpSyncChats">Wallpaper in chats and groups</string>
-    <string name="CustomStudioWpSyncChatsSub">Use your home wallpaper behind messages. Channels have their own switch.</string>
+    <string name="CustomStudioWpSyncChatsSub">Use the Home wallpaper, blur and texture in regular chats and groups. A chat’s own wallpaper takes priority. Channels have a separate switch.</string>
     <string name="CustomStudioRowDensity">Chat list density</string>
     <string name="CustomStudioDensityCompact">Compact</string>
     <string name="CustomStudioDensityStandard">Standard</string>

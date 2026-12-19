@@ -23,4 +23,14 @@ public class BackdropRenderKeyTest {
         assertNotSame(firstA, laterA);
         assertTrue(BackdropRenderKey.matches(laterA, 2, 17, 3, 5, true, 384, 768));
     }
+
+    @Test public void transitionCanBorrowResizedFramesButNeverTheOldMaterial() {
+        BackdropRenderKey old = new BackdropRenderKey(2, 17, 3, 5, true, 384, 768);
+        assertTrue(BackdropRenderKey.sameAppearance(old, 2, 17, 3, 5, true));
+        assertFalse(BackdropRenderKey.matches(old, 2, 17, 3, 5, true, 400, 800));
+        assertFalse(BackdropRenderKey.sameAppearance(old, 2, 17, 3, 0, true));
+        assertFalse(BackdropRenderKey.sameAppearance(old, 2, 17, 0, 5, true));
+        assertFalse(BackdropRenderKey.sameAppearance(old, 1, 17, 3, 5, true));
+        assertFalse(BackdropRenderKey.sameAppearance(old, 2, 18, 3, 5, true));
+    }
 }

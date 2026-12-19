@@ -3,6 +3,7 @@
 // ChatActivityEnterView only provides the views through Host; everything else lives here.
 package org.telegram.ui.Dictation;
 
+import org.telegram.lumastyle.ConversationIsland;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 
@@ -903,7 +904,7 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
         }
         // the intensity never steps: its multiplier eases between states
         final float mul = glowMulT.set(glowOn ? 1f : busy || rebuilding || glowTail ? .85f : .7f);
-        glow.draw(canvas, bubble, Math.min(dp(ChatInputViewsContainer.INPUT_BUBBLE_RADIUS), bubble.height() / 2f),
+        glow.draw(canvas, bubble, Math.min(ConversationIsland.radiusPx(), bubble.height() / 2f),
             t * mul, sweep, levelSmooth);
         setReflection(t * mul, setReflectionPending); // the islands' reflection = the border's CURRENT glow
         // the smiley (when shown) takes the light border colour at its position, at the glow's current strength

@@ -747,23 +747,6 @@ public class MainScreenBackground {
         return source == SOURCE_CUSTOM_PHOTO || source == SOURCE_PRESET_MOUNTAINS;
     }
 
-    public static void drawChatPhoto(Canvas canvas, int width, int height, float px, float py, Runnable ready) {
-        drawChatPhoto(canvas, width, height, getSource(), px, py, ready);
-    }
-
-    public static void drawChatPhoto(Canvas canvas, int width, int height, int source, float px, float py, Runnable ready) {
-        int style = ChatGlassStyle.getStyle();
-        // Keep the home wallpaper intact for chats that inherit it, including animated transitions.
-        if (style == STYLE_NORMAL || !isPhoto(source)) {
-            final int homeStyle = getStyle();
-            drawPhoto(canvas, width, height, source, px, py, ready, homeStyle, getBlurStep(), chat);
-            if (style == STYLE_NORMAL) positionGlass(canvas, width, height, homeStyle, px, py);
-        } else {
-            drawPhoto(canvas, width, height, source, px, py, ready, style, ChatGlassStyle.getBlurStep(), chat);
-            positionGlass(canvas, width, height, style, px, py);
-        }
-    }
-
     private static void drawPhoto(Canvas canvas, int width, int height, int source, float parallaxX, float parallaxY,
                                   Runnable invalidateCallback, int style, int blur, BackdropCache cache) {
         if (width <= 0 || height <= 0 || source == SOURCE_NONE) return;
@@ -779,7 +762,10 @@ public class MainScreenBackground {
         Bitmap bmpToDraw;
         BackdropRenderKey request = null;
         synchronized (LOCK) {
-            bmpToDraw = cache.bitmap;
+            // The chat slot is shared by adjacent dialogs. A resize may borrow a matching frame,
+            // but never show an old refraction (e.g. Liquid while the user now selected Normal).
+            bmpToDraw = cache != chat || BackdropRenderKey.sameAppearance(cache.key, source, version, blur, style, zoom)
+                    ? cache.bitmap : null;
             if (BackdropRenderKey.matches(cache.key, source, version, blur, style, zoom, renderW, renderH)) {
                 cache.pending = null;
                 cache.pendingCallbacks = null;

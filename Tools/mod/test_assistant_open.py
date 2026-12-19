@@ -19,21 +19,34 @@ public class AssistantOpenSmoke {
             static final int LumaCloudAssistantEmptyChat = 1, LumaCloudAssistantSettingsTitle = 2,
                 LumaCloudAssistantSettingsNote = 3, LumaCloudAssistantSampleChat = 4,
                 LumaCloudAssistantSampleIdeas = 5, LumaCloudAssistantSampleSettings = 6,
-                LumaCloudAssistantSampleStyle = 7;
+                LumaCloudAssistantSampleStyle = 7, LumaCloudAssistantChatNote = 8,
+                LumaCloudAssistantExamples = 9, LumaCloudAssistantYou = 10, LumaCloudAssistantTitle = 11;
+        }
+        static final class drawable {
+            static final int msg_theme = 1, msg_msgbubble = 2;
         }
     }
 
     static String getString(int resource) { return "localized-" + resource; }
     static final int WRAP_CONTENT = -2, MATCH_PARENT = -1;
     static final class LayoutParams { int gravity; }
-    static final class Gravity { static final int CENTER = 1, START = 2, END = 3; }
+    static final class Gravity { static final int CENTER = 1, START = 2, END = 3, CENTER_VERTICAL = 16; }
     static final class Typeface { static final Object DEFAULT = null; static final int BOLD = 1; }
+    static final class Build {
+        static final class VERSION { static final int SDK_INT = 30; }
+        static final class VERSION_CODES { static final int P = 28; }
+    }
+    static Object icon(int resource, int size, int tint) { return resource; }
     static class TextView {
         String text = "";
         int color;
         void setText(int rawResourceId) { throw new AssertionError("Stripped Android resource"); }
         void setText(CharSequence value) { text = value.toString(); }
         void setTextColor(int value) { color = value; }
+        boolean heading;
+        void setAccessibilityHeading(boolean value) { heading = value; }
+        void setCompoundDrawablePadding(int padding) {}
+        void setCompoundDrawablesRelative(Object start, Object top, Object end, Object bottom) {}
         void setGravity(int value) {}
         void setTypeface(Object family, int style) {}
         void setBackground(Object fill) {}
@@ -56,7 +69,7 @@ public class AssistantOpenSmoke {
         }
     }
 
-    int page, accent, ink = 12, muted;
+    int page, accent, ink = 12, muted, floatingInk, floatingMuted, floatingAccent;
     boolean settings;
     ThreadFixture thread = new ThreadFixture();
     ArrayList<Runnable> colors = new ArrayList<>();
@@ -71,7 +84,9 @@ public class AssistantOpenSmoke {
     public static void main(String[] args) {
         AssistantOpenSmoke s = new AssistantOpenSmoke();
         s.welcome();
-        if (!s.thread.children.get(0).text.equals("localized-1")) throw new AssertionError("Missing chat title");
+        if (!s.thread.children.get(0).text.equals("localized-1") || !s.thread.children.get(0).heading
+                || !s.thread.children.get(1).text.equals("localized-8")
+                || !s.thread.children.get(2).text.equals("localized-9")) throw new AssertionError("Missing chat introduction");
         s.settings = true;
         s.thread = new ThreadFixture();
         s.welcome();
@@ -80,12 +95,15 @@ public class AssistantOpenSmoke {
         s.thread = new ThreadFixture();
         s.bubble(true, "question");
         s.bubble(false, "answer");
-        TextView first = s.thread.children.get(0);
-        if (!first.text.equals("question") || !s.thread.children.get(1).text.equals("answer")
-                || !s.thread.alignments.equals(List.of(Gravity.END, Gravity.START))) throw new AssertionError();
+        TextView first = s.thread.children.get(1);
+        if (!s.thread.children.get(0).text.equals("localized-10") || !first.text.equals("question")
+                || !s.thread.children.get(2).text.equals("localized-11") || !s.thread.children.get(3).text.equals("answer")
+                || !s.thread.alignments.equals(List.of(Gravity.END, Gravity.END, Gravity.START, Gravity.START))) {
+            throw new AssertionError("Speaker and message must align");
+        }
         s.ink = 17;
         s.colors.forEach(Runnable::run);
-        if (first.color != 17 || s.thread.children.get(0) != first) throw new AssertionError("Theme repaint");
+        if (first.color != 17 || s.thread.children.get(1) != first) throw new AssertionError("Theme repaint");
     }
 }
 """

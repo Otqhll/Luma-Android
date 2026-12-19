@@ -1,5 +1,6 @@
 package org.telegram.messenger.forkgram;
 
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.UserConfig;
 import org.telegram.ui.DialogsActivity;
 
@@ -22,7 +23,14 @@ public final class ModTabs {
     }
 
     public static int heightDp() {
-        return CustomUiConfig.isCustomMode() ? CustomUiConfig.getDockHeightDp() : DialogsActivity.MAIN_TABS_HEIGHT;
+        if (!CustomUiConfig.isCustomMode()) return DialogsActivity.MAIN_TABS_HEIGHT;
+        int height = CustomUiConfig.getDockHeightDp();
+        if (CustomUiConfig.getDockLabelMode() == CustomUiConfig.DOCK_LABELS_ICONS_ONLY
+                || ApplicationLoader.applicationContext == null) return height;
+        float fontScale = ApplicationLoader.applicationContext.getResources().getConfiguration().fontScale;
+        // A 12sp caption with ascenders/descenders needs ~16dp more height at 200%.
+        // This is a layout allowance only; the original preference is never overwritten.
+        return height + Math.round(16f * Math.max(0f, Math.min(2f, fontScale - 1f)));
     }
 
     public static int liftDp() {

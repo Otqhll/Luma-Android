@@ -18,9 +18,15 @@ import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProviderBuilder;
+import org.telegram.ui.Components.glass.DockPalette;
 
 public class BlurredBackgroundProviderImpl {
     public static BlurredBackgroundProvider mainTabs(Theme.ResourcesProvider resourcesProvider) {
+        return mainTabs(resourcesProvider, false);
+    }
+
+    /** Other horizontal tab strips keep their existing glass recipe. */
+    public static BlurredBackgroundProvider mainTabs(Theme.ResourcesProvider resourcesProvider, boolean primaryDock) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
             .setBackgroundColor((r, isDark) -> {
                 float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
@@ -33,8 +39,12 @@ public class BlurredBackgroundProviderImpl {
                     alpha = MainScreenBackground.isActive() ? Math.min(alpha, customAlpha) : customAlpha;
                 }
                 final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
-                final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTabs, r);
-                return solveSrcColor(colorBg, colorTarget, alpha);
+                final int glass = Theme.getColor(Theme.key_glass_targetMainTabs, r);
+                // A quieter, theme-derived chassis lets the active accent carry the navigation.
+                // Toning the target (instead of adding a scrim) preserves wallpaper/user opacity.
+                final int target = primaryDock && CustomUiConfig.isCustomMode()
+                        ? DockPalette.surface(colorBg, glass, isDark) : glass;
+                return solveSrcColor(colorBg, target, alpha);
             })
             .setStrokeColorTop(0x28000000, 0x36FFFFFF)
             .setStrokeColorBottom(0x24000000, 0x18FFFFFF)

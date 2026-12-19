@@ -279,7 +279,7 @@
     <string name="CustomStudioExampleThemeName">Океан</string>
     <string name="CustomStudioHoldCompare">Сравнить с базовым видом. Нажмите для переключения или удерживайте для быстрого просмотра.</string>
     <string name="CustomStudioWpSyncChats">Обои в чатах и группах</string>
-    <string name="CustomStudioWpSyncChatsSub">Показывать фон главного экрана за сообщениями. Для каналов есть отдельный переключатель.</string>
+    <string name="CustomStudioWpSyncChatsSub">Использовать обои, размытие и стиль главного экрана в обычных чатах и группах. Обои отдельного чата имеют приоритет. Для каналов есть свой переключатель.</string>
     <string name="CustomStudioRowDensity">Плотность списка чатов</string>
     <string name="CustomStudioDensityCompact">Компактная</string>
     <string name="CustomStudioDensityStandard">Стандарт</string>

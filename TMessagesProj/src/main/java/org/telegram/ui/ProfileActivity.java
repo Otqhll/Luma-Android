@@ -119,6 +119,7 @@ import androidx.recyclerview.widget.DefaultItemAnimator;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import org.telegram.ui.Components.SettingsActionInk;
 import org.telegram.ui.Components.ScrimOptions;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundColorProvider;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider;
@@ -1243,6 +1244,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     /** The profile's colours on the whole screen and under the cards, see {@link ProfileBackdrop}. */
     private final ProfileBackdrop backdrop = new ProfileBackdrop();
+    private SettingsBackdrop localProfileWallpaper;
+    private boolean inheritsChatTheme;
+    private boolean drawingLocalProfileWallpaper;
+    private int localWallpaperTransparency;
+    private float localWallpaperCardOpacity = 1f;
+    private int localWallpaperSurface, localWallpaperInk, localWallpaperSecondary, localWallpaperOpacityPercent = -1;
+
     /**
      * The redesign (SharedConfig.profileNewDesign, a debug switch): the colours on the whole screen and light content
      * over them, the gifts as bubbles, the glass of the media's tabs of the colours. Otherwise the backdrop is never
@@ -1597,11 +1605,40 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private boolean canUseLocalProfileWallpaper() {
+        if (userId == 0 || isTopic || isBot || currentEncryptedChat != null || inheritsChatTheme
+                || isInPreviewMode() || isPeerNoForwards()) return false;
+        final boolean self = userId == getUserConfig().getClientUserId();
+        // Wait for viewed profiles' privacy metadata rather than paint before restrictions arrive.
+        if (!self && (userInfo == null || userInfo.id != userId)) return false;
+        TLRPC.User user = getMessagesController().getUser(userId);
+        if (self && user == null) user = getUserConfig().getCurrentUser();
+        return user != null && !user.bot && !UserObject.isDeleted(user)
+                && UserObject.getProfileColorId(user) < 0 && UserObject.getProfileEmojiId(user) == 0
+                && !(user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible) && peerColor == null;
+    }
+
+    private void updateLocalWallpaperCardOpacity() {
+        final int surface = getThemedColor(Theme.key_windowBackgroundWhite);
+        final int ink = getThemedColor(Theme.key_windowBackgroundWhiteBlackText);
+        final int secondary = getThemedColor(Theme.key_windowBackgroundWhiteGrayText2);
+        if (surface == localWallpaperSurface && ink == localWallpaperInk && secondary == localWallpaperSecondary
+                && localWallpaperOpacityPercent == localWallpaperTransparency) return;
+        localWallpaperSurface = surface;
+        localWallpaperInk = ink;
+        localWallpaperSecondary = secondary;
+        localWallpaperOpacityPercent = localWallpaperTransparency;
+        localWallpaperCardOpacity = Math.max(
+                SettingsActionInk.cardOpacity(surface, ink, localWallpaperTransparency),
+                SettingsActionInk.cardOpacity(surface, secondary, localWallpaperTransparency));
+    }
+
     /** A card of a list over the screen's background: white, or the background through the colour matrix. */
     private void drawBackdropCard(Canvas canvas, View list, RectF rect, float topRadius, float bottomRadius, float alpha) {
         final float colored = getBackdropProgress();
         if (colored < 1f) {
-            RecyclerListView.drawBackgroundRect(canvas, rect, topRadius, bottomRadius, alpha * (1f - colored), resourcesProvider);
+            final float opacity = drawingLocalProfileWallpaper ? localWallpaperCardOpacity : 1f;
+            RecyclerListView.drawBackgroundRect(canvas, rect, topRadius, bottomRadius, alpha * (1f - colored) * opacity, resourcesProvider);
         }
         if (colored > 0f && fragmentView != null) {
             // the picture stays where the background is: the list's place in the screen, scrolled pages and swipes too
@@ -2877,7 +2914,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @Override
     public ActionBar createActionBar(Context context) {
         BaseFragment lastFragment = parentLayout.getLastFragment();
-        if (lastFragment instanceof ChatActivity && ((ChatActivity) lastFragment).themeDelegate != null && ((ChatActivity) lastFragment).themeDelegate.getCurrentTheme() != null && !((ChatActivity) lastFragment).themeDelegate.isGiftTheme()) {
+        inheritsChatTheme = lastFragment instanceof ChatActivity && ((ChatActivity) lastFragment).themeDelegate != null
+                && ((ChatActivity) lastFragment).themeDelegate.getCurrentTheme() != null
+                && !((ChatActivity) lastFragment).themeDelegate.isGiftTheme();
+        if (inheritsChatTheme) {
             resourcesProvider = lastFragment.getResourceProvider();
         }
         ActionBar actionBar = new ActionBar(context, resourcesProvider) {
@@ -2976,10 +3016,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public View createView(Context context) {
+        localProfileWallpaper = null;
+        drawingLocalProfileWallpaper = false;
+        localWallpaperTransparency = 0;
         Theme.createProfileResources(context);
         Theme.createChatResources(context, false);
         BaseFragment lastFragment = parentLayout.getLastFragment();
         if (lastFragment instanceof ChatActivity && ((ChatActivity) lastFragment).themeDelegate != null && ((ChatActivity) lastFragment).themeDelegate.getCurrentTheme() != null && !((ChatActivity) lastFragment).themeDelegate.isGiftTheme()) {
+            inheritsChatTheme = true;
             resourcesProvider = lastFragment.getResourceProvider();
         }
         searchTransitionOffset = 0;
@@ -3493,12 +3537,29 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
              * open/close transition (the previous screen shows through).
              */
             private void drawScreenBackground(Canvas canvas) {
+                drawingLocalProfileWallpaper = false;
                 final float transition = playProfileAnimation == 0 ? 1f : avatarAnimationProgress;
                 if (transition <= 0f) {
                     return;
                 }
                 // backdropProgress is the transition's progress times the colours'
                 final float colored = backdrop.isReady() ? backdropProgress : 0f;
+                final SettingsBackdrop local = localProfileWallpaper;
+                if (colored == 0f && local != null && local.getWidth() > 0 && local.getHeight() > 0
+                        && local.hasSelectedWallpaper() && canUseLocalProfileWallpaper()) {
+                    drawingLocalProfileWallpaper = true;
+                    updateLocalWallpaperCardOpacity();
+                    // Draw in the same slot as the original gray, never over native profile colors.
+                    if (transition < 1f) {
+                        final int save = canvas.saveLayerAlpha(0, 0, getMeasuredWidth(), getMeasuredHeight(),
+                                Math.round(255f * transition));
+                        super.drawChild(canvas, local, getDrawingTime());
+                        canvas.restoreToCount(save);
+                    } else {
+                        super.drawChild(canvas, local, getDrawingTime());
+                    }
+                    return;
+                }
                 if (colored < 1f) {
                     // the gray under the colours: its share of the screen is transition × (1 − colours)
                     final float grayAlpha = Utilities.clamp01((transition - colored) / (1f - colored));
@@ -3922,6 +3983,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             @Override
             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                if (child == localProfileWallpaper) return false; // drawn by drawScreenBackground
                 if (pinchToZoomHelper.isInOverlayMode() && (child == avatarContainer2 || child == actionBar || child == writeButton)) {
                     return true;
                 }
@@ -3960,6 +4022,18 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         scrimBlur3Factory.setSourceRootView(viewPositionWatcher, (ViewGroup) fragmentView);
 
         FrameLayout frameLayout = (FrameLayout) fragmentView;
+        if (userId != 0 && !isTopic && !isBot && currentEncryptedChat == null && !inheritsChatTheme) {
+            // Profiles reuse the Settings renderer but only its stills, not its live player or motion.
+            final SettingsBackdrop local = SettingsBackdrop.add(this, frameLayout, false);
+            localProfileWallpaper = local;
+            local.setLumaWallpaperListener(active -> {
+                if (localProfileWallpaper != local) return;
+                localWallpaperTransparency = active ? SettingsBackdrop.getCardTransparency() : 0;
+                frameLayout.invalidate();
+                if (listView != null) listView.invalidate();
+                if (sharedMediaLayout != null) sharedMediaLayout.invalidatePagesBackground();
+            });
+        }
 
         if (myProfile) {
             bottomButtonsContainer = new FrameLayout(context);
@@ -11461,6 +11535,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             ProfileBirthdayEffect.BirthdayEffectFetcher birthdayAssetsFetcher
     ) {
         userInfo = value;
+        if (localProfileWallpaper != null && fragmentView != null) fragmentView.invalidate();
         if (ratingView != null) {
             ratingView.set(userInfo.stars_rating);
         }

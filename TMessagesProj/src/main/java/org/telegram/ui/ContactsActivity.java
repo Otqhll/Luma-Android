@@ -129,6 +129,8 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
     private FragmentFloatingButton floatingButton;
     private boolean floatingButtonVisibleByScroll = true;
     private SizeNotifierFrameLayout contentView;
+    private View contactsWallpaper;
+    private boolean contactsWallpaperAvailable;
 
     private boolean searchWas;
     private boolean searching;
@@ -291,6 +293,7 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
             @Override
             public void onSearchExpand() {
                 searching = true;
+                updateContactsWallpaper();
                 checkUi_floatingButtonVisible();
             }
 
@@ -300,6 +303,7 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
                 searchQuery = null;
                 searching = false;
                 searchWas = false;
+                updateContactsWallpaper();
                 listView.setAdapter(listViewAdapter);
                 listView.setSectionsType(RecyclerListView.SECTIONS_TYPE_STICKY_HEADERS);
                 listViewAdapter.notifyDataSetChanged();
@@ -439,6 +443,19 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
         listView.setClipToPadding(false);
         scrollHelper = new RecyclerAnimationScrollHelper(listView, layoutManager);
         contentView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+
+        contactsWallpaper = null;
+        contactsWallpaperAvailable = false;
+        if (isMainContactsWallpaperScope()) {
+            // Insert a passive backdrop under existing views. Rows keep their native section cards.
+            final SizeNotifierFrameLayout root = contentView;
+            contactsWallpaper = LumaSettingsSurface.attach(this, root, active -> {
+                if (contentView != root) return;
+                contactsWallpaperAvailable = active;
+                updateContactsWallpaper();
+            });
+            updateContactsWallpaper();
+        }
 
         listView.setEmptyView(emptyView);
         listView.setAnimateEmptyView(true, RecyclerListView.EMPTY_VIEW_ANIMATION_TYPE_ALPHA);
@@ -803,6 +820,30 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
     }
 
 
+    private boolean isMainContactsWallpaperScope() {
+        // Only MainTabsActivity's regular directory, never a picker, invite or secret-chat flow.
+        return hasMainTabs && needPhonebook && !needFinishFragment && !onlyUsers
+                && !destroyAfterSelect && !returnAsResult && !createSecretChat
+                && chatId == 0 && channelId == 0 && delegate == null && selectAlertString == null
+                && ignoreUsers == null;
+    }
+
+    private boolean canShowContactsWallpaper() {
+        if (!contactsWallpaperAvailable || !isMainContactsWallpaperScope() || searching
+                || !selectedContacts.isEmpty() || (simpleActionBar != null && simpleActionBar.isActionModeShowed())) {
+            return false;
+        }
+        // Keep the Contacts permission instruction/native dialog on its usual opaque page.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !UserConfig.getInstance(currentAccount).syncContacts) return true;
+        Activity host = getParentActivity();
+        return host != null && host.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void updateContactsWallpaper() {
+        if (contactsWallpaper == null) return;
+        contactsWallpaper.setVisibility(canShowContactsWallpaper() ? View.VISIBLE : View.INVISIBLE);
+    }
+
     public boolean addOrRemoveSelectedContact(UserCell cell) {
         long dialogId = cell.getDialogId();
         if (selectedContacts.indexOfKey(dialogId) >= 0) {
@@ -856,6 +897,7 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
         }
 
         simpleActionBar.setActionModeCount(selectedContacts.size(), updateAnimated);
+        updateContactsWallpaper();
     }
 
     private void hideActionMode() {
@@ -876,6 +918,7 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
             }
         }
         selectedContacts.clear();
+        updateContactsWallpaper();
     }
 
     private ViewPropertyAnimator sortAnimator;
@@ -1067,6 +1110,7 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
     @Override
     public void onResume() {
         super.onResume();
+        updateContactsWallpaper();
         if (listViewAdapter != null) {
             listViewAdapter.notifyDataSetChanged();
         }
@@ -1075,6 +1119,7 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
     @Override
     public void onBecomeFullyVisible() {
         super.onBecomeFullyVisible();
+        updateContactsWallpaper();
         if (checkPermission && Build.VERSION.SDK_INT >= 23) {
             Activity activity = getParentActivity();
             if (activity != null) {
@@ -1146,6 +1191,7 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
     @Override
     public void onRequestPermissionsResultFragment(int requestCode, String[] permissions, int[] grantResults) {
         if (requestCode == 1) {
+            updateContactsWallpaper();
             for (int a = 0; a < permissions.length; a++) {
                 if (grantResults.length <= a) {
                     continue;
@@ -1249,10 +1295,12 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
 
     public void setDelegate(ContactsActivityDelegate delegate) {
         this.delegate = delegate;
+        updateContactsWallpaper();
     }
 
     public void setIgnoreUsers(LongSparseArray<TLRPC.User> users) {
         ignoreUsers = users;
+        updateContactsWallpaper();
     }
 
     public void setInitialSearchString(String initialSearchString) {

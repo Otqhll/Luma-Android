@@ -11,6 +11,7 @@ import android.graphics.Path;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -22,6 +23,7 @@ import androidx.dynamicanimation.animation.SpringForce;
 import android.util.Log;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
@@ -30,6 +32,8 @@ import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Components.glass.DockDecoration;
+import org.telegram.ui.Components.glass.DockPalette;
+import org.telegram.ui.Components.glass.DockTabGeometry;
 import org.telegram.ui.Components.glass.GlassTabView;
 
 import java.util.HashSet;
@@ -58,6 +62,58 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
 
     private static final float[] PASS_TEXT_SIZES_DP = {12f, 12f, 10f};
     private static final int[] PASS_PADDINGS_DP = {16, 8, 4};
+
+    private boolean primaryNavigationDock;
+
+    /** Called only by the app's bottom navigation, not by attach, media or statistics tabs. */
+    public void markPrimaryNavigationDock() {
+        primaryNavigationDock = true;
+        for (int i = 0; i < getChildCount(); i++) {
+            if (getChildAt(i) instanceof GlassTabView tab) tab.markPrimaryNavigationTab();
+        }
+        refreshPrimaryNavigation(false);
+    }
+
+    private int navigationColumns;
+
+    /** Optional tabs animate out after membership changes. Traverse the final visible slots,
+     * not the temporarily attached outgoing tab (nor its decorative image). */
+    public void refreshPrimaryNavigation(boolean configurationChanged) {
+        if (!primaryNavigationDock) return;
+        GlassTabView previous = null;
+        int column = 0;
+        for (int slot = 0, count = getChildCount(); slot < count; slot++) {
+            int index = LocaleController.isRTL ? count - 1 - slot : slot;
+            if (!(getChildAt(index) instanceof GlassTabView tab)) continue;
+            boolean visible = isViewVisible(tab);
+            if (tab.getId() == View.NO_ID) tab.setId(View.generateViewId());
+            tab.setNextFocusForwardId(View.NO_ID);
+            tab.setImportantForAccessibility(visible ? IMPORTANT_FOR_ACCESSIBILITY_YES
+                    : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            tab.setFocusable(visible);
+            tab.setNavigationColumn(visible ? column++ : -1, configurationChanged);
+            if (android.os.Build.VERSION.SDK_INT >= 22) {
+                tab.setAccessibilityTraversalAfter(visible && previous != null ? previous.getId() : View.NO_ID);
+            }
+            if (!visible) continue;
+            if (previous != null) previous.setNextFocusForwardId(tab.getId());
+            previous = tab;
+        }
+        navigationColumns = column;
+        if (configurationChanged) requestLayout();
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (!primaryNavigationDock) return;
+        info.setCollectionInfo(AccessibilityNodeInfo.CollectionInfo.obtain(1, navigationColumns, false,
+                AccessibilityNodeInfo.CollectionInfo.SELECTION_MODE_SINGLE));
+        // A touch on the gutter is absorbed, but the row itself has no accessibility action.
+        info.setFocusable(false);
+        info.setClickable(false);
+        info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+    }
 
     private int maxWidthPx;
 
@@ -136,7 +192,7 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
             for (int a = 0, N = getChildCount(); a < N; a++) {
                 tabsTextWidthWithMargin[a] *= m;
             }
-        } else if (totalWidth < minTotalWidthForTabs) {
+        } else if (totalWeight > 0 && totalWidth < minTotalWidthForTabs) {
             final float growW = minTotalWidthForTabs - totalWidth;
             final float growP = growW / totalWeight;
 
@@ -145,13 +201,18 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
             }
         }
 
+        final boolean fitTouchTargets = primaryNavigationDock && CustomUiConfig.isCustomMode();
+        if (fitTouchTargets) {
+            DockTabGeometry.fitTouchTargets(tabsTextWidthWithMargin, getChildCount(),
+                    maxTotalWidthForTabs, dp(48), tabsWidth);
+        }
         int l = 0;
         for (int a = 0, N = getChildCount(); a < N; a++) {
             if (!isViewVisible(getChildAt(a))) {
                 continue;
             }
 
-            tabsWidth[a] = Math.round(tabsTextWidthWithMargin[a]);
+            if (!fitTouchTargets) tabsWidth[a] = Math.round(tabsTextWidthWithMargin[a]);
             tabsLeftPos[a] = l;
             l += tabsWidth[a];
         }
@@ -300,7 +361,9 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
         drawCustomSelector = skipDrawSelector;
         if (drawCustomSelector) {
             int baseSel = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
-            int effSel = CustomUiConfig.isCustomMode() ? CustomUiConfig.getEffectiveAccent(baseSel) : baseSel;
+            int effSel = CustomUiConfig.isCustomMode()
+                    ? primaryNavigationDock ? DockPalette.accent(resourcesProvider) : CustomUiConfig.getEffectiveAccent(baseSel)
+                    : baseSel;
             selectorPaint.setColor(Theme.multAlpha(effSel, CustomUiConfig.isCustomMode() ? 0.16f : 0.09f));
         }
         for (int a = 0, N = getChildCount(); a < N; a++) {

@@ -6,8 +6,11 @@ import static org.telegram.messenger.LocaleController.getString;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -65,6 +68,9 @@ final class ProfileListView extends ScrollView {
     }
 
     void reload() {
+        View focused = rows.getFocusedChild();
+        // Keep only keyboard focus, never copy the previous row's name or hidden account data.
+        Object focusedAccount = focused != null ? focused.getTag() : null;
         rows.removeAllViews();
         ArrayList<Integer> visible = new ArrayList<>();
         ModPrivacy.collectVisibleAccountNumbers(visible);
@@ -72,17 +78,31 @@ final class ProfileListView extends ScrollView {
             TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
             if (user != null) addProfile(account, user);
         }
+        // Give the actual visible rows a common outer contour. Missing users do not leave a gap.
+        for (int i = 0, count = rows.getChildCount(); i < count; i++) {
+            View row = rows.getChildAt(i);
+            final boolean first = i == 0, last = i == count - 1, current = row.isSelected();
+            skin.bind(row, (v, p) -> {
+                int top = dp(first ? 18 : 5), bottom = dp(last ? 18 : 5);
+                v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(top, top, bottom, bottom,
+                        rowFill(p, current), p.selector(), Color.WHITE));
+                v.setPadding(dp(16), dp(10), dp(16), dp(10));
+            });
+            if (focusedAccount instanceof Integer && focusedAccount.equals(row.getTag())) row.requestFocus();
+        }
         if (rows.getChildCount() == 0) {
             TextView empty = new TextView(getContext());
             empty.setText(getString(R.string.AccountGalleryEmpty));
             empty.setGravity(Gravity.CENTER);
             skin.bind(empty, (v, p) -> v.setTextColor(p.secondary()));
-            rows.addView(empty, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 80));
+            empty.setMinimumHeight(dp(80));
+            empty.setPadding(dp(12), dp(10), dp(12), dp(10));
+            rows.addView(empty, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         }
     }
 
     private static int rowFill(LumaScreenPalette p, boolean current) {
-        return current ? ColorUtils.blendARGB(p.surface(), p.rawAccent(), .12f) : p.surface();
+        return current ? ColorUtils.blendARGB(p.surface(), p.rawAccent(), .09f) : p.surface();
     }
 
     private static int rowAccent(LumaScreenPalette p, boolean current) {
@@ -92,20 +112,27 @@ final class ProfileListView extends ScrollView {
     private void addProfile(int account, TLRPC.User user) {
         boolean current = account == UserConfig.selectedAccount;
         Context context = getContext();
-        LinearLayout row = new LinearLayout(context);
+        LinearLayout row = new LinearLayout(context) {
+            @Override public CharSequence getAccessibilityClassName() {
+                return Button.class.getName();
+            }
+        };
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14), dp(12), dp(14), dp(12));
-        skin.bind(row, (v, p) -> v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(
-                dp(18), rowFill(p, current), p.selector(), Color.WHITE)));
+        row.setMinimumHeight(dp(68));
+        row.setTag(account);
+        // Keep a single combined description on the account button.
+        row.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
 
         BackupImageView avatar = new BackupImageView(context);
         avatar.setRoundRadius(dp(23));
+        avatar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         ModPrivacy.bindAvatar(avatar, new AvatarDrawable(), account, user);
         row.addView(avatar, LayoutHelper.createLinear(46, 46));
         LinearLayout labels = new LinearLayout(context);
         labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         TextView name = new TextView(context);
-        name.setSingleLine(true);
+        name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setTextSize(16);
         name.setTypeface(AndroidUtilities.bold());
@@ -114,19 +141,32 @@ final class ProfileListView extends ScrollView {
         labels.addView(name);
         TextView detail = new TextView(context);
         detail.setTextSize(13);
-        skin.bind(detail, (v, p) -> v.setTextColor(rowAccent(p, current)));
+        skin.bind(detail, (v, p) -> v.setTextColor(current ? rowAccent(p, true) : p.surfaceSecondary()));
         detail.setText(getString(current ? R.string.AccountGalleryActive : R.string.AccountGallerySwitch));
         labels.addView(detail);
         row.addView(labels, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 12, 0, 12, 0));
         ImageView action = new ImageView(context);
         action.setImageResource(current ? R.drawable.msg_check_s : R.drawable.msg_arrowright);
         if (!current && LocaleController.isRTL) action.setScaleX(-1);
-        skin.bind(action, (v, p) -> v.setColorFilter(rowAccent(p, current)));
-        row.addView(action, LayoutHelper.createLinear(24, 24));
+        action.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        action.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if (current) action.setPadding(dp(5), dp(5), dp(5), dp(5));
+        skin.bind(action, (v, p) -> {
+            if (current) {
+                GradientDrawable badge = new GradientDrawable();
+                badge.setShape(GradientDrawable.OVAL);
+                badge.setColor(p.accentFill());
+                v.setBackground(badge);
+                v.setColorFilter(p.onAccent());
+            } else {
+                v.setColorFilter(p.surfaceSecondary());
+            }
+        });
+        row.addView(action, LayoutHelper.createLinear(30, 30));
         row.setFocusable(true);
         row.setSelected(current);
         row.setContentDescription(name.getText() + ", " + detail.getText());
         row.setOnClickListener(v -> select.run(account));
-        rows.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 4));
+        rows.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 1, 0, 1));
     }
 }

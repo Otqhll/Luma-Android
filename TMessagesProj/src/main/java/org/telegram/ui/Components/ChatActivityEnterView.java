@@ -8,6 +8,7 @@
 
 package org.telegram.ui.Components;
 
+import org.telegram.lumastyle.ConversationIsland;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.lerp;
@@ -8507,7 +8508,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         updateFieldHint(false);
         messageEditText.setSingleLine(false);
         messageEditText.setMaxLines(6);
-        messageEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
+        updateDraftTypography();
         messageEditText.setGravity(Gravity.BOTTOM);
         messageEditText.setPadding(0, dp(9), 0, dp(10));
         messageEditText.setBackgroundDrawable(null);
@@ -9349,7 +9350,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 aiGlow.setDark(true);
                 if (env > .001f) {
                     aiGlowRect.set(island);
-                    aiGlow.draw(canvas, aiGlowRect, Math.min(dp(org.telegram.ui.Components.chat.ChatInputViewsContainer.INPUT_BUBBLE_RADIUS), aiGlowRect.height() / 2f),
+                    aiGlow.draw(canvas, aiGlowRect, Math.min(ConversationIsland.radiusPx(), aiGlowRect.height() / 2f),
                         AI_GLOW_STRENGTH * env, s, .35f);
                 }
                 c.postInvalidateOnAnimation();
@@ -9372,7 +9373,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 final float level = rc.bigWaveDrawable.amplitude; // = the record waves' smoothed level
                 rimWaves.update(level, now);
                 rimRect.set(island);
-                rimWaves.draw(canvas, rimRect, Math.min(dp(org.telegram.ui.Components.chat.ChatInputViewsContainer.INPUT_BUBBLE_RADIUS), rimRect.height() / 2f), rc.rimK, level, now, slideDelta); // [VOICE-RIM-FOLLOW]
+                rimWaves.draw(canvas, rimRect, Math.min(ConversationIsland.radiusPx(), rimRect.height() / 2f), rc.rimK, level, now, slideDelta); // [VOICE-RIM-FOLLOW]
                 c.postInvalidateOnAnimation();
             };
         }
@@ -11103,6 +11104,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     @Override
     protected void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        updateDraftTypography();
         if (senderSelectPopupWindow != null){
             senderSelectPopupWindow.setPauseNotifications(false);
             senderSelectPopupWindow.dismiss();
@@ -15395,6 +15397,11 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     @Nullable
+    /** Reflect the user's chat text size without changing the editable, selection, IME or spans. */
+    public void updateDraftTypography() {
+        ConversationIsland.applyTypography(messageEditText, isChat && parentFragment != null);
+    }
+
     public EditTextCaption getEditField() {
         return messageEditText;
     }
