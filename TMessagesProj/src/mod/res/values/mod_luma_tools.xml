@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaStyleCodeCopied">Style code copied (LUMA1)</string>
+    <string name="LumaAccentFromWallpaper">Accent from wallpaper</string>
+    <string name="LumaAccentNoWallpaper">Choose a photo, video or Luma wallpaper first</string>
+    <string name="LumaAccentReadFailed">Could not read colors from this wallpaper</string>
+    <string name="LumaAccentPickedToast">Accent updated: %1$s</string>
+    <string name="LumaCheckUpdates">Check for updates</string>
+    <string name="LumaCheckUpdatesHint">Latest APK releases on GitHub</string>
+    <string name="LumaCurrentBuild">Build #%1$d · GitHub Releases</string>
+    <string name="LumaCheckingUpdates">Checking GitHub Releases…</string>
+    <string name="LumaUpdatesFailed">Could not check updates. Check your connection.</string>
+    <string name="LumaUpdateAvailableTitle">Update available: %1$s</string>
+    <string name="LumaUpToDateTitle">You have the latest build</string>
+    <string name="LumaDownloadApk">Download APK</string>
+    <string name="LumaOpenReleases">Releases</string>
+</resources>

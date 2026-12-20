@@ -59,6 +59,7 @@ import androidx.core.graphics.ColorUtils;
 import org.telegram.lumamotion.MotionPreview;
 import org.telegram.lumastyle.AuraPreviewView;
 import org.telegram.lumastyle.StyleCatalog;
+import org.telegram.lumastyle.WallpaperAccentExtractor;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
@@ -1042,6 +1043,9 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         accentCard.addView(automatic);
         if (CustomUiConfig.isSystemAccent()) accentCard.getChildAt(0).setLabelFor(automatic.getId());
         accentCard.addView(createAccentSwatchRow(context, accentCard.getChildAt(0)));
+        TextView autoAccentBtn = createPrimaryActionButton(context, LocaleController.getString(R.string.LumaAccentFromWallpaper));
+        autoAccentBtn.setOnClickListener(v -> applyWallpaperAccent(context, v));
+        accentCard.addView(autoAccentBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 8, 0, 4));
         accentCard.addView(createToggleRow(context, StudioEntry.TONAL_CARDS,
                 LocaleController.getString(R.string.LumaTonalCardsHint),
                 CustomUiConfig.isTonalCards(), CustomUiConfig::setTonalCards));
@@ -2685,15 +2689,64 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         }
     }
 
+    private void applyWallpaperAccent(Context context, View trigger) {
+        if (!isStudioActive(context)) return;
+        int source = MainScreenBackground.getSource();
+        if (source == MainScreenBackground.SOURCE_NONE || source == MainScreenBackground.SOURCE_SYSTEM_LIVE) {
+            Toast.makeText(context, LocaleController.getString(R.string.LumaAccentNoWallpaper), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int fallback = accentColor();
+        trigger.setEnabled(false);
+        Utilities.globalQueue.postRunnable(() -> {
+            int picked = fallback;
+            boolean ok = false;
+            try {
+                Bitmap bmp = MainScreenBackground.loadBaseBitmap(source, false, 64, 64);
+                if (bmp != null && !bmp.isRecycled()) {
+                    Bitmap sample = bmp.getWidth() > 48 || bmp.getHeight() > 48
+                            ? Bitmap.createScaledBitmap(bmp, 48, 48, true) : bmp;
+                    int w = sample.getWidth();
+                    int h = sample.getHeight();
+                    int[] pixels = new int[w * h];
+                    sample.getPixels(pixels, 0, w, 0, 0, w, h);
+                    if (sample != bmp) sample.recycle();
+                    picked = WallpaperAccentExtractor.extractAccent(pixels, fallback);
+                    ok = true;
+                }
+            } catch (RuntimeException ignored) {
+                ok = false;
+            }
+            final int finalColor = picked;
+            final boolean success = ok;
+            AndroidUtilities.runOnUIThread(() -> {
+                trigger.setEnabled(true);
+                if (!isStudioActive(context)) return;
+                if (!success) {
+                    Toast.makeText(context, LocaleController.getString(R.string.LumaAccentReadFailed), Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                CustomUiDrawHelper.performHaptic(trigger, false);
+                if (CustomUiConfig.isSystemAccent()) CustomUiConfig.setSystemAccent(false);
+                CustomUiConfig.setAccentOverride(finalColor);
+                refreshHeader();
+                rebuildControls(context);
+                Toast.makeText(context, LocaleController.formatString(R.string.LumaAccentPickedToast,
+                        CustomUiConfig.formatAccentHex(finalColor)), Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
     private void exportProfileToClipboard(Context context) {
         if (!isStudioActive(context)) return;
         boolean copied = false;
         try {
             ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null && isStudioActive(context)) {
-                String json = CustomUiConfig.exportProfileJson();
-                if (json != null && !json.isEmpty()) {
-                    cm.setPrimaryClip(ClipData.newPlainText("ForkCustomUI", json));
+                String code = CustomUiConfig.exportStyleCode();
+                if (code == null || code.isEmpty()) code = CustomUiConfig.exportProfileJson();
+                if (code != null && !code.isEmpty()) {
+                    cm.setPrimaryClip(ClipData.newPlainText("LumaStyle", code));
                     copied = true;
                 }
             }
@@ -2701,13 +2754,13 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             // Report the failure only to the editor that requested the copy.
         }
         if (!isStudioActive(context)) return;
-        int message = copied ? R.string.CustomStudioExportedToast : R.string.CustomStudioCopyFailed;
+        int message = copied ? R.string.LumaStyleCodeCopied : R.string.CustomStudioCopyFailed;
         Toast.makeText(context, LocaleController.getString(message), Toast.LENGTH_SHORT).show();
     }
 
     private void showImportProfileDialog(Context context) {
         EditText input = new EditText(context);
-        input.setHint("{...}");
+        input.setHint("LUMA1:... / {...}");
         input.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
         input.setHintTextColor(Theme.getColor(Theme.key_dialogTextHint));
         input.setSingleLine(false);

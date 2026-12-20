@@ -2622,6 +2622,11 @@ public class CustomUiConfig {
         return snapshotProfile().serialize();
     }
 
+    /** Returns a compact, single-line, checksummed LUMA1 style code for sharing. */
+    public static String exportStyleCode() {
+        return LumaStyleCode.encode(exportProfileJson());
+    }
+
     private static ProfileJsonEnvelope snapshotProfile() {
         ProfileJsonEnvelope j = new ProfileJsonEnvelope();
         j.put("v", ProfileJsonEnvelope.VERSION);
@@ -2760,8 +2765,14 @@ public class CustomUiConfig {
         if (ProfileJsonEnvelope.isTooLong(raw)) return new ProfilePreview(ProfileImportResult.TOO_LONG, null);
         if (ProfileJsonEnvelope.isBlank(raw)) return new ProfilePreview(ProfileImportResult.EMPTY, null);
 
+        CharSequence source = raw;
+        if (LumaStyleCode.isStyleCode(raw)) {
+            String decoded = LumaStyleCode.decode(raw);
+            if (decoded == null) return new ProfilePreview(ProfileImportResult.INVALID, null);
+            source = decoded;
+        }
         // Only the field types in this snapshot are used as the schema.
-        ProfileJsonEnvelope j = ProfileJsonEnvelope.read(raw, snapshotProfile());
+        ProfileJsonEnvelope j = ProfileJsonEnvelope.read(source, snapshotProfile());
         if (j == null) return new ProfilePreview(ProfileImportResult.INVALID, null);
         if (j.optInt("v", ProfileJsonEnvelope.VERSION) != ProfileJsonEnvelope.VERSION) {
             return new ProfilePreview(ProfileImportResult.UNSUPPORTED_VERSION, null);

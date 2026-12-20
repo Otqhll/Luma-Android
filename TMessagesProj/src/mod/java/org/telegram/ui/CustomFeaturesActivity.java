@@ -20,6 +20,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.core.graphics.ColorUtils;
 
@@ -29,8 +30,12 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.Utilities;
+import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.forkgram.ChatGlassStyle;
 import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.messenger.forkgram.LumaBuildInfo;
+import org.telegram.messenger.forkgram.LumaReleaseChecker;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.messenger.forkgram.ModTabs;
@@ -38,6 +43,7 @@ import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.messenger.forkgram.SmartChatSorter;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AppearanceRow;
@@ -67,7 +73,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private LinearLayout categories;
     private TextView basicHint;
     private TextView emptyTab;
-    private AppearanceRow studio, background, wallpaper, glass, sorter;
+    private AppearanceRow studio, background, wallpaper, glass, sorter, updateRow;
+    private boolean checkingUpdate;
     private Switch carousel, autoHide, hideDock, lumaMotion;
     private final EnumMap<PersonalOption, Switch> optionSwitches = new EnumMap<>(PersonalOption.class);
     private final EnumMap<PersonalOption, LumaOptionResetAction> resetActions = new EnumMap<>(PersonalOption.class);
@@ -143,6 +150,75 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private void refreshSorter() {
         int count = SmartChatSorter.getPreviouslySortedCount(currentAccount);
         sorter.setDetail(count > 0 ? LocaleController.formatString(R.string.ModFeatureSorterCount, count) : null);
+    }
+
+    private void checkForUpdates() {
+        Context context = getParentActivity();
+        if (context == null || checkingUpdate) return;
+        checkingUpdate = true;
+        if (updateRow != null) updateRow.setDetail(getString(R.string.LumaCheckingUpdates));
+        Utilities.globalQueue.postRunnable(() -> {
+            LumaReleaseChecker.ReleaseInfo found = null;
+            boolean failed = false;
+            try {
+                found = LumaReleaseChecker.fetchLatestSync();
+            } catch (Exception ignored) {
+                failed = true;
+            }
+            final LumaReleaseChecker.ReleaseInfo release = found;
+            final boolean error = failed;
+            AndroidUtilities.runOnUIThread(() -> {
+                checkingUpdate = false;
+                if (updateRow != null) {
+                    updateRow.setDetail(LumaBuildInfo.RELEASE_BUILD > 0
+                            ? LocaleController.formatString(R.string.LumaCurrentBuild, LumaBuildInfo.RELEASE_BUILD)
+                            : getString(R.string.LumaCheckUpdatesHint));
+                }
+                Context act = getParentActivity();
+                if (act == null || fragmentView == null || isFinishing()) return;
+                if (error || release == null) {
+                    Toast.makeText(act, getString(R.string.LumaUpdatesFailed), Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                int current = LumaBuildInfo.RELEASE_BUILD;
+                boolean newer = LumaReleaseChecker.isNewerBuild(current, release);
+                String title;
+                if (newer) {
+                    title = LocaleController.formatString(R.string.LumaUpdateAvailableTitle, release.title);
+                } else if (current > 0 && release.buildNumber == current) {
+                    title = getString(R.string.LumaUpToDateTitle);
+                } else {
+                    title = release.title;
+                }
+                StringBuilder message = new StringBuilder();
+                if (!release.publishedAt.isEmpty()) {
+                    message.append(release.publishedAt);
+                }
+                String size = LumaReleaseChecker.formatSizeMb(release.apkSizeBytes);
+                if (!size.isEmpty()) {
+                    if (message.length() > 0) message.append(" · ");
+                    message.append(size);
+                }
+                if (!release.notes.isEmpty()) {
+                    if (message.length() > 0) message.append("\n\n");
+                    message.append(release.notes);
+                }
+                AlertDialog.Builder builder = new AlertDialog.Builder(act, getResourceProvider())
+                        .setTitle(title)
+                        .setMessage(message.toString())
+                        .setNegativeButton(getString(R.string.Close), null);
+                if (LumaReleaseChecker.isAllowedUrl(release.downloadUrl)) {
+                    builder.setPositiveButton(getString(R.string.LumaDownloadApk),
+                            (d, w) -> Browser.openUrl(act, release.downloadUrl));
+                    builder.setNeutralButton(getString(R.string.LumaOpenReleases),
+                            (d, w) -> Browser.openUrl(act, release.htmlUrl));
+                } else if (LumaReleaseChecker.isAllowedUrl(release.htmlUrl)) {
+                    builder.setPositiveButton(getString(R.string.LumaOpenReleases),
+                            (d, w) -> Browser.openUrl(act, release.htmlUrl));
+                }
+                showDialog(builder.create());
+            });
+        });
     }
 
     @Override
@@ -348,6 +424,10 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             if (getParentActivity() != null) showDialog(new ChatSorterBottomSheet(this));
         });
         LinearLayout reset = section(pages[2], R.string.ModPriorityReset);
+        updateRow = row(reset, R.drawable.msg_download, R.string.LumaCheckUpdates, null, this::checkForUpdates);
+        updateRow.setDetail(LumaBuildInfo.RELEASE_BUILD > 0
+                ? LocaleController.formatString(R.string.LumaCurrentBuild, LumaBuildInfo.RELEASE_BUILD)
+                : getString(R.string.LumaCheckUpdatesHint));
         row(reset, R.drawable.msg_bot, R.string.ModReviewBots, null, () -> BotReview.show(this))
                 .setDetail(getString(R.string.ModReviewBotsHint));
         row(reset, R.drawable.msg_reset, R.string.ModResetTitle, null, () -> ModResetDialog.show(this));

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaStyleCodeCopied">Код стиля скопирован (LUMA1)</string>
+    <string name="LumaAccentFromWallpaper">Акцент из обоев</string>
+    <string name="LumaAccentNoWallpaper">Сначала выберите фото, видео или обои Luma</string>
+    <string name="LumaAccentReadFailed">Не удалось считать цвета с этих обоев</string>
+    <string name="LumaAccentPickedToast">Акцент обновлён: %1$s</string>
+    <string name="LumaCheckUpdates">Проверить обновления</string>
+    <string name="LumaCheckUpdatesHint">Свежие APK-релизы на GitHub</string>
+    <string name="LumaCurrentBuild">Сборка #%1$d · GitHub Releases</string>
+    <string name="LumaCheckingUpdates">Проверяю GitHub Releases…</string>
+    <string name="LumaUpdatesFailed">Не удалось проверить обновления. Проверьте интернет.</string>
+    <string name="LumaUpdateAvailableTitle">Доступно обновление: %1$s</string>
+    <string name="LumaUpToDateTitle">У вас последняя сборка</string>
+    <string name="LumaDownloadApk">Скачать APK</string>
+    <string name="LumaOpenReleases">Релизы</string>
+</resources>
