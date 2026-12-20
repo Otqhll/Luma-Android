@@ -18,6 +18,7 @@ import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -436,19 +437,28 @@ final class AssistantChatView extends LinearLayout {
         if (empty) {
             welcome();
         } else {
-            String receiptTitle = settings ? getString(R.string.LumaCloudAssistantSettingApplied) : null;
-            for (WorkerAssistantClient.Message message : messages) {
-                boolean fromUser = "user".equals(message.role());
-                bubble(fromUser, message.content());
-                if (receiptTitle != null && !fromUser && message.content().startsWith(receiptTitle)
-                        && message.content().startsWith("\n• ", receiptTitle.length())) {
-                    int end = thread.getChildCount();
-                    int count = styleReceipt((TextView) thread.getChildAt(end - 1), message.content(), receiptTitle.length());
-                    // Count the entries shown, not the number of preference values that actually changed.
-                    TextView speaker = (TextView) thread.getChildAt(end - 2);
-                    speaker.setText(LocaleController.formatString(R.string.LumaCloudAssistantReceiptCount, count));
-                }
+        String diffTitle = settings ? getString(R.string.LumaDiffTitle) : null;
+        String receiptTitle = settings ? getString(R.string.LumaCloudAssistantSettingApplied) : null;
+        for (WorkerAssistantClient.Message message : messages) {
+            boolean fromUser = "user".equals(message.role());
+            bubble(fromUser, message.content());
+            String matchedTitle = null;
+            if (!fromUser && diffTitle != null && message.content().startsWith(diffTitle)
+                    && message.content().startsWith("\n• ", diffTitle.length())) {
+                matchedTitle = diffTitle;
+            } else if (!fromUser && receiptTitle != null && message.content().startsWith(receiptTitle)
+                    && message.content().startsWith("\n• ", receiptTitle.length())) {
+                matchedTitle = receiptTitle;
             }
+            if (matchedTitle != null) {
+                int end = thread.getChildCount();
+                TextView card = (TextView) thread.getChildAt(end - 1);
+                int count = styleReceipt(card, message.content(), matchedTitle.length());
+                // Count the entries shown, not the number of preference values that actually changed.
+                TextView speaker = (TextView) thread.getChildAt(end - 2);
+                speaker.setText(LocaleController.formatString(R.string.LumaCloudAssistantReceiptCount, count));
+            }
+        }
             if (busy) bubble(true, pending);
         }
         repaint();
@@ -537,7 +547,9 @@ final class AssistantChatView extends LinearLayout {
             return;
         }
         diffSummary.setText(summary);
-        diffSummary.setTextColor(muted);
+        diffSummary.setTextColor(CustomUiDrawHelper.readableText(ink, panel));
+        diffSummary.setBackground(outlined(panel, 12, edge));
+        diffSummary.setPaddingRelative(dp(12), dp(6), dp(12), dp(6));
         diffSummary.setVisibility(VISIBLE);
     }
 
@@ -638,8 +650,8 @@ final class AssistantChatView extends LinearLayout {
         inlineIcons(suggestion, null, mark);
     }
 
-    /** Format only a locally generated setup receipt. Copied and spoken text remains identical. */
-    private static int styleReceipt(TextView body, String message, int headingEnd) {
+    /** Format a locally generated setup diff inside a glass card. Copied and spoken text remains identical. */
+    private int styleReceipt(TextView body, String message, int headingEnd) {
         android.text.SpannableString text = new android.text.SpannableString(message);
         int flags = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
         text.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, headingEnd, flags);
@@ -648,17 +660,36 @@ final class AssistantChatView extends LinearLayout {
             count++;
             int end = message.indexOf('\n', start);
             if (end < 0) end = message.length();
-            int separator = message.lastIndexOf(" · ", end);
-            if (separator > start && separator + 3 < end) {
-                text.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), separator + 3, end, flags);
+            int arrow = message.indexOf(" → ", start);
+            if (arrow > start && arrow + 3 < end) {
+                int colon = message.indexOf(": ", start);
+                if (colon > start && colon + 2 < arrow) {
+                    text.setSpan(new android.text.style.ForegroundColorSpan(muted), colon + 2, arrow, flags);
+                }
+                text.setSpan(new android.text.style.ForegroundColorSpan(accent), arrow, arrow + 3, flags);
+                text.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), arrow + 3, end, flags);
+            } else {
+                int separator = message.lastIndexOf(" · ", end);
+                if (separator > start && separator + 3 < end) {
+                    text.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), separator + 3, end, flags);
+                }
             }
             start = end + 1;
         }
-        // The same hanging indent applies to every paragraph, even across a 70+ item plan.
-        // One paragraph span can cover them all; values still carry independent emphasis.
         text.setSpan(new android.text.style.LeadingMarginSpan.Standard(0, dp(14)), headingEnd + 1,
                 Math.min(start, message.length()), flags);
         body.setText(text);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
+        body.setLineSpacing(dp(4), 1f);
+        body.setPaddingRelative(dp(14), dp(12), dp(14), dp(12));
+        LayoutParams cardLp = margins(MATCH_PARENT, 0, 4, 0, 6);
+        body.setLayoutParams(cardLp);
+        colors.add(() -> {
+            body.setBackground(outlined(panel, 18, ColorUtils.blendARGB(panel, accent, .24f)));
+            body.setTextColor(CustomUiDrawHelper.readableText(ink, panel));
+        });
+        body.setBackground(outlined(panel, 18, ColorUtils.blendARGB(panel, accent, .24f)));
+        body.setTextColor(CustomUiDrawHelper.readableText(ink, panel));
         return count;
     }
 

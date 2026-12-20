@@ -1913,15 +1913,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         private boolean drawLocalHeader(Canvas canvas, int barBottom, int headerBottom) {
             if (!drawingLocalProfileWallpaper || capturing || playProfileAnimation != 0
                     || openAnimationInProgress || transitionAnimationInProress || isPulledDown
-                    || currentExpandAnimatorValue != 0f || mediaHeaderAnimationProgress != 0f || headerBlurFactor != 0f
+                    || currentExpandAnimatorValue != 0f || mediaHeaderAnimationProgress != 0f || headerBlurFactor > 0.05f
                     || isInPreviewMode() || searchMode
-                    || currentColor != getThemedColor(Theme.key_windowBackgroundGray)
                     || pinchToZoomHelper != null && pinchToZoomHelper.isInOverlayMode()
                     || listView == null || layoutManager == null || listView.isAnimating()
-                    || nameTextView == null || onlineTextView == null || avatarContainer2 == null) return false;
+                    || nameTextView == null || onlineTextView == null || avatarContainer2 == null
+                    || !canUseLocalProfileWallpaper()) return false;
+            final int headerBg = getThemedColor(Theme.key_windowBackgroundGray);
             final View row = listView.getChildAt(0);
-            if (row == null || listView.getChildAdapterPosition(row) != 0) return false;
-            // Empty spacer row 0 sits beneath the header controls; use its bottom so the wallpaper extends seamlessly.
+            if (row == null || listView.getChildAdapterPosition(row) != 0) {
+                if (wallpaperHeader == null) wallpaperHeader = new ProfileWallpaperHeader();
+                return wallpaperHeader.draw(canvas, headerBg, getMeasuredWidth(), headerBottom, 0, headerBottom);
+            }
+            // Empty spacer row 0 sits beneath the header controls; reveal the full header seamlessly above cards.
             final boolean isSpacerRow = emptyRow == 0 || emptyRow2 == 0;
             final float rowsTop = listView.getY()
                     + (isSpacerRow ? layoutManager.getDecoratedBottom(row) : layoutManager.getDecoratedTop(row))
@@ -1929,10 +1933,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             final float titleTop = avatarContainer2.getY() - getY() + Math.min(
                     ProfileWallpaperHeader.transformedTop(nameTextView), ProfileWallpaperHeader.transformedTop(onlineTextView));
             if (Float.isInfinite(rowsTop) || Float.isInfinite(titleTop)) return false;
-            final float end = isSpacerRow ? Math.max(rowsTop, titleTop) : Math.min(rowsTop, titleTop) - dp(8);
-            if (!(Math.min(end, headerBottom) > barBottom) || !canUseLocalProfileWallpaper()) return false;
+            final float end = isSpacerRow ? Math.max(rowsTop, headerBottom) : Math.max(rowsTop, titleTop);
             if (wallpaperHeader == null) wallpaperHeader = new ProfileWallpaperHeader();
-            return wallpaperHeader.draw(canvas, currentColor, getMeasuredWidth(), headerBottom, barBottom, isSpacerRow ? headerBottom : end);
+            return wallpaperHeader.draw(canvas, headerBg, getMeasuredWidth(), headerBottom, 0, Math.max(end, headerBottom));
         }
 
         private final Paint gapPaint = new Paint();

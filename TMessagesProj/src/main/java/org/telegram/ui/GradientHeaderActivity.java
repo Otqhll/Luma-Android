@@ -104,6 +104,7 @@ public abstract class GradientHeaderActivity extends BaseFragment {
     }
 
     public boolean whiteBackground;
+    private SettingsBackdrop lumaBackdrop;
 
     public void setWhiteBackground(boolean value) {
         this.whiteBackground = value;
@@ -165,6 +166,7 @@ public abstract class GradientHeaderActivity extends BaseFragment {
         shadowDrawable.getPadding(padding);
         statusBarHeight = parentLayout != null && parentLayout.isLayersLayout() ? 0 : AndroidUtilities.statusBarHeight;
         contentView = createContentView();
+        lumaBackdrop = SettingsBackdrop.add(this, contentView, false);
         if (simpleActionBar == null) {
             if (parentLayout != null && parentLayout.isLayersLayout()) {
                 actionBar.setOccupyStatusBar(false);
@@ -493,7 +495,12 @@ public abstract class GradientHeaderActivity extends BaseFragment {
             }
 
             gradientTools.gradientMatrix(0, 0, getMeasuredWidth(), getMeasuredHeight(), -getMeasuredWidth() * 0.1f * progress, 0);
-            if (whiteBackground) {
+            final boolean hasLumaBg = lumaBackdrop != null && lumaBackdrop.hasSelectedWallpaper();
+            if (hasLumaBg) {
+                super.drawChild(canvas, lumaBackdrop, getDrawingTime());
+                backgroundGradientPaint.setColor(Theme.isCurrentThemeDark() ? 0x48000000 : 0x38FFFFFF);
+                canvas.drawRect(0, 0, getMeasuredWidth(), getMeasuredHeight(), backgroundGradientPaint);
+            } else if (whiteBackground) {
                 backgroundGradientPaint.setColor(getThemedColor(Theme.key_windowBackgroundGray));
                 canvas.drawRect(0, 0, getMeasuredWidth(), getMeasuredHeight(), backgroundGradientPaint);
             } else {
@@ -508,7 +515,7 @@ public abstract class GradientHeaderActivity extends BaseFragment {
             headerBgPaint.setAlpha((int) (255 * (1f - alpha)));
             onHeaderBackgroundVisibilityChanged(headerBgPaint.getAlpha() > 0);
             setLightStatusBar(Theme.blendOver(Theme.getColor(Theme.key_premiumGradientBackground4, resourceProvider), headerBgPaint.getColor()));
-            if (!usesActionBarFadeBackground()) {
+            if (!usesActionBarFadeBackground() && !hasLumaBg) {
                 canvas.drawRect(0, 0, getMeasuredWidth(), header.getMeasuredHeight(), headerBgPaint);
             }
 
@@ -529,6 +536,9 @@ public abstract class GradientHeaderActivity extends BaseFragment {
 
         @Override
         protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+            if (child == lumaBackdrop) {
+                return false;
+            }
             if (child == getMainScrollLayer() && !usesActionBarFadeBackground()) {
                 canvas.save();
                 canvas.clipRect(0, getHeaderView().getBottom(), getMeasuredWidth(), getMeasuredHeight());

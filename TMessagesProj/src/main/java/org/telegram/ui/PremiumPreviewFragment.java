@@ -250,6 +250,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
     float progress;
     private int currentYOffset;
     private FrameLayout contentView;
+    private SettingsBackdrop lumaBackdrop;
     private PremiumButtonView premiumButtonView;
     float totalProgress;
     private final int type;
@@ -729,7 +730,11 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                     buttonContainer.invalidate();
                 }
                 gradientTools.gradientMatrix(0, 0, getMeasuredWidth(), getMeasuredHeight(), -getMeasuredWidth() * 0.1f * progress, 0);
-                if (whiteBackground) {
+                if (lumaBackdrop != null && lumaBackdrop.hasSelectedWallpaper()) {
+                    super.drawChild(canvas, lumaBackdrop, getDrawingTime());
+                    backgroundPaint.setColor(Theme.isCurrentThemeDark() ? 0x48000000 : 0x38FFFFFF);
+                    canvas.drawRect(0, 0, getMeasuredWidth(), getMeasuredHeight(), backgroundPaint);
+                } else if (whiteBackground) {
                     backgroundPaint.setColor(getThemedColor(Theme.key_windowBackgroundGray));
                     canvas.drawRect(0, 0, getMeasuredWidth(), getMeasuredHeight(), backgroundPaint);
                     if (progressToFull > 0 && actionBar != null) {
@@ -752,7 +757,15 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                     parentLayout.drawHeaderShadow(canvas, (int) (0xFF * progressToFull), actionBar.getBottom());
                 }
             }
+            @Override
+            protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                if (child == lumaBackdrop) {
+                    return false;
+                }
+                return super.drawChild(canvas, child, drawingTime);
+            }
         };
+        lumaBackdrop = SettingsBackdrop.add(this, contentView, false);
         iBlur3Factory.setSourceRootView(new ViewPositionWatcher(contentView), contentView);
         iBlur3FactoryBg.setSourceRootView(new ViewPositionWatcher(contentView), contentView);
 

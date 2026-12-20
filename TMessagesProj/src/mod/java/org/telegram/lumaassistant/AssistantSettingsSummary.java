@@ -19,16 +19,22 @@ final class AssistantSettingsSummary {
 
     static String describe(AssistantSettingsBridge.Receipt receipt) {
         StringBuilder text = new StringBuilder(getString(R.string.LumaDiffTitle));
+        int shown = 0;
         for (String key : receipt.requested().keySet()) {
             JsonPrimitive afterVal = receipt.requested().getAsJsonPrimitive(key);
             JsonPrimitive beforeVal = readSnapshotValue(receipt.before(), key);
+            String afterStr = display(key, afterVal);
+            String beforeStr = beforeVal != null ? displaySnapshotValue(key, beforeVal) : null;
+            if (beforeStr != null && beforeStr.equals(afterStr)) continue;
             PersonalOption option = AssistantSettingsBridge.option(key);
             String label = getString(option == null ? label(key) : option.label());
             text.append("\n• ").append(label).append(": ");
-            if (beforeVal != null) {
-                text.append(displaySnapshotValue(key, beforeVal)).append(" → ");
-            }
-            text.append(display(key, afterVal));
+            if (beforeStr != null) text.append(beforeStr).append(" → ");
+            text.append(afterStr);
+            shown++;
+        }
+        if (shown == 0) {
+            text.append("\n• ").append(getString(R.string.LumaCloudAssistantSettingOn));
         }
         if (receipt.requested().has("settingsTransparency")
                 && (!MainScreenBackground.isActive() || MainScreenBackground.isSystemLiveWallpaper())) {
@@ -42,21 +48,26 @@ final class AssistantSettingsSummary {
         if (receipt == null || receipt.requested().size() == 0) return null;
         StringBuilder sb = new StringBuilder();
         int count = 0;
+        int totalChanged = 0;
         for (String key : receipt.requested().keySet()) {
-            if (count == 2) {
-                sb.append(" +").append(receipt.requested().size() - 2);
-                break;
-            }
-            if (count > 0) sb.append(" · ");
             JsonPrimitive afterVal = receipt.requested().getAsJsonPrimitive(key);
             JsonPrimitive beforeVal = readSnapshotValue(receipt.before(), key);
-            PersonalOption option = AssistantSettingsBridge.option(key);
-            String label = getString(option == null ? label(key) : option.label());
-            sb.append(label).append(' ');
-            if (beforeVal != null) sb.append(displaySnapshotValue(key, beforeVal)).append('→');
-            sb.append(display(key, afterVal));
-            count++;
+            String afterStr = display(key, afterVal);
+            String beforeStr = beforeVal != null ? displaySnapshotValue(key, beforeVal) : null;
+            if (beforeStr != null && beforeStr.equals(afterStr)) continue;
+            totalChanged++;
+            if (count < 2) {
+                if (count > 0) sb.append(" · ");
+                PersonalOption option = AssistantSettingsBridge.option(key);
+                String label = getString(option == null ? label(key) : option.label());
+                sb.append(label).append(": ");
+                if (beforeStr != null) sb.append(beforeStr).append(" → ");
+                sb.append(afterStr);
+                count++;
+            }
         }
+        if (totalChanged == 0) return null;
+        if (totalChanged > 2) sb.append(" (+").append(totalChanged - 2).append(')');
         return sb.toString();
     }
 
@@ -108,8 +119,74 @@ final class AssistantSettingsSummary {
                     "dockOpacity", "dockIconScale", "rowOpacity", "folderOpacity", "folderTilt",
                     "bubbleInAlpha", "bubbleOutAlpha", "compOpacity", "wpSpeed", "wpTint", "wpIntensity" -> n + "%";
             case "fabBorder" -> (n / 10f) + " dp";
+            case "fabShape" -> pick(n, "Circle", "Squircle", "Rounded", "Pill", "Cut",
+                    "Круг", "Сквиркл", "Скруглённый", "Пилюля", "Срез");
+            case "sendShape" -> pick(n, "Circle", "Squircle", "Rounded", "Pill",
+                    "Круг", "Сквиркл", "Скруглённый", "Пилюля");
+            case "fabStyle", "sendStyle" -> pick(n, "Solid", "Glass", "Gradient", "Outline", "Glow",
+                    "Заливка", "Стекло", "Градиент", "Контур", "Свечение");
+            case "secFab" -> pick(n, "Stories", "Controls", "Studio", "Saved", "Hidden",
+                    "Истории", "Пульт", "Студия", "Избранное", "Скрыта");
+            case "hdrStyle" -> pick(n, "Native", "Glass", "Island", "Frosted",
+                    "Стандарт", "Стекло", "Остров", "Матовый");
+            case "hdrBtnStyle", "compSideBtn" -> pick(n, "Bare", "Circle", "Squircle", "Pill", "Tint",
+                    "Без фона", "Круг", "Сквиркл", "Пилюля", "Тонирование");
+            case "dockStyle" -> pick(n, "Pill", "Floating", "Edge", "Minimal", "Contour",
+                    "Пилюля", "Парящая", "Во всю ширину", "Минимализм", "Контур");
+            case "dockInd" -> pick(n, "Pill", "Glow", "Line", "Dot", "Ring", "None",
+                    "Пилюля", "Свечение", "Линия", "Точка", "Кольцо", "Нет");
+            case "dockLabels" -> pick(n, "Always", "Active", "Icons only",
+                    "Всегда", "Только активная", "Только иконки");
+            case "rowStyle" -> pick(n, "Classic", "Glass", "Outline", "Cards", "Minimal",
+                    "Классика", "Стекло", "Контур", "Карточки", "Минимализм");
+            case "rowDivider" -> pick(n, "Default", "Inset", "Hidden",
+                    "Обычный", "С отступом", "Скрыт");
+            case "avatarShape" -> pick(n, "Auto", "Circle", "Squircle", "Rounded", "Square",
+                    "Авто", "Круг", "Сквиркл", "Скруглённый", "Квадрат");
+            case "badgeStyle" -> pick(n, "Pill", "Squircle", "Outline", "Glow", "Tint",
+                    "Пилюля", "Сквиркл", "Контур", "Свечение", "Тонирование");
+            case "compStyle" -> pick(n, "Standard", "Pill", "Outline", "Card",
+                    "Стандарт", "Пилюля", "Контур", "Карточка");
+            case "swStyle" -> pick(n, "Classic", "Pill", "Slim", "Glow",
+                    "Классика", "Пилюля", "Тонкий", "Свечение");
+            case "inlineBtn", "profStyle", "svcStyle" -> pick(n, "Native", "Glass", "Outline", "Pill",
+                    "Стандарт", "Стекло", "Контур", "Пилюля");
+            case "reactStyle" -> pick(n, "Native", "Glass", "Outline", "Squircle",
+                    "Стандарт", "Стекло", "Контур", "Сквиркл");
+            case "alertStyle" -> pick(n, "Native", "Filled", "Tint", "Outline",
+                    "Стандарт", "Заливка", "Тонирование", "Контур");
+            case "searchStyle" -> pick(n, "Native", "Glass", "Outline", "Card",
+                    "Стандарт", "Стекло", "Контур", "Карточка");
+            case "waveStyle" -> pick(n, "Native", "Bold", "Slim", "Glow",
+                    "Стандарт", "Жирный", "Тонкий", "Свечение");
+            case "pinBarStyle" -> pick(n, "Native", "Glass", "Outline", "Pill",
+                    "Стандарт", "Стекло", "Контур", "Пилюля");
+            case "bulStyle" -> pick(n, "Native", "Glass", "Outline", "Tint",
+                    "Стандарт", "Стекло", "Контур", "Тонирование");
+            case "repBarStyle" -> pick(n, "Native", "Bold", "Glow", "Glass",
+                    "Стандарт", "Жирный", "Свечение", "Стекло");
+            case "setIconStyle" -> pick(n, "Native", "Squircle", "Circle", "Tint",
+                    "Стандарт", "Сквиркл", "Круг", "Тонирование");
+            case "onlineDot" -> pick(n, "Native", "Glow", "Accent",
+                    "Стандарт", "Свечение", "Акцент");
+            case "wpTouchFx" -> pick(n, "Off", "Ripples", "Magnetic", "Stardust", "Prism",
+                    "Выкл", "Круги", "Магнит", "Пыль", "Призма");
+            case "bounce" -> pick(n, "Off", "Subtle", "Snappy", "Elastic",
+                    "Выкл", "Мягкий", "Упругий", "Эластичный");
+            case "haptic" -> pick(n, "Off", "Soft", "Crisp",
+                    "Выкл", "Мягкий", "Чёткий");
+            case "homeGlass", "chatGlass" -> pick(n, "Normal", "Narrow", "Wide", "Light", "Grid", "Liquid",
+                    "Обычный", "Узкие полосы", "Широкие полосы", "Светлый", "Сетка", "Жидкий");
             default -> Integer.toString(n);
         };
+    }
+
+    private static String pick(int index, String... enAndRu) {
+        int half = enAndRu.length / 2;
+        if (index < 0 || index >= half) return Integer.toString(index);
+        boolean ru = org.telegram.messenger.LocaleController.getInstance().getCurrentLocaleInfo() != null
+                && "ru".equalsIgnoreCase(org.telegram.messenger.LocaleController.getInstance().getCurrentLocaleInfo().getLangCode());
+        return enAndRu[ru ? half + index : index];
     }
 
     private static int label(String key) {

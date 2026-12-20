@@ -78,6 +78,7 @@ import com.google.zxing.EncodeHintType;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.ui.SettingsBackdrop;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.Emoji;
@@ -377,6 +378,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         fragmentView = nestedLayout;
         // the simple glass screen: the list, the card and the history scroll under the glass header
         ThemeBind.backgroundColor(nestedLayout, Theme.key_windowBackgroundGray, getResourceProvider());
+        SettingsBackdrop.add(this, nestedLayout, false).bindSections(listView);
         simpleActionBar.setClipChildren(false);
         simpleActionBar.setClipToPadding(false);
 

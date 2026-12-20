@@ -125,13 +125,13 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
         refresh();
     }
 
-    static SettingsBackdrop add(BaseFragment fragment, FrameLayout host, boolean allowLive) {
+    public static SettingsBackdrop add(BaseFragment fragment, FrameLayout host, boolean allowLive) {
         final SettingsBackdrop layer = new SettingsBackdrop(fragment, host.getContext(), allowLive);
         host.addView(layer, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         return layer;
     }
 
-    void bindSections(RecyclerListView list) {
+    public void bindSections(RecyclerListView list) {
         bindSections(list, true);
     }
 
@@ -269,7 +269,7 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
         return source != MainScreenBackground.SOURCE_NONE && !MainScreenBackground.isSystemLiveWallpaper(source);
     }
 
-    boolean hasSelectedWallpaper() {
+    public boolean hasSelectedWallpaper() {
         return nativeWallpaper != null || hasLumaWallpaper();
     }
 
