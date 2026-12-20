@@ -147,6 +147,8 @@ public final class AssistantActivity extends BaseFragment {
                 ? R.string.LumaCloudAssistantWorkingSetup : R.string.LumaCloudAssistantWorking));
         screen.render(settingsMode, active().activeId(), userId, active().transcript(), active().draft(),
                 call == null ? null : active().draft(), receipt != null);
+        screen.showDiffSummary(settingsMode && receipt != null && call == null
+                ? AssistantSettingsSummary.compactDiff(receipt) : null);
     }
 
     private String title(AssistantConversations.Summary selected) {

@@ -86,6 +86,14 @@ final class MessageTools {
         });
     }
 
+    static String maybeCleanCopiedLink(String raw) {
+        if (raw == null || !PersonalOption.AUTO_CLEAN_LINKS.enabled()) return raw;
+        String clean = TrackingLinkTools.withoutTracking(raw);
+        if (clean != null) return clean;
+        String inText = TrackingLinkTools.cleanLinksInText(raw);
+        return inText != null ? inText : raw;
+    }
+
     private static TLRPC.User sender(ChatActivity host, MessageObject item) {
         if (!host.canFilterLumaSender() || item == null || item.messageOwner == null
                 || item.messageOwner.from_id == null || item.getDialogId() != host.getDialogId()) return null;

@@ -144,4 +144,5 @@ public final class ModPreferenceKeys {
     static final String PREF_CHAT_STYLE = "fork_chat_glass_style";
     static final String PREF_CHAT_TRANSLUCENT_BUBBLES = "fork_chat_translucent_bubbles";
     static final String PREF_CHAT_BUBBLE_TRANSPARENCY_STEP = "fork_chat_bubble_trans_step";
+    static final String P_AUTO_CLEAN_LINKS = "personal_auto_clean_links";
 }

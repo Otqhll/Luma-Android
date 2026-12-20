@@ -412,6 +412,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 .setDetail(getString(R.string.ModConfirmPanelHint));
         option(messages, PersonalOption.CONFIRM_GIF, R.drawable.msg_gif, R.string.ModConfirmGif)
                 .setDetail(getString(R.string.ModConfirmPanelHint));
+        option(messages, PersonalOption.AUTO_CLEAN_LINKS, R.drawable.msg_link, R.string.LumaAutoCleanLinks)
+                .setDetail(getString(R.string.LumaAutoCleanLinksHint));
 
         LinearLayout tools = section(pages[2], R.string.ModSectionTools);
         row(tools, R.drawable.msg_info, R.string.LumaCloudAssistantTitle, null,
@@ -428,6 +430,9 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         updateRow.setDetail(LumaBuildInfo.RELEASE_BUILD > 0
                 ? LocaleController.formatString(R.string.LumaCurrentBuild, LumaBuildInfo.RELEASE_BUILD)
                 : getString(R.string.LumaCheckUpdatesHint));
+        row(reset, R.drawable.msg_delete, R.string.LumaCacheAnalyzerTitle, null,
+                () -> presentFragment(new LumaCacheAnalyzerActivity()))
+                .setDetail(getString(R.string.LumaCacheAnalyzerHint));
         row(reset, R.drawable.msg_bot, R.string.ModReviewBots, null, () -> BotReview.show(this))
                 .setDetail(getString(R.string.ModReviewBotsHint));
         row(reset, R.drawable.msg_reset, R.string.ModResetTitle, null, () -> ModResetDialog.show(this));

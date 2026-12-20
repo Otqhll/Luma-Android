@@ -23,6 +23,7 @@ public enum PersonalOption {
     HIDE_KEYBOARD_SCROLL(P_HIDE_KEYBOARD_SCROLL),
     CONFIRM_STICKER(P_CONFIRM_STICKER),
     CONFIRM_GIF(P_CONFIRM_GIF),
+    AUTO_CLEAN_LINKS(P_AUTO_CLEAN_LINKS),
     PROFILE_CARDS(P_PROFILE_CARDS),
     CHANNEL_WALLPAPER(P_CHANNEL_WALLPAPER),
     GIFT_ANIMATIONS(P_GIFT_ANIMATIONS);
@@ -73,6 +74,7 @@ public enum PersonalOption {
             case HIDE_KEYBOARD_SCROLL -> R.string.ModScrollKeyboard;
             case CONFIRM_STICKER -> R.string.ModConfirmSticker;
             case CONFIRM_GIF -> R.string.ModConfirmGif;
+            case AUTO_CLEAN_LINKS -> R.string.LumaAutoCleanLinks;
             case PROFILE_CARDS -> R.string.ModProfilesCards;
             case CHANNEL_WALLPAPER -> R.string.ModChannelWallpaper;
             case GIFT_ANIMATIONS -> R.string.ModGiftAnimations;

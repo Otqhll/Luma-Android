@@ -37,4 +37,18 @@ public class TrackingLinkToolsTest {
         assertNull(TrackingLinkTools.withoutTracking("https://example.test/?id=7#utm_source=x"));
         assertNull(TrackingLinkTools.withoutTracking("https://example.test/?utm_source=bad%value"));
     }
+
+    @Test
+    public void stripsSocialTrackingAndCleansLinksInText() {
+        assertEquals("https://youtu.be/abc123",
+                TrackingLinkTools.withoutTracking("https://youtu.be/abc123?si=xyz987"));
+        assertEquals("https://instagram.com/reel/123/",
+                TrackingLinkTools.withoutTracking("https://instagram.com/reel/123/?igsh=token123"));
+        assertEquals("https://shop.test/item?id=5",
+                TrackingLinkTools.withoutTracking("https://shop.test/item?id=5&ysclid=abc&ref=home"));
+        assertEquals("Look https://youtu.be/abc, and https://example.test/?id=1&sig=ok!",
+                TrackingLinkTools.cleanLinksInText(
+                        "Look https://youtu.be/abc?si=123, and https://example.test/?utm_source=x&id=1&sig=ok!"));
+        assertNull(TrackingLinkTools.cleanLinksInText("No tracking links here https://example.test/?id=1"));
+    }
 }

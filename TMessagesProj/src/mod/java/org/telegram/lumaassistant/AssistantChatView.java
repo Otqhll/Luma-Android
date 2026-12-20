@@ -47,7 +47,7 @@ final class AssistantChatView extends LinearLayout {
     private final AssistantActivity host;
     private final ScrollView scroll;
     private final LinearLayout column, modes, thread, composer, scrollContent, notices, readingPane;
-    private final TextView chat, setup, status, undo, catchUp, ideas;
+    private final TextView chat, setup, status, undo, diffSummary, catchUp, ideas;
     private final ArrayList<TextView> starters = new ArrayList<>(2);
     // View-only state; no prompts or settings are persisted.
     private View lastSpeaker, lastReply;
@@ -138,6 +138,12 @@ final class AssistantChatView extends LinearLayout {
         status.setCompoundDrawablePadding(dp(8));
         status.setVisibility(GONE);
         notices.addView(status, margins(MATCH_PARENT, 16, 2, 16, 4));
+        diffSummary = text(12.5f);
+        diffSummary.setMaxLines(2);
+        diffSummary.setEllipsize(TextUtils.TruncateAt.END);
+        diffSummary.setPaddingRelative(dp(12), dp(5), dp(12), dp(3));
+        diffSummary.setVisibility(GONE);
+        notices.addView(diffSummary, margins(MATCH_PARENT, 16, 0, 16, 2));
         undo = button(R.string.LumaCloudAssistantUndo, host::undo);
         undo.setVisibility(GONE);
         undo.setCompoundDrawablePadding(dp(8));
@@ -353,6 +359,7 @@ final class AssistantChatView extends LinearLayout {
         inlineIcons(catchUp, icon(R.drawable.msg_go_down, 18, cueInk), null);
         status.setBackground(pill(panel, 12));
         status.setTextColor(palette.surfaceSecondary());
+        diffSummary.setTextColor(muted);
         inlineIcons(status, icon(busy ? R.drawable.msg_recent : R.drawable.msg_info, 16, palette.surfaceSecondary()), null);
         composer.setBackground(outlined(panel, 26, edge));
         prompt.setTextColor(palette.surfaceText());
@@ -398,6 +405,7 @@ final class AssistantChatView extends LinearLayout {
         chat.setEnabled(!busy);
         setup.setEnabled(!busy);
         undo.setVisibility(settings && canUndo && !busy ? VISIBLE : GONE);
+        if (!settings || !canUndo || busy) diffSummary.setVisibility(GONE);
         updatePromptHint();
         prompt.setEnabled(!busy);
         send.setImageResource(busy ? R.drawable.msg_close : R.drawable.msg_send);
@@ -520,6 +528,17 @@ final class AssistantChatView extends LinearLayout {
                 paintStarter(starter);
             }
         }
+    }
+
+    void showDiffSummary(String summary) {
+        if (summary == null || summary.isEmpty()) {
+            diffSummary.setVisibility(GONE);
+            diffSummary.setText(null);
+            return;
+        }
+        diffSummary.setText(summary);
+        diffSummary.setTextColor(muted);
+        diffSummary.setVisibility(VISIBLE);
     }
 
     void status(CharSequence message) {

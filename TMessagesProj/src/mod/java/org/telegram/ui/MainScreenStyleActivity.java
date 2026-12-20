@@ -66,6 +66,7 @@ import org.telegram.ui.Components.LiveVideoBackdropView;
 import org.telegram.ui.Components.LiveWallpaperRenderer;
 import org.telegram.ui.Components.LumaWinterLights;
 import org.telegram.ui.Components.Switch;
+import org.telegram.ui.Components.WallpaperReadability;
 
 import java.io.File;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -98,6 +99,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     private boolean staticPreviewPending;
 
     private PreviewCardView previewCard;
+    private TextView readabilityHint;
     private GlassBlurHelper.GlassSteppedSlider blurSlider;
     private GlassBlurHelper.GlassSteppedSlider transparencySlider;
     private TextView blurPercentText;
@@ -392,6 +394,16 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             else showBackgroundSourcePicker();
         });
         previewHost.addView(previewCard, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
+        readabilityHint = new TextView(context);
+        readabilityHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        readabilityHint.setGravity(Gravity.CENTER);
+        readabilityHint.setPadding(dp(10), dp(4), dp(10), dp(4));
+        readabilityHint.setVisibility(View.GONE);
+        GradientDrawable warnBg = new GradientDrawable();
+        warnBg.setCornerRadius(dp(10));
+        readabilityHint.setBackground(warnBg);
+        previewHost.addView(readabilityHint, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 12, 0, 12, 6));
         root.addView(previewHost);
 
         // Scrollable native settings panel
@@ -1274,6 +1286,29 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         }
     }
 
+    private int readabilityLevel = -1;
+
+    private void updateReadabilityHint() {
+        if (readabilityHint == null) return;
+        final int level = isExpanded() ? 0 : WallpaperReadability.warningLevel(draft.source, draft.transparency, draft.blur);
+        if (level == readabilityLevel) return;
+        readabilityLevel = level;
+        readabilityHint.post(() -> {
+            if (readabilityHint == null) return;
+            if (readabilityLevel == 0) {
+                readabilityHint.setVisibility(View.GONE);
+                return;
+            }
+            int bg = readabilityLevel == 2 ? 0xD94A1D1D : 0xCC2C2416;
+            int fg = readabilityLevel == 2 ? 0xFFFFB4B4 : 0xFFFFDF9B;
+            ((GradientDrawable) readabilityHint.getBackground()).setColor(bg);
+            readabilityHint.setTextColor(fg);
+            readabilityHint.setText(LocaleController.getString(
+                    readabilityLevel == 2 ? R.string.LumaReadabilitySevere : R.string.LumaReadabilityWarn));
+            readabilityHint.setVisibility(View.VISIBLE);
+        });
+    }
+
     private class PreviewCardView extends FrameLayout {
         private Bitmap renderedBitmap;
         private final LiveWallpaperRenderer previewLiveRenderer = new LiveWallpaperRenderer();
@@ -1525,6 +1560,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             float px = 0f, py = 0f;
 
             if (draft.source != MainScreenBackground.SOURCE_NONE) {
+                updateReadabilityHint();
                 if (liveVideoView.getVisibility() == VISIBLE) liveVideoView.setPlaybackActive(playbackActive);
                 boolean showProcedural = liveProceduralView.getVisibility() == VISIBLE;
                 boolean drawVideo = liveVideoView.getVisibility() == VISIBLE && liveVideoView.canDrawVideo();
@@ -1559,6 +1595,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                         draft.transparency, draft.blur, draft.source, draft.style, px, py);
                 if (isExpanded()) return;
             } else {
+                updateReadabilityHint();
                 canvas.drawColor(themeBg);
             }
 
@@ -1592,31 +1629,55 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             tmpRect.set(padX, y, w - padX, y + dp(16));
             canvas.drawRoundRect(tmpRect, dp(8), dp(8), uiPaint);
 
-            // Optional 3D folder carousel preview
+            // Honest 1:1 3D folder carousel preview (left peek, elevated active card + badge, right peek, dots)
             if (draft.folderCarousel) {
-                y += dp(22);
+                y += dp(21);
                 float cardH = dp(38);
-                float centerW = w * 0.40f;
+                float centerW = w * 0.42f;
+                float sideW = w * 0.24f;
                 float cLeft = (w - centerW) * 0.5f;
+                int folderFill = ColorUtils.setAlphaComponent(themeBg,
+                        Math.round(255f * (CustomUiConfig.getFolderOpacityPct() / 100f) * 0.88f));
+                int rimColor = ColorUtils.setAlphaComponent(textPrimary, 54);
+                // Side peeking cards
+                float sideTop = y + dp(3);
+                float sideH = cardH - dp(6);
+                uiPaint.setColor(ColorUtils.setAlphaComponent(folderFill, Math.round(Color.alpha(folderFill) * 0.72f)));
+                tmpRect.set(cLeft - sideW - dp(5), sideTop, cLeft - dp(5), sideTop + sideH);
+                canvas.drawRoundRect(tmpRect, dp(8), dp(8), uiPaint);
+                tmpRect.set(cLeft + centerW + dp(5), sideTop, cLeft + centerW + dp(5) + sideW, sideTop + sideH);
+                canvas.drawRoundRect(tmpRect, dp(8), dp(8), uiPaint);
+                // Active center card
                 tmpRect.set(cLeft, y, cLeft + centerW, y + cardH);
-                uiPaint.setColor(ColorUtils.setAlphaComponent(themeBg, 190));
+                uiPaint.setColor(folderFill);
                 canvas.drawRoundRect(tmpRect, dp(10), dp(10), uiPaint);
                 uiPaint.setStyle(Paint.Style.STROKE);
                 uiPaint.setStrokeWidth(dpf2(0.8f));
-                uiPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 48));
+                uiPaint.setColor(rimColor);
                 canvas.drawRoundRect(tmpRect, dp(10), dp(10), uiPaint);
                 uiPaint.setStyle(Paint.Style.FILL);
                 uiPaint.setColor(accent);
                 canvas.drawCircle(cLeft + dp(11), y + dp(11), dp(3.8f), uiPaint);
-                uiPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 185));
+                // Folder unread badge pill
+                tmpRect.set(cLeft + centerW - dp(19), y + dp(6), cLeft + centerW - dp(6), y + dp(14));
+                uiPaint.setColor(accent);
+                canvas.drawRoundRect(tmpRect, dp(4), dp(4), uiPaint);
+                // Folder label bar
+                uiPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 195));
                 tmpRect.set(cLeft + dp(8), y + cardH - dp(9), cLeft + centerW * 0.62f, y + cardH - dp(6));
                 canvas.drawRoundRect(tmpRect, dp(2), dp(2), uiPaint);
-                y += cardH - dp(10);
+                // Carousel page dots
+                for (int d = 0; d < 3; d++) {
+                    float dx = w * 0.5f + (d - 1) * dp(6);
+                    uiPaint.setColor(d == 1 ? accent : ColorUtils.setAlphaComponent(textSecondary, 110));
+                    canvas.drawCircle(dx, y + cardH + dp(5), dp(1.6f), uiPaint);
+                }
+                y += cardH - dp(4);
             }
 
-            // Miniature chat rows
-            y += dp(22);
-            float rowH = dp(32);
+            // Miniature chat rows with unread badge pills & subtle hairline dividers
+            y += dp(20);
+            float rowH = dp(31);
             for (int i = 0; y + rowH <= h - dp(36); i++) {
                 float avR = dp(10);
                 float avCx = padX + avR;
@@ -1625,31 +1686,52 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 canvas.drawCircle(avCx, avCy, avR, uiPaint);
 
                 float tx = avCx + avR + dp(8);
-                float lineW1 = w * (0.34f + (i % 3) * 0.08f);
-                float lineW2 = w * (0.44f - (i % 2) * 0.07f);
-                uiPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 210));
-                tmpRect.set(tx, avCy - dp(5), Math.min(w - padX - dp(14), tx + lineW1), avCy - dp(1.5f));
+                float rightLimit = w - padX - dp(18);
+                float lineW1 = w * (0.32f + (i % 3) * 0.08f);
+                float lineW2 = w * (0.40f - (i % 2) * 0.07f);
+                uiPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 215));
+                tmpRect.set(tx, avCy - dp(5), Math.min(rightLimit, tx + lineW1), avCy - dp(1.5f));
                 canvas.drawRoundRect(tmpRect, dp(2), dp(2), uiPaint);
 
-                uiPaint.setColor(ColorUtils.setAlphaComponent(textSecondary, 160));
-                tmpRect.set(tx, avCy + dp(2), Math.min(w - padX - dp(14), tx + lineW2), avCy + dp(5));
+                uiPaint.setColor(ColorUtils.setAlphaComponent(textSecondary, 165));
+                tmpRect.set(tx, avCy + dp(2), Math.min(rightLimit, tx + lineW2), avCy + dp(5));
                 canvas.drawRoundRect(tmpRect, dp(1.5f), dp(1.5f), uiPaint);
+                // Unread pill badge on first 3 rows
+                if (i < 3) {
+                    uiPaint.setColor(i == 0 ? accent : ColorUtils.setAlphaComponent(textSecondary, 110));
+                    tmpRect.set(w - padX - dp(12), avCy - dp(3.5f), w - padX, avCy + dp(4.5f));
+                    canvas.drawRoundRect(tmpRect, dp(4), dp(4), uiPaint);
+                }
+                if (y + rowH * 2 <= h - dp(36)) {
+                    uiPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 16));
+                    canvas.drawRect(tx, y + rowH - 1, w - padX, y + rowH, uiPaint);
+                }
                 y += rowH;
             }
 
-            // Miniature bottom tabs pill
+            // Miniature floating dock pill matching dock opacity + rim + active underline
             float pillW = w * 0.80f;
             float pillH = dp(22);
             float pillLeft = (w - pillW) * 0.5f;
             float pillTop = h - pillH - dp(10);
             tmpRect.set(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH);
-            uiPaint.setColor(ColorUtils.setAlphaComponent(themeBg, 215));
+            int dockAlpha = Math.round(255f * (CustomUiConfig.getDockOpacityPct() / 100f) * 0.92f);
+            uiPaint.setColor(ColorUtils.setAlphaComponent(themeBg, dockAlpha));
             canvas.drawRoundRect(tmpRect, pillH * 0.5f, pillH * 0.5f, uiPaint);
+            uiPaint.setStyle(Paint.Style.STROKE);
+            uiPaint.setStrokeWidth(dpf2(0.7f));
+            uiPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 46));
+            canvas.drawRoundRect(tmpRect, pillH * 0.5f, pillH * 0.5f, uiPaint);
+            uiPaint.setStyle(Paint.Style.FILL);
 
             for (int i = 0; i < 4; i++) {
                 float dotCx = pillLeft + pillW * (0.14f + i * 0.24f);
                 uiPaint.setColor(i == 0 ? accent : ColorUtils.setAlphaComponent(textSecondary, 130));
-                canvas.drawCircle(dotCx, pillTop + pillH * 0.5f, dp(3.2f), uiPaint);
+                canvas.drawCircle(dotCx, pillTop + pillH * 0.5f - (i == 0 ? dp(1) : 0), dp(3.1f), uiPaint);
+                if (i == 0) {
+                    tmpRect.set(dotCx - dp(4.5f), pillTop + pillH - dp(4), dotCx + dp(4.5f), pillTop + pillH - dp(2.2f));
+                    canvas.drawRoundRect(tmpRect, dp(1), dp(1), uiPaint);
+                }
             }
 
             canvas.restoreToCount(layer);

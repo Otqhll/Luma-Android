@@ -12,8 +12,10 @@ final class TrackingLinkTools {
     private static boolean isTrackingKey(String key) {
         return switch (key) {
             case "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id",
-                    "utm_source_platform", "utm_creative_format", "utm_marketing_tactic", "gclid", "dclid",
-                    "gbraid", "wbraid", "fbclid", "msclkid", "mc_cid", "mc_eid" -> true;
+                    "utm_source_platform", "utm_creative_format", "utm_marketing_tactic",
+                    "gclid", "dclid", "gbraid", "wbraid", "fbclid", "msclkid", "mc_cid", "mc_eid",
+                    "si", "igsh", "igshid", "ref", "ref_src", "yclid", "ysclid", "spm",
+                    "_openstat", "mkt_tok", "vero_id", "rb_clickid", "s_kwcid" -> true;
             default -> false;
         };
     }
@@ -76,5 +78,55 @@ final class TrackingLinkTools {
         int question = value.indexOf('?');
         String fragment = value.substring(question + 1 + query.length());
         return value.substring(0, question) + (retained.isEmpty() ? "" : "?" + String.join("&", retained)) + fragment;
+    }
+
+    /** Cleans http/https links embedded in text without modifying surrounding text or signed URLs. */
+    static String cleanLinksInText(String text) {
+        if (text == null || text.isEmpty() || text.length() > 16384) return null;
+        StringBuilder out = null;
+        int cursor = 0;
+        int len = text.length();
+        while (cursor < len) {
+            int http = indexOfIgnoreCase(text, "http://", cursor);
+            int https = indexOfIgnoreCase(text, "https://", cursor);
+            int start;
+            if (http < 0) start = https;
+            else if (https < 0) start = http;
+            else start = Math.min(http, https);
+            if (start < 0) break;
+
+            int end = start;
+            while (end < len && !Character.isWhitespace(text.charAt(end))) end++;
+            // Keep trailing prose punctuation outside the URL candidate.
+            while (end > start && isTrailingPunctuation(text.charAt(end - 1))) end--;
+
+            String candidate = text.substring(start, end);
+            String cleaned = withoutTracking(candidate);
+            if (cleaned != null) {
+                if (out == null) out = new StringBuilder(text.length());
+                out.append(text, out.length() == 0 ? 0 : cursor, start);
+                out.append(cleaned);
+                cursor = end;
+            } else {
+                if (out != null) out.append(text, cursor, end);
+                cursor = end;
+            }
+        }
+        if (out == null) return null;
+        out.append(text, cursor, len);
+        return out.toString();
+    }
+
+    private static boolean isTrailingPunctuation(char c) {
+        return c == '.' || c == ',' || c == ';' || c == ':' || c == '!' || c == '?'
+                || c == ')' || c == ']' || c == '}' || c == '>' || c == '"' || c == '\'' || c == '»';
+    }
+
+    private static int indexOfIgnoreCase(String haystack, String needle, int fromIndex) {
+        int max = haystack.length() - needle.length();
+        for (int i = fromIndex; i <= max; i++) {
+            if (haystack.regionMatches(true, i, needle, 0, needle.length())) return i;
+        }
+        return -1;
     }
 }

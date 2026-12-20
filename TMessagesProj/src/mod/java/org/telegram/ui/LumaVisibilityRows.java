@@ -56,6 +56,7 @@ final class LumaVisibilityRows {
         if (label == R.string.ModScrollKeyboard) return "ModScrollKeyboard";
         if (label == R.string.ModConfirmSticker) return "ModConfirmSticker";
         if (label == R.string.ModConfirmGif) return "ModConfirmGif";
+        if (label == R.string.LumaAutoCleanLinks) return "LumaAutoCleanLinks";
         if (label == R.string.ModMusicTitle) return "ModMusicTitle";
         // Preserve the original visibility key across the Qwen migration.
         if (label == R.string.LumaCloudAssistantTitle) return "LumaLocalAssistantTitle";
@@ -63,6 +64,7 @@ final class LumaVisibilityRows {
         if (label == R.string.ChatSorterTitle) return "ChatSorterTitle";
         if (label == R.string.ModReviewBots) return "ModReviewBots";
         if (label == R.string.LumaCheckUpdates) return "LumaCheckUpdates";
+        if (label == R.string.LumaCacheAnalyzerTitle) return "LumaCacheAnalyzerTitle";
         if (label == R.string.ModResetTitle) return "ModResetTitle";
         if (label == R.string.LumaMotionTitle) return "LumaMotionTitle";
         if (label == R.string.CustomStudioModeRow) return "CustomStudioModeRow";

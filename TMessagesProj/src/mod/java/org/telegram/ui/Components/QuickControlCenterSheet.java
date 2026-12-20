@@ -37,6 +37,7 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.forkgram.CustomUiConfig;
+import org.telegram.messenger.forkgram.LumaQuickMode;
 import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.tgnet.ConnectionsManager;
@@ -45,6 +46,7 @@ import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.CacheControlActivity;
 import org.telegram.ui.CustomInterfaceStudioActivity;
+import org.telegram.ui.LumaCacheAnalyzerActivity;
 import org.telegram.ui.MainScreenStyleActivity;
 import org.telegram.ui.ProxyListActivity;
 
@@ -150,6 +152,8 @@ public class QuickControlCenterSheet extends BottomSheet {
         root.addView(switches, fullWidth(0, 14));
 
         LinearLayout appearance = section(context);
+        addQuickModes(appearance);
+        addDivider(appearance);
         InterfaceModeSelector modes = new InterfaceModeSelector(context, mode -> {
             if (!canUseControls()) return;
             CustomUiConfig.setInterfaceMode(mode);
@@ -177,9 +181,19 @@ public class QuickControlCenterSheet extends BottomSheet {
             parentFragment.presentFragment(new CacheControlActivity());
         });
         actions.addView(storage, weighted());
+        TextView analyzer = button(context, R.string.LumaCacheAnalyzerTitle, 14);
+        analyzer.setMinHeight(dp(54));
+        analyzer.setOnClickListener(v -> {
+            if (!canUseControls()) return;
+            dismiss();
+            parentFragment.presentFragment(new LumaCacheAnalyzerActivity());
+        });
+        actions.addView(analyzer, weighted());
         accentBindings.add(accent -> {
             int fill = CustomUiDrawHelper.actionColor(accent, surface);
             styleButton(storage, fill, contrastText(fill));
+            int subtleFill = ColorUtils.blendARGB(surface, accent, 0.14f);
+            styleButton(analyzer, subtleFill, readableText(accent, subtleFill));
         });
         root.addView(actions, fullWidth(0, 0));
 
@@ -363,6 +377,61 @@ public class QuickControlCenterSheet extends BottomSheet {
         int accent = ColorUtils.setAlphaComponent(CustomUiConfig.getEffectiveAccent(
                 Theme.getColor(Theme.key_featuredStickers_addButton)), 255);
         for (Utilities.Callback<Integer> binding : accentBindings) binding.run(accent);
+    }
+
+    private void addQuickModes(LinearLayout parent) {
+        Context context = parent.getContext();
+        TextView caption = label(context, R.string.LumaQuickModeHint, 12.5f, secondary);
+        caption.setPadding(dp(14), dp(10), dp(14), dp(4));
+        parent.addView(caption, fullWidth(0, 0));
+
+        LinearLayout row = horizontal(context, 6, 1f);
+        row.setPadding(dp(10), 0, dp(10), dp(10));
+        LumaQuickMode.Mode[] options = {
+                LumaQuickMode.Mode.WORK,
+                LumaQuickMode.Mode.NIGHT,
+                LumaQuickMode.Mode.RECORDING
+        };
+        int[] labels = {
+                R.string.LumaQuickModeWork,
+                R.string.LumaQuickModeNight,
+                R.string.LumaQuickModeRecording
+        };
+        TextView[] pills = new TextView[options.length];
+        Runnable paint = () -> {
+            int accent = ColorUtils.setAlphaComponent(CustomUiConfig.getEffectiveAccent(
+                    Theme.getColor(Theme.key_featuredStickers_addButton)), 255);
+            LumaQuickMode.Mode active = QuickModeController.activeMode();
+            for (int i = 0; i < options.length; i++) {
+                boolean selected = options[i] == active;
+                int fill = selected ? CustomUiDrawHelper.actionColor(accent, surface)
+                        : ColorUtils.blendARGB(surface, primary, 0.08f);
+                styleButton(pills[i], fill, selected ? contrastText(fill) : primary);
+            }
+        };
+        for (int i = 0; i < options.length; i++) {
+            final LumaQuickMode.Mode mode = options[i];
+            final int labelRes = labels[i];
+            TextView pill = button(context, labelRes, 13);
+            pill.setMaxLines(1);
+            pill.setEllipsize(TextUtils.TruncateAt.END);
+            pill.setOnClickListener(v -> {
+                if (!canUseControls()) return;
+                CustomUiDrawHelper.performHaptic(v, false);
+                LumaQuickMode.Mode next = QuickModeController.toggle(mode);
+                paint.run();
+                updateAppearance();
+                refreshStates(true);
+                String msg = next == LumaQuickMode.Mode.NONE
+                        ? LocaleController.getString(R.string.LumaQuickModeOff)
+                        : LocaleController.formatString(R.string.LumaQuickModeOn, LocaleController.getString(labelRes));
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show();
+            });
+            pills[i] = pill;
+            row.addView(pill, weighted());
+        }
+        accentBindings.add(accent -> paint.run());
+        parent.addView(row, fullWidth(0, 0));
     }
 
     private void addProfiles(LinearLayout parent) {

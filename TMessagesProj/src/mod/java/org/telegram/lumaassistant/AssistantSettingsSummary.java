@@ -2,6 +2,8 @@ package org.telegram.lumaassistant;
 
 import static org.telegram.messenger.LocaleController.getString;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 
 import org.telegram.messenger.R;
@@ -16,18 +18,76 @@ final class AssistantSettingsSummary {
     private AssistantSettingsSummary() {}
 
     static String describe(AssistantSettingsBridge.Receipt receipt) {
-        StringBuilder text = new StringBuilder(getString(R.string.LumaCloudAssistantSettingApplied));
+        StringBuilder text = new StringBuilder(getString(R.string.LumaDiffTitle));
         for (String key : receipt.requested().keySet()) {
-            JsonPrimitive value = receipt.requested().getAsJsonPrimitive(key);
+            JsonPrimitive afterVal = receipt.requested().getAsJsonPrimitive(key);
+            JsonPrimitive beforeVal = readSnapshotValue(receipt.before(), key);
             PersonalOption option = AssistantSettingsBridge.option(key);
             String label = getString(option == null ? label(key) : option.label());
-            text.append("\n• ").append(label).append(" · ").append(display(key, value));
+            text.append("\n• ").append(label).append(": ");
+            if (beforeVal != null) {
+                text.append(displaySnapshotValue(key, beforeVal)).append(" → ");
+            }
+            text.append(display(key, afterVal));
         }
         if (receipt.requested().has("settingsTransparency")
                 && (!MainScreenBackground.isActive() || MainScreenBackground.isSystemLiveWallpaper())) {
             text.append("\n\n").append(getString(R.string.LumaCloudAssistantWallpaperNeeded));
         }
         return text.toString();
+    }
+
+    /** Short one-line diff summary for the Undo bar above the composer. */
+    static String compactDiff(AssistantSettingsBridge.Receipt receipt) {
+        if (receipt == null || receipt.requested().size() == 0) return null;
+        StringBuilder sb = new StringBuilder();
+        int count = 0;
+        for (String key : receipt.requested().keySet()) {
+            if (count == 2) {
+                sb.append(" +").append(receipt.requested().size() - 2);
+                break;
+            }
+            if (count > 0) sb.append(" · ");
+            JsonPrimitive afterVal = receipt.requested().getAsJsonPrimitive(key);
+            JsonPrimitive beforeVal = readSnapshotValue(receipt.before(), key);
+            PersonalOption option = AssistantSettingsBridge.option(key);
+            String label = getString(option == null ? label(key) : option.label());
+            sb.append(label).append(' ');
+            if (beforeVal != null) sb.append(displaySnapshotValue(key, beforeVal)).append('→');
+            sb.append(display(key, afterVal));
+            count++;
+        }
+        return sb.toString();
+    }
+
+    private static JsonPrimitive readSnapshotValue(AssistantSettingsBridge.Snapshot snapshot, String key) {
+        if (snapshot == null) return null;
+        JsonObject local = snapshot.local();
+        if (local != null && local.has(key)) {
+            JsonElement el = local.get(key);
+            return el.isJsonPrimitive() ? el.getAsJsonPrimitive() : null;
+        }
+        JsonObject profile = snapshot.profile();
+        if (profile != null && profile.has(key)) {
+            JsonElement el = profile.get(key);
+            return el.isJsonPrimitive() ? el.getAsJsonPrimitive() : null;
+        }
+        return null;
+    }
+
+    private static String displaySnapshotValue(String key, JsonPrimitive value) {
+        if ("wallpaper".equals(key) && value.isNumber()) {
+            int source = value.getAsInt();
+            int mapped = switch (source) {
+                case MainScreenBackground.SOURCE_PRESET_MOUNTAINS -> 1;
+                case MainScreenBackground.SOURCE_LIVE_SUPER_SATURN -> 2;
+                case MainScreenBackground.SOURCE_LIVE_SUPER_MARS -> 3;
+                case MainScreenBackground.SOURCE_LIVE_BLACK_HOLE -> 4;
+                default -> 0;
+            };
+            return display(key, new JsonPrimitive(mapped));
+        }
+        return display(key, value);
     }
 
     private static String display(String key, JsonPrimitive value) {

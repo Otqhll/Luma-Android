@@ -46372,7 +46372,7 @@ public class ChatActivity extends BaseFragment implements
             } else if (isMail) {
                 AndroidUtilities.addToClipboard(str.substring("mailto:".length()));
             } else {
-                AndroidUtilities.addToClipboard(str);
+                AndroidUtilities.addToClipboard(MessageTools.maybeCleanCopiedLink(str));
             }
             createUndoView();
             if (undoView == null) {

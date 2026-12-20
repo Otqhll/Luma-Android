@@ -34,7 +34,7 @@ final class AssistantSettingsProposal {
         switches("lumaMotion compact_unread_badges compact_chat_stickers hide_home_stories hide_home_compose"
                 + " home_downloads_shortcut home_archive_shortcut tap_only_folders music_title_swipe"
                 + " first_message copy_peer_id message_seconds block_double_tap block_next_swipe"
-                + " message_details quick_access hide_keyboard_scroll keep_chat_awake remove_one_recent_emoji"
+                + " message_details auto_clean_links quick_access hide_keyboard_scroll keep_chat_awake remove_one_recent_emoji"
                 + " profile_cards fast_notifications channel_wallpaper gift_animations"
                 + " folderCarousel autoHideBars hideDock wallpaperZoom");
         switches("systemAccent tonalCards sheen prismRim hdrCenter hdrHairline dockBounce avatarRing pinnedAccent rowShadow"
