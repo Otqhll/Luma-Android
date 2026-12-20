@@ -14,9 +14,9 @@ public final class MotionCurves {
 
     public static int duration(int style, boolean open, float scale) {
         int base = switch (style) {
-            case QUICK -> open ? 170 : 140;
-            case SPRING -> open ? 275 : 220;
-            default -> open ? 235 : 190;
+            case QUICK -> open ? 155 : 115;
+            case SPRING -> open ? 290 : 230;
+            default -> open ? 255 : 195;
         };
         return Math.max(90, Math.min(300, Math.round(base * scale)));
     }

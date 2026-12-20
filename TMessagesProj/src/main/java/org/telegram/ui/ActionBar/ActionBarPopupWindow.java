@@ -979,12 +979,19 @@ public class ActionBarPopupWindow extends PopupWindow {
                 ObjectAnimator.ofInt(content, "backAlpha", 0, 255),
                 childtranslations
         );
+        if (LumaMotion.isActive()) {
+            content.setScaleX(0.88f);
+            ObjectAnimator popX = ObjectAnimator.ofFloat(content, View.SCALE_X, 0.88f, 1.0f);
+            popX.setInterpolator(LumaMotion.popupScale());
+            windowAnimatorSet.playTogether(popX);
+        }
         windowAnimatorSet.setDuration(150 + 16 * visibleCount);
         LumaMotion.tune(windowAnimatorSet, true);
         windowAnimatorSet.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
                 content.startAnimationPending = false;
+                content.setScaleX(1.0f);
                 int count = content.getItemsCount();
                 for (int a = 0; a < count; a++) {
                     View child = content.getItemAt(a);
@@ -1049,6 +1056,12 @@ public class ActionBarPopupWindow extends PopupWindow {
             windowAnimatorSet.playTogether(
                     ObjectAnimator.ofFloat(content, "backScaleY", 0.0f, finalScaleY),
                     ObjectAnimator.ofInt(content, "backAlpha", 0, 255));
+            if (LumaMotion.isActive()) {
+                content.setScaleX(0.88f);
+                ObjectAnimator popX = ObjectAnimator.ofFloat(content, View.SCALE_X, 0.88f, 1.0f);
+                popX.setInterpolator(LumaMotion.popupScale());
+                windowAnimatorSet.playTogether(popX);
+            }
             windowAnimatorSet.setDuration(150 + 16 * visibleCount);
             LumaMotion.tune(windowAnimatorSet, true);
             windowAnimatorSet.addListener(new AnimatorListenerAdapter() {
@@ -1060,11 +1073,13 @@ public class ActionBarPopupWindow extends PopupWindow {
                     if (viewGroup instanceof ActionBarPopupWindowLayout) {
                         content = (ActionBarPopupWindowLayout) viewGroup;
                         content.startAnimationPending = false;
+                        content.setScaleX(1.0f);
                     } else {
                         for (int i = 0; i < viewGroup.getChildCount(); i++) {
                             if (viewGroup.getChildAt(i) instanceof ActionBarPopupWindowLayout) {
                                 content = (ActionBarPopupWindowLayout) viewGroup.getChildAt(i);
                                 content.startAnimationPending = false;
+                                content.setScaleX(1.0f);
                             }
                         }
                     }

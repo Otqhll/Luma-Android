@@ -31,6 +31,7 @@ import androidx.annotation.StringRes;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.math.MathUtils;
 
+import org.telegram.lumamotion.LumaMotion;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.DocumentObject;
@@ -180,8 +181,10 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             textView.setLayoutParams(params);
         }
         final float selectedFactor = hasGestureSelectedOverride ? gestureSelectedOverride : isSelectedAnimator.getFloatValue();
+        final float clampedFactor = MathUtils.clamp(selectedFactor, 0f, 1f);
         final float baseScale = custom ? (CustomUiConfig.getDockIconScalePct() / 100f) : 1f;
-        final float bounceBoost = (custom && CustomUiConfig.isDockTabScaleBounce()) ? (1f + 0.11f * selectedFactor) : 1f;
+        final boolean popActive = (custom && CustomUiConfig.isDockTabScaleBounce()) || LumaMotion.isActive();
+        final float bounceBoost = popActive ? (1f + 0.11f * Math.max(0f, selectedFactor)) : 1f;
         final int labelMode = custom ? CustomUiConfig.getDockLabelMode() : CustomUiConfig.DOCK_LABELS_ALWAYS;
         final boolean hideLabels = labelMode == CustomUiConfig.DOCK_LABELS_ICONS_ONLY;
         if (iconsOnly != hideLabels) {
@@ -189,10 +192,11 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             textView.setVisibility(iconsOnly ? INVISIBLE : VISIBLE);
             requestLayout(); // The parent distributes icon-only tabs evenly.
         }
-        float labelAlpha = iconsOnly ? 0f : labelMode == CustomUiConfig.DOCK_LABELS_ACTIVE_ONLY ? selectedFactor : 1f;
+        float labelAlpha = iconsOnly ? 0f : labelMode == CustomUiConfig.DOCK_LABELS_ACTIVE_ONLY ? clampedFactor : 1f;
         textView.setAlpha(labelAlpha);
 
         View icon = backupImageView == null ? imageView : backupImageView;
+        final float lift = LumaMotion.isActive() ? -dpf2(1.8f) * Math.max(0f, selectedFactor) : 0f;
         if (custom && icon.getHeight() > 0) {
             int indicator = CustomUiConfig.getDockIndicatorStyle();
             float reserve = indicator == CustomUiConfig.TAB_IND_GLOW_DOT ? dpf2(6f)
@@ -202,12 +206,12 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             float scale = geometry.iconSize / icon.getHeight() * attachScale;
             icon.setScaleX(scale);
             icon.setScaleY(scale);
-            icon.setTranslationY(geometry.iconCenterY - icon.getTop() - icon.getHeight() * 0.5f);
+            icon.setTranslationY(geometry.iconCenterY - icon.getTop() - icon.getHeight() * 0.5f + lift);
             textView.setTranslationY(geometry.labelTop - textView.getTop());
         } else {
-            icon.setScaleX(attachScale);
-            icon.setScaleY(attachScale);
-            icon.setTranslationY(0);
+            icon.setScaleX(attachScale * bounceBoost);
+            icon.setScaleY(attachScale * bounceBoost);
+            icon.setTranslationY(lift);
             textView.setTranslationY(0);
         }
     }
@@ -321,7 +325,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         final boolean drawSelection = selectedFactor > 0 && !skipDrawSelector;
         if (drawSelection && primaryNavigationTab && CustomUiConfig.isCustomMode()) {
             if (dockSelection == null) dockSelection = new DockSelectionPainter();
-            float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
+            float clampedSelection = MathUtils.clamp(selectedFactor, 0f, 1f);
+            float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(clampedSelection);
             boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
             int style = CustomUiConfig.getDockIndicatorStyle();
             dockSelection.draw(canvas, style, viewWidth, getHeight(),
@@ -536,6 +541,10 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     public void setSelected(boolean selected, boolean animated) {
         if (animated && reducedDockMotion()) animated = false;
+        isSelectedAnimator.setDuration(LumaMotion.tabDuration(320));
+        isSelectedAnimator.setInterpolator(selected
+                ? LumaMotion.tabSelect(AnimatorUtils.DECELERATE_INTERPOLATOR)
+                : LumaMotion.sheetClose(AnimatorUtils.DECELERATE_INTERPOLATOR));
         isSelectedAnimator.setValue(selected, animated);
         if (primaryNavigationTab) super.setSelected(selected);
         checkPlayAnimation(animated);
@@ -573,8 +582,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             dockIndicatorColor = effSelected = CustomUiDrawHelper.ensureContrast(CustomUiConfig.getEffectiveAccent(colorSelected), selectedSurface, 3);
             effSelectedText = CustomUiDrawHelper.readableText(CustomUiConfig.getEffectiveAccent(colorSelectedText), selectedSurface);
         }
-        final int color = ColorUtils.blendARGB(idleIcon, effSelected, isSelectedAnimator.getFloatValue());
-        final int colorText = ColorUtils.blendARGB(idleText, effSelectedText, isSelectedAnimator.getFloatValue());
+        final float colorProgress = MathUtils.clamp(isSelectedAnimator.getFloatValue(), 0f, 1f);
+        final int color = ColorUtils.blendARGB(idleIcon, effSelected, colorProgress);
+        final int colorText = ColorUtils.blendARGB(idleText, effSelectedText, colorProgress);
 
         final PorterDuffColorFilter filter = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
         if (backupImageView != null && needUpdateBackupViewColor) {

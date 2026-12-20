@@ -414,7 +414,7 @@ public class CustomUiConfig {
             tonalCards = p.getBoolean(P_TONAL_CARDS, false);
             motionStyle = MotionCurves.style(p.getInt(P_MOTION_STYLE, MotionCurves.SMOOTH));
             cornerScalePct = clamp(p.getInt(P_CORNER_SCALE, 100), 60, 140);
-            pressBounceLevel = clamp(p.getInt(P_PRESS_BOUNCE, BOUNCE_OFF), BOUNCE_OFF, BOUNCE_ELASTIC);
+            pressBounceLevel = clamp(p.getInt(P_PRESS_BOUNCE, BOUNCE_SUBTLE), BOUNCE_OFF, BOUNCE_ELASTIC);
             glassSpecularSheen = p.getBoolean(P_GLASS_SHEEN, false);
             hapticLevel = clamp(p.getInt(P_HAPTIC_LEVEL, 0), 0, 2);
 
@@ -494,7 +494,7 @@ public class CustomUiConfig {
             alertBtnStyle = clamp(p.getInt(P_ALERT_BTN_STYLE, ALERT_BTN_SOFT_TINT), ALERT_BTN_NATIVE, ALERT_BTN_OUTLINED);
             popupGlassRim = p.getBoolean(P_POPUP_GLASS_RIM, false);
             sheetDragHandle = p.getBoolean(P_SHEET_DRAG_HANDLE, false);
-            lumaMotion = p.getBoolean(P_LUMA_MOTION, false);
+            lumaMotion = p.getBoolean(P_LUMA_MOTION, true);
             uiAnimSpeedPct = clamp(p.getInt(P_UI_ANIM_SPEED, 100), 50, 150);
             wpAnimSpeedPct = clamp(p.getInt(P_WP_ANIM_SPEED, 100), 25, 200);
             wpThemeTintPct = clamp(p.getInt(P_WP_THEME_TINT, 0), 0, 80);
@@ -1302,7 +1302,7 @@ public class CustomUiConfig {
         hapticLevel = 1;
         fabHideStoriesSub = false;
         secondaryFabAction = SEC_FAB_CONTROL_CENTER;
-        lumaMotion = false;
+        lumaMotion = true;
         uiAnimSpeedPct = 100;
         wpAnimSpeedPct = 100;
         wpThemeTintPct = 0;

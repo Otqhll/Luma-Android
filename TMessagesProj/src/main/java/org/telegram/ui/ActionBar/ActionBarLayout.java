@@ -1839,9 +1839,11 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         containerView.setAlpha(1.0f);
         containerView.setScaleX(1.0f);
         containerView.setScaleY(1.0f);
+        containerView.setTranslationX(0.0f);
         containerViewBack.setAlpha(1.0f);
         containerViewBack.setScaleX(1.0f);
         containerViewBack.setScaleY(1.0f);
+        containerViewBack.setTranslationX(0.0f);
     }
 
     public BaseFragment getLastFragment() {
@@ -2008,6 +2010,18 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                         Theme.moveUpDrawable.setAlpha((int) (255 * clampedInterpolated));
                         containerView.invalidate();
                         invalidate();
+                    } else if (LumaMotion.isActive()) {
+                        float openAlpha = MathUtils.clamp(interpolated * 1.35f, 0f, 1f);
+                        float inScale = 0.968f + 0.032f * clampedInterpolated;
+                        float outScale = 1.0f - 0.048f * clampedInterpolated;
+                        containerView.setAlpha(openAlpha);
+                        containerView.setTranslationX(dp(104) * (1.0f - interpolated));
+                        containerView.setScaleX(inScale);
+                        containerView.setScaleY(inScale);
+                        containerViewBack.setTranslationX(-dp(32) * clampedInterpolated);
+                        containerViewBack.setScaleX(outScale);
+                        containerViewBack.setScaleY(outScale);
+                        containerViewBack.setAlpha(1.0f - 0.28f * clampedInterpolated);
                     } else {
                         containerView.setTranslationX(dp(48) * (1.0f - interpolated));
                     }
@@ -2023,6 +2037,19 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                         }
                         containerView.invalidate();
                         invalidate();
+                    } else if (LumaMotion.isActive()) {
+                        float p = MathUtils.clamp(interpolated, 0f, 1f);
+                        float outAlpha = MathUtils.clamp(1.0f - interpolated * 1.25f, 0f, 1f);
+                        float outScale = 1.0f - 0.032f * p;
+                        float inScale = 0.952f + 0.048f * p;
+                        containerViewBack.setAlpha(outAlpha);
+                        containerViewBack.setTranslationX(dp(104) * interpolated);
+                        containerViewBack.setScaleX(outScale);
+                        containerViewBack.setScaleY(outScale);
+                        containerView.setTranslationX(-dp(32) * (1.0f - p));
+                        containerView.setScaleX(inScale);
+                        containerView.setScaleY(inScale);
+                        containerView.setAlpha(0.72f + 0.28f * p);
                     } else {
                         containerViewBack.setTranslationX(dp(48) * interpolated);
                     }

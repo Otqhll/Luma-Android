@@ -13,6 +13,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
+import org.telegram.lumamotion.LumaMotion;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Dialog;
@@ -2004,22 +2005,31 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             animators.add(anim);
             animators.add(ObjectAnimator.ofInt(backDrawable, AnimationProperties.COLOR_DRAWABLE_ALPHA, dimBehind ? dimBehindAlpha : 0));
             animators.add(navigationBarAnimation);
+            if (!transitionFromRight && LumaMotion.isActive()) {
+                containerView.setScaleX(0.95f);
+                containerView.setScaleY(0.95f);
+                animators.add(ObjectAnimator.ofFloat(containerView, View.SCALE_X, 1f));
+                animators.add(ObjectAnimator.ofFloat(containerView, View.SCALE_Y, 1f));
+            }
             appendOpenAnimator(true, animators);
             currentSheetAnimation.playTogether(animators);
             if (transitionFromRight) {
                 currentSheetAnimation.setDuration(250);
-                currentSheetAnimation.setInterpolator(CubicBezierInterpolator.DEFAULT);
-            } else {
-                currentSheetAnimation.setDuration(openDuration);
                 currentSheetAnimation.setInterpolator(openInterpolator);
+            } else {
+                currentSheetAnimation.setDuration((long) LumaMotion.screenDuration(openDuration, true));
+                currentSheetAnimation.setInterpolator(LumaMotion.sheetOpen(openInterpolator));
             }
             currentSheetAnimation.setStartDelay(waitingKeyboard ? 0 : 20);
-            currentSheetAnimation.setInterpolator(openInterpolator);
             int finalAccount = currentAccount;
             notificationsLocker.lock();
             currentSheetAnimation.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
+                    if (containerView != null) {
+                        containerView.setScaleX(1f);
+                        containerView.setScaleY(1f);
+                    }
                     if (currentSheetAnimation != null && currentSheetAnimation.equals(animation)) {
                         currentSheetAnimation = null;
                         currentSheetAnimationType = 0;
@@ -2045,6 +2055,10 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
                 @Override
                 public void onAnimationCancel(Animator animation) {
+                    if (containerView != null) {
+                        containerView.setScaleX(1f);
+                        containerView.setScaleY(1f);
+                    }
                     if (currentSheetAnimation != null && currentSheetAnimation.equals(animation)) {
                         currentSheetAnimation = null;
                         currentSheetAnimationType = 0;
@@ -2292,6 +2306,10 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                         );
                         anim.addUpdateListener(a -> onContainerViewTranslation());
                         animators.add(anim);
+                        if (LumaMotion.isActive()) {
+                            animators.add(ObjectAnimator.ofFloat(containerView, View.SCALE_X, 0.965f));
+                            animators.add(ObjectAnimator.ofFloat(containerView, View.SCALE_Y, 0.965f));
+                        }
                     }
                 }
                 animators.add(ObjectAnimator.ofInt(backDrawable, AnimationProperties.COLOR_DRAWABLE_ALPHA, 0));
@@ -2303,8 +2321,8 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                     currentSheetAnimation.setDuration(200);
                     currentSheetAnimation.setInterpolator(CubicBezierInterpolator.DEFAULT);
                 } else {
-                    currentSheetAnimation.setDuration(duration = 250);
-                    currentSheetAnimation.setInterpolator(CubicBezierInterpolator.EASE_OUT);
+                    currentSheetAnimation.setDuration(duration = (long) LumaMotion.screenDuration(250, false));
+                    currentSheetAnimation.setInterpolator(LumaMotion.sheetClose(CubicBezierInterpolator.EASE_OUT));
                 }
                 currentSheetAnimation.addListener(new AnimatorListenerAdapter() {
                     @Override

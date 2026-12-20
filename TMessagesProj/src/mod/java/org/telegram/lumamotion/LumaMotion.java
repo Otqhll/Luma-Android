@@ -38,6 +38,10 @@ public final class LumaMotion {
         return CustomUiConfig.useLumaMotion() && LiveWallpaperRenderer.areMotionAnimationsEnabled();
     }
 
+    public static boolean isActive() {
+        return enabled();
+    }
+
     private static LumaMotion current() {
         return forStyle(CustomUiConfig.getMotionStyle());
     }
@@ -77,7 +81,49 @@ public final class LumaMotion {
     public static Interpolator carouselSnap(Interpolator stock) {
         if (!enabled()) return stock;
         int style = CustomUiConfig.getMotionStyle();
+        return style == MotionCurves.SPRING ? MotionCurves::elastic : style == MotionCurves.SMOOTH ? MotionCurves::spring : current().enter;
+    }
+
+    public static Interpolator sheetOpen(Interpolator stock) {
+        if (!enabled()) return stock;
+        int style = CustomUiConfig.getMotionStyle();
         return style == MotionCurves.SPRING ? MotionCurves::spring : current().enter;
+    }
+
+    public static Interpolator sheetClose(Interpolator stock) {
+        if (!enabled()) return stock;
+        return CustomUiConfig.getMotionStyle() == MotionCurves.QUICK ? MotionCurves::decelerate : MotionCurves::exitSmooth;
+    }
+
+    public static Interpolator popupScale() {
+        if (!enabled()) return MotionCurves::enter;
+        int style = CustomUiConfig.getMotionStyle();
+        return style == MotionCurves.SPRING ? MotionCurves::elastic : style == MotionCurves.SMOOTH ? MotionCurves::spring : MotionCurves::quick;
+    }
+
+    public static Interpolator tabSelect(Interpolator stock) {
+        if (!enabled()) return stock;
+        int style = CustomUiConfig.getMotionStyle();
+        return style == MotionCurves.SPRING ? MotionCurves::elastic : style == MotionCurves.SMOOTH ? MotionCurves::spring : MotionCurves::quick;
+    }
+
+    public static int tabDuration(int stockMs) {
+        if (!enabled()) return stockMs;
+        int style = CustomUiConfig.getMotionStyle();
+        int base = style == MotionCurves.QUICK ? 160 : style == MotionCurves.SPRING ? 330 : 270;
+        return Math.max(110, Math.min(390, Math.round(base * CustomUiConfig.getUiAnimDurationScale())));
+    }
+
+    public static long pagerScrollDuration(long stockMs) {
+        if (!enabled()) return stockMs;
+        int style = CustomUiConfig.getMotionStyle();
+        int base = style == MotionCurves.QUICK ? 190 : style == MotionCurves.SPRING ? 330 : 285;
+        return Math.max(120, Math.min(390, Math.round(base * CustomUiConfig.getUiAnimDurationScale())));
+    }
+
+    public static Interpolator pagerScrollInterpolator(Interpolator stock) {
+        if (!enabled()) return stock;
+        return CustomUiConfig.getMotionStyle() == MotionCurves.QUICK ? MotionCurves::quick : MotionCurves::settle;
     }
 
     public static TimeInterpolator listDefault(TimeInterpolator explicit) {

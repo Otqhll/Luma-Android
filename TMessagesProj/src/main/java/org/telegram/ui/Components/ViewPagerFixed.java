@@ -43,6 +43,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.LinearSmoothScroller;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.telegram.lumamotion.LumaMotion;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.Emoji;
@@ -317,7 +318,7 @@ public class ViewPagerFixed extends FrameLayout {
             }
         });
         manualScrolling.setDuration(getManualScrollDuration());
-        manualScrolling.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+        manualScrolling.setInterpolator(LumaMotion.pagerScrollInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT));
         manualScrolling.start();
         return true;
     }
@@ -1066,8 +1067,8 @@ public class ViewPagerFixed extends FrameLayout {
                 tabsView.invalidate();
             });
             tabsAnimation.playTogether(animator);
-            tabsAnimation.setInterpolator(interpolator);
-            tabsAnimation.setDuration(220);
+            tabsAnimation.setInterpolator(LumaMotion.pagerScrollInterpolator(interpolator));
+            tabsAnimation.setDuration(LumaMotion.pagerScrollDuration(220L));
             tabsAnimation.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animator) {
