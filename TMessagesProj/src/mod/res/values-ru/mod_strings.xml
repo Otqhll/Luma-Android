@@ -354,6 +354,8 @@
     <string name="CustomStudioOnlineGlow">Свечение</string>
     <string name="CustomStudioOnlineAccent">Акцент</string>
     <string name="MainBgLiveBlackHole">Чёрная дыра</string>
+    <string name="LumaWallpaperWinterLantern">Зимний фонарь 3D</string>
+    <string name="LumaWallpaperWinterGlobe">Снежный шар 3D</string>
     <string name="CustomStudioPrismRim">Призматическая кромка стекла</string>
     <string name="CustomStudioPrismRimSub">Переливающиеся грани с преломлением на карточках, доке, кнопках и пузырьках</string>
 </resources>

@@ -83,6 +83,7 @@ import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.messenger.SharedPrefsHelper;
@@ -285,6 +286,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
                 boolean result = super.drawChild(canvas, child, drawingTime);
                 if (child == settingsBackdrop && !isPaused && LumaWinterLights.isEnabled()
+                        && !MainScreenBackground.isWinter3DScene(MainScreenBackground.getSource())
                         && (searchItem == null || !searchItem.isSearchFieldVisible2())
                         && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter) {
                     ambientSnow.draw(canvas, this, getWidth(), getHeight(), true);
