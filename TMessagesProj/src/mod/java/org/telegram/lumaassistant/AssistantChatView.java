@@ -138,7 +138,7 @@ final class AssistantChatView extends LinearLayout {
         status.setCompoundDrawablePadding(dp(8));
         status.setVisibility(GONE);
         notices.addView(status, margins(MATCH_PARENT, 16, 2, 16, 4));
-        diffSummary = text(12.5f);
+        diffSummary = text(12);
         diffSummary.setMaxLines(2);
         diffSummary.setEllipsize(TextUtils.TruncateAt.END);
         diffSummary.setPaddingRelative(dp(12), dp(5), dp(12), dp(3));
