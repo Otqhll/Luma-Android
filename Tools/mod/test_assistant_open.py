@@ -80,6 +80,7 @@ public class AssistantOpenSmoke {
     static LayoutParams margins(int w, int s, int t, int e, int b) { return new LayoutParams(); }
     static TextView text(int size) { return new TextView(); }
     static Object pill(int fill, int radius) { return new Object(); }
+    static Object outlined(int fill, int radius, int stroke) { return new Object(); }
     void sample(int label) { thread.children.add(text(14)); }
 
     /* PRODUCTION_HANDLERS */
