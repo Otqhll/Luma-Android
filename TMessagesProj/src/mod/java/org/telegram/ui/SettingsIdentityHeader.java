@@ -3,6 +3,7 @@ package org.telegram.ui;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
@@ -11,6 +12,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.Components.LayoutHelper;
@@ -30,8 +33,8 @@ final class SettingsIdentityHeader extends LinearLayout {
         super(context);
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
-        insetHorizontal = dp(12);
-        insetVertical = dp(5);
+        insetHorizontal = dp(16);
+        insetVertical = dp(6);
         setPadding(insetHorizontal, insetVertical, insetHorizontal, insetVertical);
 
         name = createLabel(context, 22);
@@ -40,9 +43,9 @@ final class SettingsIdentityHeader extends LinearLayout {
 
         detail = createLabel(context, 13);
         detailTypeface = detail.getTypeface();
-        addView(detail, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+        addView(detail, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 1, 0, 0));
         detail.setVisibility(View.GONE);
-        capsule.setCornerRadius(dp(14));
+        capsule.setCornerRadius(dp(18));
     }
 
     private static TextView createLabel(Context context, int fontSize) {
@@ -69,6 +72,9 @@ final class SettingsIdentityHeader extends LinearLayout {
         if (withWallpaper) {
             SettingsActionInk.Colors colors = SettingsActionInk.resolve(surface, primary, secondary, percent);
             capsule.setColor(colors.fill());
+            boolean dark = ColorUtils.calculateLuminance(surface | 0xff000000) <= 0.18;
+            capsule.setStroke(Math.max(1, AndroidUtilities.dp(0.6f)),
+                    ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 26 : 16));
             name.setTextColor(colors.ink());
             detail.setTextColor(colors.accent());
         } else {

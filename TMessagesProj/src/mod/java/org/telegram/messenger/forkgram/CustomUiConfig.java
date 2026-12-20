@@ -447,9 +447,9 @@ public class CustomUiConfig {
 
             chatRowStyle = clamp(p.getInt(P_ROW_STYLE, ROW_STYLE_FLOATING_GLASS), ROW_STYLE_CLASSIC, ROW_STYLE_AIRY_MINIMAL);
             chatRowRadiusDp = clamp(p.getInt(P_ROW_RADIUS, 18), 6, 26);
-            chatRowMarginHDp = clamp(p.getInt(P_ROW_MARGIN_H, 8), 0, 16);
+            chatRowMarginHDp = clamp(p.getInt(P_ROW_MARGIN_H, 10), 0, 16);
             chatRowGapVDp = clamp(p.getInt(P_ROW_GAP_V, 3), 0, 8);
-            chatRowOpacityPct = clamp(p.getInt(P_ROW_OPACITY, 76), 20, 100);
+            chatRowOpacityPct = clamp(p.getInt(P_ROW_OPACITY, 58), 20, 100);
             chatRowDividerMode = clamp(p.getInt(P_ROW_DIVIDER, DIVIDER_HIDDEN), DIVIDER_DEFAULT, DIVIDER_HIDDEN);
             chatAvatarShape = clamp(p.getInt(P_AVATAR_SHAPE, AVATAR_SQUIRCLE), AVATAR_FOLLOW_SYSTEM, AVATAR_SOFT_SQUARE);
             chatAvatarRing = p.getBoolean(P_AVATAR_RING, false);
@@ -633,9 +633,9 @@ public class CustomUiConfig {
             dockTabScaleBounce = true;
             chatRowStyle = ROW_STYLE_FLOATING_GLASS;
             chatRowRadiusDp = 18;
-            chatRowMarginHDp = 8;
+            chatRowMarginHDp = 10;
             chatRowGapVDp = 3;
-            chatRowOpacityPct = 76;
+            chatRowOpacityPct = 58;
             chatRowDividerMode = DIVIDER_HIDDEN;
             chatAvatarShape = AVATAR_SQUIRCLE;
             chatAvatarRing = true;
@@ -710,10 +710,10 @@ public class CustomUiConfig {
             dockIconScalePct = 100;
             dockTabScaleBounce = true;
             chatRowStyle = ROW_STYLE_SOFT_CARDS;
-            chatRowRadiusDp = 16;
+            chatRowRadiusDp = 18;
             chatRowMarginHDp = 10;
             chatRowGapVDp = 4;
-            chatRowOpacityPct = 88;
+            chatRowOpacityPct = 62;
             chatRowDividerMode = DIVIDER_HIDDEN;
             chatAvatarShape = AVATAR_ROUNDED_SQUARE;
             chatAvatarRing = false;
@@ -866,10 +866,10 @@ public class CustomUiConfig {
             dockIconScalePct = 105;
             dockTabScaleBounce = true;
             chatRowStyle = ROW_STYLE_OUTLINED_CARDS;
-            chatRowRadiusDp = 15;
-            chatRowMarginHDp = 9;
-            chatRowGapVDp = 4;
-            chatRowOpacityPct = 62;
+            chatRowRadiusDp = 17;
+            chatRowMarginHDp = 10;
+            chatRowGapVDp = 3;
+            chatRowOpacityPct = 48;
             chatRowDividerMode = DIVIDER_HIDDEN;
             chatAvatarShape = AVATAR_SOFT_SQUARE;
             chatAvatarRing = true;

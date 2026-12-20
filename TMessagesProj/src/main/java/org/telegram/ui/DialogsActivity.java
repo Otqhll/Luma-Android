@@ -1058,9 +1058,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
                     || (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment())
                     || !LumaWinterLights.isEnabled()) return;
-            final float width = Math.min(dp(88), getWidth() * .28f);
-            final float height = dp(6);
-            final float y = top + actionBar.getHeight() - dp(7);
+            final float width = Math.min(dp(236), getWidth() * .60f);
+            final float height = dp(12);
+            final float y = top + actionBar.getHeight() - dp(10);
             if (y < 0 || y + height > getHeight()) return;
             final int saved = canvas.save();
             canvas.translate((getWidth() - width) / 2f, y);
@@ -2985,10 +2985,18 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private void applyMainScreenBackgroundUi() {
         syncBackdrop();
+        if (viewPages != null) {
+            boolean translucentArchive = isMainScreenBgActive();
+            for (ViewPage page : viewPages) {
+                if (page != null && page.pullForegroundDrawable != null) {
+                    page.pullForegroundDrawable.setTranslucentBackground(translucentArchive);
+                }
+            }
+        }
         if (topBubblesFadeView != null) {
             int color = Theme.getColor(Theme.key_windowBackgroundWhite);
             if (isMainScreenBgActive()) {
-                color = ColorUtils.setAlphaComponent(color, Math.round(MainScreenBackground.getSurfaceAlpha() * 0.32f));
+                color = ColorUtils.setAlphaComponent(color, Math.round(MainScreenBackground.getSurfaceAlpha() * 0.14f));
             }
             topBubblesFadeView.setColor(color);
         }
@@ -4988,6 +4996,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         return viewPage.listView.getViewOffset();
                     }
                 };
+                viewPage.pullForegroundDrawable.setTranslucentBackground(isMainScreenBgActive());
                 if (hasHiddenArchive()) {
                     viewPage.pullForegroundDrawable.showHidden();
                 } else {
@@ -7058,7 +7067,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             topBubblesFadeView.setTranslationY(fadeViewT - searchOffset);
             final float s = lerp(dp(7), dp(50), Math.min(topPanelsVisibility, filtersTabVisibility));
             topBubblesFadeView.setPosition(s, Math.min(dp(40), topPanelsHeight + filtersTabHeight - s));
-            topBubblesFadeView.setAlpha(Math.max(filtersTabVisibility, topPanelsVisibility));
+            final boolean carouselShowing = folderCarouselView != null && MainScreenBackground.isFolderCarouselEnabled()
+                    && isMainScreenBgActive() && !searching;
+            topBubblesFadeView.setAlpha(carouselShowing ? 0f : Math.max(filtersTabVisibility, topPanelsVisibility));
         }
     }
 

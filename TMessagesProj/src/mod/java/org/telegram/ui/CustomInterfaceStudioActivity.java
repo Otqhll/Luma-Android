@@ -3517,10 +3517,10 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                     float r = Math.min(rowH * 0.45f, CustomUiConfig.scaleRadiusPx(CustomUiConfig.getChatRowRadiusDp() * 0.72f));
                     boolean outlined = CustomUiConfig.getChatRowStyle() == CustomUiConfig.ROW_STYLE_OUTLINED_CARDS;
                     int opacity = CustomUiConfig.getChatRowOpacityPct();
-                    if (CustomUiConfig.getChatRowStyle() == CustomUiConfig.ROW_STYLE_SOFT_CARDS) opacity = Math.min(100, opacity + 12);
+                    if (CustomUiConfig.getChatRowStyle() == CustomUiConfig.ROW_STYLE_SOFT_CARDS) opacity = Math.min(100, opacity + 6);
                     CustomUiDrawHelper.drawGlassCardSurface(canvas, rTmp, r, surface,
                             opacity, outlined,
-                            i == 0 && CustomUiConfig.isPinnedRowAccent(), accent, isDark);
+                            i == 0 && CustomUiConfig.isPinnedRowAccent(), accent, isDark, CustomUiConfig.getChatRowStyle());
                 } else if (!custom) {
                     paint.setColor(ColorUtils.setAlphaComponent(surface, 225));
                     canvas.drawRect(rTmp, paint);

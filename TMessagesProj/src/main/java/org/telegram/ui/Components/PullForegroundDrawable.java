@@ -40,6 +40,13 @@ public class PullForegroundDrawable {
     public int scrollDy;
 
     private int backgroundColorKey = Theme.key_chats_archivePullDownBackground;
+    private boolean translucentBackground;
+
+    public void setTranslucentBackground(boolean translucent) {
+        if (translucentBackground == translucent) return;
+        translucentBackground = translucent;
+        updateColors();
+    }
     private int backgroundActiveColorKey = Theme.key_chats_archivePullDownBackgroundActive;
     private int avatarBackgroundColorKey = Theme.key_avatar_backgroundArchivedHidden;
     private boolean changeAvatarColor = true;
@@ -206,7 +213,9 @@ public class PullForegroundDrawable {
         tooltipTextPaint.setColor(primaryColor);
         paintWhite.setColor(primaryColor);
         paintSecondary.setColor(ColorUtils.setAlphaComponent(primaryColor, 100));
-        backgroundPaint.setColor(backgroundColor);
+        backgroundPaint.setColor(translucentBackground
+                ? ColorUtils.setAlphaComponent(backgroundColor, 140)
+                : backgroundColor);
         arrowDrawable.setColor(backgroundColor);
         paintBackgroundAccent.setColor(Theme.getColor(avatarBackgroundColorKey));
     }

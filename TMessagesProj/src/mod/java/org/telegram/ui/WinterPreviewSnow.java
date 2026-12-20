@@ -72,9 +72,9 @@ final class WinterPreviewSnow {
             float drift = (i % 2 == 0 ? 1f : -1f) * fraction * outside * (1f + depth);
             float phase = ((i * 407 + 83) % 1301) / 1301f;
             float y = ((phase + fraction * (.16f + .33f * depth)) % 1f) * (height + outside * 2f) - outside;
-            ink.setColor(0x80233752);
-            canvas.drawCircle(x + drift, y, radius + AndroidUtilities.dpf2(.35f), ink);
-            ink.setColor(0xc9f2faff);
+            ink.setColor((i % 3 == 0 ? 0x42bce8ff : 0x36e6f6ff));
+            canvas.drawCircle(x + drift, y, radius * 1.85f, ink);
+            ink.setColor(depth > 0.55f ? 0xeef7fcff : 0xc2e2f2ff);
             canvas.drawCircle(x + drift, y, radius, ink);
         }
     }

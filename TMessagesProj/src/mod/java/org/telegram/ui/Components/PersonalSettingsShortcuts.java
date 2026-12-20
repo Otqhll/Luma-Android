@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.Layout;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -37,7 +38,7 @@ public final class PersonalSettingsShortcuts extends ViewGroup {
     public PersonalSettingsShortcuts(Context context, Runnable profiles, Runnable preview, Runnable wallpapers, Runnable controls) {
         super(context);
         setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
-        setPadding(dp(11), dp(4), dp(11), dp(12));
+        setPadding(dp(10), dp(4), dp(10), dp(12));
         addTile(R.drawable.msg_limit_accounts, R.string.AccountGalleryTitle, profiles);
         addTile(R.drawable.msg_gift_premium, R.string.ModTryShortcut, preview);
         addTile(R.drawable.msg_gallery, R.string.ModShortcutWallpapers, wallpapers);
@@ -60,8 +61,10 @@ public final class PersonalSettingsShortcuts extends ViewGroup {
             tile.setAccessibilityTraversalAfter(previous.getId());
         }
         tile.setText(getString(title));
-        tile.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tile.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         tile.setTypeface(AndroidUtilities.bold());
+        tile.setMaxLines(1);
+        tile.setEllipsize(TextUtils.TruncateAt.END);
         tile.setMinHeight(dp(52));
         tile.setCompoundDrawablePadding(dp(5));
         tile.setFocusable(true);
@@ -97,12 +100,22 @@ public final class PersonalSettingsShortcuts extends ViewGroup {
             widest = Math.max(widest, (int) Math.ceil(Layout.getDesiredWidth(tile.getText(), tile.getPaint())));
             iconWidth = Math.max(iconWidth, icons[i].getIntrinsicWidth());
         }
-        int gutter = 2 * dp(1);
+        int gutter = 2 * dp(2);
         int padding = getPaddingLeft() + getPaddingRight();
-        int cell = Math.max(dp(48), Math.max(widest, iconWidth) + 2 * dp(3)) + gutter;
+        int cell = Math.max(dp(48), Math.max(widest, iconWidth) + 2 * dp(4)) + gutter;
         int width = resolveSize(padding + cell * 4, widthSpec);
         int space = Math.max(0, width - padding);
         int count = space >= 4 * cell ? 4 : space >= 2 * cell ? 2 : 1;
+        // Slightly shrink text on compact 4-column tiles so labels like "Управление" fit cleanly.
+        float targetSp = (count == 4 && widest + 2 * dp(5) > space / 4f - gutter) ? 11.5f : 12.5f;
+        for (int i = 0; i < getChildCount(); i++) {
+            TextView tile = (TextView) getChildAt(i);
+            float currentPx = tile.getTextSize();
+            float wantedPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, targetSp, getResources().getDisplayMetrics());
+            if (Math.abs(currentPx - wantedPx) > 0.25f) {
+                tile.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetSp);
+            }
+        }
         // Side-by-side icons make the two-row layout less tall; never squeeze the label.
         arrange(count, count < 4 && space / count >= widest + iconWidth + dp(5) + 2 * dp(12) + gutter);
         int height = getPaddingTop() + getPaddingBottom();
@@ -135,9 +148,9 @@ public final class PersonalSettingsShortcuts extends ViewGroup {
         for (int i = 0; i < getChildCount(); i++) {
             View tile = getChildAt(i);
             int column = rtl ? columns - 1 - i % columns : i % columns;
-            int x = getPaddingLeft() + column * space / columns + dp(1);
+            int x = getPaddingLeft() + column * space / columns + dp(2);
             tile.layout(x, y, x + tile.getMeasuredWidth(), y + tile.getMeasuredHeight());
-            if ((i + 1) % columns == 0) y += tile.getMeasuredHeight() + 2 * dp(1);
+            if ((i + 1) % columns == 0) y += tile.getMeasuredHeight() + 2 * dp(2);
         }
     }
 

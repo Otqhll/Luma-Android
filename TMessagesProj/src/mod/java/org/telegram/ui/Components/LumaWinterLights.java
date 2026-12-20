@@ -3,22 +3,43 @@ package org.telegram.ui.Components;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
+
+import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.forkgram.ModPreferenceKeys;
 
-/** An opt-in local accent. Does not alter the wallpaper, theme, or any message. */
+/** An opt-in local festive garland accent. Does not alter the wallpaper, theme, or any message. */
 public final class LumaWinterLights {
-    private static final int PAPER = 0xff142333;
-    private static final int CORD = 0xff738491;
-    private static final int MINT = 0xff8ef0c8;
-    private static final int GOLD = 0xffffce7e;
-    private static final int ICE = 0xff8dddff;
-    private static final int FROST = 0xffe0f7ff;
+    private static final int CORD_WARM = 0x8a95a3ad;
+    private static final int CORD_ICY = 0x8a9bc4d8;
+    private static final int SOCKET = 0xcc1d2c3a;
+
+    // Warm festive champagne/pine palette
+    private static final int[] WARM_BULBS = {
+            0xffffd27d, // champagne gold
+            0xff7ef0c4, // pine mint
+            0xffff9e82, // soft coral
+            0xfffff1d0, // warm pearl
+    };
+    // Cool glacial aurora palette
+    private static final int[] ICY_BULBS = {
+            0xff8be4ff, // glacier blue
+            0xffeaf9ff, // frost white
+            0xff95f5dc, // aurora mint
+            0xff9ec2ff, // winter sapphire
+    };
+
     private static final ThreadLocal<Paint> PAINT = new ThreadLocal<Paint>() {
         @Override protected Paint initialValue() {
             return new Paint(Paint.ANTI_ALIAS_FLAG);
+        }
+    };
+    private static final ThreadLocal<Path> WIRE = new ThreadLocal<Path>() {
+        @Override protected Path initialValue() {
+            return new Path();
         }
     };
 
@@ -66,30 +87,90 @@ public final class LumaWinterLights {
         return () -> store.unregisterOnSharedPreferenceChangeListener(observer);
     }
 
-    /** Draws in [0,width] × [0,height], with no animation or view state. Caller gates opt-in. */
+    /** Draws a delicate draped fairy-light garland in [0,width] × [0,height], with no opaque pill box. */
     public static void draw(Canvas canvas, float width, float height) {
         if (!(width >= AndroidUtilities.dpf2(12)) || !(height >= AndroidUtilities.dpf2(3))
                 || Float.isInfinite(width) || Float.isInfinite(height)) return;
         final int clip = canvas.save();
         try {
-            // Native Skia may antialias a rounded edge just outside its bounds.
-            // Keep the decorative layer off neighboring controls even at small sizes.
             canvas.clipRect(0, 0, width, height);
             Paint paint = PAINT.get();
+            Path wire = WIRE.get();
             boolean icy = isIcy();
-            float middle = height * .5f;
-            paint.setColor(PAPER);
-            canvas.drawRoundRect(0, 0, width, height, middle, middle, paint);
-            int lights = width < AndroidUtilities.dpf2(46) ? 3 : 7;
+            int[] palette = icy ? ICY_BULBS : WARM_BULBS;
+            boolean compact = height < AndroidUtilities.dpf2(6.5f) || width < AndroidUtilities.dpf2(46);
+
+            int lights;
+            if (width < AndroidUtilities.dpf2(40)) lights = 3;
+            else if (width < AndroidUtilities.dpf2(105)) lights = 7;
+            else if (width < AndroidUtilities.dpf2(170)) lights = 11;
+            else lights = 13;
+
+            float sag = compact ? height * 0.16f : Math.min(height * 0.36f, AndroidUtilities.dpf2(4.2f));
+            float baseTop = compact ? height * 0.34f : Math.max(AndroidUtilities.dpf2(1.4f), height * 0.24f);
             float spacing = width / (lights + 1);
-            float radius = Math.min(height * .24f, Math.min(spacing * .27f, AndroidUtilities.dpf2(1.7f)));
-            paint.setColor(CORD);
-            canvas.drawLine(spacing, middle, width - spacing, middle, paint);
+            float radius = compact
+                    ? Math.min(height * 0.27f, Math.min(spacing * 0.24f, AndroidUtilities.dpf2(1.45f)))
+                    : Math.min(height * 0.20f, Math.min(spacing * 0.20f, AndroidUtilities.dpf2(2.15f)));
+
+            // Curved festoon wire across the garland span
+            wire.rewind();
+            float startX = spacing * 0.4f;
+            float endX = width - startX;
+            wire.moveTo(startX, baseTop);
+            if (compact) {
+                wire.quadTo(width * 0.5f, baseTop + sag, endX, baseTop);
+            } else {
+                float midX = width * 0.5f;
+                wire.quadTo((startX + midX) * 0.5f, baseTop + sag, midX, baseTop + sag * 0.22f);
+                wire.quadTo((midX + endX) * 0.5f, baseTop + sag, endX, baseTop);
+            }
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeWidth(Math.max(0.75f, AndroidUtilities.dpf2(compact ? 0.55f : 0.85f)));
+            paint.setColor(icy ? CORD_ICY : CORD_WARM);
+            canvas.drawPath(wire, paint);
+
+            paint.setStyle(Paint.Style.FILL);
             for (int i = 0; i < lights; i++) {
-                boolean first = (i & 1) == 0;
-                paint.setColor(first ? (icy ? ICE : MINT) : (icy ? FROST : GOLD));
-                float y = lights == 3 ? middle : middle + (first ? -.48f : .48f) * radius;
-                canvas.drawCircle((i + 1) * spacing, y, radius, paint);
+                float cx = (i + 1) * spacing;
+                float t = (cx - startX) / Math.max(1f, endX - startX);
+                float cy;
+                if (compact) {
+                    cy = (1 - t) * (1 - t) * baseTop + 2 * (1 - t) * t * (baseTop + sag) + t * t * baseTop;
+                } else {
+                    float localT = t < 0.5f ? t * 2f : (t - 0.5f) * 2f;
+                    float y0 = t < 0.5f ? baseTop : baseTop + sag * 0.22f;
+                    float y2 = t < 0.5f ? baseTop + sag * 0.22f : baseTop;
+                    float y1 = baseTop + sag;
+                    cy = (1 - localT) * (1 - localT) * y0 + 2 * (1 - localT) * localT * y1 + localT * localT * y2;
+                }
+                float drop = compact ? 0f : radius * 1.15f;
+                float bulbY = Math.min(height - radius * 1.45f, cy + drop);
+                int color = palette[i % palette.length];
+
+                // Soft outer ambient halo
+                paint.setColor(ColorUtils.setAlphaComponent(color, compact ? 70 : 62));
+                canvas.drawCircle(cx, bulbY, radius * (compact ? 1.8f : 2.3f), paint);
+
+                // Inner warm bloom
+                paint.setColor(ColorUtils.setAlphaComponent(color, 130));
+                canvas.drawCircle(cx, bulbY, radius * 1.42f, paint);
+
+                // Socket cap on non-compact garlands
+                if (!compact) {
+                    paint.setColor(SOCKET);
+                    canvas.drawRoundRect(cx - radius * 0.42f, bulbY - radius * 1.38f,
+                            cx + radius * 0.42f, bulbY - radius * 0.72f, radius * 0.2f, radius * 0.2f, paint);
+                }
+
+                // Lit bulb body
+                paint.setColor(color);
+                canvas.drawCircle(cx, bulbY, radius, paint);
+
+                // Crisp specular highlight dot inside bulb
+                paint.setColor(ColorUtils.setAlphaComponent(0xffffffff, 210));
+                canvas.drawCircle(cx - radius * 0.24f, bulbY - radius * 0.24f, Math.max(0.45f, radius * 0.34f), paint);
             }
         } finally {
             canvas.restoreToCount(clip);

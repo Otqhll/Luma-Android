@@ -3874,9 +3874,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 || rowStyle == CustomUiConfig.ROW_STYLE_AIRY_MINIMAL) {
             return;
         }
-        if (rightFragmentOpenedProgress >= 0.99f || (drawArchive && currentDialogFolderId != 0)) {
+        if (rightFragmentOpenedProgress >= 0.99f || (drawArchive && currentDialogFolderId != 0 && archiveHidden)) {
             return;
         }
+        boolean isArchiveRow = drawArchive && currentDialogFolderId != 0;
         float mh = dp(CustomUiConfig.getChatRowMarginHDp());
         float gv = dp(CustomUiConfig.getChatRowGapVDp());
         float w = getMeasuredWidth();
@@ -3888,20 +3889,23 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         customCardRect.offset(0, -translateY + collapseOffset);
         float rad = CustomUiConfig.scaleRadiusPx(
                 CustomUiConfig.getChatRowRadiusDp());
-        rad = Math.min(rad, customCardRect.height() * 0.48f);
+        rad = Math.min(rad, customCardRect.height() * 0.46f);
         boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
         int fill = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
         int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
         int opPct = CustomUiConfig.getChatRowOpacityPct();
+        if (isArchiveRow) {
+            opPct = Math.max(20, Math.round(opPct * 0.72f));
+        }
         if (rowStyle == CustomUiConfig.ROW_STYLE_SOFT_CARDS) {
-            opPct = Math.min(100, opPct + 12);
+            opPct = Math.min(100, opPct + 6);
         }
         boolean outlined = rowStyle == CustomUiConfig.ROW_STYLE_OUTLINED_CARDS;
-        boolean pinnedHi = CustomUiConfig.isPinnedRowAccent() && (getIsPinned() || drawPinBackground);
+        boolean pinnedHi = !isArchiveRow && CustomUiConfig.isPinnedRowAccent() && (getIsPinned() || drawPinBackground);
         org.telegram.ui.Components.CustomUiDrawHelper.drawGlassCardSurface(
-                canvas, customCardRect, rad, fill, opPct, outlined, pinnedHi, accent, dark);
+                canvas, customCardRect, rad, fill, opPct, outlined, pinnedHi, accent, dark, rowStyle);
         if (isPressed()) {
-            customPressedPaint.setColor(ColorUtils.setAlphaComponent(dark ? 0xFFFFFFFF : 0xFF000000, dark ? 20 : 14));
+            customPressedPaint.setColor(ColorUtils.setAlphaComponent(dark ? 0xFFFFFFFF : 0xFF000000, dark ? 18 : 12));
             canvas.drawRoundRect(customCardRect, rad, rad, customPressedPaint);
         }
     }
@@ -4993,6 +4997,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             if (CustomUiConfig.isCustomMode()
                     && CustomUiConfig.isChatAvatarRing()
                     && !drawMonoforumAvatar
+                    && currentDialogFolderId == 0
                     && rightFragmentOpenedProgress < 0.95f) {
                 boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
                 int ringCol = isUnread()

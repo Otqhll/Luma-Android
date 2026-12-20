@@ -120,6 +120,7 @@ import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.ImageUpdater;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.LumaWinterLights;
 import org.telegram.ui.Components.LinkSpanDrawable;
 import org.telegram.ui.Components.Paint.PersistColorPalette;
 import org.telegram.ui.Gifts.GiftRecipientSheet;
@@ -258,11 +259,43 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         wallpaperStyle = null;
         setHasOwnBackground(true);
         contentView = new SizeNotifierFrameLayout(context) {
+            private Runnable stopWinterObserver;
+
+            @Override
+            protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                if (stopWinterObserver == null) {
+                    stopWinterObserver = LumaWinterLights.observe(this::invalidate);
+                }
+            }
+
+            @Override
+            protected void onDetachedFromWindow() {
+                if (stopWinterObserver != null) {
+                    stopWinterObserver.run();
+                    stopWinterObserver = null;
+                }
+                super.onDetachedFromWindow();
+            }
+
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 // the place of the avatar in the list also changes without scroll: item animations, adapter updates
                 updateAvatarHide();
                 super.dispatchDraw(canvas);
+                if (LumaWinterLights.isEnabled() && avatarHideShown > 0.55f
+                        && (searchItem == null || !searchItem.isSearchFieldVisible2())
+                        && simpleActionBar != null && simpleActionBar.getVisibility() == VISIBLE) {
+                    final float width = Math.min(dp(180), getWidth() * 0.44f);
+                    final float height = dp(11);
+                    final float y = mSystemInsets.top + dp(4);
+                    if (y >= 0 && y + height <= getHeight() && width >= dp(36)) {
+                        final int saved = canvas.save();
+                        canvas.translate((getWidth() - width) * 0.5f, y);
+                        LumaWinterLights.draw(canvas, width, height);
+                        canvas.restoreToCount(saved);
+                    }
+                }
                 glassEngine.invalidate();
                 if (!hasMainTabs) {
                     AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundWhite), navigationBarHeight);
@@ -384,7 +417,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         imageUpdater.setDelegate(this);
 
         topView = new FrameLayout(context);
-        topView.setMinimumHeight(dp(200 - 12));
+        topView.setMinimumHeight(dp(206 - 12));
 
         // the avatar is drawn above the list, where it can hide into the camera cutout as in the profile;
         // this view in the list takes its touches, its place and its press scale
@@ -471,7 +504,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         identityHeader = new SettingsIdentityHeader(context);
         topView.addView(identityHeader, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,
-                Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 136 - 12, 16, 6));
+                Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 142 - 12, 16, 6));
 
         versionView = new TextView(context);
         versionView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
@@ -1317,7 +1350,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             @Override
             public AccountCell createView(Context context, RecyclerListView listView, int currentAccount, int classGuid, Theme.ResourcesProvider resourcesProvider) {
-                return new AccountCell(context, resourcesProvider);
+                AccountCell cell = new AccountCell(context, resourcesProvider);
+                cell.setLayoutParams(new RecyclerView.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+                return cell;
             }
 
             @Override
@@ -1498,6 +1533,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                widthMeasureSpec = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY);
+            }
             // A localized value or a long balance must not crowd the setting label out.
             if (valueView.getVisibility() != View.GONE && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
                 int valueWidth = (int) (MeasureSpec.getSize(widthMeasureSpec) * .34f);
@@ -1575,7 +1613,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             @Override
             public SettingCell createView(Context context, RecyclerListView listView, int currentAccount, int classGuid, Theme.ResourcesProvider resourcesProvider) {
-                return new SettingCell(context, resourcesProvider);
+                SettingCell cell = new SettingCell(context, resourcesProvider);
+                cell.setLayoutParams(new RecyclerView.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+                return cell;
             }
 
             @Override
@@ -1675,12 +1715,22 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             yes.setOnClickListener(yesListener);
         }
 
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                widthMeasureSpec = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY);
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        }
+
         public static class Factory extends UItem.UItemFactory<SuggestionCell> {
             static { setup(new Factory()); }
 
             @Override
             public SuggestionCell createView(Context context, RecyclerListView listView, int currentAccount, int classGuid, Theme.ResourcesProvider resourcesProvider) {
-                return new SuggestionCell(context, resourcesProvider);
+                SuggestionCell cell = new SuggestionCell(context, resourcesProvider);
+                cell.setLayoutParams(new RecyclerView.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+                return cell;
             }
 
             @Override
