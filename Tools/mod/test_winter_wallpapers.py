@@ -53,6 +53,7 @@ class WinterWallpapersTest(unittest.TestCase):
         art = (JAVA / "messenger/forkgram/WinterWallpaperArt.java").read_text()
         self.assertIn("MAX_EDGE = 1600f", art)
         self.assertIn("if (aurora) drawAurora(canvas, paint);", art)
-        self.assertIn("else drawCabin(canvas, paint);", art)
+        self.assertIn("else drawCabin(canvas, paint, (height / LOGICAL_HEIGHT) / (width / LOGICAL_WIDTH));", art)
+        self.assertIn("float aspectScale", art)
         for dependency in ("http", "BitmapFactory", "Scheduler", "postRunnable", "System.currentTimeMillis"):
             self.assertNotIn(dependency, art)
