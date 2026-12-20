@@ -70,9 +70,12 @@ public final class LumaStyleCode {
     /** Decodes and verifies a LUMA1 code back to UTF-8 JSON, or returns null if malformed or corrupted. */
     public static String decode(CharSequence raw) {
         if (!isStyleCode(raw)) return null;
-        String trimmed = raw.toString().trim();
-        if (trimmed.length() <= PREFIX.length()) return null;
-        String payload = trimmed.substring(PREFIX.length());
+        int start = 0;
+        int end = raw.length();
+        while (start < end && isTrimChar(raw.charAt(start))) start++;
+        while (end > start && isTrimChar(raw.charAt(end - 1))) end--;
+        if (end - start <= PREFIX.length()) return null;
+        String payload = raw.subSequence(start + PREFIX.length(), end).toString();
         byte[] packet = decodeBase64Url(payload);
         if (packet == null || packet.length <= HEADER_BYTES) return null;
 
