@@ -9,6 +9,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.PorterDuff;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.text.Editable;
@@ -37,6 +38,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Adapters.FiltersView;
@@ -184,11 +186,50 @@ public class FragmentSearchField extends FrameLayout implements FactorAnimator.T
     }
 
     private Drawable bg;
+    private final RectF customBgRect = new RectF();
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         canvas.save();
-        if (bg != null) {
+        int searchStyle = CustomUiConfig.isCustomMode()
+                ? CustomUiConfig.getSearchBarStyle() : CustomUiConfig.SEARCH_BAR_NATIVE;
+        boolean drawCustomBg = !isSectionBackground && !isWhiteBackground
+                && searchStyle != CustomUiConfig.SEARCH_BAR_NATIVE;
+        if (drawCustomBg) {
+            float l = getPaddingLeft();
+            float t = getPaddingTop();
+            float r = getWidth() - getPaddingRight();
+            float b = getHeight() - getPaddingBottom();
+            if (r > l + dp(12) && b > t + dp(12)) {
+                customBgRect.set(l, t, r, b);
+                boolean isDark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+                float rad = Math.min(customBgRect.height() * 0.5f,
+                        CustomUiConfig.scaleRadiusPx(searchStyle == CustomUiConfig.SEARCH_BAR_SOFT_CARD ? 14f : 20f));
+                int opacity = searchStyle == CustomUiConfig.SEARCH_BAR_SOFT_CARD ? 64
+                        : (searchStyle == CustomUiConfig.SEARCH_BAR_OUTLINED ? 48 : 56);
+                int mappedRowStyle = searchStyle == CustomUiConfig.SEARCH_BAR_SOFT_CARD
+                        ? CustomUiConfig.ROW_STYLE_SOFT_CARDS
+                        : (searchStyle == CustomUiConfig.SEARCH_BAR_OUTLINED
+                        ? CustomUiConfig.ROW_STYLE_OUTLINED_CARDS
+                        : CustomUiConfig.ROW_STYLE_FLOATING_GLASS);
+                int fadeAlpha = blurredBackgroundDrawable != null ? Math.max(0, 255 - blurredBackgroundDrawable.getAlpha()) : 255;
+                if (fadeAlpha > 4) {
+                    int effOpacity = Math.max(15, Math.round(opacity * (fadeAlpha / 255f)));
+                    CustomUiDrawHelper.drawGlassCardSurface(
+                            canvas,
+                            customBgRect,
+                            rad,
+                            getThemedColor(Theme.key_windowBackgroundWhite),
+                            effOpacity,
+                            searchStyle == CustomUiConfig.SEARCH_BAR_OUTLINED,
+                            false,
+                            getThemedColor(Theme.key_featuredStickers_addButton),
+                            isDark,
+                            mappedRowStyle
+                    );
+                }
+            }
+        } else if (bg != null) {
             bg.setBounds(
                 getPaddingLeft(),
                 getPaddingTop(),

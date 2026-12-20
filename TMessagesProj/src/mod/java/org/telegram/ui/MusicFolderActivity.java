@@ -289,7 +289,15 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         HorizontalScrollView bar = new HorizontalScrollView(context);
         bar.setFillViewport(true);
         bar.setHorizontalScrollBarEnabled(false);
-        skin.bind(bar, (v, p) -> v.setBackground(Theme.createRoundRectDrawable(dp(16), p.surface())));
+        skin.bind(bar, (v, p) -> {
+            GradientDrawable tabBar = new GradientDrawable();
+            tabBar.setColor(p.surface());
+            tabBar.setCornerRadius(dp(16));
+            boolean darkBg = ColorUtils.calculateLuminance(p.surface() | 0xff000000) <= 0.18;
+            tabBar.setStroke(Math.max(1, dp(0.6f)),
+                    ColorUtils.setAlphaComponent(darkBg ? Color.WHITE : Color.BLACK, darkBg ? 24 : 16));
+            v.setBackground(tabBar);
+        });
         LinearLayout modes = new LinearLayout(context);
         modes.setBaselineAligned(false);
         modes.setPadding(dp(2), dp(2), dp(2), dp(2));
@@ -1155,7 +1163,9 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             GradientDrawable card = new GradientDrawable();
             card.setColor(p.surface());
             card.setCornerRadius(dp(18));
-            card.setStroke(Math.max(1, dp(0.75f)), ColorUtils.blendARGB(p.surface(), p.surfaceAccent(), .16f));
+            boolean darkBg = ColorUtils.calculateLuminance(p.surface() | 0xff000000) <= 0.18;
+            card.setStroke(Math.max(1, dp(0.65f)),
+                    ColorUtils.blendARGB(ColorUtils.setAlphaComponent(darkBg ? Color.WHITE : Color.BLACK, darkBg ? 26 : 18), p.surfaceAccent(), .22f));
             v.setBackground(card);
         });
         panel.setPadding(dp(10), dp(8), dp(10), dp(6));

@@ -3061,6 +3061,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (folderCarouselView != null) {
             folderCarouselView.invalidate();
         }
+        if (fragmentSearchField != null) {
+            fragmentSearchField.updateColors();
+            fragmentSearchField.invalidate();
+        }
         if (viewPages != null) {
             for (ViewPage page : viewPages) {
                 if (page != null && page.listView != null) {

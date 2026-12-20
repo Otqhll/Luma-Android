@@ -45,7 +45,7 @@ public final class DockPalette {
         this.style = style;
 
         int base = surface(page, glass, dark);
-        fill = CustomUiDrawHelper.ensureContrast(tint, base, 3.0);
+        fill = CustomUiDrawHelper.ensureContrast(CustomUiDrawHelper.badgeFill(tint), base, 3.0);
         float overlay = switch (style) {
             case CustomUiConfig.TAB_IND_ACCENT_GLOW -> dark ? .30f : .22f;
             case CustomUiConfig.TAB_IND_SOFT_PILL, CustomUiConfig.TAB_IND_OUTLINED_RING -> dark ? .16f : .11f;

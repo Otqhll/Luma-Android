@@ -54,6 +54,27 @@ public class CustomUiDrawHelper {
         return ColorUtils.calculateContrast(ink, base) >= 4.5 ? ink : Color.BLACK;
     }
 
+    /**
+     * Preserve hue while deepening mid-bright saturated accents (red, blue, indigo, violet, orange, rose)
+     * just enough for crisp white badge digits at WCAG AA 4.5:1. Very bright yellows/cyans/mints stay bright
+     * so contrastText() picks deep navy ink cleanly.
+     */
+    public static int badgeFill(int accent) {
+        int base = ColorUtils.setAlphaComponent(accent, 255);
+        double whiteRatio = ColorUtils.calculateContrast(Color.WHITE, base);
+        if (whiteRatio >= 4.5 || whiteRatio < 2.65) {
+            return base;
+        }
+        float low = 0f, high = 0.45f;
+        for (int i = 0; i < 8; i++) {
+            float mid = (low + high) * 0.5f;
+            int candidate = ColorUtils.blendARGB(base, Color.BLACK, mid);
+            if (ColorUtils.calculateContrast(Color.WHITE, candidate) >= 4.5) high = mid;
+            else low = mid;
+        }
+        return ColorUtils.blendARGB(base, Color.BLACK, high);
+    }
+
     public static int readableText(int color, int surface) {
         return ensureContrast(color, surface, 4.5);
     }
@@ -307,9 +328,9 @@ public class CustomUiDrawHelper {
                 strokePaint.setShader(new LinearGradient(
                         tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
                         new int[]{
-                                ColorUtils.setAlphaComponent(shiftLuminance(effectiveAccent, 0.18f), 245),
-                                ColorUtils.setAlphaComponent(effectiveAccent, 215),
-                                ColorUtils.setAlphaComponent(prismCompanion, 215)
+                                ColorUtils.setAlphaComponent(shiftLuminance(effectiveAccent, 0.16f), 210),
+                                ColorUtils.setAlphaComponent(effectiveAccent, 185),
+                                ColorUtils.setAlphaComponent(prismCompanion, 180)
                         },
                         new float[]{0f, 0.5f, 1f},
                         Shader.TileMode.CLAMP
@@ -318,16 +339,16 @@ public class CustomUiDrawHelper {
                 strokePaint.setShader(new LinearGradient(
                         tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
                         new int[]{
-                                isDark ? 0x7AFFFFFF : 0x99FFFFFF,
-                                ColorUtils.setAlphaComponent(effectiveAccent, isDark ? 118 : 92),
-                                ColorUtils.setAlphaComponent(prismCompanion, isDark ? 96 : 74)
+                                isDark ? 0x56FFFFFF : 0x78FFFFFF,
+                                ColorUtils.setAlphaComponent(effectiveAccent, isDark ? 92 : 70),
+                                ColorUtils.setAlphaComponent(prismCompanion, isDark ? 72 : 56)
                         },
                         new float[]{0f, 0.52f, 1f},
                         Shader.TileMode.CLAMP
                 ));
             } else {
-                int topRim = isDark ? 0x58FFFFFF : 0x78FFFFFF;
-                int botRim = isDark ? 0x1AFFFFFF : 0x26000000;
+                int topRim = isDark ? 0x42FFFFFF : 0x60FFFFFF;
+                int botRim = isDark ? 0x14FFFFFF : 0x20000000;
                 strokePaint.setShader(new LinearGradient(
                         0, tempRect.top, 0, tempRect.bottom, topRim, botRim, Shader.TileMode.CLAMP
                 ));
@@ -474,14 +495,14 @@ public class CustomUiDrawHelper {
                     ? ColorUtils.blendARGB(fillColor, effAccent, isDark ? 0.14f : 0.08f)
                     : fillColor;
 
-            // Keep cards translucent and airy across the full opacity slider range.
+            // Keep cards translucent and airy while preserving subtitle readability over bright wallpaper patches.
             int cardAlpha;
             if (contour) {
-                cardAlpha = Math.round(255 * (isDark ? (0.10f + 0.34f * userFrac) : (0.20f + 0.44f * userFrac)));
+                cardAlpha = Math.round(255 * (isDark ? (0.18f + 0.34f * userFrac) : (0.26f + 0.42f * userFrac)));
             } else if (soft) {
-                cardAlpha = Math.round(255 * (isDark ? (0.18f + 0.42f * userFrac) : (0.36f + 0.46f * userFrac)));
+                cardAlpha = Math.round(255 * (isDark ? (0.26f + 0.38f * userFrac) : (0.40f + 0.42f * userFrac)));
             } else {
-                cardAlpha = Math.round(255 * (isDark ? (0.16f + 0.40f * userFrac) : (0.32f + 0.48f * userFrac)));
+                cardAlpha = Math.round(255 * (isDark ? (0.24f + 0.38f * userFrac) : (0.36f + 0.44f * userFrac)));
             }
 
             if (frosted && CustomUiConfig.isChatRowShadow()) {
@@ -697,15 +718,15 @@ public class CustomUiDrawHelper {
 
         if (CustomUiConfig.isEffectiveGlassSheen() && (styleMode == 1 || styleMode == 3)) {
             sheenPaint.setShader(new LinearGradient(
-                    0, rect.top, 0, rect.top + Math.min(dp(18), rect.height() * 0.48f),
-                    ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round((isDark ? 38 : 66) * aClamped)),
+                    0, rect.top, 0, rect.top + Math.min(dp(16), rect.height() * 0.38f),
+                    ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round((isDark ? 22 : 42) * aClamped)),
                     0x00FFFFFF,
                     Shader.TileMode.CLAMP
             ));
             canvas.drawRoundRect(rect, radiusPx, radiusPx, sheenPaint);
         }
 
-        float strokePx = dpf2(styleMode == 2 ? 1.15f : 0.72f);
+        float strokePx = dpf2(styleMode == 2 ? 0.95f : 0.65f);
         tempRect.set(rect);
         tempRect.inset(strokePx * 0.5f, strokePx * 0.5f);
         strokePaint.setStrokeWidth(strokePx);
@@ -713,15 +734,15 @@ public class CustomUiDrawHelper {
             // Outlined accent contour
             strokePaint.setShader(new LinearGradient(
                     tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
-                    ColorUtils.setAlphaComponent(shiftLuminance(effAccent, 0.12f), Math.round((isDark ? 205 : 185) * aClamped)),
-                    ColorUtils.setAlphaComponent(effAccent, Math.round((isDark ? 120 : 105) * aClamped)),
+                    ColorUtils.setAlphaComponent(shiftLuminance(effAccent, 0.10f), Math.round((isDark ? 152 : 132) * aClamped)),
+                    ColorUtils.setAlphaComponent(effAccent, Math.round((isDark ? 92 : 80) * aClamped)),
                     Shader.TileMode.CLAMP
             ));
         } else {
             strokePaint.setShader(new LinearGradient(
                     0, tempRect.top, 0, tempRect.bottom,
-                    ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round((isDark ? 62 : 92) * aClamped)),
-                    ColorUtils.setAlphaComponent(isDark ? 0xFFFFFFFF : 0xFF000000, Math.round((isDark ? 18 : 28) * aClamped)),
+                    ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round((isDark ? 42 : 68) * aClamped)),
+                    ColorUtils.setAlphaComponent(isDark ? 0xFFFFFFFF : 0xFF000000, Math.round((isDark ? 12 : 20) * aClamped)),
                     Shader.TileMode.CLAMP
             ));
         }
@@ -738,14 +759,14 @@ public class CustomUiDrawHelper {
         bg.setCornerRadius(rad);
         if (alertBtnStyle == CustomUiConfig.ALERT_BTN_FILLED_PILL && isPositive) {
             bg.setColor(buttonColor);
-            bg.setStroke(dp(0.8f), ColorUtils.setAlphaComponent(0xFFFFFFFF, isDark ? 52 : 70));
+            bg.setStroke(Math.max(1, dp(0.65f)), ColorUtils.setAlphaComponent(0xFFFFFFFF, isDark ? 40 : 56));
         } else if (alertBtnStyle == CustomUiConfig.ALERT_BTN_OUTLINED) {
             bg.setColor(ColorUtils.setAlphaComponent(buttonColor, isDark ? 22 : 14));
-            bg.setStroke(dp(1.2f), ColorUtils.setAlphaComponent(buttonColor, isDark ? 190 : 165));
+            bg.setStroke(Math.max(1, dp(1.0f)), ColorUtils.setAlphaComponent(buttonColor, isDark ? 160 : 138));
         } else {
             // Soft Tint Pill (or non-positive button in Filled Pill mode)
-            bg.setColor(ColorUtils.setAlphaComponent(buttonColor, isPositive ? (isDark ? 44 : 30) : (isDark ? 24 : 16)));
-            bg.setStroke(dp(0.75f), ColorUtils.setAlphaComponent(buttonColor, isDark ? 68 : 48));
+            bg.setColor(ColorUtils.setAlphaComponent(buttonColor, isPositive ? (isDark ? 42 : 28) : (isDark ? 22 : 14)));
+            bg.setStroke(Math.max(1, dp(0.6f)), ColorUtils.setAlphaComponent(buttonColor, isDark ? 52 : 36));
         }
         Drawable ripple = Theme.getRoundRectSelectorDrawable((int) rad, buttonColor);
         return new LayerDrawable(new Drawable[]{bg, ripple});

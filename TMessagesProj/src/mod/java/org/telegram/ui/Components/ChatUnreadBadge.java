@@ -22,7 +22,6 @@ public final class ChatUnreadBadge {
     private float gradientHeight;
     private LinearGradient gradient;
 
-    private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
     private LinearGradient rimGradient;
     private float rimHeight;
     private int rimAlpha = -1;
@@ -45,12 +44,12 @@ public final class ChatUnreadBadge {
             ink = CustomUiDrawHelper.readableText(base, background);
             border = CustomUiDrawHelper.ensureContrast(base, background, 3);
         } else {
-            background = base;
-            ink = CustomUiDrawHelper.contrastText(base);
+            background = CustomUiDrawHelper.badgeFill(base);
+            ink = CustomUiDrawHelper.contrastText(background);
             if (style == CustomUiConfig.BADGE_GLASS_GLOW) {
-                // Both ends stay at least as legible as the original accent.
-                int end = ink == Color.WHITE ? ColorUtils.blendARGB(base, Color.BLACK, 0.20f) : base;
-                int start = ink == Color.WHITE ? base : ColorUtils.blendARGB(base, Color.WHITE, 0.23f);
+                // Both ends stay at least as legible as the original/deepened jewel accent.
+                int end = ink == Color.WHITE ? ColorUtils.blendARGB(background, Color.BLACK, 0.16f) : background;
+                int start = ink == Color.WHITE ? background : ColorUtils.blendARGB(background, Color.WHITE, 0.22f);
                 gradientHeight = height;
                 gradient = new LinearGradient(0, 0, 0, height, start, end, Shader.TileMode.CLAMP);
             }

@@ -94,31 +94,31 @@ public final class DockDecoration {
 
     private void updateShaders() {
         if (glossy) {
-            sheen.setShader(new LinearGradient(0, rect.top, 0, rect.top + rect.height() * .54f,
-                    new int[]{dark ? 0x36ffffff : 0x58ffffff, dark ? 0x0effffff : 0x18ffffff, 0x00ffffff},
-                    new float[]{0f, .42f, 1f}, Shader.TileMode.CLAMP));
+            sheen.setShader(new LinearGradient(0, rect.top, 0, rect.top + rect.height() * .40f,
+                    new int[]{dark ? 0x1effffff : 0x36ffffff, dark ? 0x07ffffff : 0x0effffff, 0x00ffffff},
+                    new float[]{0f, .44f, 1f}, Shader.TileMode.CLAMP));
             if (prism) {
-                reflection.setShader(new LinearGradient(0, rect.bottom - rect.height() * .32f, 0, rect.bottom,
-                        0, Theme.multAlpha(accent, dark ? .14f : .08f), Shader.TileMode.CLAMP));
+                reflection.setShader(new LinearGradient(0, rect.bottom - rect.height() * .28f, 0, rect.bottom,
+                        0, Theme.multAlpha(accent, dark ? .10f : .06f), Shader.TileMode.CLAMP));
             }
         }
         if (strength <= 0) return;
-        rim.setStrokeWidth(AndroidUtilities.dpf2(.55f + strength * .22f));
+        rim.setStrokeWidth(AndroidUtilities.dpf2(.50f + strength * .18f));
         int secondary = CustomUiDrawHelper.shiftHue(accent, 52f);
         if (style == CustomUiConfig.DOCK_STYLE_CONTOUR_GLASS) {
             rim.setShader(new LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
-                    new int[]{Theme.multAlpha(accent, .85f), Theme.multAlpha(secondary, .65f), Theme.multAlpha(accent, .35f)},
+                    new int[]{Theme.multAlpha(accent, .62f), Theme.multAlpha(secondary, .46f), Theme.multAlpha(accent, .26f)},
                     new float[]{0f, .52f, 1f}, Shader.TileMode.CLAMP));
         } else if (prism) {
-            int alpha = Math.min(205, (dark ? 44 : 62) + strength * 20);
+            int alpha = Math.min(150, (dark ? 36 : 52) + strength * 16);
             rim.setShader(new LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
                     new int[]{(alpha << 24) | 0xffffff,
-                            Theme.multAlpha(accent, Math.min(.65f, .16f + strength * .08f)),
-                            Theme.multAlpha(secondary, Math.min(.55f, .12f + strength * .07f))},
+                            Theme.multAlpha(accent, Math.min(.48f, .14f + strength * .06f)),
+                            Theme.multAlpha(secondary, Math.min(.40f, .10f + strength * .05f))},
                     new float[]{0f, .52f, 1f}, Shader.TileMode.CLAMP));
         } else {
-            int top = Math.min(180, (dark ? 26 : 38) + strength * 18);
-            int bottom = Math.min(100, (dark ? 10 : 16) + strength * 8);
+            int top = Math.min(132, (dark ? 22 : 34) + strength * 14);
+            int bottom = Math.min(72, (dark ? 8 : 14) + strength * 6);
             rim.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
                     (top << 24) | 0xffffff, (bottom << 24) | (dark ? 0xffffff : 0), Shader.TileMode.CLAMP));
         }

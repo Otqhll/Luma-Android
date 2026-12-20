@@ -42,23 +42,23 @@ final class WinterWallpaperArt {
         glow(canvas, paint, 95, 140, 190, 0x385e7ce2);
         glow(canvas, paint, 290, 220, 160, 0x4445b8e8);
 
-        // Crisp multi-scale starfield with soft glow on bright stars
-        specks(canvas, paint, 175, 330, 0xffdff4ff, 29);
-        brightStar(canvas, paint, 52, 74, 2.2f, 0xffeefaff);
-        brightStar(canvas, paint, 286, 62, 2.5f, 0xffeefaff);
-        brightStar(canvas, paint, 182, 46, 1.8f, 0xffc8f0ff);
-        brightStar(canvas, paint, 326, 128, 2.0f, 0xffe8f8ff);
+        // Twinkling multi-scale starfield with delicate concave diamond glints
+        specks(canvas, paint, 190, 330, 0xffdff4ff, 29);
+        brightStar(canvas, paint, 52, 74, 3.6f, 0xffeefaff);
+        brightStar(canvas, paint, 286, 62, 4.2f, 0xffeefaff);
+        brightStar(canvas, paint, 182, 46, 3.0f, 0xffc8f0ff);
+        brightStar(canvas, paint, 326, 128, 3.2f, 0xffe8f8ff);
 
-        // Multi-layered shimmering aurora borealis curtains + delicate vertical rays
-        curtain(canvas, paint, 118, 92, 0x002de6b4, 0x703ff0c4, 0x386996ff);
-        curtain(canvas, paint, 152, 110, 0x0046e8b8, 0xa84bf5c8, 0x4c4ab8e6);
-        curtain(canvas, paint, 208, 86, 0x0052c4e8, 0x7259e8d2, 0x308b78f0);
+        // Multi-layered shimmering aurora borealis curtains + soft feathered light shafts
+        curtain(canvas, paint, 112, 108, 0x002de6b4, 0x5c3ff0c4, 0x2e6996ff);
+        curtain(canvas, paint, 148, 126, 0x0046e8b8, 0x864bf5c8, 0x3e4ab8e6);
+        curtain(canvas, paint, 204, 102, 0x0052c4e8, 0x5c59e8d2, 0x288b78f0);
         auroraRays(canvas, paint);
-        ribbon(canvas, paint, 146, 36, 0xc864ffd6, 0x7838a2d8);
-        ribbon(canvas, paint, 204, 48, 0x8a7df5d4, 0x685b86ea);
+        ribbon(canvas, paint, 146, 44, 0xa864ffd6, 0x5838a2d8);
+        ribbon(canvas, paint, 204, 52, 0x747df5d4, 0x4c5b86ea);
 
         // Atmospheric valley mist before mountain range
-        glow(canvas, paint, 180, 395, 240, 0x3a6cc2d4);
+        glow(canvas, paint, 180, 395, 250, 0x426cc2d4);
 
         // Distant faceted alpine ridge
         polygon(canvas, paint, 0xff2b4760, -8, 460, 48, 352, 86, 392, 144, 284, 178, 348,
@@ -82,12 +82,12 @@ final class WinterWallpaperArt {
         terrain(canvas, paint, 540, 596, 498, 560, 0xffa6cad8, 0xff41637a);
         terrain(canvas, paint, 596, 556, 614, 590, 0xff8bb2c4, 0xff162f44);
 
-        // Snow-laden evergreen silhouettes
-        pine(canvas, paint, 26, 592, 108, 0xff0f2b38, 0xff8ab6c6);
-        pine(canvas, paint, 56, 574, 68, 0xff143645, 0xff8ab6c6);
-        pine(canvas, paint, 80, 586, 46, 0xff1a404f, 0xff9ec5d2);
-        pine(canvas, paint, 336, 576, 98, 0xff0d2836, 0xff86b2c2);
-        pine(canvas, paint, 304, 566, 56, 0xff183c4b, 0xff96bcc9);
+        // Snow-laden evergreen silhouettes (fuller boughs for tall portrait screens)
+        pine(canvas, paint, 26, 592, 108, 0xff0f2b38, 0xff8ab6c6, 1.18f);
+        pine(canvas, paint, 58, 574, 68, 0xff143645, 0xff8ab6c6, 1.18f);
+        pine(canvas, paint, 82, 586, 46, 0xff1a404f, 0xff9ec5d2, 1.18f);
+        pine(canvas, paint, 336, 576, 98, 0xff0d2836, 0xff86b2c2, 1.18f);
+        pine(canvas, paint, 302, 566, 56, 0xff183c4b, 0xff96bcc9, 1.18f);
 
         // Subtle falling snow motes
         specks(canvas, paint, 48, LOGICAL_HEIGHT, 0xc8eefaff, 97);
@@ -112,13 +112,18 @@ final class WinterWallpaperArt {
         paint.setColor(0xffffe2b0);
         canvas.drawOval(114f - moonX, 198f - moonY, 114f + moonX, 198f + moonY, paint);
         paint.setColor(0xfffdf0d5);
-        canvas.drawOval(114f - moonX * 0.86f, 198f - moonY * 0.86f, 114f + moonX * 0.86f, 198f + moonY * 0.86f, paint);
+        canvas.drawOval(114f - moonX * 0.88f, 198f - moonY * 0.88f, 114f + moonX * 0.88f, 198f + moonY * 0.88f, paint);
+        // Subtle atmospheric moon shading for depth
+        paint.setColor(0x1fd8a882);
+        canvas.drawOval(114f - moonX * 0.35f, 198f - moonY * 0.25f, 114f + moonX * 0.85f, 198f + moonY * 0.85f, paint);
+        paint.setColor(0x18e0b892);
+        canvas.drawOval(114f - moonX * 0.56f, 198f - moonY * 0.42f, 114f - moonX * 0.12f, 198f - moonY * 0.04f, paint);
 
-        // Twinkling starfield
-        specks(canvas, paint, 145, 325, 0xffffeed6, 47);
-        brightStar(canvas, paint, 268, 72, 2.3f, 0xfffff4e0);
-        brightStar(canvas, paint, 54, 96, 1.9f, 0xffffead0);
-        brightStar(canvas, paint, 314, 146, 1.7f, 0xffffead0);
+        // Twinkling starfield with delicate diamond glints
+        specks(canvas, paint, 160, 325, 0xffffeed6, 47);
+        brightStar(canvas, paint, 268, 72, 3.8f, 0xfffff4e0);
+        brightStar(canvas, paint, 54, 96, 3.1f, 0xffffead0);
+        brightStar(canvas, paint, 314, 146, 2.8f, 0xffffead0);
 
         // Distant mountain range with warm twilight rim
         polygon(canvas, paint, 0xff5a4860, -5, 405, 62, 322, 120, 376, 168, 326, 208, 366,
@@ -137,32 +142,41 @@ final class WinterWallpaperArt {
         terrain(canvas, paint, 458, 514, 438, 488, 0xffead1d4, 0xff9a7b96);
         terrain(canvas, paint, 540, 502, 574, 494, 0xfff0dada, 0xffa68ba2);
 
-        pine(canvas, paint, 320, 520, 102, 0xff3d3147, 0xffd2b6be);
-        pine(canvas, paint, 288, 516, 62, 0xff4c3d52, 0xffd9bec4);
-        pine(canvas, paint, 30, 502, 76, 0xff48394a, 0xffd8babf);
-        pine(canvas, paint, 54, 514, 48, 0xff544354, 0xffdec2c6);
+        float pineWidth = Math.max(0.95f, Math.min(1.28f, aspectScale));
+        // Subtle distant ridge pines for atmospheric depth
+        pine(canvas, paint, 112, 464, 34, 0xff624b64, 0xffc6aeb6, pineWidth);
+        pine(canvas, paint, 128, 468, 26, 0xff6e5470, 0xffd0b8be, pineWidth);
+        pine(canvas, paint, 252, 466, 30, 0xff5a455d, 0xffc2a9b2, pineWidth);
+
+        pine(canvas, paint, 320, 520, 102, 0xff3d3147, 0xffd2b6be, pineWidth);
+        pine(canvas, paint, 288, 516, 62, 0xff4c3d52, 0xffd9bec4, pineWidth);
+        pine(canvas, paint, 30, 502, 76, 0xff48394a, 0xffd8babf, pineWidth);
+        pine(canvas, paint, 54, 514, 48, 0xff544354, 0xffdec2c6, pineWidth);
 
         drawHouse(canvas, paint);
 
         terrain(canvas, paint, 576, 550, 636, 574, 0xffead2d6, 0xff77607b);
-        pine(canvas, paint, 14, 612, 114, 0xff3c3044, 0xffd2bac6);
-        pine(canvas, paint, 346, 614, 126, 0xff382d41, 0xffd2bac6);
+        pine(canvas, paint, 14, 612, 114, 0xff3c3044, 0xffd2bac6, pineWidth);
+        pine(canvas, paint, 346, 614, 126, 0xff382d41, 0xffd2bac6, pineWidth);
 
         // Soft drifting snowflakes across the twilight scene
         specks(canvas, paint, 55, LOGICAL_HEIGHT, 0xddfff4e8, 113);
     }
 
     private static void auroraRays(Canvas canvas, Paint paint) {
-        for (int i = 0; i < 18; i++) {
-            float x = 10f + i * 20f + ((i * 7) % 9);
-            float w = 4f + (i % 4) * 3.2f;
-            float top = 64f + (float) Math.sin(i * 0.65) * 28f;
-            float bot = 225f + (float) Math.cos(i * 0.5) * 36f;
-            int mid = i % 3 == 0 ? 0x266affd6 : i % 3 == 1 ? 0x1e58d8ff : 0x1a827eff;
-            paint.setShader(new LinearGradient(x, top, x, bot,
-                    new int[]{0x00000000, mid, mid & 0x18ffffff, 0x00000000},
-                    new float[]{0f, 0.35f, 0.75f, 1f}, Shader.TileMode.CLAMP));
-            canvas.drawRect(x, top, x + w, bot, paint);
+        // Soft tapered light shafts with feathered horizontal & vertical falloff (no hard rect edges)
+        for (int i = 0; i < 16; i++) {
+            float cx = 14f + i * 22f + ((i * 7) % 11);
+            float hw = 8f + (i % 4) * 5.5f;
+            float cy = 145f + (float) Math.sin(i * 0.72) * 24f;
+            float hh = 68f + (float) Math.cos(i * 0.55) * 26f;
+            int col = i % 3 == 0 ? 0x1e6affd6 : i % 3 == 1 ? 0x1858d8ff : 0x15827eff;
+            canvas.save();
+            canvas.translate(cx, cy);
+            canvas.scale(hw, hh);
+            paint.setShader(new RadialGradient(0f, 0f, 1f, col, 0x00000000, Shader.TileMode.CLAMP));
+            canvas.drawCircle(0f, 0f, 1f, paint);
+            canvas.restore();
         }
         paint.setShader(null);
     }
@@ -201,7 +215,18 @@ final class WinterWallpaperArt {
                 new int[]{shadow & 0x00ffffff, lit, shadow, lit & 0x00ffffff},
                 new float[]{0f, .29f, .64f, 1f}, Shader.TileMode.CLAMP));
         canvas.drawPath(path, paint);
+
+        // Luminous inner filament following the top crest of the aurora
+        Path core = new Path();
+        core.moveTo(-15, center + 50);
+        core.cubicTo(72, center - 54, 112, center + 78, 195, center + 8);
+        core.cubicTo(266, center - 51, 302, center - 62, 377, center - 32);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2.6f);
+        paint.setColor((lit & 0x00ffffff) | 0x48000000);
         paint.setShader(null);
+        canvas.drawPath(core, paint);
+        paint.setStyle(Paint.Style.FILL);
     }
 
     private static void terrain(Canvas canvas, Paint paint, float left, float leftCurve, float rightCurve,
@@ -218,31 +243,32 @@ final class WinterWallpaperArt {
         paint.setShader(null);
     }
 
-    private static void pine(Canvas canvas, Paint paint, float x, float y, float h, int color, int snow) {
+    private static void pine(Canvas canvas, Paint paint, float x, float y, float h, int color, int snow, float widthScale) {
         paint.setColor(color);
-        canvas.drawRect(x - h * .026f, y - h * .38f, x + h * .026f, y, paint);
+        canvas.drawRect(x - h * .028f * widthScale, y - h * .38f, x + h * .028f * widthScale, y, paint);
         for (int i = 0; i < 4; i++) {
-            float top = y - h * (1f - .16f * i), bottom = top + h * (.34f + i * .018f),
-                    half = h * (.10f + .042f * i);
+            float top = y - h * (1f - .16f * i), bottom = top + h * (.35f + i * .018f),
+                    half = h * (.115f + .046f * i) * widthScale;
             polygon(canvas, paint, color, x, top, x - half, bottom, x + half, bottom - h * .014f);
-            polygon(canvas, paint, snow, x, top + h * .025f, x - half * .68f, bottom - h * .09f,
-                    x - half * .22f, bottom - h * .14f, x + half * .26f, bottom - h * .07f);
+            polygon(canvas, paint, snow, x, top + h * .024f, x - half * .70f, bottom - h * .09f,
+                    x - half * .22f, bottom - h * .14f, x + half * .28f, bottom - h * .07f);
         }
     }
 
     private static void drawHouse(Canvas canvas, Paint paint) {
-        // Warm golden window glow spilling out onto snow + gentle path reflection
-        glow(canvas, paint, 200, 524, 82, 0x78ffc070);
-        glow(canvas, paint, 198, 560, 58, 0x4effb86c);
+        // Warm golden window glow spilling out onto snow + gentle curved doorstep light path
+        glow(canvas, paint, 200, 524, 88, 0x7cffc070);
+        glow(canvas, paint, 198, 560, 62, 0x52ffb86c);
         Path lightPath = new Path();
-        lightPath.moveTo(169, 546);
-        lightPath.lineTo(224, 546);
-        lightPath.lineTo(206, 608);
-        lightPath.lineTo(134, 608);
+        lightPath.moveTo(192, 546);
+        lightPath.lineTo(212, 546);
+        lightPath.cubicTo(208, 570, 192, 588, 178, 608);
+        lightPath.lineTo(148, 608);
+        lightPath.cubicTo(164, 586, 184, 566, 192, 546);
         lightPath.close();
-        paint.setShader(new LinearGradient(192, 546, 170, 608,
-                new int[]{0x4affd28a, 0x1affbe76, 0x00ffbe76},
-                new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+        paint.setShader(new LinearGradient(196, 546, 168, 608,
+                new int[]{0x52ffd894, 0x20ffbe76, 0x00ffbe76},
+                new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
         canvas.drawPath(lightPath, paint);
         paint.setShader(null);
 
@@ -255,38 +281,56 @@ final class WinterWallpaperArt {
         paint.setColor(0x22fff0e6);
         canvas.drawCircle(248, 421, 9.0f, paint);
 
-        // Cabin walls
-        polygon(canvas, paint, 0xff5a3e4f, 161, 500, 198, 467, 238, 500, 238, 547, 161, 547);
-        polygon(canvas, paint, 0xff3b283c, 198, 467, 238, 500, 263, 500, 226, 465);
-        polygon(canvas, paint, 0xff6e495e, 238, 500, 263, 500, 263, 540, 238, 547);
+        // Cabin walls (clean gable front + balanced side plane)
+        polygon(canvas, paint, 0xff5a3e4f, 160, 500, 198, 467, 236, 500, 236, 547, 160, 547);
+        polygon(canvas, paint, 0xff463144, 236, 500, 260, 500, 260, 543, 236, 547);
 
-        // Snow-blanketed roof
+        // Snow-blanketed roof with eaves shadow
+        polygon(canvas, paint, 0xff3b283c, 198, 467, 236, 500, 264, 500, 226, 465);
         polygon(canvas, paint, 0xfff0d7db, 150, 506, 192, 460, 229, 460, 270, 500, 257, 501,
                 226, 474, 197, 473, 164, 505);
 
         // Door
         paint.setColor(0xff442c3e);
-        canvas.drawRoundRect(195, 517, 209, 547, 2f, 2f, paint);
+        canvas.drawRoundRect(194, 517, 208, 547, 2f, 2f, paint);
 
-        // Glowing warm windows
+        // Glowing warm windows + soft window halos + snow sills
+        glow(canvas, paint, 178, 519, 22, 0x58ffd280);
+        glow(canvas, paint, 222, 519, 20, 0x50ffd280);
         paint.setColor(0xffffe29e);
         canvas.drawRoundRect(169, 511, 187, 527, 2f, 2f, paint);
-        canvas.drawRoundRect(216, 511, 230, 527, 2f, 2f, paint);
+        canvas.drawRoundRect(215, 511, 229, 527, 2f, 2f, paint);
         paint.setColor(0xff99624a);
         canvas.drawRect(177, 512, 179, 526, paint);
-        canvas.drawRect(222, 512, 224, 526, paint);
-        paint.setColor(0xffffefc8);
-        canvas.drawCircle(173, 515, 1.5f, paint);
-        canvas.drawCircle(219, 515, 1.3f, paint);
+        canvas.drawRect(221, 512, 223, 526, paint);
+        paint.setColor(0xffe8cfd4);
+        canvas.drawRoundRect(167, 526, 189, 529.5f, 1.5f, 1.5f, paint);
+        canvas.drawRoundRect(213, 526, 231, 529.5f, 1.5f, 1.5f, paint);
+        paint.setColor(0xfffff2d4);
+        canvas.drawCircle(173, 515, 1.4f, paint);
+        canvas.drawCircle(219, 515, 1.2f, paint);
     }
 
     private static void brightStar(Canvas canvas, Paint paint, float x, float y, float r, int color) {
-        paint.setColor((color & 0x00ffffff) | 0x44000000);
-        canvas.drawCircle(x, y, r * 3.0f, paint);
+        // Soft radial halo instead of a hard circle
+        paint.setShader(new RadialGradient(x, y, r * 3.8f,
+                (color & 0x00ffffff) | 0x48000000, 0x00000000, Shader.TileMode.CLAMP));
+        canvas.drawCircle(x, y, r * 3.8f, paint);
+        paint.setShader(null);
+
+        // Concave 4-point diamond sparkle star
+        float w = r * 0.28f;
+        Path sparkle = new Path();
+        sparkle.moveTo(x, y - r * 1.45f);
+        sparkle.quadTo(x + w * 0.45f, y - w * 0.45f, x + r * 1.45f, y);
+        sparkle.quadTo(x + w * 0.45f, y + w * 0.45f, x, y + r * 1.45f);
+        sparkle.quadTo(x - w * 0.45f, y + w * 0.45f, x - r * 1.45f, y);
+        sparkle.quadTo(x - w * 0.45f, y - w * 0.45f, x, y - r * 1.45f);
+        sparkle.close();
         paint.setColor(color);
-        canvas.drawCircle(x, y, r * 0.58f, paint);
-        canvas.drawRect(x - r * 1.4f, y - r * 0.2f, x + r * 1.4f, y + r * 0.2f, paint);
-        canvas.drawRect(x - r * 0.2f, y - r * 1.4f, x + r * 0.2f, y + r * 1.4f, paint);
+        canvas.drawPath(sparkle, paint);
+        paint.setColor(0xffffffff);
+        canvas.drawCircle(x, y, Math.max(0.6f, r * 0.24f), paint);
     }
 
     private static void specks(Canvas canvas, Paint paint, int count, float height, int color, int seed) {

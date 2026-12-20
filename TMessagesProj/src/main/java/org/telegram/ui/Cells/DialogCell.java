@@ -5078,20 +5078,22 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         if (clipArchive) {
             final int cy = (int) (getMeasuredHeight() * (1f - archivePullProgress));
             final int color = Theme.getColor(Theme.key_windowBackgroundWhite);
-            if (archiveFadeGradientDrawable == null) {
-                archiveFadeGradientDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, null);
-            }
-            if (archiveFadeGradientDrawableColor != color) {
-                archiveFadeGradientDrawableColor = color;
-                archiveFadeGradientDrawable.setColors(new int[] {
-                    color, color & 0x00FFFFFF
-                });
-            }
+            if (!CustomUiConfig.isCustomMode()) {
+                if (archiveFadeGradientDrawable == null) {
+                    archiveFadeGradientDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, null);
+                }
+                if (archiveFadeGradientDrawableColor != color) {
+                    archiveFadeGradientDrawableColor = color;
+                    archiveFadeGradientDrawable.setColors(new int[] {
+                        color, color & 0x00FFFFFF
+                    });
+                }
 
-            final float alpha = MathUtils.clamp(((1f - archivePullProgress) - 0.05f) * 10, 0, 1);
-            archiveFadeGradientDrawable.setBounds(0, cy, getMeasuredWidth(), cy + dp(6));
-            archiveFadeGradientDrawable.setAlpha((int) (255 * alpha));
-            archiveFadeGradientDrawable.draw(canvas);
+                final float alpha = MathUtils.clamp(((1f - archivePullProgress) - 0.05f) * 10, 0, 1);
+                archiveFadeGradientDrawable.setBounds(0, cy, getMeasuredWidth(), cy + dp(6));
+                archiveFadeGradientDrawable.setAlpha((int) (255 * alpha));
+                archiveFadeGradientDrawable.draw(canvas);
+            }
             canvas.restore();
         }
 

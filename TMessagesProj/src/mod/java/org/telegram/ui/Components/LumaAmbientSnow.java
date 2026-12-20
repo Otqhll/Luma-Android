@@ -61,15 +61,15 @@ public final class LumaAmbientSnow {
             float d = depth[i];
             float y = ((baseY[i] + t * fallSpeed[i]) % 1f) * spanH - pad;
             float x = (baseX[i] + (float) Math.sin(t * swaySpeed[i] + phase[i]) * swayAmp[i]) * width;
-            float r = AndroidUtilities.dpf2(0.85f + d * 1.75f);
+            float r = AndroidUtilities.dpf2(0.70f + d * 1.25f);
             float twinkle = animated
                     ? 0.72f + 0.28f * (float) Math.sin(t * (1.2f + d * 1.1f) + phase[i] * 1.7f)
                     : 0.85f;
-            int haloAlpha = Math.round((24 + 26 * d) * twinkle);
-            int coreAlpha = Math.round((88 + 105 * d) * twinkle);
+            int haloAlpha = Math.round((20 + 22 * d) * twinkle);
+            int coreAlpha = Math.round((80 + 100 * d) * twinkle);
 
             paint.setColor(ColorUtils.setAlphaComponent(haloColor, haloAlpha));
-            canvas.drawCircle(x, y, r * 2.15f, paint);
+            canvas.drawCircle(x, y, r * 1.85f, paint);
 
             paint.setColor(ColorUtils.setAlphaComponent(coreColor, coreAlpha));
             canvas.drawCircle(x, y, r, paint);

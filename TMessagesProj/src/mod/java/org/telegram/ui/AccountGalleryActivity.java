@@ -163,7 +163,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         addAccountBtn.setGravity(Gravity.CENTER);
         skin.bind(addAccountBtn, (v, p) -> {
             v.setTextColor(p.onAccent());
-            v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(15), p.accentFill(), p.selector(), Color.WHITE));
+            v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(16), p.accentFill(), p.selector(), Color.WHITE));
         });
         addAccountBtn.setOnClickListener(v -> {
             if (!isDismissing) {
@@ -711,8 +711,9 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
                     lerp(0.55f, 1f, focus)));
             canvas.drawRoundRect(cardRect, radius, radius, cardPaint);
             if (cardH >= dp(264)) drawCover(canvas, card, radius, focus);
+            borderPaint.setStrokeWidth(dpf2(0.65f));
             borderPaint.setColor(ColorUtils.setAlphaComponent(card.isCurrent ? accent : secondaryText,
-                    card.isCurrent ? 88 : 34));
+                    card.isCurrent ? 74 : 28));
             canvas.drawRoundRect(cardRect, radius, radius, borderPaint);
 
             // Reserve the action area first, then fit the avatar and text above it.
@@ -735,7 +736,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
                 pillPaint.setAlpha(Math.round(255 * visibility));
                 btnPaint.setColor(card.isCurrent ? activeText : actionText);
                 btnPaint.setAlpha(Math.round(255 * visibility));
-                canvas.drawRoundRect(tmpRect, dp(14), dp(14), pillPaint);
+                canvas.drawRoundRect(tmpRect, dp(16), dp(16), pillPaint);
                 btnPaint.setTextSize(Math.min(dpf2(15), buttonH * 0.46f));
                 drawLabel(canvas, card.action, btnPaint, 0, tmpRect.centerY(), tmpRect.width() - dp(12));
             }
