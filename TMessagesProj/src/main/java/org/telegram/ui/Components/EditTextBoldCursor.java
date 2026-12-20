@@ -704,6 +704,14 @@ public class EditTextBoldCursor extends EditTextEffects {
         }
     }
 
+    /** Rebuild with the full placeholder after a paint-metric change, never with its ellipsis. */
+    public void refreshHintMetrics() {
+        if (hintAnimatedDrawable != null || hintLayout == null) return;
+        hintLayout = null;
+        setHintText(hint, false, getPaint());
+        requestLayout();
+    }
+
     public Layout getHintLayoutEx() {
         return hintLayout;
     }

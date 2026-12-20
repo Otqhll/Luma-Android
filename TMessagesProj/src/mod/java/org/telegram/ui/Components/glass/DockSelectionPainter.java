@@ -10,6 +10,7 @@ import android.graphics.Shader;
 
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.LumaWinterLights;
 
 /** The main dock's selected destination. A single accent follows the active Telegram/Luma theme.
  *  Art is drawn behind the native icon, label and unread badge; this class does not handle input. */
@@ -89,6 +90,20 @@ final class DockSelectionPainter {
             rim.setColor(Theme.multAlpha(color, alpha * (outline ? .78f : dark ? .40f : .28f)));
             c.drawRoundRect(rect, r, r, rim);
         }
+        c.restore();
+    }
+
+    /** A small centered winter accent in the selected tab's existing marker area. */
+    void drawWinterDetail(Canvas c, int style, float width, float height, float occupiedBottom) {
+        if (style == CustomUiConfig.TAB_IND_NONE || width < dpf2(36) || height < dpf2(36)) return;
+        float bandWidth = dpf2(18);
+        float bandHeight = dpf2(4);
+        float top = height - dpf2(style == CustomUiConfig.TAB_IND_GLOW_DOT ? 11 : 9);
+        // Keep the original label/icon priority, including tall fonts and narrow windows.
+        if (occupiedBottom + dpf2(1) > top) return;
+        c.save();
+        c.translate((width - bandWidth) / 2f, top);
+        LumaWinterLights.draw(c, bandWidth, bandHeight);
         c.restore();
     }
 

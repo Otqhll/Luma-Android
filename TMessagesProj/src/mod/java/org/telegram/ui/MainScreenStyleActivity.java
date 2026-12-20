@@ -64,6 +64,7 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LiveProceduralBackdropView;
 import org.telegram.ui.Components.LiveVideoBackdropView;
 import org.telegram.ui.Components.LiveWallpaperRenderer;
+import org.telegram.ui.Components.LumaWinterLights;
 import org.telegram.ui.Components.Switch;
 
 import java.io.File;
@@ -107,14 +108,29 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     private Switch zoomSwitch;
     private Switch carouselSwitch;
     private Switch autoHideSwitch;
+    private Switch winterLightsSwitch;
+    private Switch iceLightsSwitch;
+    private WallpaperGallery winterGallery;
+    private TextView winterSnowButton;
+    private Runnable stopWinterObserver;
+    private final boolean winterEntry;
 
     public MainScreenStyleActivity() {
         this(false);
     }
 
     public MainScreenStyleActivity(boolean openPickerWhenVisible) {
+        this(openPickerWhenVisible, false);
+    }
+
+    private MainScreenStyleActivity(boolean openPickerWhenVisible, boolean winterEntry) {
         super();
         this.openPickerWhenVisible = openPickerWhenVisible;
+        this.winterEntry = winterEntry;
+    }
+
+    public static MainScreenStyleActivity forWinter() {
+        return new MainScreenStyleActivity(false, true);
     }
 
     @Override
@@ -200,6 +216,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         if (!super.onFragmentCreate()) return false;
         draft = new WallpaperDraft(savedSettings());
         observedWallpaperVersion = MainScreenBackground.getVersion();
+        stopWinterObserver = LumaWinterLights.observe(this::refreshWinterControls);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.mainScreenBgChangedFork);
         if (WallpaperDraft.MEDIA_FILES.acquire(draft)) {
             MainScreenBackground.discardDraftPhoto();
@@ -239,6 +256,10 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
 
     @Override
     public void onFragmentDestroy() {
+        if (stopWinterObserver != null) {
+            stopWinterObserver.run();
+            stopWinterObserver = null;
+        }
         cancelPendingPreview();
         previewRenderToken.incrementAndGet();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.mainScreenBgChangedFork);
@@ -376,6 +397,10 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(18), dp(14), dp(18), dp(18));
+        if (winterEntry) {
+            addWinterControls(context, panel);
+            addWinterPreviewControls(context, panel);
+        }
 
         TextView choose = new TextView(context);
         choose.setFocusable(true);
@@ -560,6 +585,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             autoHideSwitch.setChecked(draft.autoHideBars, true);
         }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
+        if (!winterEntry) addWinterControls(context, panel);
         controlsScroll.addView(panel, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         root.addView(controlsScroll);
 
@@ -651,6 +677,63 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         }
     }
 
+    private void refreshWinterControls() {
+        if (winterLightsSwitch != null) winterLightsSwitch.setChecked(LumaWinterLights.isEnabled(), false);
+        if (iceLightsSwitch != null) iceLightsSwitch.setChecked(LumaWinterLights.isIcy(), false);
+        if (previewCard != null) previewCard.invalidate();
+    }
+
+    private void addWinterControls(Context context, LinearLayout panel) {
+        winterLightsSwitch = new Switch(context);
+        iceLightsSwitch = new Switch(context);
+        refreshWinterControls();
+        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.LumaWinterLights),
+                winterLightsSwitch, () -> {
+                    if (isWallpaperEditorActive()) LumaWinterLights.setEnabled(!LumaWinterLights.isEnabled());
+                }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        TextView explanation = new TextView(context);
+        explanation.setText(LocaleController.getString(R.string.LumaWinterLightsInfo));
+        explanation.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        explanation.setGravity(Gravity.START);
+        skin.bind(explanation, (v, p) -> v.setTextColor(p.surfaceSecondary()));
+        panel.addView(explanation, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.LumaWinterLightsIce),
+                iceLightsSwitch, () -> {
+                    if (isWallpaperEditorActive()) LumaWinterLights.setIcy(!LumaWinterLights.isIcy());
+                }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8));
+    }
+
+    private void addWinterPreviewControls(Context context, LinearLayout panel) {
+        winterGallery = new WallpaperGallery(context, draft.source, skin.colors().rawAccent(), source -> {
+            if (isWallpaperEditorActive() && !applying && getVisibleDialog() == null) selectSource(source);
+            winterGallery.select(draft.source);
+        }, true);
+        panel.addView(winterGallery, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
+                LayoutHelper.WRAP_CONTENT, 0, 6, 0, 8));
+
+        winterSnowButton = new TextView(context);
+        winterSnowButton.setText(LocaleController.getString(R.string.LumaWinterPreviewSnow));
+        winterSnowButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        winterSnowButton.setTypeface(AndroidUtilities.bold());
+        winterSnowButton.setGravity(Gravity.CENTER);
+        winterSnowButton.setMinHeight(dp(48));
+        winterSnowButton.setPadding(dp(12), dp(8), dp(12), dp(8));
+        winterSnowButton.setFocusable(true);
+        skin.bind(winterSnowButton, (view, p) -> {
+            view.setTextColor(p.surfaceAccent());
+            view.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14), p.page(), p.selector(), Color.WHITE));
+        });
+        winterSnowButton.setOnClickListener(v -> {
+            if (!applying && isWallpaperEditorActive() && MainScreenBackground.isWinterPreset(draft.source)
+                    && previewCard != null && getVisibleDialog() == null) {
+                previewCard.snowPreview.startPreview();
+            }
+        });
+        winterSnowButton.setVisibility(MainScreenBackground.isWinterPreset(draft.source) ? View.VISIBLE : View.GONE);
+        panel.addView(winterSnowButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
+                LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
+    }
+
     private LinearLayout createSwitchRow(Context context, String label, Switch sw, Runnable onToggle) {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -692,6 +775,13 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     }
 
     private void updateSourceControls() {
+        if (winterGallery != null) {
+            winterGallery.select(draft.source);
+            winterGallery.updateAccent(skin.colors().rawAccent());
+        }
+        boolean winterSource = MainScreenBackground.isWinterPreset(draft.source);
+        if (winterSnowButton != null) winterSnowButton.setVisibility(winterSource ? View.VISIBLE : View.GONE);
+        if (!winterSource && previewCard != null) previewCard.snowPreview.stopPreview();
         if (actionBar != null) {
             actionBar.setSubtitle(draft.source == MainScreenBackground.SOURCE_CUSTOM_PHOTO
                     ? LocaleController.getString(R.string.AttachPhoto)
@@ -835,7 +925,10 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     }
 
     private void selectSource(int source) {
-        if (draft.selectSource(source, false)) loadDraftBaseAndRefresh();
+        if (draft.selectSource(source, false)) {
+            if (previewCard != null) previewCard.snowPreview.stopPreview();
+            loadDraftBaseAndRefresh();
+        }
     }
 
     private void previewMedia(int source, Bitmap bitmap) {
@@ -1169,6 +1262,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         private final LiveVideoBackdropView liveVideoView;
         private final LiveProceduralBackdropView liveProceduralView;
         private boolean playbackActive;
+        private final WinterPreviewSnow snowPreview = new WinterPreviewSnow(this);
         private boolean resumed = true;
         private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
         private final Paint uiPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1260,6 +1354,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
 
         @Override
         protected void onDetachedFromWindow() {
+            snowPreview.stopPreview();
             finishSwipe(false);
             super.onDetachedFromWindow();
         }
@@ -1268,6 +1363,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             resumed = active;
             active = resumed && isShown();
             playbackActive = active;
+            if (!active && snowPreview != null) snowPreview.stopPreview();
             liveVideoView.setPlaybackActive(active && MainScreenBackground.isLiveVideo(draft.source));
             liveProceduralView.setAnimating(active && MainScreenBackground.isProceduralLive(draft.source));
             if (active) {
@@ -1435,6 +1531,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                     drawChild(canvas, liveProceduralView, getDrawingTime());
                 }
                 if (moving) postInvalidateOnAnimation();
+                if (MainScreenBackground.isWinterPreset(draft.source)) snowPreview.draw(canvas, w, h);
 
                 if (isExpanded() && draft.style == MainScreenBackground.STYLE_NORMAL) return;
                 Theme.ResourcesProvider provider = getResourceProvider();
@@ -1462,6 +1559,13 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             titlePaint.setColor(textPrimary);
             titlePaint.setTextAlign(LocaleController.isRTL ? Paint.Align.RIGHT : Paint.Align.LEFT);
             canvas.drawText(title, LocaleController.isRTL ? w - padX : padX, y + dp(10), titlePaint);
+            if (LumaWinterLights.isEnabled()) {
+                final float width = Math.min(dp(68), w * .42f);
+                final int saved = canvas.save();
+                canvas.translate((w - width) * .5f, y + dp(12));
+                LumaWinterLights.draw(canvas, width, dp(5));
+                canvas.restoreToCount(saved);
+            }
             if (LocaleController.isRTL) canvas.scale(-1f, 1f, w * 0.5f, h * 0.5f);
 
             // Search bar

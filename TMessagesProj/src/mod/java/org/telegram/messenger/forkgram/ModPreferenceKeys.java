@@ -58,6 +58,8 @@ public final class ModPreferenceKeys {
     static final String PREF_FOLDER_CAROUSEL = "fork_main_folder_carousel";
     static final String PREF_AUTO_HIDE_BARS = "fork_main_auto_hide_bars";
     static final String PREF_CLIENT_TITLE = "forkCustomTitle";
+    public static final String PREF_WINTER_LIGHTS = "luma_winter_lights";
+    public static final String PREF_WINTER_LIGHTS_ICE = "luma_winter_lights_ice";
 
     static final String P_SYSTEM_ACCENT = "luma_system_accent";
     static final String P_TONAL_CARDS = "luma_tonal_cards";

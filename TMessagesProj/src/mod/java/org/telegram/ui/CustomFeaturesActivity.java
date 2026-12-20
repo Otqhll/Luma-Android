@@ -278,6 +278,9 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         LinearLayout appearance = section(pages[1], R.string.CustomStudioSectionTitle);
         studio = row(appearance, R.drawable.msg_palette, R.string.CustomStudioTitle, null,
                 () -> presentFragment(new CustomInterfaceStudioActivity()));
+        row(appearance, R.drawable.msg_background, R.string.LumaWinterShortcut, null,
+                () -> presentFragment(MainScreenStyleActivity.forWinter()))
+                .setDetail(getString(R.string.LumaWinterShortcutHint));
         lumaMotion = new Switch(context);
         row(appearance, R.drawable.msg_customize, R.string.LumaMotionTitle, lumaMotion,
                 () -> CustomUiConfig.setLumaMotionEnabled(!CustomUiConfig.isLumaMotionEnabled()))

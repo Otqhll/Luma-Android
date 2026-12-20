@@ -258,6 +258,7 @@ import org.telegram.ui.Components.ImageUpdater;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.JoinGroupAlert;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.LumaWinterLights;
 import org.telegram.ui.Components.LinkSpanDrawable;
 import org.telegram.ui.Components.MediaActivity;
 import org.telegram.ui.Components.MessagePrivateSeenView;
@@ -5903,6 +5904,26 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         avatarContainer2.addView(avatarGooey, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 //        avatarContainer2.addView(avatarContainer, LayoutHelper.createFrame(100, 100, Gravity.TOP | Gravity.LEFT, 64, 0, 0, 0));
         avatarImage = new AvatarImageView(context) {
+            private WinterPreviewTrim winterTrim;
+            private Runnable stopWinterObserver;
+
+            @Override
+            protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                if (isOwnMainProfile() && stopWinterObserver == null) {
+                    stopWinterObserver = LumaWinterLights.observe(this::invalidate);
+                }
+            }
+
+            @Override
+            protected void onDetachedFromWindow() {
+                if (stopWinterObserver != null) {
+                    stopWinterObserver.run();
+                    stopWinterObserver = null;
+                }
+                super.onDetachedFromWindow();
+            }
+
             @Override
             public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(info);
@@ -5918,6 +5939,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
+                if (LumaWinterLights.isEnabled() && isOwnMainProfile()
+                        && userInfo != null && userInfo.id == userId && !ModPrivacy.hideSensitiveData()
+                        && canUseLocalProfileWallpaper() && !searchMode && !hasStories && drawAvatar
+                        && !ProfileActivity.this.isPulledDown && currentExpandAnimatorValue == 0f
+                        && playProfileAnimation == 0 && !openAnimationInProgress && !transitionAnimationInProress
+                        && headerTitlesAlpha == 1f && customAvatarProgress == 0f
+                        && getImageReceiver().getVisible()) {
+                    if (winterTrim == null) winterTrim = new WinterPreviewTrim();
+                    winterTrim.avatar(canvas, getWidth(), getHeight());
+                }
                 if (animatedEmojiDrawable != null && animatedEmojiDrawable.getImageReceiver() != null) {
                     animatedEmojiDrawable.getImageReceiver().startAnimation();
                 }

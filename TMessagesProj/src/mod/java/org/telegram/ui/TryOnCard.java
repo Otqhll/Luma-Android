@@ -7,6 +7,7 @@ import static org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT;
 
 import android.content.Context;
 import android.os.Build;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
@@ -30,6 +31,7 @@ import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.GiftTapAnimation;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.LumaWinterLights;
 import org.telegram.ui.Stars.StarGiftSheet;
 import org.telegram.ui.Stars.StarsController;
 import org.telegram.ui.Stars.StarsIntroActivity;
@@ -55,8 +57,41 @@ final class TryOnCard extends FrameLayout {
     }
 
     TryOnCard(Context context) {
+        this(context, false);
+    }
+
+    TryOnCard(Context context, boolean localEditable) {
         super(context);
-        surface = new FrameLayout(context);
+        surface = new FrameLayout(context) {
+            private WinterPreviewTrim winterTrim;
+            private Runnable stopWinterObserver;
+
+            @Override
+            protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                if (localEditable && stopWinterObserver == null) {
+                    stopWinterObserver = LumaWinterLights.observe(this::invalidate);
+                }
+            }
+
+            @Override
+            protected void onDetachedFromWindow() {
+                if (stopWinterObserver != null) {
+                    stopWinterObserver.run();
+                    stopWinterObserver = null;
+                }
+                super.onDetachedFromWindow();
+            }
+
+            @Override
+            protected void dispatchDraw(Canvas canvas) {
+                if (localEditable && published == null && LumaWinterLights.isEnabled()) {
+                    if (winterTrim == null) winterTrim = new WinterPreviewTrim();
+                    winterTrim.card(canvas, getWidth(), getHeight());
+                }
+                super.dispatchDraw(canvas);
+            }
+        };
         surface.setClipToOutline(true);
         addView(surface, LayoutHelper.createFrame(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER, 0, 4, 0, 4));
         pattern = image();

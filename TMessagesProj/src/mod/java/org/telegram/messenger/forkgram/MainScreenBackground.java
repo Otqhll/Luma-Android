@@ -57,6 +57,8 @@ public class MainScreenBackground {
     public static final int SOURCE_LIVE_APK_ART = 14;
     public static final int SOURCE_SYSTEM_LIVE = 15;
     public static final int SOURCE_LIVE_BLACK_HOLE = 26;
+    public static final int SOURCE_PRESET_WINTER_AURORA = 28;
+    public static final int SOURCE_PRESET_WINTER_CABIN = 29;
 
     public static final int STYLE_NORMAL = 0;
     public static final int STYLE_NARROW_STRIPES = 1;
@@ -342,6 +344,7 @@ public class MainScreenBackground {
             case SOURCE_CUSTOM_PHOTO: case SOURCE_PRESET_MOUNTAINS: case SOURCE_LIVE_VIDEO:
             case SOURCE_LIVE_SUPER_SATURN: case SOURCE_LIVE_SUPER_MARS: case SOURCE_LIVE_APK_ART:
             case SOURCE_SYSTEM_LIVE: case SOURCE_LIVE_BLACK_HOLE:
+            case SOURCE_PRESET_WINTER_AURORA: case SOURCE_PRESET_WINTER_CABIN:
                 break;
             default:
                 // A wallpaper from a newer client must not expose a blank or transparent screen.
@@ -443,7 +446,7 @@ public class MainScreenBackground {
 
     // Quick adjustments in the studio must leave the editor's draft media alone.
     public static void setPreset(int source) {
-        if ((!isOrbitalScene(source) && source != SOURCE_PRESET_MOUNTAINS) || source == getSource()) return;
+        if ((!isOrbitalScene(source) && !isStaticPreset(source)) || source == getSource()) return;
         prefs().edit().putInt(PREF_SOURCE, source).putLong(PREF_VERSION, System.currentTimeMillis()).apply();
         invalidateCache();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
@@ -743,8 +746,16 @@ public class MainScreenBackground {
         if (isPhoto(source)) positionGlass(canvas, width, height, style, px, py);
     }
 
+    public static boolean isWinterPreset(int source) {
+        return source == SOURCE_PRESET_WINTER_AURORA || source == SOURCE_PRESET_WINTER_CABIN;
+    }
+
+    public static boolean isStaticPreset(int source) {
+        return source == SOURCE_PRESET_MOUNTAINS || isWinterPreset(source);
+    }
+
     public static boolean isPhoto(int source) {
-        return source == SOURCE_CUSTOM_PHOTO || source == SOURCE_PRESET_MOUNTAINS;
+        return source == SOURCE_CUSTOM_PHOTO || isStaticPreset(source);
     }
 
     private static void drawPhoto(Canvas canvas, int width, int height, int source, float parallaxX, float parallaxY,
@@ -875,7 +886,7 @@ public class MainScreenBackground {
             return createPresetBitmap(SOURCE_LIVE_SUPER_SATURN, Math.max(240, targetW), Math.max(240, targetH));
         } else if (source == SOURCE_SYSTEM_LIVE) {
             return createNeutralStyleSampleBitmap(Math.max(160, targetW), Math.max(160, targetH));
-        } else if (source == SOURCE_PRESET_MOUNTAINS) {
+        } else if (isStaticPreset(source)) {
             return createPresetBitmap(source, Math.max(240, targetW), Math.max(240, targetH));
         }
         return null;
@@ -898,9 +909,12 @@ public class MainScreenBackground {
         return bmp;
     }
 
-    /** Decode only the required part of the landscape. Call on the background queue. */
+    /** Render or decode only the requested preset. Call on the background queue. */
     public static Bitmap createPresetBitmap(int source, int w, int h) {
         if (isOrbitalScene(source)) return OrbitalScene.still(source, w, h);
+        if (isWinterPreset(source)) {
+            return WinterWallpaperArt.createBitmap(source == SOURCE_PRESET_WINTER_AURORA, w, h);
+        }
         try (InputStream input = ApplicationLoader.applicationContext.getAssets().open("wallpapers/matterhorn.webp")) {
             BitmapRegionDecoder decoder = BitmapRegionDecoder.newInstance(input, false);
             if (decoder == null) throw new IOException("Unable to decode Matterhorn");

@@ -15,6 +15,7 @@ final class SettingsSearchAliases {
             R.string.ModChatShortcuts, R.string.ModSearchChatToolsKeywords,
             R.string.ModMessageDetails, R.string.ModSearchReaderKeywords,
             R.string.ModItemWallpapers, R.string.ModSearchWallpaperKeywords,
+            R.string.LumaWinterShortcut, R.string.LumaWinterShortcutSearch,
             R.string.MainBgMenuItem, R.string.ModSearchBackgroundKeywords,
             R.string.CustomStudioTitle, R.string.ModSearchStudioKeywords,
             R.string.ModKeepChatAwake, R.string.ModSearchKeepAwakeKeywords,

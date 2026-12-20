@@ -95,7 +95,7 @@ public final class GiftTryOnDialog implements NotificationCenter.NotificationCen
         content.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         content.setFocusableInTouchMode(true);
         content.setPadding(dp(20), 0, dp(20), dp(4));
-        card = new TryOnCard(context);
+        card = new TryOnCard(context, true);
         TLRPC.UserFull info = MessagesController.getInstance(account).getUserFull(owner);
         card.bind(account, user, info, null);
         content.addView(card, LayoutHelper.createLinear(MATCH, WRAP));

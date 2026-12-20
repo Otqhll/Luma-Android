@@ -50,6 +50,7 @@ import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LiveWallpaperRenderer;
+import org.telegram.ui.Components.LumaWinterLights;
 import org.telegram.ui.Components.Premium.PremiumGradient;
 import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.RLottieImageView;
@@ -72,6 +73,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private @StringRes int navigationTitleRes;
     public void markPrimaryNavigationTab() {
         primaryNavigationTab = true;
+        attachWinterDock();
         dockPalette = new DockPalette();
         updateColorsLottie();
         // One destination, one focus target: icon, avatar and label are purely decorative.
@@ -283,6 +285,35 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         }
     }
 
+    private Runnable removeWinterDockObserver;
+
+    private void attachWinterDock() {
+        if (primaryNavigationTab && isAttachedToWindow() && removeWinterDockObserver == null) {
+            removeWinterDockObserver = LumaWinterLights.observe(this::invalidate);
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        attachWinterDock();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (removeWinterDockObserver != null) {
+            removeWinterDockObserver.run();
+            removeWinterDockObserver = null;
+        }
+        super.onDetachedFromWindow();
+    }
+
+    private static float winterContentBottom(View child) {
+        if (child == null || child.getVisibility() != VISIBLE || child.getAlpha() == 0) return 0f;
+        return child.getY() + child.getPivotY()
+                + (child.getHeight() - child.getPivotY()) * child.getScaleY();
+    }
+
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         final float viewWidth = hasVisualWidth ? visualWidth : getWidth();
@@ -292,8 +323,15 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             if (dockSelection == null) dockSelection = new DockSelectionPainter();
             float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
             boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
-            dockSelection.draw(canvas, CustomUiConfig.getDockIndicatorStyle(), viewWidth, getHeight(),
+            int style = CustomUiConfig.getDockIndicatorStyle();
+            dockSelection.draw(canvas, style, viewWidth, getHeight(),
                     selectedFactor, alpha, attachScale, dockIndicatorColor, dark);
+            if (isTabSelected() && LumaWinterLights.isEnabled()) {
+                float occupiedBottom = Math.max(winterContentBottom(textView),
+                        Math.max(winterContentBottom(imageView), winterContentBottom(backupImageView)));
+                dockSelection.drawWinterDetail(canvas, style, Math.min(viewWidth, getWidth()),
+                        getHeight(), occupiedBottom);
+            }
         } else if (drawSelection) {
             final float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
             final boolean custom = isMainDockTab && CustomUiConfig.isCustomMode();

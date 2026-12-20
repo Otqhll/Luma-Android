@@ -17,8 +17,13 @@ import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 
+import org.telegram.lumastyle.WinterComposerAccent;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ChatActivity;
+import org.telegram.ui.Components.ChatActivityEnterView;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.LumaWinterLights;
 import org.telegram.ui.Components.blur3.BlurredBackgroundWithFadeDrawable;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Components.inset.InAppKeyboardInsetView;
@@ -79,6 +84,51 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
     /** [DICTATION] draws the listening / enhancing glow right above the input island's glass. */
     public interface IslandDrawer {
         void draw(Canvas canvas, Rect island);
+    }
+
+    private Runnable stopWinterObserver;
+
+    private ChatActivityEnterView findChatComposer() {
+        for (int i = 0, count = inputIslandBubbleContainer.getChildCount(); i < count; i++) {
+            View child = inputIslandBubbleContainer.getChildAt(i);
+            if (child instanceof ChatActivityEnterView) {
+                ChatActivityEnterView composer = (ChatActivityEnterView) child;
+                if (composer.getParentFragment() != null && !composer.isStories) {
+                    return composer;
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean canDrawWinterAccent() {
+        if (!CustomUiConfig.isCustomMode()) return false;
+        ChatActivityEnterView composer = findChatComposer();
+        if (composer == null || composer.getVisibility() != VISIBLE || !(composer.getAlpha() > 0f)) {
+            return false;
+        }
+        ChatActivity host = composer.getParentFragment();
+        return host != null && host.getChatMode() == ChatActivity.MODE_DEFAULT
+                && !host.isSecretChat() && !host.isPeerNoForwards();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (stopWinterObserver == null && findChatComposer() != null) {
+            stopWinterObserver = LumaWinterLights.observe(() -> {
+                if (canDrawWinterAccent()) invalidate();
+            });
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (stopWinterObserver != null) {
+            stopWinterObserver.run();
+            stopWinterObserver = null;
+        }
+        super.onDetachedFromWindow();
     }
 
     public IslandDrawer dictationDrawer; // [DICTATION]
@@ -287,6 +337,9 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
         blurredBackgroundDrawable.setBounds(tmpRect);
         if (drawInputBackground)
             blurredBackgroundDrawable.draw(canvas);
+        if (drawInputBackground && LumaWinterLights.isEnabled() && canDrawWinterAccent()) {
+            WinterComposerAccent.draw(canvas, blurredBackgroundDrawable.getPaddedBounds());
+        }
         if (dictationDrawer != null && drawInputBackground) { // [DICTATION] glow above the island's glass, under its content
             dictationDrawer.draw(canvas, blurredBackgroundDrawable.getPaddedBounds());
         }

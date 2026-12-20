@@ -153,8 +153,10 @@ final class LiveWallpaperBlur {
                   int source, boolean zoom, boolean moving, Runnable onReady) {
             this.onReady = onReady;
             if (this.source != source || requested != size || this.zoom != zoom) {
-                if (this.source != source || requested != null
-                        && (requested.width > requested.height) != (size.width > size.height)) {
+                // A frame from a different material is not a valid preview even when
+                // the source and dimensions match (notably Liquid -> Normal).
+                if (this.source != source || requested != null && (requested.style != size.style
+                        || (requested.width > requested.height) != (size.width > size.height))) {
                     front = null;
                 }
                 this.source = source;

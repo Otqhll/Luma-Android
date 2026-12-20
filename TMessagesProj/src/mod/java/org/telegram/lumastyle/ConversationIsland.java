@@ -2,7 +2,6 @@ package org.telegram.lumastyle;
 
 import android.graphics.Color;
 import android.os.Build;
-import android.text.Layout;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 
@@ -73,8 +72,7 @@ public final class ConversationIsland implements BlurredBackgroundColorProvider 
         // EditTextBoldCursor sizes animated hints with dp(size), regardless of the passed unit.
         // Pass a dp value so a high-density screen doesn't scale the hint a second time.
         field.setTextSize(TypedValue.COMPLEX_UNIT_DIP, px / metrics.density);
-        Layout hint = field.getHintLayoutEx();
-        if (hint != null) field.setHintText(hint.getText(), false);
+        field.refreshHintMetrics();
     }
 
     private int accent() {

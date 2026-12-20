@@ -36,7 +36,7 @@ import org.telegram.ui.Components.LayoutHelper;
 import java.lang.ref.WeakReference;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** The editor and Studio use the same four previews and selection feedback. */
+/** The editor and Studio share the same previews and selection feedback. */
 final class WallpaperGallery extends LinearLayout {
     private static final String CREDIT = "© swisstopo";
     // Both screens can reuse a displayed image immediately, even when globalQueue is busy.
@@ -46,18 +46,38 @@ final class WallpaperGallery extends LinearLayout {
     private int accent;
 
     WallpaperGallery(Context context, int selected, int accent, Utilities.Callback<Integer> onSelect) {
+        this(context, selected, accent, onSelect, false);
+    }
+
+    /** The winter shortcut has the same draft callback and selected semantics as the main gallery. */
+    WallpaperGallery(Context context, int selected, int accent, Utilities.Callback<Integer> onSelect, boolean winterOnly) {
         super(context);
         this.accent = CustomUiDrawHelper.ensureContrast(accent, 0xff111625, 3.0);
         this.onSelect = onSelect;
         setOrientation(VERTICAL);
         setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
-        PreviewGrid row = new PreviewGrid(context);
-        for (WallpaperPreset preset : WallpaperPreset.LIVE) {
-            row.addView(new Tile(context, preset, true));
+        if (!winterOnly) {
+            PreviewGrid row = new PreviewGrid(context);
+            for (WallpaperPreset preset : WallpaperPreset.LIVE) {
+                row.addView(new Tile(context, preset, true));
+            }
+            addView(row, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+            addView(new Tile(context, WallpaperPreset.MOUNTAINS, false),
+                    LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, 7, 0, 0));
         }
-        addView(row, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        addView(new Tile(context, WallpaperPreset.MOUNTAINS, false),
-                LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, 7, 0, 0));
+        TextView winterTitle = new TextView(context);
+        winterTitle.setText(LocaleController.getString(R.string.LumaWallpaperWinterSection));
+        winterTitle.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+        winterTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        winterTitle.setTypeface(AndroidUtilities.bold());
+        winterTitle.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
+        if (android.os.Build.VERSION.SDK_INT >= 28) winterTitle.setAccessibilityHeading(true);
+        addView(winterTitle, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, winterOnly ? 0 : 14, 0, 6));
+        PreviewGrid winter = new PreviewGrid(context);
+        for (WallpaperPreset preset : WallpaperPreset.WINTER) {
+            winter.addView(new Tile(context, preset, false));
+        }
+        addView(winter, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         select(selected);
     }
 
@@ -160,6 +180,7 @@ final class WallpaperGallery extends LinearLayout {
             if (sample == null) {
                 // Keep the 1792px mountain asset at 2x decoder subsampling for the wide tile.
                 sample = live ? MainScreenBackground.createPresetBitmap(source, 234, 360)
+                        : MainScreenBackground.isWinterPreset(source) ? MainScreenBackground.createPresetBitmap(source, 414, 294)
                         : MainScreenBackground.createPresetBitmap(source, 888, 296);
                 sample.prepareToDraw();
                 thumbnails.put(source, new WeakReference<>(sample));
@@ -184,7 +205,9 @@ final class WallpaperGallery extends LinearLayout {
             tiles.put(preset.source, this);
             setFocusable(true);
             String name = preset.name();
-            setContentDescription(name + ", " + (live ? LocaleController.getString(R.string.MainBgLiveSection) : CREDIT));
+            boolean mountain = preset == WallpaperPreset.MOUNTAINS;
+            setContentDescription(name + (live ? ", " + LocaleController.getString(R.string.MainBgLiveSection)
+                    : mountain ? ", " + CREDIT : ""));
             setBackground(Theme.createRoundRectDrawable(dp(15), 0xff111625));
             setClipToOutline(true);
 
@@ -215,7 +238,7 @@ final class WallpaperGallery extends LinearLayout {
                 play.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
                 play.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 addView(play, LayoutHelper.createFrame(14, 14, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, 10, 10, 10, 0));
-            } else {
+            } else if (mountain) {
                 credit = new TextView(context);
                 credit.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
                 credit.setText(CREDIT);

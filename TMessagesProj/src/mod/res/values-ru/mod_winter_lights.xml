@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaWinterLights">Новогодние огни</string>
+    <string name="LumaWinterLightsInfo">Статичные праздничные огни в Luma. Не меняют обои и переписку.</string>
+    <string name="LumaWinterLightsIce">Ледяная палитра огней</string>
+</resources>

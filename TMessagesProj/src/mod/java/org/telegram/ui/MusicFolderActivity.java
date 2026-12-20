@@ -1148,7 +1148,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     }
 
     private LinearLayout playerBar(Context context) {
-        LinearLayout panel = column(context);
+        LinearLayout panel = new WinterMusicPanel(context);
         LinearLayout details = column(context);
         panel.addView(details, LayoutHelper.createLinear(MATCH, WRAP));
         skin.bind(panel, (v, p) -> {

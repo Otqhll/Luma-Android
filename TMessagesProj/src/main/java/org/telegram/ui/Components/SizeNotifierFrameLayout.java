@@ -61,6 +61,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     private float swipeVx, swipeVy;
     private long swipeTime;
     private int syncedSource;
+    private int appliedWallpaperStyle = MainScreenBackground.STYLE_NORMAL;
     private boolean chatWallpaperStylingAllowed;
 
     protected boolean isWallpaperChannel() {
@@ -236,7 +237,10 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         int previousSource = syncedSource;
         chatWallpaperStylingAllowed = chatGlassStyleEnabled && mayStyleChatWallpaper();
         syncedSource = selectedWallpaper();
-        if (previousSource != syncedSource || !chatWallpaperStylingAllowed) {
+        int style = wallpaperStyle();
+        boolean enteredNormal = style == MainScreenBackground.STYLE_NORMAL && appliedWallpaperStyle != style;
+        appliedWallpaperStyle = style;
+        if (previousSource != syncedSource || !chatWallpaperStylingAllowed || enteredNormal) {
             cancelChatWallpaperGesture();
             if (chatLiveRenderer != null) {
                 chatLiveRenderer.pauseMotion();

@@ -3126,17 +3126,21 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         }
 
         private void prepareLandscape() {
-            if (source != MainScreenBackground.SOURCE_PRESET_MOUNTAINS || !isAttachedToWindow()
+            if (!MainScreenBackground.isStaticPreset(source) || !isAttachedToWindow()
                     || getWidth() <= 0 || getHeight() <= 0) {
                 clearLandscape();
                 return;
             }
-            if (landscape == null) landscape = new LandscapePreview();
+            if (landscape == null || landscape.source != source) {
+                clearLandscape();
+                landscape = new LandscapePreview(source);
+            }
             landscape.render(blur, style, zoom);
         }
 
         // Reuse a single crop for all slider steps at this size. Only globalQueue accesses the original.
         private final class LandscapePreview {
+            private final int source;
             private final float ratio = Math.min(1f, 900f / Math.max(getWidth(), getHeight()));
             private final int width = Math.max(2, Math.round(getWidth() * ratio));
             private final int height = Math.max(2, Math.round(getHeight() * ratio));
@@ -3145,6 +3149,8 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             private int lastBlur = -1;
             private int lastStyle;
             private boolean lastZoom;
+
+            LandscapePreview(int source) { this.source = source; }
 
             void render(int blur, int style, boolean zoom) {
                 if (blur == lastBlur && style == lastStyle && zoom == lastZoom) return;
@@ -3155,7 +3161,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 Utilities.globalQueue.postRunnable(() -> {
                     if (request != generation) return;
                     if (original == null) {
-                        original = MainScreenBackground.createPresetBitmap(MainScreenBackground.SOURCE_PRESET_MOUNTAINS, width, height);
+                        original = MainScreenBackground.createPresetBitmap(source, width, height);
                     }
                     if (request != generation) return;
                     Bitmap rendered = MainScreenBackground.renderWallpaperBase(original, width, height, blur, style, zoom);

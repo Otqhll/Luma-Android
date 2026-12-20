@@ -204,6 +204,7 @@ import org.telegram.ui.Components.DialogsActivityTopBubblesFadeView;
 import org.telegram.ui.Components.DialogsActivityTopPanelLayout;
 import org.telegram.ui.Components.FolderCarouselView;
 import org.telegram.ui.Components.LumaHomeLayout;
+import org.telegram.ui.Components.LumaWinterLights;
 import org.telegram.ui.Components.FragmentFloatingButton;
 import org.telegram.ui.Components.FragmentSearchField;
 import org.telegram.ui.Components.IconBackgroundColors;
@@ -907,6 +908,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         private Rect blurBounds = new Rect();
+        private Runnable stopWinterObserver;
 
         @Override
         protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
@@ -1044,6 +1046,26 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             blurScrimPaint.setAlpha(blurAlpha);
             canvas.drawRect(rectTmp, blurScrimPaint);
             blurScrimPaint.setAlpha(oldScrimAlpha);
+        }
+
+        private void drawWinterHeader(Canvas canvas, int top) {
+            // Reserve a small strip on the ordinary header. Do not cover search, a folded
+            // header, another pane, or anything exposed while the app is locked.
+            if (!isMainScreenBgSupported() || actionBar == null || actionBar.getVisibility() != View.VISIBLE
+                    || inPreviewMode || searching || searchIsShowed || searchAnimationProgress != 0
+                    || progressToActionMode != 0 || actionBar.isActionModeShowed()
+                    || scrollYOffset < -dp(4) || slideFragmentProgress != 1f
+                    || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
+                    || (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment())
+                    || !LumaWinterLights.isEnabled()) return;
+            final float width = Math.min(dp(88), getWidth() * .28f);
+            final float height = dp(6);
+            final float y = top + actionBar.getHeight() - dp(7);
+            if (y < 0 || y + height > getHeight()) return;
+            final int saved = canvas.save();
+            canvas.translate((getWidth() - width) / 2f, y);
+            LumaWinterLights.draw(canvas, width, height);
+            canvas.restoreToCount(saved);
         }
 
         private DialogsBackdrop createBackdrop() {
@@ -1205,6 +1227,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             // Wallpaper transparency belongs to the material, never to text, avatars, or controls.
             super.dispatchDraw(canvas);
             drawHeaderShadow(canvas, top + actionBarHeight);
+            drawWinterHeader(canvas, top);
 
             /*if (fragmentContextView != null && fragmentContextView.isCallStyle()) {
                 canvas.save();
@@ -1722,6 +1745,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
+            if (stopWinterObserver == null) {
+                stopWinterObserver = LumaWinterLights.observe(this::invalidate);
+            }
             if (statusDrawable != null) {
                 statusDrawable.attach();
             }
@@ -1729,6 +1755,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         protected void onDetachedFromWindow() {
+            if (stopWinterObserver != null) {
+                stopWinterObserver.run();
+                stopWinterObserver = null;
+            }
             if (backdrop != null) backdrop.cancelSwipe();
             super.onDetachedFromWindow();
             if (statusDrawable != null) {

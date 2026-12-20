@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LumaWinterLights">Winter lights</string>
+    <string name="LumaWinterLightsInfo">Static holiday lights in Luma. They do not change your wallpaper or messages.</string>
+    <string name="LumaWinterLightsIce">Ice-blue lights</string>
+</resources>
