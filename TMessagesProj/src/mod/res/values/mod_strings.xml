@@ -354,8 +354,6 @@
     <string name="CustomStudioOnlineGlow">Glow</string>
     <string name="CustomStudioOnlineAccent">Accent</string>
     <string name="MainBgLiveBlackHole">Black Hole</string>
-    <string name="LumaWallpaperWinterLantern">Winter Lantern 3D</string>
-    <string name="LumaWallpaperWinterGlobe">Snow Globe 3D</string>
     <string name="CustomStudioPrismRim">Iridescent prism glass rim</string>
     <string name="CustomStudioPrismRimSub">Refractive multi-tone glass contours on cards, dock, FAB &amp; bubbles</string>
 </resources>

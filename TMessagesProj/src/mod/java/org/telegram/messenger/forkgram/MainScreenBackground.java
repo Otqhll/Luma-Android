@@ -59,8 +59,6 @@ public class MainScreenBackground {
     public static final int SOURCE_LIVE_BLACK_HOLE = 26;
     public static final int SOURCE_PRESET_WINTER_AURORA = 28;
     public static final int SOURCE_PRESET_WINTER_CABIN = 29;
-    public static final int SOURCE_LIVE_WINTER_LANTERN = 30;
-    public static final int SOURCE_LIVE_WINTER_GLOBE = 31;
 
     public static final int STYLE_NORMAL = 0;
     public static final int STYLE_NARROW_STRIPES = 1;
@@ -315,11 +313,7 @@ public class MainScreenBackground {
     }
 
     public static boolean isProceduralLive(int source) {
-        return isOrbitalScene(source) || isWinter3DScene(source) || source == SOURCE_LIVE_APK_ART;
-    }
-
-    public static boolean isWinter3DScene(int source) {
-        return source == SOURCE_LIVE_WINTER_LANTERN || source == SOURCE_LIVE_WINTER_GLOBE;
+        return isOrbitalScene(source) || source == SOURCE_LIVE_APK_ART;
     }
 
     public static boolean isOrbitalScene(int source) {
@@ -351,7 +345,6 @@ public class MainScreenBackground {
             case SOURCE_LIVE_SUPER_SATURN: case SOURCE_LIVE_SUPER_MARS: case SOURCE_LIVE_APK_ART:
             case SOURCE_SYSTEM_LIVE: case SOURCE_LIVE_BLACK_HOLE:
             case SOURCE_PRESET_WINTER_AURORA: case SOURCE_PRESET_WINTER_CABIN:
-            case SOURCE_LIVE_WINTER_LANTERN: case SOURCE_LIVE_WINTER_GLOBE:
                 break;
             default:
                 // A wallpaper from a newer client must not expose a blank or transparent screen.
@@ -453,7 +446,7 @@ public class MainScreenBackground {
 
     // Quick adjustments in the studio must leave the editor's draft media alone.
     public static void setPreset(int source) {
-        if ((!isOrbitalScene(source) && !isWinter3DScene(source) && !isStaticPreset(source)) || source == getSource()) return;
+        if ((!isOrbitalScene(source) && !isStaticPreset(source)) || source == getSource()) return;
         prefs().edit().putInt(PREF_SOURCE, source).putLong(PREF_VERSION, System.currentTimeMillis()).apply();
         invalidateCache();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
@@ -885,7 +878,7 @@ public class MainScreenBackground {
                 return frame;
             }
             return createPresetBitmap(SOURCE_PRESET_MOUNTAINS, Math.max(240, targetW), Math.max(240, targetH));
-        } else if (isOrbitalScene(source) || isWinter3DScene(source)) {
+        } else if (isOrbitalScene(source)) {
             return createPresetBitmap(source, Math.max(240, targetW), Math.max(240, targetH));
         } else if (source == SOURCE_LIVE_APK_ART) {
             Bitmap art = loadLiveWallpaperStill(source, useDraftIfAvailable, targetW, targetH);
@@ -919,7 +912,6 @@ public class MainScreenBackground {
     /** Render or decode only the requested preset. Call on the background queue. */
     public static Bitmap createPresetBitmap(int source, int w, int h) {
         if (isOrbitalScene(source)) return OrbitalScene.still(source, w, h);
-        if (isWinter3DScene(source)) return org.telegram.ui.Components.Winter3DScene.still(source, w, h);
         if (isWinterPreset(source)) {
             return WinterWallpaperArt.createBitmap(source == SOURCE_PRESET_WINTER_AURORA, w, h);
         }

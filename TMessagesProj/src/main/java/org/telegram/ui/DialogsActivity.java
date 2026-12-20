@@ -1095,7 +1095,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     canvas.drawColor(getThemedColor(useCardCanvas ? Theme.key_windowBackgroundGray : Theme.key_windowBackgroundWhite));
                 }
                 final boolean showSnow = parentChatsTabActive && !isPaused
-                        && !MainScreenBackground.isWinter3DScene(MainScreenBackground.getSource())
                         && !inPreviewMode && !searching && !searchIsShowed
                         && searchAnimationProgress == 0f && progressToActionMode == 0f
                         && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter

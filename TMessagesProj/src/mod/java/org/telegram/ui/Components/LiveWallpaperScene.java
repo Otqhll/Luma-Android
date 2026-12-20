@@ -24,7 +24,6 @@ final class LiveWallpaperScene {
     Bitmap apkArtworkBitmap;
 
     private final OrbitalScene orbitalScene = new OrbitalScene();
-    private final Winter3DScene winter3DScene = new Winter3DScene();
     private final Paint orbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int tintWidth, tintHeight, lastTintPct, lastTintColor;
@@ -59,17 +58,14 @@ final class LiveWallpaperScene {
 
     void prepare(Runnable invalidate) {
         if (MainScreenBackground.isOrbitalScene(source)) orbitalScene.prepare(source, invalidate);
-        else if (MainScreenBackground.isWinter3DScene(source)) winter3DScene.prepare(source, invalidate);
     }
 
     void prepareOnWorker() {
         if (MainScreenBackground.isOrbitalScene(source)) orbitalScene.prepareOnWorker(source);
-        else if (MainScreenBackground.isWinter3DScene(source)) winter3DScene.prepareOnWorker(source);
     }
 
     void release() {
         orbitalScene.release();
-        winter3DScene.release();
         apkArtworkBitmap = null;
     }
 
@@ -78,14 +74,10 @@ final class LiveWallpaperScene {
         if (zoom) canvas.scale(1.14f, 1.14f, width * .5f, height * .5f);
         if (source == MainScreenBackground.SOURCE_LIVE_APK_ART) {
             drawLiveApkArt(canvas, width, height);
-        } else if (MainScreenBackground.isWinter3DScene(source)) {
-            winter3DScene.draw(canvas, width, height, source, timeSec, parallaxX, parallaxY);
         } else {
             orbitalScene.draw(canvas, width, height, source, timeSec, parallaxX, parallaxY);
         }
-        if (!MainScreenBackground.isWinter3DScene(source)) {
-            drawMeteor(canvas, width, height);
-        }
+        drawMeteor(canvas, width, height);
 
         if (tintPct > 0) {
             if (tintWidth != width || tintHeight != height || lastTintPct != tintPct || lastTintColor != tintColor) {

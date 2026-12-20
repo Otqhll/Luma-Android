@@ -14,11 +14,6 @@ final class WallpaperPreset {
     static final WallpaperPreset MOUNTAINS =
             new WallpaperPreset(MainScreenBackground.SOURCE_PRESET_MOUNTAINS, R.string.MainBgPresetMountains);
 
-    static final WallpaperPreset[] LIVE_WINTER = {
-            new WallpaperPreset(MainScreenBackground.SOURCE_LIVE_WINTER_LANTERN, R.string.LumaWallpaperWinterLantern),
-            new WallpaperPreset(MainScreenBackground.SOURCE_LIVE_WINTER_GLOBE, R.string.LumaWallpaperWinterGlobe)
-    };
-
     static final WallpaperPreset[] WINTER = {
             new WallpaperPreset(MainScreenBackground.SOURCE_PRESET_WINTER_AURORA, R.string.LumaWallpaperWinterAurora),
             new WallpaperPreset(MainScreenBackground.SOURCE_PRESET_WINTER_CABIN, R.string.LumaWallpaperWinterCabin)
@@ -38,7 +33,6 @@ final class WallpaperPreset {
 
     static String nameForSource(int source) {
         for (WallpaperPreset preset : LIVE) if (preset.source == source) return preset.name();
-        for (WallpaperPreset preset : LIVE_WINTER) if (preset.source == source) return preset.name();
         if (source == MOUNTAINS.source) return MOUNTAINS.name();
         for (WallpaperPreset preset : WINTER) if (preset.source == source) return preset.name();
         if (source == MainScreenBackground.SOURCE_SYSTEM_LIVE) return LocaleController.getString(R.string.MainBgSystemLiveTitle);

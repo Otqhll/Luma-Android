@@ -73,11 +73,6 @@ final class WallpaperGallery extends LinearLayout {
         winterTitle.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
         if (android.os.Build.VERSION.SDK_INT >= 28) winterTitle.setAccessibilityHeading(true);
         addView(winterTitle, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, winterOnly ? 0 : 14, 0, 6));
-        PreviewGrid winterLive = new PreviewGrid(context);
-        for (WallpaperPreset preset : WallpaperPreset.LIVE_WINTER) {
-            winterLive.addView(new Tile(context, preset, true));
-        }
-        addView(winterLive, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, 0, 0, 7));
         PreviewGrid winter = new PreviewGrid(context);
         for (WallpaperPreset preset : WallpaperPreset.WINTER) {
             winter.addView(new Tile(context, preset, false));

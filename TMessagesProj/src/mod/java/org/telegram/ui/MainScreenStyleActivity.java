@@ -992,7 +992,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             if (token != previewRenderToken.get()) return;
             // Keep the entire ridge for landscape mode. Live scenes only need a style swatch.
             boolean mountain = source == MainScreenBackground.SOURCE_PRESET_MOUNTAINS;
-            boolean live = MainScreenBackground.isOrbitalScene(source) || MainScreenBackground.isWinter3DScene(source);
+            boolean live = MainScreenBackground.isOrbitalScene(source);
             Bitmap loaded = MainScreenBackground.loadBaseBitmap(source, useDraft,
                     mountain ? 1344 : live ? 240 : 720, mountain ? 1584 : live ? 360 : 1280);
             AndroidUtilities.runOnUIThread(() -> {
