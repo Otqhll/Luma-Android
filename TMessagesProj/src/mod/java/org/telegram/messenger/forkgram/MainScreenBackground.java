@@ -54,7 +54,6 @@ public class MainScreenBackground {
     public static final int SOURCE_LIVE_VIDEO = 8;
     public static final int SOURCE_LIVE_SUPER_SATURN = 12;
     public static final int SOURCE_LIVE_SUPER_MARS = 13;
-    public static final int SOURCE_LIVE_APK_ART = 14;
     public static final int SOURCE_SYSTEM_LIVE = 15;
     public static final int SOURCE_LIVE_BLACK_HOLE = 26;
     public static final int SOURCE_PRESET_WINTER_AURORA = 28;
@@ -77,16 +76,11 @@ public class MainScreenBackground {
     public static final int MAX_STEP = 5;
 
     private static final String PREF_VERSION = "fork_main_bg_version";
-    private static final String PREF_APK_LABEL = "fork_main_apk_label";
-    private static final String PREF_APK_PACKAGE = "fork_main_apk_pkg";
-    private static final String PREF_APK_SERVICE = "fork_main_apk_srv";
 
     private static final String FILE_NAME = "fork_main_bg.jpg";
     private static final String DRAFT_FILE_NAME = "fork_main_bg_draft.jpg";
     private static final String LIVE_VIDEO_FILE_NAME = "fork_main_live_bg.mp4";
     private static final String DRAFT_LIVE_VIDEO_FILE_NAME = "fork_main_live_bg_draft.mp4";
-    private static final String APK_ART_FILE_NAME = "fork_main_apk_art.png";
-    private static final String DRAFT_APK_ART_FILE_NAME = "fork_main_apk_art_draft.png";
     private static final long MAX_VIDEO_IMPORT_BYTES = WallpaperVideoImport.MAX_BYTES;
 
     private static final int[] SURFACE_ALPHAS_DARK = {236, 194, 152, 112, 74, 38};
@@ -231,73 +225,6 @@ public class MainScreenBackground {
         return f.exists() && f.length() > 0;
     }
 
-    public static File getApkArtFile() {
-        return new File(ApplicationLoader.getFilesDirFixed(), APK_ART_FILE_NAME);
-    }
-
-    public static File getDraftApkArtFile() {
-        return new File(ApplicationLoader.getFilesDirFixed(), DRAFT_APK_ART_FILE_NAME);
-    }
-
-    public static boolean hasApkArtFile() {
-        File f = getApkArtFile();
-        return f.exists() && f.length() > 0;
-    }
-
-    public static File getApkCacheDir() {
-        File dir = new File(ApplicationLoader.getFilesDirFixed(), "cache/live_apks");
-        if (!dir.exists()) {
-            dir.mkdirs();
-        }
-        return dir;
-    }
-
-    /** Preserve only the last accepted item in this private cache until its replacement succeeds. */
-    static File pruneApkCacheDir() {
-        File dir = getApkCacheDir();
-        File previous = getImportedApkFile();
-        if (!dir.equals(previous.getParentFile()) || !previous.isFile()) previous = null;
-        File[] files = dir.listFiles();
-        if (files != null) {
-            for (File file : files) {
-                if (file != null && !file.equals(previous) && file.isFile()) file.delete();
-            }
-        }
-        return previous;
-    }
-
-    public static File getImportedApkFile() {
-        String path = optionalHomeString("fork_main_apk_path");
-        if (!TextUtils.isEmpty(path)) {
-            File f = new File(path);
-            if (f.exists()) {
-                return f;
-            }
-        }
-        return new File(getApkCacheDir(), "fork_live_wallpaper.apk");
-    }
-
-    public static void saveApkMetadata(String label, String pkg, String service, String apkPath) {
-        prefs().edit()
-                .putString(PREF_APK_LABEL, label != null ? label : "")
-                .putString(PREF_APK_PACKAGE, pkg != null ? pkg : "")
-                .putString(PREF_APK_SERVICE, service != null ? service : "")
-                .putString("fork_main_apk_path", apkPath != null ? apkPath : "")
-                .apply();
-    }
-
-    public static String getApkLabel() {
-        return optionalHomeString(PREF_APK_LABEL);
-    }
-
-    public static String getApkPackage() {
-        return optionalHomeString(PREF_APK_PACKAGE);
-    }
-
-    public static String getApkService() {
-        return optionalHomeString(PREF_APK_SERVICE);
-    }
-
     public static boolean isLiveWallpaper() {
         return isLiveWallpaper(getSource());
     }
@@ -319,7 +246,7 @@ public class MainScreenBackground {
     }
 
     public static boolean isProceduralLive(int source) {
-        return isOrbitalScene(source) || source == SOURCE_LIVE_APK_ART;
+        return isOrbitalScene(source);
     }
 
     public static boolean isOrbitalScene(int source) {
@@ -338,7 +265,7 @@ public class MainScreenBackground {
     // Source IDs are persisted. Preserve imported media and migrate retired presets in place.
     static int resolveSource(int raw) {
         if (raw >= 3 && raw <= 7) return SOURCE_PRESET_MOUNTAINS;
-        if ((raw >= 9 && raw <= 11) || (raw >= 16 && raw <= 25) || raw == 27) {
+        if ((raw >= 9 && raw <= 11) || raw == 14 || (raw >= 16 && raw <= 25) || raw == 27) {
             return SOURCE_LIVE_SUPER_SATURN;
         }
         return raw;
@@ -348,7 +275,7 @@ public class MainScreenBackground {
         int s = resolveSource(optionalHomeInt(PREF_SOURCE, SOURCE_NONE));
         switch (s) {
             case SOURCE_CUSTOM_PHOTO: case SOURCE_PRESET_MOUNTAINS: case SOURCE_LIVE_VIDEO:
-            case SOURCE_LIVE_SUPER_SATURN: case SOURCE_LIVE_SUPER_MARS: case SOURCE_LIVE_APK_ART:
+            case SOURCE_LIVE_SUPER_SATURN: case SOURCE_LIVE_SUPER_MARS:
             case SOURCE_SYSTEM_LIVE: case SOURCE_LIVE_BLACK_HOLE:
             case SOURCE_PRESET_WINTER_AURORA: case SOURCE_PRESET_WINTER_CABIN:
                 break;
@@ -362,9 +289,6 @@ public class MainScreenBackground {
         }
         if (s == SOURCE_LIVE_VIDEO && !hasLiveVideoFile()) {
             return SOURCE_NONE;
-        }
-        if (s == SOURCE_LIVE_APK_ART && !hasApkArtFile()) {
-            return SOURCE_LIVE_SUPER_SATURN;
         }
         return s;
     }
@@ -575,15 +499,9 @@ public class MainScreenBackground {
         if (hasNewMedia && source == SOURCE_CUSTOM_PHOTO) {
             if (!WallpaperDraftCommit.replace(getDraftPhotoFile(), getCustomPhotoFile())) return false;
             discardDraftVideo();
-            discardDraftApkArt();
         } else if (hasNewMedia && source == SOURCE_LIVE_VIDEO) {
             if (!WallpaperDraftCommit.replace(getDraftLiveVideoFile(), getLiveVideoFile())) return false;
             discardDraftPhoto();
-            discardDraftApkArt();
-        } else if (hasNewMedia && source == SOURCE_LIVE_APK_ART) {
-            if (!WallpaperDraftCommit.replace(getDraftApkArtFile(), getApkArtFile())) return false;
-            discardDraftPhoto();
-            discardDraftVideo();
         }
         // A settings-only save can be made from a different editor. Its
         // close handler cleans up only the files belonging to that editor.
@@ -664,13 +582,6 @@ public class MainScreenBackground {
 
     public static void discardDraftVideo() {
         File draft = getDraftLiveVideoFile();
-        if (draft.exists()) {
-            draft.delete();
-        }
-    }
-
-    public static void discardDraftApkArt() {
-        File draft = getDraftApkArtFile();
         if (draft.exists()) {
             draft.delete();
         }
@@ -891,12 +802,6 @@ public class MainScreenBackground {
             File video = useDraftIfAvailable && getDraftLiveVideoFile().isFile() ? getDraftLiveVideoFile() : getLiveVideoFile();
             return extractVideoFirstFrame(video);
         }
-        if (source == SOURCE_LIVE_APK_ART) {
-            File art = useDraftIfAvailable && getDraftApkArtFile().isFile() ? getDraftApkArtFile() : getApkArtFile();
-            if (art.isFile()) {
-                return ImageLoader.loadBitmap(art.getAbsolutePath(), null, Math.max(targetW, 720), Math.max(targetH, 720), true);
-            }
-        }
         return null;
     }
 
@@ -918,10 +823,6 @@ public class MainScreenBackground {
             return createPresetBitmap(SOURCE_PRESET_MOUNTAINS, Math.max(240, targetW), Math.max(240, targetH));
         } else if (isOrbitalScene(source)) {
             return createPresetBitmap(source, Math.max(240, targetW), Math.max(240, targetH));
-        } else if (source == SOURCE_LIVE_APK_ART) {
-            Bitmap art = loadLiveWallpaperStill(source, useDraftIfAvailable, targetW, targetH);
-            if (art != null) return art;
-            return createPresetBitmap(SOURCE_LIVE_SUPER_SATURN, Math.max(240, targetW), Math.max(240, targetH));
         } else if (source == SOURCE_SYSTEM_LIVE) {
             return createNeutralStyleSampleBitmap(Math.max(160, targetW), Math.max(160, targetH));
         } else if (isStaticPreset(source)) {

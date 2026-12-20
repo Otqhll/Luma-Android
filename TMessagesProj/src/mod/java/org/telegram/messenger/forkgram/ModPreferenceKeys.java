@@ -5,32 +5,22 @@ public final class ModPreferenceKeys {
     private ModPreferenceKeys() {}
 
     static final String P_MUSIC_TITLE_SWIPE = "personal_music_title_swipe";
-    static final String P_HOME_DOWNLOADS_SHORTCUT = "personal_home_downloads_shortcut";
-    static final String P_HOME_ARCHIVE_SHORTCUT = "personal_home_archive_shortcut";
     static final String P_HIDE_HOME_STORIES = "personal_hide_home_stories";
     static final String P_HIDE_HOME_COMPOSE = "personal_hide_home_compose";
     static final String P_TAP_ONLY_FOLDERS = "personal_tap_only_folders";
-    static final String P_COMPACT_UNREAD_BADGES = "personal_compact_unread_badges";
-    static final String P_COMPACT_CHAT_STICKERS = "personal_compact_chat_stickers";
     static final String P_FIRST_MESSAGE = "personal_first_message";
     static final String P_COPY_PEER_ID = "personal_copy_peer_id";
     static final String P_MESSAGE_SECONDS = "personal_message_seconds";
     static final String P_CONTACT_PHONE_SHARE_UNCHECKED = "personal_contact_phone_share_unchecked";
     static final String P_CONFIRM_CALLS = "personal_confirm_calls";
-    static final String P_BLOCK_DOUBLE_TAP = "personal_block_double_tap";
-    static final String P_BLOCK_NEXT_SWIPE = "personal_block_next_swipe";
 
     static final String P_MESSAGE_DETAILS = "personal_message_details";
     static final String P_QUICK_ACCESS = "personal_quick_access";
     static final String P_HIDE_KEYBOARD_SCROLL = "personal_hide_keyboard_scroll";
-    static final String P_KEEP_CHAT_AWAKE = "personal_keep_chat_awake";
-    static final String P_NO_LINK_PREVIEWS = "personal_no_link_previews";
-    static final String P_REMOVE_ONE_RECENT_EMOJI = "personal_remove_one_recent_emoji";
     static final String P_CONFIRM_STICKER = "personal_confirm_sticker";
     static final String P_CONFIRM_GIF = "personal_confirm_gif";
 
     static final String P_MODE = "fork_ui_mode";
-    static final String P_FAST_NOTIFICATIONS = "personal_fast_notifications";
     static final String P_CHANNEL_WALLPAPER = "personal_channel_wallpaper";
     static final String P_PROFILE_CARDS = "personal_profile_cards";
     static final String P_GIFT_ANIMATIONS = "personal_gift_reveal";

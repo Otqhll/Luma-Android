@@ -16,8 +16,8 @@ public class MusicPlaylistTest {
         return new Track(key, key, "Artist", 12000, shelf, resource);
     }
 
-    private final Track tram = track("tram", Shelf.FOCUS, 10);
-    private final Track neon = track("neon", Shelf.ENERGY, 11);
+    private final Track tram = track("c".repeat(64), Shelf.FILES, 0);
+    private final Track neon = track("d".repeat(64), Shelf.BOTS, 0);
     private final Track local = track("a".repeat(64), Shelf.FILES, 0);
     private final Track bot = track("b".repeat(64), Shelf.BOTS, 0);
 
@@ -68,23 +68,22 @@ public class MusicPlaylistTest {
         assertEquals(List.of(tram, bot, updated), playlist.resolve(List.of(bot, updated, tram)));
     }
 
-    @Test public void remoteAndPreviewTracksAreNeverSavedEvenWithLocalLookingKeys() {
-        Track remote = track(local.key, Shelf.AUDIUS, 0);
-        Track preview = track("tram", Shelf.APPLE, 10);
-        assertFalse(MusicPlaylist.canSaveQueue(List.of(neon, remote)));
-        assertFalse(MusicPlaylist.canSaveQueue(List.of(local, preview)));
+    @Test public void nonLocalAndPackagedResourceTracksAreRejected() {
+        Track withRes = track(local.key, Shelf.FILES, 10);
+        Track badKey = track("tram", Shelf.FILES, 0);
+        assertFalse(MusicPlaylist.canSaveQueue(List.of(neon, withRes)));
+        assertFalse(MusicPlaylist.canSaveQueue(List.of(local, badKey)));
         MusicPlaylist playlist = new MusicPlaylist(1, "Mix", List.of("tram", local.key));
-        assertTrue(playlist.resolve(List.of(remote, preview)).isEmpty());
+        assertTrue(playlist.resolve(List.of(withRes, badKey)).isEmpty());
     }
 
     @Test public void acceptsOnlyCurrentLocalIdentifiers() {
-        assertTrue(MusicPlaylist.canSaveQueue(List.of(tram, neon, local, bot,
-                track("rain", Shelf.FOCUS, 2), track("orbit", Shelf.ENERGY, 3))));
+        assertTrue(MusicPlaylist.canSaveQueue(List.of(tram, neon, local, bot)));
         assertFalse(MusicPlaylist.canSaveQueue(Collections.emptyList()));
         assertFalse(MusicPlaylist.canSaveQueue(Collections.nCopies(MusicPlaylist.MAX_TRACKS + 1, local)));
         assertFalse(MusicPlaylist.isLocal(track("note.mp3", Shelf.FILES, 0)));
-        assertFalse(MusicPlaylist.isLocal(track("unknown", Shelf.FOCUS, 1)));
-        assertFalse(MusicPlaylist.isLocal(track("rain", Shelf.FOCUS, 0)));
+        assertFalse(MusicPlaylist.isLocal(track("unknown", Shelf.FILES, 1)));
+        assertFalse(MusicPlaylist.isLocal(track("rain", Shelf.FILES, 0)));
         assertFalse(MusicPlaylist.isLocal(track(local.key, Shelf.BOTS, 4)));
         assertFalse(MusicPlaylist.isLocal(null));
     }
@@ -136,13 +135,14 @@ public class MusicPlaylistTest {
 
     @Test public void searchAndSortOnlyAffectTheCurrentView() {
         MusicPlaylist playlist = new MusicPlaylist(1, "Mix", List.of(tram.key, neon.key, local.key));
-        List<Track> library = List.of(neon, bot, tram, local);
-        List<Track> filtered = MusicCatalog.filter(playlist.resolve(library), Collections.emptySet(), Shelf.ALL, "neon");
-        assertEquals(List.of(neon), filtered);
-        List<Track> all = playlist.resolve(library);
+        Track named = new Track("e".repeat(64), "Neon", "Artist", 12000, Shelf.FILES, 0);
+        List<Track> library = List.of(named, bot, tram, local);
+        List<Track> filtered = MusicCatalog.filter(playlist.resolve(library), Collections.emptySet(), Shelf.ALL, "a".repeat(64));
+        assertEquals(List.of(local), filtered);
+        List<Track> all = playlist.resolve(List.of(neon, bot, tram, local));
         MusicCatalog.sort(all, MusicCatalog.Sort.TITLE);
-        assertEquals(List.of(tram, neon, local), playlist.resolve(library));
-        assertEquals(List.of(neon, bot, tram, local), library);
+        assertEquals(List.of(tram, neon, local), playlist.resolve(List.of(neon, bot, tram, local)));
+        assertEquals(List.of(named, bot, tram, local), library);
     }
 
     @Test public void appendingPreservesSavedOrderAndNeverRepeatsKeys() {
@@ -163,8 +163,8 @@ public class MusicPlaylistTest {
         assertTrue(list.queueTail(Collections.emptyList(), saved).isEmpty());
         assertTrue(list.queueTail(queue, List.of(bot, tram)).isEmpty());
         assertTrue(list.queueTail(queue, List.of(tram)).isEmpty());
-        assertTrue(list.queueTail(queue, List.of(tram, track(bot.key, Shelf.AUDIUS, 0))).isEmpty());
-        assertTrue(list.queueTail(List.of(track(bot.key, Shelf.APPLE, 0)), saved).isEmpty());
+        assertTrue(list.queueTail(queue, List.of(tram, track(bot.key, Shelf.BOTS, 2))).isEmpty());
+        assertTrue(list.queueTail(List.of(track(bot.key, Shelf.FILES, 1)), saved).isEmpty());
         assertTrue(list.queueTail(List.of(neon, track("no", Shelf.BOTS, 0)), saved).isEmpty());
     }
 

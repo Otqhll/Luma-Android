@@ -32,7 +32,7 @@ public class ModResetGroupTest {
     @Test
     public void chatToolsResetDoesNotAffectChatStyleOrPrivacy() {
         Set<String> settings = new HashSet<>(Arrays.asList(P_FIRST_MESSAGE, P_COPY_PEER_ID, P_MESSAGE_SECONDS,
-                P_CONFIRM_CALLS, P_BLOCK_DOUBLE_TAP, P_BLOCK_NEXT_SWIPE, P_BUBBLE_RADIUS, "hideSensitiveData"));
+                P_CONFIRM_CALLS, P_BUBBLE_RADIUS, "hideSensitiveData"));
         remove(EnumSet.of(CHAT_TOOLS), settings::remove);
         assertEquals(Set.of(P_BUBBLE_RADIUS, "hideSensitiveData"), settings);
     }
@@ -40,7 +40,7 @@ public class ModResetGroupTest {
     @Test
     public void messageSettingsResetSeparatelyFromChatAndCallSettings() {
         Set<String> settings = new HashSet<>(Arrays.asList(P_MESSAGE_DETAILS, P_QUICK_ACCESS, P_HIDE_KEYBOARD_SCROLL,
-                P_KEEP_CHAT_AWAKE, P_NO_LINK_PREVIEWS, P_CONFIRM_STICKER, P_CONFIRM_GIF, P_CONFIRM_CALLS,
+                P_CONFIRM_STICKER, P_CONFIRM_GIF, P_CONFIRM_CALLS,
                 P_FIRST_MESSAGE, P_GIFT_ANIMATIONS, P_PROFILE_CARDS));
         remove(EnumSet.of(MESSAGES), settings::remove);
         assertEquals(Set.of(P_CONFIRM_CALLS, P_FIRST_MESSAGE, P_GIFT_ANIMATIONS, P_PROFILE_CARDS), settings);

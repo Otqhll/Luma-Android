@@ -22,17 +22,6 @@ class WinterPreviewTrimTest(unittest.TestCase):
         self.assertIn("stopWinterObserver.run()", avatar)
         self.assertLess(avatar.index("LumaWinterLights.isEnabled()"), avatar.index("winterTrim.avatar("))
 
-    def test_only_the_local_editor_creates_an_editable_card(self):
-        card = (MOD / "TryOnCard.java").read_text()
-        dialog = (MOD / "GiftTryOnDialog.java").read_text()
-        profile = (SRC / "main/java/org/telegram/ui/ProfileActivity.java").read_text()
-        self.assertIn("this(context, false);", card)
-        self.assertIn("new TryOnCard(context, true);", dialog)
-        self.assertIn("new TryOnCard(mContext);", profile)
-        self.assertIn("localEditable && published == null && LumaWinterLights.isEnabled()", card)
-        self.assertIn("localEditable && stopWinterObserver == null", card)
-        self.assertIn("stopWinterObserver.run()", card)
-
     def test_artwork_is_static_canvas_only_and_border_is_clipped(self):
         trim = (MOD / "WinterPreviewTrim.java").read_text()
         for forbidden in (

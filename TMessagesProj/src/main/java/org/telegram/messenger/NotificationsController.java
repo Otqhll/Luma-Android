@@ -3462,8 +3462,7 @@ public class NotificationsController extends BaseController implements Notificat
             clearDelayedNotifications();
             return;
         }
-        int delay = notificationBatch.schedule(SystemClock.elapsedRealtime(), onlineReason,
-                PersonalOption.FAST_NOTIFICATIONS.enabled());
+        int delay = notificationBatch.schedule(SystemClock.elapsedRealtime(), onlineReason, false);
         if (delay < 0) return;
         notificationsQueue.cancelRunnable(notificationDelayRunnable);
         try {

@@ -1,6 +1,5 @@
 package org.telegram.ui.Components;
 
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -21,7 +20,6 @@ final class LiveWallpaperScene {
     float timeSec, parallaxX, parallaxY, swipeEnergy, streakX, streakY;
     float meteorProgress, meteorStartX, meteorStartY, meteorDirX, meteorDirY;
     int tintPct, tintColor;
-    Bitmap apkArtworkBitmap;
 
     private final OrbitalScene orbitalScene = new OrbitalScene();
     private final Paint orbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -66,17 +64,12 @@ final class LiveWallpaperScene {
 
     void release() {
         orbitalScene.release();
-        apkArtworkBitmap = null;
     }
 
     void draw(Canvas canvas, int width, int height) {
         canvas.save();
         if (zoom) canvas.scale(1.14f, 1.14f, width * .5f, height * .5f);
-        if (source == MainScreenBackground.SOURCE_LIVE_APK_ART) {
-            drawLiveApkArt(canvas, width, height);
-        } else {
-            orbitalScene.draw(canvas, width, height, source, timeSec, parallaxX, parallaxY);
-        }
+        orbitalScene.draw(canvas, width, height, source, timeSec, parallaxX, parallaxY);
         drawMeteor(canvas, width, height);
 
         if (tintPct > 0) {
@@ -93,47 +86,6 @@ final class LiveWallpaperScene {
             canvas.drawRect(0, 0, width, height, tintPaint);
         }
         canvas.restore();
-    }
-
-    private void drawLiveApkArt(Canvas canvas, int w, int h) {
-        if (apkArtworkBitmap != null && !apkArtworkBitmap.isRecycled()) {
-            float breathe = 1.16f + 0.035f * (float) Math.sin(timeSec * 0.45f) + swipeEnergy * 0.04f;
-            float bw = apkArtworkBitmap.getWidth();
-            float bh = apkArtworkBitmap.getHeight();
-            float scale = Math.max(w / bw, h / bh) * breathe;
-            float drawW = bw * scale;
-            float drawH = bh * scale;
-            float shiftX = -parallaxX * Math.min(w * 0.09f, (drawW - w) * 0.45f);
-            float shiftY = -parallaxY * Math.min(h * 0.07f, (drawH - h) * 0.45f);
-            float left = (w - drawW) * 0.5f + shiftX;
-            float top = (h - drawH) * 0.5f + shiftY;
-            srcRect.set(0, 0, apkArtworkBitmap.getWidth(), apkArtworkBitmap.getHeight());
-            dstRect.set(left, top, left + drawW, top + drawH);
-            canvas.save();
-            canvas.rotate(parallaxX * 1.6f, w * 0.5f, h * 0.5f);
-            canvas.drawBitmap(apkArtworkBitmap, srcRect, dstRect, bmpPaint);
-            canvas.restore();
-
-            float sweepX = w * (0.5f + 0.42f * (float) Math.sin(timeSec * 0.38f + parallaxX * 1.3f));
-            float sweepY = h * (0.36f + 0.14f * (float) Math.cos(timeSec * 0.31f + parallaxY * 1.3f));
-            if (orbPaint.getShader() == null) {
-                orbPaint.setShader(new RadialGradient(0f, 0f, 1f,
-                        new int[]{0x2CFFFFFF, 0x1488C6FF, 0x00000000},
-                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            }
-            // Transform the canvas, not the shader: keep the same native gradient across frames.
-            final float radius = Math.max(w, h) * .52f;
-            final int glow = canvas.save();
-            canvas.translate(sweepX, sweepY);
-            canvas.scale(radius, radius);
-            canvas.drawRect(-sweepX / radius, -sweepY / radius,
-                    (w - sweepX) / radius, (h - sweepY) / radius, orbPaint);
-            canvas.restoreToCount(glow);
-
-            drawStarfield(canvas, w, h, parallaxX * w * 0.15f, parallaxY * h * 0.12f);
-        } else {
-            canvas.drawColor(0xff060914);
-        }
     }
 
     private void drawStarfield(Canvas canvas, int w, int h, float px, float py) {

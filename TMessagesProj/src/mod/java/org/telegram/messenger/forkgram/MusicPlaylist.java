@@ -69,16 +69,8 @@ public final class MusicPlaylist {
 
     static boolean isLocal(Track track) {
         if (track == null || track.key == null) return false;
-        if (track.source == Shelf.FILES || track.source == Shelf.BOTS) {
-            return track.resource == 0 && MusicCatalog.isDigest(track.key);
-        }
-        // Only packaged, stable music IDs; never accept an arbitrary URL or a preview.
-        if (track.resource == 0) return false;
-        return switch (track.source) {
-            case FOCUS -> track.key.equals("tram") || track.key.equals("rain");
-            case ENERGY -> track.key.equals("neon") || track.key.equals("orbit");
-            default -> false;
-        };
+        return (track.source == Shelf.FILES || track.source == Shelf.BOTS)
+                && track.resource == 0 && MusicCatalog.isDigest(track.key);
     }
 
     public static boolean canSaveQueue(List<Track> tracks) {

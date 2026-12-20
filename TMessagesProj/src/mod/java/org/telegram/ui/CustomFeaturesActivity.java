@@ -29,7 +29,6 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
-import org.telegram.messenger.forkgram.GiftReleaseAlerts;
 import org.telegram.messenger.forkgram.ChatGlassStyle;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.MainScreenBackground;
@@ -82,8 +81,6 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 if (searchResults == null) actionBar.openSearchField(false);
                 else searchResults.focusQuery();
             });
-    private Switch giftAlerts;
-    private AppearanceRow giftAlertsRow;
     private int searchSession;
     private AppearanceRow quickControls, profileGallery;
     private SettingsBackdrop settingsBackdrop;
@@ -108,8 +105,6 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         center.addObserver(this, NotificationCenter.mainScreenBgChangedFork);
         center.addObserver(this, NotificationCenter.chatGlassStyleChangedFork);
         center.addObserver(this, NotificationCenter.customUiStyleChangedFork);
-        getNotificationCenter().addObserver(this, NotificationCenter.lumaGiftReleaseStatusChanged);
-        getNotificationCenter().addObserver(this, NotificationCenter.didUpdateConnectionState);
         return super.onFragmentCreate();
     }
 
@@ -119,8 +114,6 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         center.removeObserver(this, NotificationCenter.mainScreenBgChangedFork);
         center.removeObserver(this, NotificationCenter.chatGlassStyleChangedFork);
         center.removeObserver(this, NotificationCenter.customUiStyleChangedFork);
-        getNotificationCenter().removeObserver(this, NotificationCenter.lumaGiftReleaseStatusChanged);
-        getNotificationCenter().removeObserver(this, NotificationCenter.didUpdateConnectionState);
         super.onFragmentDestroy();
     }
 
@@ -155,9 +148,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (fragmentView == null || isPaused()) return;
-        if (id == NotificationCenter.lumaGiftReleaseStatusChanged || id == NotificationCenter.didUpdateConnectionState) {
-            if (account == currentAccount) refreshGiftAlerts();
-        } else if (id == NotificationCenter.mainScreenBgChangedFork) {
+        if (id == NotificationCenter.mainScreenBgChangedFork) {
             refreshBackground(SharedConfig.animationsEnabled());
         } else if (id == NotificationCenter.chatGlassStyleChangedFork) {
             refreshGlass();
@@ -246,9 +237,6 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         });
         profileGallery = row(important, R.drawable.msg_limit_accounts, R.string.AccountGalleryMenuItem, null,
                 () -> presentFragment(new AccountGalleryActivity()));
-        row(important, R.drawable.msg_gift_premium, R.string.ModTryTitle, null,
-                () -> GiftTryOnDialog.show(getParentActivity(), currentAccount, null, getResourceProvider()))
-                .setDetail(getString(R.string.ModGiftMenuHint));
         option(important, PersonalOption.GIFT_ANIMATIONS, R.drawable.msg_customize, R.string.ModGiftAnimations)
                 .setDetail(getString(R.string.ModGiftEffectHint));
 
@@ -260,19 +248,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         option(chats, PersonalOption.MESSAGE_SECONDS, R.drawable.msg_recent, R.string.ModMessageSeconds);
         option(chats, PersonalOption.CONFIRM_CALLS, R.drawable.msg_calls, R.string.ModConfirmCalls)
                 .setDetail(getString(R.string.ModConfirmCallsHint));
-        option(chats, PersonalOption.BLOCK_DOUBLE_TAP, R.drawable.msg_reactions, R.string.ModBlockDoubleTap)
-                .setDetail(getString(R.string.ModBlockDoubleTapHint));
-        option(chats, PersonalOption.BLOCK_NEXT_SWIPE, R.drawable.msg_channel, R.string.ModBlockNextSwipe)
-                .setDetail(getString(R.string.ModBlockNextSwipeHint));
 
         LinearLayout alerts = section(pages[0], R.string.Notifications);
-        option(alerts, PersonalOption.FAST_NOTIFICATIONS, R.drawable.msg_notifications, R.string.ModFastNotifications)
-                .setDetail(getString(R.string.ModFastNotificationsHint));
-        giftAlerts = new Switch(context);
-        giftAlertsRow = row(alerts, R.drawable.msg_notifications, R.string.ModGiftAlertsTitle, giftAlerts, () -> {
-            GiftReleaseSettings.toggle(this);
-            refreshGiftAlerts();
-        });
         row(alerts, R.drawable.msg_unmute, R.string.NotificationsAndSounds, null,
                 () -> presentFragment(new NotificationsSettingsActivity()));
 
@@ -322,16 +299,10 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         LinearLayout main = section(pages[1], R.string.ModSectionMainScreen);
         option(main, PersonalOption.HIDE_HOME_STORIES, R.drawable.msg_views, R.string.ModHideHomeStories)
                 .setDetail(getString(R.string.ModHideHomeStoriesInfo));
-        option(main, PersonalOption.HOME_DOWNLOADS_SHORTCUT, R.drawable.msg_download, R.string.ModHomeDownloadsShortcut)
-                .setDetail(getString(R.string.ModHomeDownloadsShortcutInfo));
-        option(main, PersonalOption.HOME_ARCHIVE_SHORTCUT, R.drawable.msg_archive, R.string.ModHomeArchiveShortcut)
-                .setDetail(getString(R.string.ModHomeArchiveShortcutInfo));
         option(main, PersonalOption.HIDE_HOME_COMPOSE, R.drawable.msg_edit, R.string.ModHideHomeCompose)
                 .setDetail(getString(R.string.ModHideHomeComposeInfo));
         option(main, PersonalOption.TAP_ONLY_FOLDERS, R.drawable.msg_folders, R.string.ModTapOnlyFolders)
                 .setDetail(getString(R.string.ModTapOnlyFoldersInfo));
-        option(main, PersonalOption.COMPACT_UNREAD_BADGES, R.drawable.msg_markread, R.string.ModCompactUnreadBadges)
-                .setDetail(getString(R.string.ModCompactUnreadBadgesInfo));
         wallpaper = row(main, R.drawable.msg_gallery, R.string.ModItemWallpapers, null,
                 () -> presentFragment(new MainScreenStyleActivity(true)));
         option(main, PersonalOption.CHANNEL_WALLPAPER, R.drawable.msg_background, R.string.ModChannelWallpaper)
@@ -351,8 +322,6 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         });
         visibility.footnote(main, note(pages[1], R.string.ModSectionMainInfo));
         LinearLayout chat = section(pages[1], R.string.CustomStudioCatChat);
-        option(chat, PersonalOption.COMPACT_CHAT_STICKERS, R.drawable.msg_sticker, R.string.ModCompactChatStickers)
-                .setDetail(getString(R.string.ModCompactChatStickersInfo));
         glass = row(chat, R.drawable.msg_msgbubble, R.string.ChatStyleMenuItem, null, () -> {
             if (getParentActivity() != null) showDialog(new ChatStyleBottomSheet(getParentActivity(), null));
         });
@@ -363,16 +332,10 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         option(messages, PersonalOption.QUICK_ACCESS, R.drawable.msg_list, R.string.ModChatShortcuts)
                 .setDetail(getString(R.string.ModChatShortcutsHint));
         option(messages, PersonalOption.HIDE_KEYBOARD_SCROLL, R.drawable.msg_text_outlined, R.string.ModScrollKeyboard);
-        option(messages, PersonalOption.KEEP_CHAT_AWAKE, R.drawable.msg_views, R.string.ModKeepChatAwake)
-                .setDetail(getString(R.string.ModKeepChatAwakeHint));
-        option(messages, PersonalOption.NO_LINK_PREVIEWS, R.drawable.msg_link, R.string.ModNoPreviews)
-                .setDetail(getString(R.string.ModNoPreviewsHint));
         option(messages, PersonalOption.CONFIRM_STICKER, R.drawable.msg_sticker, R.string.ModConfirmSticker)
                 .setDetail(getString(R.string.ModConfirmPanelHint));
         option(messages, PersonalOption.CONFIRM_GIF, R.drawable.msg_gif, R.string.ModConfirmGif)
                 .setDetail(getString(R.string.ModConfirmPanelHint));
-        option(messages, PersonalOption.REMOVE_ONE_RECENT_EMOJI, R.drawable.msg_reactions, R.string.ModRemoveOneRecentEmoji)
-                .setDetail(getString(R.string.ModRemoveOneRecentEmojiInfo));
 
         LinearLayout tools = section(pages[2], R.string.ModSectionTools);
         row(tools, R.drawable.msg_info, R.string.LumaCloudAssistantTitle, null,
@@ -625,7 +588,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             if (option == PersonalOption.CHANNEL_WALLPAPER) {
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
             }
-            if (option == PersonalOption.HIDE_HOME_COMPOSE || option == PersonalOption.COMPACT_UNREAD_BADGES) {
+            if (option == PersonalOption.HIDE_HOME_COMPOSE) {
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.customUiStyleChangedFork);
             }
             toggle.setChecked(enabled, SharedConfig.animationsEnabled());
@@ -648,14 +611,6 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         quickControls.setDetail(getString(ModPrivacy.isLocked() ? R.string.ModPrivacyLocked
                 : ModPrivacy.hideSensitiveData() ? R.string.ModPrivacyActive : R.string.ModPrivacyControls));
         hideDock.setChecked(ModTabs.isHidden(currentAccount), false);
-        refreshGiftAlerts();
-    }
-
-    private void refreshGiftAlerts() {
-        if (giftAlerts == null || giftAlertsRow == null) return;
-        boolean watching = GiftReleaseSettings.watching(currentAccount);
-        giftAlerts.setChecked(watching, false);
-        giftAlertsRow.setDetail(GiftReleaseSettings.detail(currentAccount, watching));
     }
 
     private LinearLayout section(LinearLayout content, int title) {

@@ -32,9 +32,6 @@ public class LiveProceduralBackdropView extends View {
         this.blurStep = MainScreenBackground.clampStep(blurStep);
         this.zoom = zoom;
         this.useDraftApkArt = useDraftApkArt;
-        if (source == MainScreenBackground.SOURCE_LIVE_APK_ART && useDraftApkArt) {
-            draftVersion = MainScreenBackground.getDraftApkArtFile().lastModified();
-        }
         invalidate();
     }
 
@@ -65,9 +62,6 @@ public class LiveProceduralBackdropView extends View {
     protected void onDraw(@NonNull Canvas canvas) {
         int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
-        if (source == MainScreenBackground.SOURCE_LIVE_APK_ART) {
-            renderer.prepareArtwork(useDraftApkArt, useDraftApkArt ? draftVersion : MainScreenBackground.getVersion(), sceneReady);
-        }
         boolean active = animating && isShown() && getWindowVisibility() == VISIBLE
                 && LiveWallpaperRenderer.areMotionAnimationsEnabled();
         renderer.drawProceduralBaseOnly(canvas, w, h, source, blurStep, style, zoom, 0, active, sceneReady);

@@ -4,6 +4,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 
 import android.app.Activity;
+import android.app.WallpaperManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -47,7 +48,6 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.forkgram.CustomUiConfig;
-import org.telegram.messenger.forkgram.LiveWallpaperApkImporter;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -77,7 +77,6 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
 
     private static final int REQUEST_PICK_BACKGROUND = 7415;
     private static final int REQUEST_PICK_LIVE_VIDEO = 7416;
-    private static final int REQUEST_PICK_LIVE_APK = 7417;
     private static final int MENU_APPLY = 1;
     private static final int MENU_PREVIEW = 2;
 
@@ -228,7 +227,6 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         if (WallpaperDraft.MEDIA_FILES.acquire(draft)) {
             MainScreenBackground.discardDraftPhoto();
             MainScreenBackground.discardDraftVideo();
-            MainScreenBackground.discardDraftApkArt();
         }
         return true;
     }
@@ -277,7 +275,6 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         if (WallpaperDraft.MEDIA_FILES.release(draft)) {
             MainScreenBackground.discardDraftPhoto();
             MainScreenBackground.discardDraftVideo();
-            MainScreenBackground.discardDraftApkArt();
         }
     }
 
@@ -317,8 +314,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         draft.refresh(savedSettings());
         boolean appliedMediaMayHaveChanged = savedVersionChanged && !draft.newMedia
                 && (draft.source == MainScreenBackground.SOURCE_CUSTOM_PHOTO
-                || draft.source == MainScreenBackground.SOURCE_LIVE_VIDEO
-                || draft.source == MainScreenBackground.SOURCE_LIVE_APK_ART);
+                || draft.source == MainScreenBackground.SOURCE_LIVE_VIDEO);
         if (fragmentView == null) return;
         previewCard.updateTitle();
         transparencySlider.setStep(draft.transparency, false);
@@ -440,28 +436,6 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         });
         choose.setOnClickListener(v -> showBackgroundSourcePicker());
         panel.addView(choose, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14));
-
-        TextView compare = new TextView(context);
-        compare.setFocusable(true);
-        compare.setText(LocaleController.getString(R.string.ModWallpaperCompareEntry));
-        compare.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        compare.setTypeface(AndroidUtilities.bold());
-        compare.setGravity(Gravity.CENTER);
-        compare.setMinHeight(dp(48));
-        compare.setPadding(dp(12), dp(8), dp(12), dp(8));
-        skin.bind(compare, (v, p) -> {
-            v.setTextColor(p.surfaceAccent());
-            v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14), p.page(), p.selector(), Color.WHITE));
-        });
-        compare.setOnClickListener(v -> {
-            final int source = MainScreenBackground.getSource();
-            final Bitmap cachedOriginal = draft != null && draft.source == source && !draft.newMedia
-                    && observedWallpaperVersion == MainScreenBackground.getVersion()
-                    && source != MainScreenBackground.SOURCE_NONE ? draftBaseBitmap : null;
-            presentFragment(new WallpaperComparisonActivity(source, MainScreenBackground.getTransparencyStep(),
-                    MainScreenBackground.getBlurStep(), MainScreenBackground.isZoom(), cachedOriginal));
-        });
-        panel.addView(compare, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14));
 
         // Blur slider row
         LinearLayout blurHeader = new LinearLayout(context);
@@ -945,26 +919,21 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         }
     }
 
-    private void openApkLiveWallpaperPicker() {
+    private static void openSystemLiveWallpaperChooser(Activity activity) {
+        if (activity == null) return;
         try {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("*/*");
-            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
-                    "application/vnd.android.package-archive",
-                    "application/octet-stream",
-                    "*/*"
-            });
-            startActivityForResult(intent, REQUEST_PICK_LIVE_APK);
-        } catch (Exception e) {
-            try {
-                Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
-                fallback.addCategory(Intent.CATEGORY_OPENABLE);
-                fallback.setType("*/*");
-                startActivityForResult(fallback, REQUEST_PICK_LIVE_APK);
-            } catch (Exception e2) {
-                FileLog.e(e2);
+            Intent chooser = new Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER);
+            if (chooser.resolveActivity(activity.getPackageManager()) != null) {
+                activity.startActivity(chooser);
+                return;
             }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Intent setWallpaper = new Intent(Intent.ACTION_SET_WALLPAPER);
+            activity.startActivity(Intent.createChooser(setWallpaper, LocaleController.getString(R.string.MainBgSystemLiveTitle)));
+        } catch (Throwable e) {
+            FileLog.e(e);
         }
     }
 
@@ -973,8 +942,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
             return;
         }
-        if (requestCode != REQUEST_PICK_LIVE_APK && requestCode != REQUEST_PICK_LIVE_VIDEO
-                && requestCode != REQUEST_PICK_BACKGROUND) return;
+        if (requestCode != REQUEST_PICK_LIVE_VIDEO && requestCode != REQUEST_PICK_BACKGROUND) return;
         int request = draft.beginImport();
         // Picker results can arrive before onResume; only a closed or superseded editor is stale.
         MainScreenBackground.DraftImportOwner owner = () -> {
@@ -988,28 +956,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         // Check before reading as well as right before publishing the chosen file.
         if (!owner.isCurrent()) return;
         Uri uri = data.getData();
-        if (requestCode == REQUEST_PICK_LIVE_APK) {
-            Activity act = getParentActivity();
-            if (act != null) {
-                Toast.makeText(act, LocaleController.getString(R.string.MainBgApkImporting), Toast.LENGTH_SHORT).show();
-            }
-            LiveWallpaperApkImporter.importApkFromUri(act, uri, owner, res -> {
-                if (res != null && res.success) {
-                    if (res.hasEmbeddedVideo) {
-                        previewMedia(MainScreenBackground.SOURCE_LIVE_VIDEO, res.previewBitmap);
-                        if (getParentActivity() != null) {
-                            Toast.makeText(getParentActivity(), LocaleController.getString(R.string.MainBgApkVideoExtracted), Toast.LENGTH_SHORT).show();
-                        }
-                    } else if (getParentActivity() != null) {
-                        showApkInstallDialog(getParentActivity(), res);
-                    } else {
-                        LiveWallpaperApkImporter.discardPendingApk(res);
-                    }
-                } else if (getParentActivity() != null) {
-                    Toast.makeText(getParentActivity(), LocaleController.getString(R.string.MainBgApkImportError), Toast.LENGTH_SHORT).show();
-                }
-            });
-        } else if (requestCode == REQUEST_PICK_LIVE_VIDEO || (requestCode == REQUEST_PICK_BACKGROUND && MainScreenBackground.isVideoUri(getParentActivity(), uri))) {
+        if (requestCode == REQUEST_PICK_LIVE_VIDEO || (requestCode == REQUEST_PICK_BACKGROUND && MainScreenBackground.isVideoUri(getParentActivity(), uri))) {
             MainScreenBackground.saveDraftVideoFromUri(getParentActivity(), uri, owner, thumb -> {
                 if (thumb != null) {
                     previewMedia(MainScreenBackground.SOURCE_LIVE_VIDEO, thumb);
@@ -1047,28 +994,6 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             requestPreviewRender();
         }
         requestThumbnailsRender();
-    }
-
-    private void showApkInstallDialog(Activity activity, LiveWallpaperApkImporter.ImportResult res) {
-        AlertDialog.Builder b = new AlertDialog.Builder(activity, Theme.getWindowsProvider(getResourceProvider()));
-        b.setTitle(res.appLabel);
-        String msg = !TextUtils.isEmpty(res.packageName)
-                ? LocaleController.formatString(R.string.MainBgApkInstallDialogMsg, res.packageName)
-                : LocaleController.getString(R.string.MainBgApkInstallDialogMsgGeneric);
-        b.setMessage(msg);
-        b.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
-        b.setNeutralButton(LocaleController.getString(R.string.MainBgSystemLiveTitle), (d, w) -> {
-            selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
-            LiveWallpaperApkImporter.openSystemLiveWallpaperChooser(activity);
-        });
-        b.setPositiveButton(LocaleController.getString(R.string.MainBgApkInstallBtn), (d, w) -> {
-            if (isWallpaperEditorActive() && LiveWallpaperApkImporter.installPendingApk(activity, res)) {
-                selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
-            }
-        });
-        if (showDialog(b.create(), dialog -> LiveWallpaperApkImporter.discardPendingApk(res)) == null) {
-            LiveWallpaperApkImporter.discardPendingApk(res);
-        }
     }
 
     private void loadDraftBaseAndRefresh() {
@@ -1233,18 +1158,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                     }));
             root.addView(createDivider(context, dividerColor));
 
-            // 3. Import Live Wallpaper APK
-            String savedApk = MainScreenBackground.getApkLabel();
-            root.addView(createActionRow(context, R.drawable.msg_download, iconColor, textPrimary, textSecondary,
-                    LocaleController.getString(R.string.MainBgImportApkTitle),
-                    !TextUtils.isEmpty(savedApk) ? LocaleController.formatString(R.string.MainBgImportApkLoadedSub, savedApk) : null,
-                    () -> {
-                        dismiss();
-                        openApkLiveWallpaperPicker();
-                    }));
-            root.addView(createDivider(context, dividerColor));
-
-            // 4. System Live Wallpaper + Chooser button
+            // 3. System Live Wallpaper + Chooser button
             ImageView sysIcon = new ImageView(context);
             sysIcon.setImageResource(R.drawable.msg_theme);
             sysIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
@@ -1277,7 +1191,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 if (!acceptsSelection()) return;
                 selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
                 dismiss();
-                LiveWallpaperApkImporter.openSystemLiveWallpaperChooser(getParentActivity());
+                openSystemLiveWallpaperChooser(getParentActivity());
             });
             sysTitle.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
             sysSub.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);

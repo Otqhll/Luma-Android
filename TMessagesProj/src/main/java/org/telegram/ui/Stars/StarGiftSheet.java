@@ -169,7 +169,6 @@ import org.telegram.ui.Components.TextHelper;
 import org.telegram.ui.Components.ViewPagerFixed;
 import org.telegram.ui.Components.spoilers.SpoilersTextView;
 import org.telegram.ui.DialogsActivity;
-import org.telegram.ui.GiftTryOnDialog;
 import org.telegram.ui.Gifts.OnchainGiftOffers;
 import org.telegram.ui.Gifts.OnchainOfferSheet;
 import org.telegram.ui.Gifts.GiftMessageBottomSheet;
@@ -1132,8 +1131,6 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         final int[] containerLocation = new int[2];
         container.getLocationInWindow(containerLocation);
         final ItemOptions options = ItemOptions.makeOptions(container, resourcesProvider, btn)
-            .addIf(giftUnique != null && giftUnique.getDocument() != null, R.drawable.menu_wear, getString(R.string.ModTryGift),
-                    () -> GiftTryOnDialog.show(getContext(), currentAccount, giftUnique, resourcesProvider))
             .addIf(getUniqueGift() != null && isMineWithActions(currentAccount, DialogObject.getPeerDialogId(getUniqueGift().owner_id)) && giftsList instanceof StarsController.GiftsList && savedStarGift != null && getInputStarGift() != null, (savedStarGift != null && savedStarGift.pinned_to_top) ? R.drawable.msg_unpin : R.drawable.msg_pin, getString((savedStarGift != null && savedStarGift.pinned_to_top) ? R.string.Gift2Unpin : R.string.Gift2Pin), () -> {
                 if (savedStarGift.unsaved) {
                     savedStarGift.unsaved = false;

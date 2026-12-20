@@ -71,10 +71,6 @@ public class LiveWallpaperRenderer {
     private float timeSec = 0f;
 
     @Nullable
-    private Bitmap apkArtworkBitmap;
-    private long artworkVersion = -1;
-    private boolean draftArtwork;
-    private int artworkRequest;
     private int currentSource = MainScreenBackground.SOURCE_NONE;
 
     private final Paint wake = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -91,22 +87,6 @@ public class LiveWallpaperRenderer {
 
     public LiveWallpaperRenderer() {
         ripplePaint.setStyle(Paint.Style.STROKE);
-    }
-
-    void prepareArtwork(boolean draft, long version, Runnable onReady) {
-        if (artworkVersion == version && draftArtwork == draft) return;
-        draftArtwork = draft;
-        artworkVersion = version;
-        final int request = ++artworkRequest;
-        Utilities.globalQueue.postRunnable(() -> {
-            Bitmap bitmap = MainScreenBackground.loadBaseBitmap(MainScreenBackground.SOURCE_LIVE_APK_ART, draft, 720, 1280);
-            AndroidUtilities.runOnUIThread(() -> {
-                if (request != artworkRequest) return;
-                apkArtworkBitmap = bitmap;
-                releaseBlur();
-                onReady.run();
-            });
-        });
     }
 
     public static boolean areMotionAnimationsEnabled() {
@@ -487,15 +467,11 @@ public class LiveWallpaperRenderer {
         target.meteorDirY = meteorDirY;
         target.tintPct = CustomUiConfig.getWallpaperThemeTintPct();
         target.tintColor = target.tintPct > 0 ? CustomUiConfig.getEffectiveAccent(0xff38bdf8) : 0;
-        target.apkArtworkBitmap = apkArtworkBitmap;
     }
 
     public void releaseScene() {
-        if (currentSource == MainScreenBackground.SOURCE_NONE && artworkVersion == -1) return;
+        if (currentSource == MainScreenBackground.SOURCE_NONE) return;
         currentSource = MainScreenBackground.SOURCE_NONE;
-        artworkRequest++;
-        artworkVersion = -1;
-        apkArtworkBitmap = null;
         scene.release();
         releaseBlur();
     }
@@ -517,11 +493,6 @@ public class LiveWallpaperRenderer {
                                        int style, boolean zoom, float chatRadius, boolean animate, Runnable onReady) {
         if (width <= 0 || height <= 0) return;
         if (currentSource != source) {
-            if (currentSource == MainScreenBackground.SOURCE_LIVE_APK_ART) releaseScene();
-            if (source == MainScreenBackground.SOURCE_LIVE_APK_ART) {
-                scene.release();
-                releaseBlur();
-            }
             currentSource = source;
         }
         boolean moving = animate && stepPhysics();

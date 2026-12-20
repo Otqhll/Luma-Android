@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 
 /** No paths, account identifiers or Telegram objects in the presentation model. */
 public final class MusicCatalog {
-    public enum Shelf { ALL, LIKED, FILES, BOTS, FOCUS, ENERGY, AUDIUS, APPLE, SOUNDCLOUD }
+    public enum Shelf { ALL, LIKED, FILES, BOTS }
     public static final long MAX_TRACK = 64L * 1024 * 1024;
     public static final long MAX_LIBRARY = 512L * 1024 * 1024;
     private static final Pattern LOCAL_DIGEST = Pattern.compile("[0-9a-f]{64}");
@@ -42,8 +42,8 @@ public final class MusicCatalog {
             this.source = source;
             this.resource = resource;
             keywords = normalize(title + " " + artist);
-            // Local metadata is indexed once. Never send or rewrite a service query.
-            folded = source == Shelf.AUDIUS || source == Shelf.APPLE ? keywords : foldAccents(keywords);
+            // Local metadata is indexed once.
+            folded = foldAccents(keywords);
         }
     }
 
@@ -83,8 +83,7 @@ public final class MusicCatalog {
         int[] offsets = null;
         int found = 0, index = 0;
         for (Track track : queue) {
-            if ((!folded && matches(track, words)) || (folded && track.source != Shelf.APPLE
-                    && track.source != Shelf.AUDIUS && matches(track.folded, words))) {
+            if ((!folded && matches(track, words)) || (folded && matches(track.folded, words))) {
                 if (offsets == null && index != found) {
                     // Consecutive hits at the start do not need to store their indices.
                     offsets = new int[Math.min(count, Math.max(16, found + 1))];
@@ -147,8 +146,7 @@ public final class MusicCatalog {
     /** Only the local library uses alternatives. Exact results are never reordered or widened. */
     public static LocalResults searchLocal(List<Track> tracks, Set<String> likes, Shelf shelf, String query) {
         List<Track> direct = filter(tracks, likes, shelf, query);
-        if (!direct.isEmpty() || tracks.isEmpty() || query.length() < 2 || query.length() > 96
-                || shelf == Shelf.AUDIUS || shelf == Shelf.APPLE) {
+        if (!direct.isEmpty() || tracks.isEmpty() || query.length() < 2 || query.length() > 96) {
             return new LocalResults(direct, Match.DIRECT, null);
         }
         String raw = query.trim().toLowerCase(Locale.ROOT);
@@ -157,7 +155,7 @@ public final class MusicCatalog {
         String[] other = corrected == null ? null : queryWords(corrected);
         List<Track> accentHits = new ArrayList<>(), keyboardHits = new ArrayList<>();
         for (Track track : tracks) {
-            if (track.source == Shelf.AUDIUS || track.source == Shelf.APPLE || !onShelf(track, likes, shelf)) continue;
+            if (!onShelf(track, likes, shelf)) continue;
             if (matches(track.folded, plain)) accentHits.add(track);
             else if (accentHits.isEmpty() && other != null && matches(track.folded, other)) keyboardHits.add(track);
         }

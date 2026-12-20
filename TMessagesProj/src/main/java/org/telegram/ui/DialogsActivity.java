@@ -2918,7 +2918,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     public boolean useCompactUnreadBadges() {
-        return isMainScreenBgSupported() && PersonalOption.COMPACT_UNREAD_BADGES.enabled();
+        return false;
     }
 
     private final LumaHomeContrast homeListContrast = new LumaHomeContrast();
@@ -14232,12 +14232,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private boolean canOpenHomeDownloads() {
-        return !isPaused && parentChatsTabActive && fragmentView != null && isMainScreenBgSupported()
-                && !isInPreviewMode() && !searchIsShowed && actionBar != null && !actionBar.isActionModeShowed()
-                && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment())
-                && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter
-                && fragmentSearchFieldWatcher != null && PersonalOption.HOME_DOWNLOADS_SHORTCUT.enabled()
-                && isCurrentHomeAccount();
+        return false;
     }
 
     private void addHomeDownloadsShortcut(ItemOptions menu) {
@@ -14336,7 +14331,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         LumaHomeMenuShortcuts.addCompose(this, io, this::canOpenLumaHomeShortcut, this::openLumaHomeCompose);
         addHomeDownloadsShortcut(io);
-        LumaHomeMenuShortcuts.addArchive(this, io, this::canOpenLumaHomeShortcut);
         if (homeStoryTray.available() && isCurrentHomeAccount()) {
             boolean reveal = homeStoryTray.compact();
             final int ownerAccount = currentAccount;

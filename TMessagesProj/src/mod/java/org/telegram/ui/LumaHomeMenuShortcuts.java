@@ -19,15 +19,6 @@ final class LumaHomeMenuShortcuts {
         add(host, menu, eligible, PersonalOption.HIDE_HOME_COMPOSE, R.drawable.msg_edit, R.string.NewMessageTitle, openCompose);
     }
 
-    static void addArchive(DialogsActivity host, ItemOptions menu, BooleanSupplier eligible) {
-        add(host, menu, eligible, PersonalOption.HOME_ARCHIVE_SHORTCUT, R.drawable.msg_archive, R.string.ArchivedChats, () -> {
-            Bundle args = new Bundle();
-            args.putInt("folderId", 1);
-            // Show Telegram’s own Archive UI without changing read state or archive membership.
-            host.presentFragment(new DialogsActivity(args));
-        });
-    }
-
     private static void add(DialogsActivity host, ItemOptions menu, BooleanSupplier eligible, PersonalOption option,
                             int icon, int label, Runnable action) {
         if (!option.enabled() || !eligible.getAsBoolean()) return;

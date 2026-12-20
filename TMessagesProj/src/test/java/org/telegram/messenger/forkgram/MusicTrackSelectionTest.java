@@ -21,7 +21,7 @@ public class MusicTrackSelectionTest {
     }
 
     @Test public void searchKeepsPickOrderAndEqualTitlesDistinct() {
-        Track a = song(1), b = song(2), c = new Track("tram", "Train", "Street", 100, Shelf.FOCUS, 3);
+        Track a = song(1), b = song(2), c = new Track(String.format(Locale.ROOT, "%064x", 3), "Train", "Street", 100, Shelf.FILES, 0);
         MusicTrackSelection picks = new MusicTrackSelection(List.of(a, b, c));
         assertEquals(0, picks.count());
         assertEquals(ADDED, picks.toggle(c));
@@ -46,13 +46,12 @@ public class MusicTrackSelectionTest {
         assertEquals(List.of(accent), picks.snapshot());
     }
 
-    @Test public void rejectsUnknownRowsDuplicatesPreviewsAndRemoteKeys() {
-        Track local = song(1), copy = song(1), online = new Track(local.key, "Online", "", 0, Shelf.AUDIUS, 0);
-        Track preview = new Track("neon", "Preview", "", 0, Shelf.APPLE, 0);
+    @Test public void rejectsUnknownRowsDuplicatesAndInvalidKeys() {
+        Track local = song(1), copy = song(1), badRes = new Track(local.key, "Res", "", 0, Shelf.FILES, 2);
         Track invalid = new Track("not-local", "Invalid", "", 0, Shelf.FILES, 0);
-        MusicTrackSelection picks = new MusicTrackSelection(Arrays.asList(null, online, preview, local, copy, invalid));
+        MusicTrackSelection picks = new MusicTrackSelection(Arrays.asList(null, badRes, local, copy, invalid));
         assertEquals(List.of(local), picks.matches(""));
-        for (Track unknown : Arrays.asList(null, copy, online, preview, invalid, song(2))) {
+        for (Track unknown : Arrays.asList(null, copy, badRes, invalid, song(2))) {
             assertEquals(UNAVAILABLE, picks.toggle(unknown));
         }
         assertEquals(ADDED, picks.toggle(local));

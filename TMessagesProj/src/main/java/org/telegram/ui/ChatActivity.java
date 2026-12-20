@@ -1978,7 +1978,7 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public boolean hasDoubleTap(View view, int position) {
-            if (isQuickRepliesOrWelcomeMessagesMode() || PersonalOption.BLOCK_DOUBLE_TAP.enabled()) return false;
+            if (isQuickRepliesOrWelcomeMessagesMode()) return false;
             // A double tap over a widget is the widget's (dblclick, docs/sdk-v1.md §5.5): the reaction is outside it.
             if (view instanceof ChatMessageCell && ((ChatMessageCell) view).isWidgetPress()) return false;
             String reactionStringSetting = getMediaDataController().getDoubleTapReaction();
@@ -2006,7 +2006,6 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public void onDoubleTap(View view, int position, float x, float y) {
-            if (PersonalOption.BLOCK_DOUBLE_TAP.enabled()) return;
             if (getParentActivity() == null || isSecretChat() || isInScheduleMode() || isInPreviewMode() || isQuickRepliesOrWelcomeMessagesMode()) {
                 return;
             }
@@ -6916,8 +6915,7 @@ public class ChatActivity extends BaseFragment implements
                     scrolled = super.scrollVerticallyBy(dy, recycler, state);
                 }
                 final boolean allowPullingDownScroll = !isInPollAddOptionMode() && !hasSelectedMessages();
-                if (allowPullingDownScroll && dy > 0 && scrolled == 0 && (ChatObject.isChannel(currentChat) && !currentChat.megagroup || isTopic && !UserObject.isBotForum(currentUser)) && chatMode != MODE_SAVED && chatMode != MODE_WELCOME_MESSAGES && chatMode != MODE_SCHEDULED && chatListView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING && !chatListView.isFastScrollAnimationRunning() && !chatListView.isMultiselect() && !isReport()
-                        && !PersonalOption.BLOCK_NEXT_SWIPE.enabled()) {
+                if (allowPullingDownScroll && dy > 0 && scrolled == 0 && (ChatObject.isChannel(currentChat) && !currentChat.megagroup || isTopic && !UserObject.isBotForum(currentUser)) && chatMode != MODE_SAVED && chatMode != MODE_WELCOME_MESSAGES && chatMode != MODE_SCHEDULED && chatListView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING && !chatListView.isFastScrollAnimationRunning() && !chatListView.isMultiselect() && !isReport()) {
                     if (pullingDownOffset == 0 && pullingDownDrawable != null) {
                         if (nextChannels != null && !nextChannels.isEmpty()) {
                             pullingDownDrawable.updateDialog(nextChannels.get(0));
@@ -15032,8 +15030,7 @@ public class ChatActivity extends BaseFragment implements
         if (currentEncryptedChat != null && getMessagesController().secretWebpagePreview == 0 || editingMessageObject != null && (!editingMessageObject.isWebpage() || editingMessageObject.messageOwner.media.webpage instanceof TLRPC.TL_webPagePending)) {
             return;
         }
-        if ((editingMessageObject == null && PersonalOption.NO_LINK_PREVIEWS.enabled())
-                || (currentChat != null && !ChatObject.canSendEmbed(currentChat))) {
+        if (currentChat != null && !ChatObject.canSendEmbed(currentChat)) {
             if (foundWebPage != null) {
                 foundWebPage = null;
                 if (chatActivityEnterView != null) {
@@ -31602,8 +31599,7 @@ public class ChatActivity extends BaseFragment implements
         super.onResume();
         if (chatActivityEnterView != null) chatActivityEnterView.updateDraftTypography();
         if (chatListView != null) {
-            chatListView.setKeepScreenOn(chatMode == MODE_DEFAULT && !isInPreviewMode()
-                    && !isInsideContainer && PersonalOption.KEEP_CHAT_AWAKE.enabled());
+            chatListView.setKeepScreenOn(false);
         }
         syncWallpaperWindow();
         checkShowBlur(false);

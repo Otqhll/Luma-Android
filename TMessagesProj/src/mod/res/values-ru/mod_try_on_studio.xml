@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="ModTryOnIdentitySection">Имя и тег</string>
-    <string name="ModTryOnGiftSection">Подарок</string>
-    <string name="ModTryOnBioSection">Публикация в «О себе»</string>
-    <string name="ModTryOnInvalidLink">Введите ссылку вида t.me/nft/Name-123 или название с номером: Name-123.</string>
-    <string name="ModTryOnClearGift">Убрать подарок из макета</string>
-</resources>

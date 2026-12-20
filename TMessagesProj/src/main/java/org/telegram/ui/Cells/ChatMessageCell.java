@@ -6290,10 +6290,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 messageObject.translated != lastTranslated;
         // A retained chat can rebind the same MessageObject after returning from settings.
         // Capture the preference once per sticker bind, not in the draw loop.
-        final boolean compactSticker = (messageObject.type == MessageObject.TYPE_STICKER
-                || messageObject.type == MessageObject.TYPE_ANIMATED_STICKER)
-                && !messageObject.isAnimatedEmoji() && !messageObject.isDice() && !messageObject.isSponsored()
-                && PersonalOption.COMPACT_CHAT_STICKERS.enabled();
+        final boolean compactSticker = false;
         if (lastCompactSticker != compactSticker || compactSticker && widthChanged) dataChanged = true;
         lastCompactSticker = compactSticker;
         boolean groupChanged = groupedMessages != currentMessagesGroup;

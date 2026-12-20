@@ -358,9 +358,6 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                 int bw = getMeasuredWidth();
                 int bh = getMeasuredHeight();
                 if (bw > 0 && bh > 0) {
-                    if (source == MainScreenBackground.SOURCE_LIVE_APK_ART) {
-                        chatLiveRenderer.prepareArtwork(false, MainScreenBackground.getVersion(), sceneReady);
-                    }
                     chatLiveRenderer.drawProceduralBaseOnly(
                             canvas, bw, bh, source, MainScreenBackground.getBlurStep(), MainScreenBackground.getStyle(),
                             MainScreenBackground.isZoom(), 0f, !paused, sceneReady

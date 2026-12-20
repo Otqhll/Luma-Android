@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="ModRemoveOneRecentEmoji">Remove individual recent emoji</string>
-    <string name="ModRemoveOneRecentEmojiInfo">In a chat, hold a regular emoji in Recently Used to choose what to remove. The list is shared by all accounts on this device.</string>
-    <string name="ModRemoveOneRecentEmojiScope">Selected emoji: %1$s. Recent emoji are shared by all accounts on this device. Your messages will not change.</string>
-    <string name="ModRemoveOneRecentEmojiAction">Remove only %1$s</string>
-    <string name="ModRemoveOneRecentEmojiClearAll">Clear all recent emoji…</string>
-    <string name="ModRemoveOneRecentEmojiChanged">Your recent emoji changed. Nothing was removed. Select the emoji again.</string>
-</resources>

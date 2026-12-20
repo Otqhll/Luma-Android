@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="ModHomeDownloadsShortcut">Загрузки в меню чатов</string>
-    <string name="ModHomeDownloadsShortcutInfo">Показывать пункт «Загрузки», даже когда ничего не скачивается.</string>
-</resources>

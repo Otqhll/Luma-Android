@@ -67,7 +67,6 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
 
     private LumaScreenPalette.Bindings skin;
 
-    private static final int TRY_TAG = 1;
     private OptionSelector layoutSelector;
     private FrameLayout profiles;
     private ProfileListView profileList;
@@ -119,14 +118,10 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
         actionBar.setTitle(LocaleController.getString(R.string.AccountGalleryTitle));
-        actionBar.createMenu().addItemWithWidth(TRY_TAG, R.drawable.msg_mention, dp(52),
-                LocaleController.getString(R.string.ModTryTag));
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
-                if (id == TRY_TAG && !isDismissing) {
-                    GiftTryOnDialog.show(getParentActivity(), currentAccount, null, getResourceProvider());
-                } else if (id == -1 && !isDismissing) {
+                if (id == -1 && !isDismissing) {
                     isDismissing = true;
                     finishFragment();
                 }

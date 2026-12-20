@@ -2254,8 +2254,6 @@ public class StarsController {
     private boolean giftsCacheLoaded;
     public int giftsHash;
     public long giftsRemoteTime;
-    private final org.telegram.messenger.forkgram.GiftCatalogFreshness lumaGiftFreshness =
-            new org.telegram.messenger.forkgram.GiftCatalogFreshness();
     public final ArrayList<TL_stars.StarGift> gifts = new ArrayList<>();
     public final ArrayList<TL_stars.StarGift> sortedGifts = new ArrayList<>();
     public final ArrayList<TL_stars.StarGift> birthdaySortedGifts = new ArrayList<>();
@@ -2293,12 +2291,7 @@ public class StarsController {
                 loadStarGifts();
             });
         } else {
-            final org.telegram.messenger.forkgram.GiftReleaseAlerts.Session releaseSession =
-                    ton ? null : org.telegram.messenger.forkgram.GiftReleaseAlerts.capture(currentAccount);
-            // The one-time opt-in may ask for the full vector, but only on this normal request.
-            final int requestHash = org.telegram.messenger.forkgram.GiftReleaseAlerts.initialCatalogHash(
-                    currentAccount, releaseSession, giftsHash);
-            getStarGiftsRemote(requestHash, releaseSession, giftsRemote -> {
+            getStarGiftsRemote(giftsHash, giftsRemote -> {
                 giftsLoading = false;
                 giftsLoaded = true;
                 if (giftsRemote instanceof TL_stars.TL_starGifts) {
@@ -2318,18 +2311,9 @@ public class StarsController {
                     giftsRemoteTime = System.currentTimeMillis();
                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starGiftsLoaded);
                     saveStarGiftsCached(res.gifts, giftsHash, giftsRemoteTime);
-                    org.telegram.messenger.forkgram.GiftReleaseAlerts.received(currentAccount, releaseSession, res.hash, res.gifts);
                 } else if (giftsRemote instanceof TL_stars.TL_starGiftsNotModified) {
                     giftsRemoteTime = System.currentTimeMillis();
-                    if (releaseSession == null) {
-                        saveStarGiftsCached(gifts, giftsHash, giftsRemoteTime);
-                    } else {
-                        // A minute-by-minute unchanged reply needs only a freshness timestamp.
-                        lumaGiftFreshness.onUnchanged(currentAccount, giftsHash, giftsRemoteTime);
-                    }
-                    if (requestHash != 0 && requestHash == giftsHash) {
-                        org.telegram.messenger.forkgram.GiftReleaseAlerts.confirmedUnchanged(currentAccount, releaseSession, requestHash);
-                    }
+                    saveStarGiftsCached(gifts, giftsHash, giftsRemoteTime);
                 }
             });
         }
@@ -2434,18 +2418,15 @@ public class StarsController {
             }
         });
     }
-    private void getStarGiftsRemote(int hash, org.telegram.messenger.forkgram.GiftReleaseAlerts.Session releaseSession,
-                                    Utilities.Callback<TL_stars.StarGifts> whenDone) {
+    private void getStarGiftsRemote(int hash, Utilities.Callback<TL_stars.StarGifts> whenDone) {
         if (whenDone == null) return;
         TL_stars.getStarGifts req = new TL_stars.getStarGifts();
         req.hash = hash;
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
            if (res instanceof TL_stars.StarGifts) {
                whenDone.run((TL_stars.StarGifts) res);
-               org.telegram.messenger.forkgram.GiftReleaseAlerts.onRemoteSuccess(currentAccount, releaseSession);
            } else {
                whenDone.run(null);
-               org.telegram.messenger.forkgram.GiftReleaseAlerts.onRemoteError(currentAccount, releaseSession, err == null ? null : err.text);
            }
         }));
     }

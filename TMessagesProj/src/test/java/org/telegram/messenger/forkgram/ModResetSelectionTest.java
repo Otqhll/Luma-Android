@@ -46,7 +46,6 @@ public class ModResetSelectionTest {
         assertTrue(removed.contains("fork_ui_mode"));
         assertFalse(removed.contains("personal_hide_sponsored"));
         assertFalse(removed.contains("luma_ghost"));
-        assertTrue(removed.contains("personal_fast_notifications"));
         assertTrue(removed.contains("personal_gift_animations"));
         assertTrue(removed.contains("personal_gift_reveal"));
         assertTrue(removed.contains("personal_channel_wallpaper"));
@@ -91,7 +90,7 @@ public class ModResetSelectionTest {
     @Test
     public void partialSelectionAndOrphanedNames() {
         ModResetSelection selection = new ModResetSelection();
-        EnumSet<ModResetGroup> available = EnumSet.of(ModResetGroup.NOTIFICATIONS, ModResetGroup.GIFTS);
+        EnumSet<ModResetGroup> available = EnumSet.of(ModResetGroup.MUSIC, ModResetGroup.GIFTS);
         selection.selectSettings(available, false, true);
         assertFalse(selection.dock);
         assertTrue(selection.allSettings(available, false));

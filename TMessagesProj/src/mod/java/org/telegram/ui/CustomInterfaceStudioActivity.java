@@ -984,37 +984,19 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         view.setForeground(focus);
     }
 
-    private View createPresetActions(Context context, TextView random) {
-        random.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        stylePresetFocus(random, random.getCurrentTextColor());
-        ModActionKeys.bind(random);
+    private View createPresetActions(Context context) {
         undoButton = historyButton(context, false);
         redoButton = historyButton(context, true);
         boolean rtl = LocaleController.isRTL;
         LinearLayout historyActions = new LinearLayout(context);
         historyActions.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        historyActions.setGravity(Gravity.CENTER_VERTICAL);
         historyActions.addView(rtl ? redoButton : undoButton, LayoutHelper.createLinear(48, 48));
         historyActions.addView(rtl ? undoButton : redoButton, LayoutHelper.createLinear(48, 48, 6, 0, 0, 0));
 
-        FrameLayout actions = new FrameLayout(context) {
-            @Override
-            protected void onMeasure(int widthSpec, int heightSpec) {
-                int titleWidth = (int) Math.ceil(Layout.getDesiredWidth(random.getText(), random.getPaint()))
-                        + random.getPaddingLeft() + random.getPaddingRight();
-                // Give history its own row rather than splitting the action in the middle of a word.
-                boolean stack = MeasureSpec.getSize(widthSpec) < Math.max(dp(120), titleWidth) + dp(108);
-                FrameLayout.LayoutParams label = (FrameLayout.LayoutParams) random.getLayoutParams();
-                label.leftMargin = !stack && rtl ? dp(108) : 0;
-                label.rightMargin = !stack && !rtl ? dp(108) : 0;
-                label.bottomMargin = stack ? dp(54) : 0;
-                FrameLayout.LayoutParams tools = (FrameLayout.LayoutParams) historyActions.getLayoutParams();
-                tools.gravity = stack ? Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
-                        : LayoutHelper.getAbsoluteGravityEnd() | Gravity.CENTER_VERTICAL;
-                super.onMeasure(widthSpec, heightSpec);
-            }
-        };
-        actions.addView(random, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        actions.addView(historyActions, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 48));
+        FrameLayout actions = new FrameLayout(context);
+        actions.addView(historyActions, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 48,
+                LayoutHelper.getAbsoluteGravityEnd() | Gravity.CENTER_VERTICAL));
         return actions;
     }
 
@@ -1034,15 +1016,8 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         if (currentPreset == null) currentPreset = presetsCard.findViewWithTag(0);
         if (currentPreset != null) presetsCard.getChildAt(0).setLabelFor(currentPreset.getId());
 
-        TextView rndBtn = createPrimaryActionButton(context, StudioEntry.RANDOMIZE_BTN);
-        rndBtn.setOnClickListener(v -> {
-            CustomUiDrawHelper.performHaptic(v, true);
-            CustomUiConfig.applyRandomHarmonicStyle();
-            refreshHeader();
-            rebuildControls(context);
-        });
-        presetsCard.addView(createPresetActions(context, rndBtn),
-                LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 10, 0, 0));
+        presetsCard.addView(createPresetActions(context),
+                LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 8, 0, 0));
         updateHistoryActions();
         controlsContainer.addView(presetsCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
 
@@ -1074,9 +1049,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
 
         // Global geometry & micro-interactions
         LinearLayout microCard = createSectionCard(context, StudioEntry.EFFECTS);
-        microCard.addView(createSliderRow(context, StudioEntry.CORNER_SCALE,
-                60, 140, 5, CustomUiConfig.getCornerScalePct(), "%",
-                CustomUiConfig::setCornerScalePct));
 
         MotionPreview motionPreview = new MotionPreview(context, accentColor(), surfaceColor());
         microCard.addView(createToggleRow(context, StudioEntry.LUMA_MOTION,
@@ -1094,20 +1066,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             motionPreview.play();
         });
         microCard.addView(motionPreview);
-        microCard.addView(createSliderRow(context, StudioEntry.ANIM_SPEED,
-                50, 150, 10, CustomUiConfig.getUiAnimSpeedPct(), "%", speed -> {
-                    CustomUiConfig.setUiAnimSpeedPct(speed);
-                    motionPreview.afterSpeedChange();
-                }));
-
-        String[] bounceLabels = {
-                LocaleController.getString(R.string.ControlCenterOff),
-                LocaleController.getString(R.string.CustomStudioBounceSubtle),
-                LocaleController.getString(R.string.CustomStudioBounceSnappy),
-                LocaleController.getString(R.string.CustomStudioBounceElastic)
-        };
-        addChipSelector(microCard, StudioEntry.PRESS_BOUNCE, bounceLabels, CustomUiConfig.getPressBounceLevel(),
-                CustomUiConfig::setPressBounceLevel);
 
         microCard.addView(createToggleRow(context, StudioEntry.GLASS_SHEEN,
                 LocaleController.getString(R.string.CustomStudioGlassSheenSub),
@@ -1118,14 +1076,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 LocaleController.getString(R.string.CustomStudioPrismRimSub),
                 CustomUiConfig.isGlassPrismRim(),
                 CustomUiConfig::setGlassPrismRim));
-
-        String[] hapticLabels = {
-                LocaleController.getString(R.string.ControlCenterOff),
-                LocaleController.getString(R.string.CustomStudioHapticSoft),
-                LocaleController.getString(R.string.CustomStudioHapticCrisp)
-        };
-        addChipSelector(microCard, StudioEntry.HAPTICS, hapticLabels, CustomUiConfig.getHapticLevel(),
-                CustomUiConfig::setHapticLevel);
 
         controlsContainer.addView(microCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
     }
@@ -1390,54 +1340,19 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 0, 200, 10, CustomUiConfig.getWallpaperSwipeIntensityPct(), "%",
                 CustomUiConfig::setWallpaperSwipeIntensityPct));
 
-        swipeCard.addView(createSliderRow(context, StudioEntry.WP_ANIM_SPEED,
-                25, 200, 15, CustomUiConfig.getWallpaperAnimSpeedPct(), "%",
-                CustomUiConfig::setWallpaperAnimSpeedPct));
-
         swipeCard.addView(createSliderRow(context, StudioEntry.WP_THEME_TINT,
                 0, 80, 5, CustomUiConfig.getWallpaperThemeTintPct(), "%",
                 CustomUiConfig::setWallpaperThemeTintPct));
-
-        String[] touchFxLabels = {
-                LocaleController.getString(R.string.ControlCenterOff),
-                LocaleController.getString(R.string.CustomStudioWpFxRipples),
-                LocaleController.getString(R.string.CustomStudioWpFxMagnetic),
-                LocaleController.getString(R.string.CustomStudioWpFxStardust),
-                LocaleController.getString(R.string.CustomStudioWpFxPrism)
-        };
-        addChipSelector(swipeCard, StudioEntry.WP_TOUCH_FX, touchFxLabels,
-                CustomUiConfig.getWallpaperTouchEffectStyle(),
-                CustomUiConfig::setWallpaperTouchEffectStyle);
-
-        swipeCard.addView(createToggleRow(context, StudioEntry.WP_SPRING_INERTIA,
-                LocaleController.getString(R.string.CustomStudioWpSpringInertiaSub),
-                CustomUiConfig.isWallpaperSpringInertiaEnabled(),
-                CustomUiConfig::setWallpaperSpringInertia));
 
         swipeCard.addView(createToggleRow(context, StudioEntry.WP_GYRO_TILT,
                 LocaleController.getString(R.string.CustomStudioWpGyroTiltSub),
                 CustomUiConfig.isWallpaperGyroRaw(),
                 CustomUiConfig::setWallpaperGyroTilt));
 
-        swipeCard.addView(createToggleRow(context, StudioEntry.WP_SYSTEM_FORWARD,
-                LocaleController.getString(R.string.CustomStudioWpSystemForwardSub),
-                CustomUiConfig.isWallpaperSystemForwardRaw(),
-                CustomUiConfig::setWallpaperSystemForward));
-
-        swipeCard.addView(createToggleRow(context, StudioEntry.WP_CHAT_PARALLAX,
-                LocaleController.getString(R.string.CustomStudioWpChatParallaxSub),
-                CustomUiConfig.isWallpaperChatParallaxRaw(),
-                CustomUiConfig::setWallpaperChatParallax));
-
         swipeCard.addView(createToggleRow(context, StudioEntry.WP_SYNC_CHATS,
                 LocaleController.getString(R.string.CustomStudioWpSyncChatsSub),
                 CustomUiConfig.isWallpaperSyncToChats(),
                 CustomUiConfig::setWallpaperSyncToChats));
-
-        swipeCard.addView(createToggleRow(context, StudioEntry.WP_PARALLAX_INVERT,
-                LocaleController.getString(R.string.CustomStudioWpParallaxInvertSub),
-                CustomUiConfig.isWallpaperParallaxInvert(),
-                CustomUiConfig::setWallpaperParallaxInvert));
 
         controlsContainer.addView(swipeCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
     }
@@ -1464,16 +1379,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
 
         addChipSelector(fabCard, StudioEntry.FAB_STYLE, btnStyles, CustomUiConfig.getFabStyle(), CustomUiConfig::setFabStyle);
 
-        fabCard.addView(createSliderRow(context, StudioEntry.FAB_SIZE,
-                44, 64, 2, CustomUiConfig.getFabSizeDp(), " dp", CustomUiConfig::setFabSizeDp));
-        fabCard.addView(createSliderRow(context, StudioEntry.FAB_RADIUS,
-                6, 28, 2, CustomUiConfig.getFabCornerRadiusDp(), " dp", CustomUiConfig::setFabCornerRadiusDp));
-        fabCard.addView(createSliderRow(context, StudioEntry.FAB_ICON_SCALE,
-                75, 125, 5, CustomUiConfig.getFabIconScalePct(), "%", CustomUiConfig::setFabIconScalePct));
-        fabCard.addView(createSliderRow(context, StudioEntry.FAB_OPACITY,
-                35, 100, 5, CustomUiConfig.getFabGlassAlphaPct(), "%", CustomUiConfig::setFabGlassAlphaPct));
-        fabCard.addView(createSliderRow(context, StudioEntry.BORDER_WIDTH,
-                0, 25, 1, CustomUiConfig.getFabBorderWidthTenths(), " dp", CustomUiConfig::setFabBorderWidthTenths));
         String[] secFabLabels = {
                 LocaleController.getString(R.string.CustomStudioSecFabStories),
                 LocaleController.getString(R.string.CustomStudioSecFabControl),
@@ -1495,11 +1400,9 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         };
         LinearLayout hdrBtnCard = createSectionCard(context, StudioEntry.HEADER_BUTTONS);
         hdrBtnCard.addView(createChipSelector(context, iconBtnStyles, CustomUiConfig.getHeaderButtonStyle(), CustomUiConfig::setHeaderButtonStyle));
-        hdrBtnCard.addView(createSliderRow(context, StudioEntry.HEADER_BUTTONS_RADIUS,
-                6, 22, 2, CustomUiConfig.getHeaderButtonRadiusDp(), " dp", CustomUiConfig::setHeaderButtonRadiusDp));
         controlsContainer.addView(hdrBtnCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
 
-        // Chat Send & Composer Side Buttons
+        // Chat Send Button
         String[] sendShapes = {
                 LocaleController.getString(R.string.CustomStudioShapeCircle),
                 LocaleController.getString(R.string.CustomStudioShapeSquircle),
@@ -1509,7 +1412,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         LinearLayout sendCard = createSectionCard(context, StudioEntry.CHAT_BUTTONS);
         addChipSelector(sendCard, StudioEntry.SEND_BTN_SHAPE, sendShapes, CustomUiConfig.getSendButtonShape(), CustomUiConfig::setSendButtonShape);
         addChipSelector(sendCard, StudioEntry.SEND_BTN_STYLE, btnStyles, CustomUiConfig.getSendButtonStyle(), CustomUiConfig::setSendButtonStyle);
-        addChipSelector(sendCard, StudioEntry.COMPOSER_SIDE_BTNS, iconBtnStyles, CustomUiConfig.getComposerSideButtonStyle(), CustomUiConfig::setComposerSideButtonStyle);
         controlsContainer.addView(sendCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
 
         // Switches & Inline Bot/Channel Buttons
@@ -1548,13 +1450,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         };
         LinearLayout surfacesCard = createSectionCard(context, StudioEntry.SURFACES);
         addChipSelector(surfacesCard, StudioEntry.PROFILE_BTN_STYLE, profileBtnStyles, CustomUiConfig.getProfileBtnStyle(), CustomUiConfig::setProfileBtnStyle);
-        surfacesCard.addView(createSliderRow(context, StudioEntry.PROFILE_BTN_RADIUS,
-                8, 28, 2, CustomUiConfig.getProfileBtnRadiusDp(), " dp", CustomUiConfig::setProfileBtnRadiusDp));
         addChipSelector(surfacesCard, StudioEntry.ALERT_BTN_STYLE, alertBtnStyles, CustomUiConfig.getAlertBtnStyle(), CustomUiConfig::setAlertBtnStyle);
-        surfacesCard.addView(createToggleRow(context, StudioEntry.POPUP_GLASS_RIM, null,
-                CustomUiConfig.isPopupGlassRim(), CustomUiConfig::setPopupGlassRim));
-        surfacesCard.addView(createToggleRow(context, StudioEntry.SHEET_DRAG_HANDLE, null,
-                CustomUiConfig.isSheetDragHandle(), CustomUiConfig::setSheetDragHandle));
 
         String[] settingsIconStyles = {
                 LocaleController.getString(R.string.CustomStudioHeaderNative),
@@ -1578,8 +1474,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         hdrCard.addView(createChipSelector(context, hdrStyles, CustomUiConfig.getHeaderStyle(), CustomUiConfig::setHeaderStyle));
         hdrCard.addView(createToggleRow(context, StudioEntry.HEADER_CENTER_TITLE, null,
                 CustomUiConfig.isHeaderTitleCenter(), CustomUiConfig::setHeaderTitleCenter));
-        hdrCard.addView(createToggleRow(context, StudioEntry.HEADER_HAIRLINE, null,
-                CustomUiConfig.isHeaderHairline(), CustomUiConfig::setHeaderHairline));
 
         // Custom Client Title Row
         LinearLayout titleRow = new LinearLayout(context);
@@ -1611,22 +1505,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 LocaleController.getString(R.string.CustomStudioCompSoftCard)
         };
         addChipSelector(hdrCard, StudioEntry.SEARCH_BAR_STYLE, searchStyles, CustomUiConfig.getSearchBarStyle(), CustomUiConfig::setSearchBarStyle);
-
-        String[] pinnedBarStyles = {
-                LocaleController.getString(R.string.CustomStudioHeaderNative),
-                LocaleController.getString(R.string.CustomStudioInlineGlass),
-                LocaleController.getString(R.string.CustomStudioBtnOutlined),
-                LocaleController.getString(R.string.CustomStudioShapePill)
-        };
-        addChipSelector(hdrCard, StudioEntry.PINNED_BAR_STYLE, pinnedBarStyles, CustomUiConfig.getPinnedBarStyle(), CustomUiConfig::setPinnedBarStyle);
-
-        String[] bulletinStyles = {
-                LocaleController.getString(R.string.CustomStudioHeaderNative),
-                LocaleController.getString(R.string.CustomStudioInlineGlass),
-                LocaleController.getString(R.string.CustomStudioBtnOutlined),
-                LocaleController.getString(R.string.CustomStudioIconSoftTint)
-        };
-        addChipSelector(hdrCard, StudioEntry.BULLETIN_STYLE, bulletinStyles, CustomUiConfig.getBulletinStyle(), CustomUiConfig::setBulletinStyle);
         controlsContainer.addView(hdrCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
 
         String[] dockStyles = {
@@ -1657,20 +1535,8 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
 
         addChipSelector(dockCard, StudioEntry.DOCK_LABELS, labelModes, CustomUiConfig.getDockLabelMode(), CustomUiConfig::setDockLabelMode);
 
-        dockCard.addView(createSliderRow(context, StudioEntry.DOCK_RADIUS,
-                0, 34, 2, CustomUiConfig.getDockCornerRadiusDp(), " dp", CustomUiConfig::setDockCornerRadiusDp));
         dockCard.addView(createSliderRow(context, StudioEntry.DOCK_OPACITY,
                 30, 100, 5, CustomUiConfig.getDockOpacityPct(), "%", CustomUiConfig::setDockOpacityPct));
-        dockCard.addView(createSliderRow(context, StudioEntry.DOCK_HEIGHT,
-                46, 64, 2, CustomUiConfig.getDockHeightDp(), " dp", CustomUiConfig::setDockHeightDp));
-        dockCard.addView(createSliderRow(context, StudioEntry.DOCK_MARGIN,
-                0, 20, 2, CustomUiConfig.getDockBottomMarginDp(), " dp", CustomUiConfig::setDockBottomMarginDp));
-        dockCard.addView(createSliderRow(context, StudioEntry.DOCK_BORDER,
-                0, 5, 1, CustomUiConfig.getDockBorderStrength(), "/5", CustomUiConfig::setDockBorderStrength));
-        dockCard.addView(createSliderRow(context, StudioEntry.DOCK_ICON_SCALE,
-                80, 125, 5, CustomUiConfig.getDockIconScalePct(), "%", CustomUiConfig::setDockIconScalePct));
-        dockCard.addView(createToggleRow(context, StudioEntry.DOCK_TAB_BOUNCE, null,
-                CustomUiConfig.isDockTabScaleBounce(), CustomUiConfig::setDockTabScaleBounce));
         dockCard.addView(createToggleRow(context, StudioEntry.MAIN_BG_AUTO_HIDE_BARS, null,
                 MainScreenBackground.isAutoHideBarsEnabled(), enabled -> {
                     MainScreenBackground.setAutoHideBarsEnabled(enabled);
@@ -1696,12 +1562,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         };
         LinearLayout rowsCard = createSectionCard(context, StudioEntry.ROWS);
         rowsCard.addView(createChipSelector(context, rowStyles, CustomUiConfig.getChatRowStyle(), CustomUiConfig::setChatRowStyle));
-        rowsCard.addView(createSliderRow(context, StudioEntry.ROWS_RADIUS,
-                6, 26, 2, CustomUiConfig.getChatRowRadiusDp(), " dp", CustomUiConfig::setChatRowRadiusDp));
-        rowsCard.addView(createSliderRow(context, StudioEntry.ROW_MARGIN_H,
-                0, 16, 1, CustomUiConfig.getChatRowMarginHDp(), " dp", CustomUiConfig::setChatRowMarginHDp));
-        rowsCard.addView(createSliderRow(context, StudioEntry.ROW_GAP_V,
-                0, 8, 1, CustomUiConfig.getChatRowGapVDp(), " dp", CustomUiConfig::setChatRowGapVDp));
         rowsCard.addView(createSliderRow(context, StudioEntry.ROWS_OPACITY,
                 20, 100, 5, CustomUiConfig.getChatRowOpacityPct(), "%", CustomUiConfig::setChatRowOpacityPct));
         addChipSelector(rowsCard, StudioEntry.ROW_DIVIDERS, divModes, CustomUiConfig.getChatRowDividerMode(), CustomUiConfig::setChatRowDividerMode);
@@ -1712,11 +1572,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 LocaleController.getString(R.string.CustomStudioDensitySpacious)
         };
         addChipSelector(rowsCard, StudioEntry.ROW_DENSITY, densityLabels, CustomUiConfig.getChatRowDensity(), CustomUiConfig::setChatRowDensity);
-
-        rowsCard.addView(createToggleRow(context, StudioEntry.ROW_SHADOW, null,
-                CustomUiConfig.isChatRowShadow(), CustomUiConfig::setChatRowShadow));
-        rowsCard.addView(createToggleRow(context, StudioEntry.PINNED_HIGHLIGHT, null,
-                CustomUiConfig.isPinnedRowAccent(), CustomUiConfig::setPinnedRowAccent));
         controlsContainer.addView(rowsCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
 
         // Avatars & Unread Badges
@@ -1738,16 +1593,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         addChipSelector(avCard, StudioEntry.AVATAR_SHAPE, avatarShapes, CustomUiConfig.getChatAvatarShape(), CustomUiConfig::setChatAvatarShape);
         avCard.addView(createToggleRow(context, StudioEntry.AVATAR_RING, null,
                 CustomUiConfig.isChatAvatarRing(), CustomUiConfig::setChatAvatarRing));
-
-        String[] onlineDotStyles = {
-                LocaleController.getString(R.string.CustomStudioHeaderNative),
-                LocaleController.getString(R.string.CustomStudioOnlineGlow),
-                LocaleController.getString(R.string.CustomStudioOnlineAccent)
-        };
-        addChipSelector(avCard, StudioEntry.ONLINE_DOT_STYLE, onlineDotStyles, CustomUiConfig.getOnlineDotStyle(), CustomUiConfig::setOnlineDotStyle);
         addChipSelector(avCard, StudioEntry.UNREAD_BADGE_STYLE, badgeStyles, CustomUiConfig.getUnreadBadgeStyle(), CustomUiConfig::setUnreadBadgeStyle);
-        avCard.addView(createSliderRow(context, StudioEntry.BADGE_RADIUS,
-                4, 14, 1, CustomUiConfig.getUnreadBadgeRadiusDp(), " dp", CustomUiConfig::setUnreadBadgeRadiusDp));
         controlsContainer.addView(avCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
 
         // 3D Folder Carousel
@@ -1757,10 +1603,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                     MainScreenBackground.setFolderCarouselEnabled(enabled);
                     recordStyleChange();
                 }));
-        fldCard.addView(createSliderRow(context, StudioEntry.FOLDERS_RADIUS,
-                8, 24, 2, CustomUiConfig.getFolderCardRadiusDp(), " dp", CustomUiConfig::setFolderCardRadiusDp));
-        fldCard.addView(createSliderRow(context, StudioEntry.FOLDER_TILT,
-                0, 150, 10, CustomUiConfig.getFolderTiltPct(), "%", CustomUiConfig::setFolderTiltPct));
         fldCard.addView(createSliderRow(context, StudioEntry.FOLDERS_OPACITY,
                 30, 100, 5, CustomUiConfig.getFolderOpacityPct(), "%", CustomUiConfig::setFolderOpacityPct));
         controlsContainer.addView(fldCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
@@ -1777,10 +1619,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 40, 100, 5, CustomUiConfig.getBubbleOutgoingAlphaPct(), "%", CustomUiConfig::setBubbleOutgoingAlphaPct));
         bubbleCard.addView(createToggleRow(context, StudioEntry.BUBBLE_RIM, null,
                 CustomUiConfig.isBubbleGlassRim(), CustomUiConfig::setBubbleGlassRim));
-        bubbleCard.addView(createSliderRow(context, StudioEntry.BUBBLE_RIM_STRENGTH,
-                1, 5, 1, CustomUiConfig.getBubbleRimStrength(), "/5", CustomUiConfig::setBubbleRimStrength));
-        bubbleCard.addView(createToggleRow(context, StudioEntry.BUBBLE_SHADOW_GLOW, null,
-                CustomUiConfig.isBubbleShadowGlow(), CustomUiConfig::setBubbleShadowGlow));
 
         TextView chatGlassBtn = createPrimaryActionButton(context, StudioEntry.CHAT_STYLE_MENU_ITEM);
         chatGlassBtn.setOnClickListener(v -> {
@@ -1799,8 +1637,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         };
         LinearLayout compCard = createSectionCard(context, StudioEntry.COMPOSER);
         compCard.addView(createChipSelector(context, compStyles, CustomUiConfig.getComposerStyle(), CustomUiConfig::setComposerStyle));
-        compCard.addView(createSliderRow(context, StudioEntry.COMPOSER_RADIUS,
-                10, 28, 2, CustomUiConfig.getComposerRadiusDp(), " dp", CustomUiConfig::setComposerRadiusDp));
         compCard.addView(createSliderRow(context, StudioEntry.COMPOSER_OPACITY,
                 35, 100, 5, CustomUiConfig.getComposerOpacityPct(), "%", CustomUiConfig::setComposerOpacityPct));
         controlsContainer.addView(compCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
@@ -1821,22 +1657,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         LinearLayout pillsCard = createSectionCard(context, StudioEntry.PILLS);
         addChipSelector(pillsCard, StudioEntry.REACTION_PILL_STYLE, reactionStyles, CustomUiConfig.getReactionPillStyle(), CustomUiConfig::setReactionPillStyle);
         addChipSelector(pillsCard, StudioEntry.SERVICE_PILL_STYLE, serviceStyles, CustomUiConfig.getServicePillStyle(), CustomUiConfig::setServicePillStyle);
-
-        String[] waveformStyles = {
-                LocaleController.getString(R.string.CustomStudioHeaderNative),
-                LocaleController.getString(R.string.CustomStudioWaveBold),
-                LocaleController.getString(R.string.CustomStudioWaveSlim),
-                LocaleController.getString(R.string.CustomStudioWaveAccent)
-        };
-        addChipSelector(pillsCard, StudioEntry.WAVEFORM_STYLE, waveformStyles, CustomUiConfig.getWaveformStyle(), CustomUiConfig::setWaveformStyle);
-
-        String[] replyBarStyles = {
-                LocaleController.getString(R.string.CustomStudioHeaderNative),
-                LocaleController.getString(R.string.CustomStudioReplyBold),
-                LocaleController.getString(R.string.CustomStudioReplyGlow),
-                LocaleController.getString(R.string.CustomStudioReplyGlass)
-        };
-        addChipSelector(pillsCard, StudioEntry.REPLY_BAR_STYLE, replyBarStyles, CustomUiConfig.getReplyBarStyle(), CustomUiConfig::setReplyBarStyle);
         controlsContainer.addView(pillsCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
     }
 
@@ -2604,9 +2424,6 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
     }
 
     private static String sliderValueText(StudioEntry entry, int value, String unit) {
-        if (entry == StudioEntry.BORDER_WIDTH) {
-            return LocaleController.formatString(R.string.CustomStudioBorderWidthValue, value / 10.0);
-        }
         return value + unit;
     }
 

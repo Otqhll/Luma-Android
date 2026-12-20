@@ -29,19 +29,18 @@ import org.telegram.ui.ActionBar.Theme;
 
 /** Shortcuts under the Settings identity header. No account data is duplicated here. */
 public final class PersonalSettingsShortcuts extends ViewGroup {
-    private final Drawable[] icons = new Drawable[4];
+    private final Drawable[] icons = new Drawable[3];
     private int columns;
     private boolean sideIcons;
     private boolean rtl;
     private int transparency;
     private SettingsActionInk.Colors colors;
 
-    public PersonalSettingsShortcuts(Context context, Runnable profiles, Runnable preview, Runnable wallpapers, Runnable controls) {
+    public PersonalSettingsShortcuts(Context context, Runnable profiles, Runnable wallpapers, Runnable controls) {
         super(context);
         setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
         setPadding(dp(10), dp(4), dp(10), dp(12));
         addTile(R.drawable.msg_limit_accounts, R.string.AccountGalleryTitle, profiles);
-        addTile(R.drawable.msg_gift_premium, R.string.ModTryShortcut, preview);
         addTile(R.drawable.msg_gallery, R.string.ModShortcutWallpapers, wallpapers);
         addTile(R.drawable.msg_customize, R.string.ModShortcutControls, controls);
     }
@@ -104,11 +103,12 @@ public final class PersonalSettingsShortcuts extends ViewGroup {
         int gutter = 2 * dp(2);
         int padding = getPaddingLeft() + getPaddingRight();
         int cell = Math.max(dp(48), Math.max(widest, iconWidth) + 2 * dp(4)) + gutter;
-        int width = resolveSize(padding + cell * 4, widthSpec);
+        int count = getChildCount();
+        int width = resolveSize(padding + cell * count, widthSpec);
         int space = Math.max(0, width - padding);
-        int count = space >= 4 * cell ? 4 : space >= 2 * cell ? 2 : 1;
-        // Slightly shrink text on compact 4-column tiles so labels like "Управление" fit cleanly.
-        float targetSp = (count == 4 && widest + 2 * dp(5) > space / 4f - gutter) ? 11.5f : 12.5f;
+        int cols = space >= count * cell ? count : space >= 2 * cell ? 2 : 1;
+        // Slightly shrink text on compact single-row tiles so labels like "Управление" fit cleanly.
+        float targetSp = (cols == count && widest + 2 * dp(5) > space / (float) count - gutter) ? 11.5f : 12.5f;
         for (int i = 0; i < getChildCount(); i++) {
             TextView tile = (TextView) getChildAt(i);
             float currentPx = tile.getTextSize();
@@ -118,7 +118,7 @@ public final class PersonalSettingsShortcuts extends ViewGroup {
             }
         }
         // Side-by-side icons make the two-row layout less tall; never squeeze the label.
-        arrange(count, count < 4 && space / count >= widest + iconWidth + dp(5) + 2 * dp(12) + gutter);
+        arrange(cols, cols < count && space / cols >= widest + iconWidth + dp(5) + 2 * dp(12) + gutter);
         int height = getPaddingTop() + getPaddingBottom();
         for (int start = 0; start < getChildCount(); start += columns) {
             int rowHeight = 0;

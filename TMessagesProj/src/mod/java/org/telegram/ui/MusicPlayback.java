@@ -130,22 +130,11 @@ final class MusicPlayback implements Player.Listener {
     }
 
     private MediaItem item(Track track) {
-        Uri uri;
-        if (track instanceof OnlineMusicSearch.Song song) {
-            if (song.stream == null) throw new IllegalArgumentException();
-            uri = Uri.parse(song.stream);
-        } else if (track.resource != 0) {
-            uri = new Uri.Builder().scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
-                    .authority(context.getPackageName()).appendPath(Integer.toString(track.resource)).build();
-        } else {
-            uri = Uri.fromFile(store.audio(track));
-        }
-        return new MediaItem.Builder().setMediaId(track.key).setUri(uri).setTag(track).build();
+        return new MediaItem.Builder().setMediaId(track.key).setUri(Uri.fromFile(store.audio(track))).setTag(track).build();
     }
 
     void select(List<Track> list, int index) {
         if (!store.active() || index < 0 || index >= list.size()) return;
-        Track track = list.get(index);
         try {
             if (player == null) createPlayer();
             if (MusicCatalog.matchesQueue(list, player.getMediaItemCount(), i -> player.getMediaItemAt(i).mediaId)) {
@@ -153,28 +142,12 @@ final class MusicPlayback implements Player.Listener {
                 else playAt(index);
                 return;
             }
-            boolean preview = track.source == Shelf.APPLE;
-            if (preview) setSleep(0);
-            player.setPlaybackSpeed(preview ? 1f : speed);
-            player.setRepeatMode(preview ? Player.REPEAT_MODE_OFF : repeat);
-            player.setShuffleModeEnabled(!preview && shuffle);
-            if (preview) {
-                // A preview never queues the next result. Keep Apple's origin and redirect checks
-                // even on seeks, with just this short clip held in memory by the loading thread.
-                ProgressiveMediaSource.Factory previews = new ProgressiveMediaSource.Factory(() ->
-                        new ByteArrayDataSource(new ByteArrayDataSource.UriResolver() {
-                            private byte[] clip;
-                            @Override public byte[] resolve(Uri uri) throws java.io.IOException {
-                                if (clip == null) clip = OnlineMusicSearch.readPreview(uri.toString());
-                                return clip;
-                            }
-                        }));
-                player.setMediaSource(previews.createMediaSource(item(track)));
-            } else {
-                ArrayList<MediaItem> items = new ArrayList<>(list.size());
-                for (Track entry : list) items.add(item(entry));
-                player.setMediaItems(items, index, 0);
-            }
+            player.setPlaybackSpeed(speed);
+            player.setRepeatMode(repeat);
+            player.setShuffleModeEnabled(shuffle);
+            ArrayList<MediaItem> items = new ArrayList<>(list.size());
+            for (Track entry : list) items.add(item(entry));
+            player.setMediaItems(items, index, 0);
             player.prepare();
             player.play();
         } catch (RuntimeException e) {
@@ -184,8 +157,7 @@ final class MusicPlayback implements Player.Listener {
     }
 
     void skip(int direction) {
-        Track track = current();
-        if (track == null || track.source == Shelf.APPLE || !store.active()) return;
+        if (current() == null || !store.active()) return;
         int next = adjacentIndex(direction);
         if (next != C.INDEX_UNSET) playAt(next);
     }
@@ -218,8 +190,7 @@ final class MusicPlayback implements Player.Listener {
     }
 
     boolean fullTrack() {
-        Track track = current();
-        return track != null && track.source != Shelf.APPLE && store.active();
+        return current() != null && store.active();
     }
 
     float speed() {
@@ -330,7 +301,7 @@ final class MusicPlayback implements Player.Listener {
     }
 
     boolean enqueue(Track track, boolean next) {
-        if (!fullTrack() || track.source == Shelf.APPLE || track.key.equals(current().key)) return false;
+        if (!fullTrack() || track.key.equals(current().key)) return false;
         int from = indexOf(track.key);
         int target = next ? player.getCurrentMediaItemIndex() + 1 : player.getMediaItemCount();
         try {
@@ -356,7 +327,7 @@ final class MusicPlayback implements Player.Listener {
     }
 
     void toggleShuffle() {
-        if (current() == null || current().source == Shelf.APPLE) return;
+        if (current() == null) return;
         shuffle = !shuffle;
         player.setShuffleModeEnabled(shuffle);
     }
@@ -366,7 +337,7 @@ final class MusicPlayback implements Player.Listener {
     }
 
     void cycleRepeat() {
-        if (current() == null || current().source == Shelf.APPLE) return;
+        if (current() == null) return;
         repeat = switch (repeat) {
             case Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL;
             case Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE;

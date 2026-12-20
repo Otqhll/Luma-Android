@@ -461,7 +461,6 @@ public class UserConfig extends BaseController {
 
     public void clearConfig() {
         org.telegram.messenger.forkgram.MusicStore.clear(currentAccount, clientUserId);
-        org.telegram.messenger.forkgram.GiftReleaseAlerts.cancelNotification(currentAccount);
         getPreferences().edit().clear().apply();
 
         sharingMyLocationUntil = 0;

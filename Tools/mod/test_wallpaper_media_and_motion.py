@@ -251,7 +251,7 @@ class WallpaperVideoInputCheck {
         self.run_java("WallpaperEditorCheck", MOD / "ui/MainScreenStyleActivity.java", ["refreshDraft"], """
 class WallpaperEditorCheck {
     static class MainScreenBackground {
-        static final int SOURCE_CUSTOM_PHOTO = 1, SOURCE_LIVE_VIDEO = 2, SOURCE_LIVE_APK_ART = 3;
+        static final int SOURCE_CUSTOM_PHOTO = 1, SOURCE_LIVE_VIDEO = 2;
         static long version;
         static long getVersion() { return version; }
     }
@@ -295,62 +295,6 @@ class WallpaperEditorCheck {
         editor.draft.newMedia = true;
         editor.refreshDraft();
         if (editor.reloads != 1) throw new AssertionError("external commit discarded local draft");
-    }
-}
-""")
-
-    def test_apk_dismissal_and_failed_handoff_leave_prior_wallpaper_alone(self):
-        self.run_java("WallpaperApkCheck", MOD / "messenger/forkgram/LiveWallpaperApkImporter.java", [
-            "discardPendingApk", "installPendingApk",
-        ], """
-import java.io.File;
-import java.nio.file.Files;
-class WallpaperApkCheck {
-    static class ImportResult {
-        File pendingApk;
-        boolean success = true, hasWallpaperService = true;
-        String appLabel = "label", packageName = "pkg", wallpaperServiceName = "service";
-    }
-    static class Activity {}
-    static class MainScreenBackground {
-        static File imported, dir;
-        static File getImportedApkFile() { return imported; }
-        static File getApkCacheDir() { return dir; }
-        static void saveApkMetadata(String label, String pack, String service, String path) { imported = new File(path); }
-    }
-    static boolean opened;
-    static boolean launchApkInstaller(Activity agent, File file) { return opened && file.isFile(); }
-    static void require(boolean value) { if (!value) throw new AssertionError(); }
-""", """
-    public static void main(String[] args) throws Exception {
-        File dir = Files.createTempDirectory("wallpaper-apk-test").toFile();
-        MainScreenBackground.dir = dir;
-        File previous = new File(dir, "previous.apk");
-        File newer = new File(dir, "newer.apk");
-        try {
-            previous.createNewFile();
-            newer.createNewFile();
-            MainScreenBackground.imported = previous;
-            ImportResult result = new ImportResult();
-            result.pendingApk = newer;
-            require(!installPendingApk(new Activity(), result));
-            require(previous.isFile() && newer.isFile() && MainScreenBackground.imported.equals(previous));
-            discardPendingApk(result);
-            require(previous.isFile() && !newer.exists() && MainScreenBackground.imported.equals(previous));
-            newer.createNewFile();
-            result.pendingApk = newer;
-            opened = true;
-            result.hasWallpaperService = false;
-            require(!installPendingApk(new Activity(), result) && previous.isFile());
-            result.hasWallpaperService = true;
-            require(installPendingApk(new Activity(), result));
-            discardPendingApk(result);
-            require(!previous.exists() && newer.isFile() && MainScreenBackground.imported.equals(newer));
-        } finally {
-            newer.delete();
-            previous.delete();
-            dir.delete();
-        }
     }
 }
 """)

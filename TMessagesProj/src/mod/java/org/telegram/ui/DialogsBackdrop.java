@@ -11,7 +11,6 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import org.telegram.messenger.forkgram.CustomUiConfig;
-import org.telegram.messenger.forkgram.LiveWallpaperApkImporter;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -43,7 +42,6 @@ final class DialogsBackdrop {
         this.fragment = fragment;
         this.host = host;
         this.children = children;
-        LiveWallpaperApkImporter.scheduleCachePrune();
         backdropReady = host::invalidate;
         videoView = new LiveVideoBackdropView(host.getContext());
         sceneView = new LiveProceduralBackdropView(host.getContext(), renderer);
