@@ -108,6 +108,13 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     private Switch zoomSwitch;
     private Switch carouselSwitch;
     private Switch autoHideSwitch;
+    private Switch scopeHomeSwitch;
+    private Switch scopeSettingsSwitch;
+    private Switch scopeProfileSwitch;
+    private Switch scopeModSwitch;
+    private Switch scopeContactsSwitch;
+    private Switch scopeChatsSwitch;
+    private boolean updatingScope;
     private Switch winterLightsSwitch;
     private Switch iceLightsSwitch;
     private WallpaperGallery winterGallery;
@@ -277,6 +284,10 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id != NotificationCenter.mainScreenBgChangedFork || applying) return;
+        if (updatingScope) {
+            refreshScopeSwitches();
+            return;
+        }
         refreshSkin();
         if (sliderInteracting) {
             refreshPending = true;
@@ -317,6 +328,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         zoomSwitch.setChecked(draft.zoom, false);
         carouselSwitch.setChecked(draft.folderCarousel, false);
         autoHideSwitch.setChecked(draft.autoHideBars, false);
+        refreshScopeSwitches();
         stylePicker.setSelectedStyle(draft.style, false);
         if (previousSource != draft.source || appliedMediaMayHaveChanged) {
             loadDraftBaseAndRefresh();
@@ -389,14 +401,25 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         // Scrollable native settings panel
         ScrollView controlsScroll = new ScrollView(context);
         controlsScroll.setVerticalScrollBarEnabled(false);
+        controlsScroll.setPadding(0, dp(8), 0, 0);
+        controlsScroll.setClipToPadding(true);
         GradientDrawable panelBg = new GradientDrawable();
         panelBg.setCornerRadii(new float[]{dp(18), dp(18), dp(18), dp(18), 0, 0, 0, 0});
         controlsScroll.setBackground(panelBg);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            controlsScroll.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight() + dp(18), dp(18));
+                }
+            });
+            controlsScroll.setClipToOutline(true);
+        }
         skin.bind(controlsScroll, (v, p) -> ((GradientDrawable) v.getBackground()).setColor(p.surface()));
 
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(18), dp(14), dp(18), dp(18));
+        panel.setPadding(dp(18), dp(6), dp(18), dp(18));
         if (winterEntry) {
             addWinterControls(context, panel);
             addWinterPreviewControls(context, panel);
@@ -585,6 +608,8 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             autoHideSwitch.setChecked(draft.autoHideBars, true);
         }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
+        addWallpaperScopeControls(context, panel);
+
         if (!winterEntry) addWinterControls(context, panel);
         controlsScroll.addView(panel, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         root.addView(controlsScroll);
@@ -675,6 +700,79 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 restoreScroll = 0;
             }
         }
+    }
+
+    private void refreshScopeSwitches() {
+        if (scopeHomeSwitch != null) scopeHomeSwitch.setChecked(MainScreenBackground.isEnabledOnScope(MainScreenBackground.SCOPE_HOME), false);
+        if (scopeSettingsSwitch != null) scopeSettingsSwitch.setChecked(MainScreenBackground.isEnabledOnScope(MainScreenBackground.SCOPE_SETTINGS), false);
+        if (scopeProfileSwitch != null) scopeProfileSwitch.setChecked(MainScreenBackground.isEnabledOnScope(MainScreenBackground.SCOPE_PROFILE), false);
+        if (scopeModSwitch != null) scopeModSwitch.setChecked(MainScreenBackground.isEnabledOnScope(MainScreenBackground.SCOPE_MOD), false);
+        if (scopeContactsSwitch != null) scopeContactsSwitch.setChecked(MainScreenBackground.isEnabledOnScope(MainScreenBackground.SCOPE_CONTACTS), false);
+        if (scopeChatsSwitch != null) scopeChatsSwitch.setChecked(CustomUiConfig.isWallpaperSyncToChats(), false);
+    }
+
+    private void toggleScope(int scope, Switch sw) {
+        boolean next = !MainScreenBackground.isEnabledOnScope(scope);
+        updatingScope = true;
+        try {
+            MainScreenBackground.setEnabledOnScope(scope, next);
+        } finally {
+            updatingScope = false;
+        }
+        sw.setChecked(next, true);
+    }
+
+    private void addWallpaperScopeControls(Context context, LinearLayout panel) {
+        View scopeDiv = new View(context);
+        ThemeBind.backgroundColor(scopeDiv, Theme.key_divider, getResourceProvider());
+        panel.addView(scopeDiv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 0, 8, 0, 10));
+
+        TextView scopeTitle = new TextView(context);
+        scopeTitle.setText(LocaleController.getString(R.string.MainBgScopeHeader));
+        scopeTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        scopeTitle.setTypeface(AndroidUtilities.bold());
+        skin.bind(scopeTitle, (v, p) -> v.setTextColor(p.surfaceText()));
+        panel.addView(scopeTitle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 2));
+
+        TextView scopeHint = new TextView(context);
+        scopeHint.setText(LocaleController.getString(R.string.MainBgScopeHint));
+        scopeHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        skin.bind(scopeHint, (v, p) -> v.setTextColor(p.surfaceSecondary()));
+        panel.addView(scopeHint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 4));
+
+        scopeHomeSwitch = new Switch(context);
+        scopeSettingsSwitch = new Switch(context);
+        scopeProfileSwitch = new Switch(context);
+        scopeModSwitch = new Switch(context);
+        scopeContactsSwitch = new Switch(context);
+        scopeChatsSwitch = new Switch(context);
+        refreshScopeSwitches();
+
+        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeHome),
+                scopeHomeSwitch, () -> toggleScope(MainScreenBackground.SCOPE_HOME, scopeHomeSwitch)),
+                LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeSettings),
+                scopeSettingsSwitch, () -> toggleScope(MainScreenBackground.SCOPE_SETTINGS, scopeSettingsSwitch)),
+                LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeProfile),
+                scopeProfileSwitch, () -> toggleScope(MainScreenBackground.SCOPE_PROFILE, scopeProfileSwitch)),
+                LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeMod),
+                scopeModSwitch, () -> toggleScope(MainScreenBackground.SCOPE_MOD, scopeModSwitch)),
+                LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeContacts),
+                scopeContactsSwitch, () -> toggleScope(MainScreenBackground.SCOPE_CONTACTS, scopeContactsSwitch)),
+                LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeChats),
+                scopeChatsSwitch, () -> {
+                    boolean next = !CustomUiConfig.isWallpaperSyncToChats();
+                    CustomUiConfig.setWallpaperSyncToChats(next);
+                    scopeChatsSwitch.setChecked(next, true);
+                }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 4));
+
+        View endDiv = new View(context);
+        ThemeBind.backgroundColor(endDiv, Theme.key_divider, getResourceProvider());
+        panel.addView(endDiv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 0, 4, 0, 4));
     }
 
     private void refreshWinterControls() {

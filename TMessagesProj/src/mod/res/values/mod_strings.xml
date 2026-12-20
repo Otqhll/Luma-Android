@@ -356,4 +356,12 @@
     <string name="MainBgLiveBlackHole">Black Hole</string>
     <string name="CustomStudioPrismRim">Iridescent prism glass rim</string>
     <string name="CustomStudioPrismRimSub">Refractive multi-tone glass contours on cards, dock, FAB &amp; bubbles</string>
+    <string name="MainBgScopeHeader">Where to show wallpaper</string>
+    <string name="MainBgScopeHint">Changes apply immediately across the selected screens.</string>
+    <string name="MainBgScopeHome">Chats list</string>
+    <string name="MainBgScopeSettings">Settings</string>
+    <string name="MainBgScopeProfile">Profiles</string>
+    <string name="MainBgScopeMod">Mod screens</string>
+    <string name="MainBgScopeContacts">Contacts</string>
+    <string name="MainBgScopeChats">Inside chats</string>
 </resources>

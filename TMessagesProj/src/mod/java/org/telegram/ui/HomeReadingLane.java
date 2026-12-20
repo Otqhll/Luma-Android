@@ -14,12 +14,13 @@ final class HomeReadingLane {
 
     void draw(Canvas canvas, int width, int height, float density, boolean rtl, int surface, float transparency) {
         if (width <= 0 || height <= 0 || density <= 0f) return;
-        // The common wallpaper finish already provides most contrast at low transparency.
-        // Leave the avatar edge especially open; protect timestamps as well as messages.
-        final int alpha = LumaHomeContrast.laneAlpha(transparency);
+        // Keep the wallpaper free of a hazy vertical band at high transparency; add only a whisper fade at lower steps.
+        final float clamped = Math.max(0f, Math.min(1f, transparency));
+        final int alpha = Math.round((1f - clamped) * 20f);
+        if (alpha <= 0) return;
         if (oldWidth != width || oldDensity != density || oldSurface != surface || oldRtl != rtl || oldAlpha != alpha) {
-            final float start = Math.min(18f * density, width * 0.12f);
-            final float end = Math.min(72f * density, width * 0.60f);
+            final float start = 0f;
+            final float end = Math.min(width * 0.28f, 110f * density);
             final int rgb = surface & 0x00ffffff;
             fill.setShader(new LinearGradient(rtl ? width - start : start, 0,
                     rtl ? width - end : end, 0, rgb, rgb | (alpha << 24), Shader.TileMode.CLAMP));

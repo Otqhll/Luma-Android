@@ -1517,17 +1517,14 @@ public class FolderCarouselView extends View {
 
         // A quiet crystal keyline at rest; softer accent hairline on the selected folder.
         int dividerCol = Theme.getColor(Theme.key_divider);
-        borderPaint.setStrokeWidth(dpf2(selected ? 0.8f : 0.6f));
-        if (selected && CustomUiConfig.isCustomMode() && CustomUiConfig.isEffectiveGlassPrismRim()) {
-            borderPaint.setColor(Color.WHITE);
-            borderPaint.setShader(new LinearGradient(left, top, right, bottom,
-                    ColorUtils.setAlphaComponent(railAccent, Math.round(92 * alphaFactor)),
-                    ColorUtils.setAlphaComponent(dark ? Color.WHITE : dividerCol, Math.round(38 * alphaFactor)),
-                    Shader.TileMode.CLAMP));
+        borderPaint.setShader(null);
+        borderPaint.setStrokeWidth(dpf2(selected ? 0.9f : 0.6f));
+        if (selected) {
+            int rimTint = ColorUtils.blendARGB(railAccent, dark ? Color.WHITE : dividerCol, 0.28f);
+            borderPaint.setColor(ColorUtils.setAlphaComponent(rimTint, Math.round(112 * alphaFactor)));
         } else {
-            borderPaint.setShader(null);
-            borderPaint.setColor(ColorUtils.setAlphaComponent(selected ? railAccent : (dark ? Color.WHITE : dividerCol),
-                    Math.round((selected ? 76 : (dark ? 36 : 46)) * alphaFactor)));
+            borderPaint.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : dividerCol,
+                    Math.round((dark ? 40 : 48) * alphaFactor)));
         }
         float hs = borderPaint.getStrokeWidth() * 0.5f;
         badgeRect.set(left + hs, top + hs, right - hs, bottom - hs);
@@ -1565,8 +1562,8 @@ public class FolderCarouselView extends View {
             lowMarkContrast = ColorUtils.calculateContrast(accent, base) < 3.0;
             markOutline = CustomUiDrawHelper.contrastText(accent);
         }
-        float halfMark = Math.min(dpf2(10), cardW * 0.18f);
-        float y = top + dpf2(4.2f);
+        float halfMark = Math.min(dpf2(11), cardW * 0.18f);
+        float y = top + dpf2(5.8f);
         if (lowMarkContrast || targetOpacity < 180) {
             float r = dpf2(1.9f), extra = dpf2(0.8f);
             badgeRect.set(cx - halfMark - extra, y - r, cx + halfMark + extra, y + r);

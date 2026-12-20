@@ -8906,7 +8906,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         // the list starts under the header: the tabs go up into the glass header's extra height, 7dp under its buttons
         final int tabsTop = SharedMediaLayout.getPagesTabsTop(headerHeight) - headerHeight;
         pagesOverscanTop = headerHeight + tabsTop + BaseFragmentSimpleGlass.getOverscan(statusBar);
-        if (newDesign) {
+        if (newDesign || localProfileWallpaper != null) {
             sharedMediaLayout.setPagesBackground(new SharedMediaLayout.PagesBackground() {
                 @Override
                 public float getProgress() {

@@ -77,6 +77,7 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
     };
     private Drawable nativeWallpaper;
     private int source = MainScreenBackground.SOURCE_NONE;
+    private int scope = MainScreenBackground.SCOPE_SETTINGS;
     private boolean foreground;
     private boolean playing;
 
@@ -84,9 +85,30 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
         super(context);
         this.fragment = fragment;
         this.allowLive = allowLive;
+        this.scope = defaultScopeFor(fragment);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         setFocusable(false);
         setClickable(false);
+    }
+
+    private static int defaultScopeFor(BaseFragment fragment) {
+        if (fragment instanceof ProfileActivity) return MainScreenBackground.SCOPE_PROFILE;
+        if (fragment instanceof ContactsActivity) return MainScreenBackground.SCOPE_CONTACTS;
+        if (fragment instanceof SettingsActivity
+                || fragment instanceof DataSettingsActivity
+                || fragment instanceof ThemeActivity
+                || fragment instanceof LanguageSelectActivity
+                || fragment instanceof NotificationsSettingsActivity
+                || fragment instanceof PrivacySettingsActivity) {
+            return MainScreenBackground.SCOPE_SETTINGS;
+        }
+        return MainScreenBackground.SCOPE_MOD;
+    }
+
+    void setScope(int scope) {
+        if (this.scope == scope) return;
+        this.scope = scope;
+        refresh();
     }
 
     static SettingsBackdrop add(BaseFragment fragment, FrameLayout host, boolean allowLive) {
@@ -174,9 +196,10 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
 
     void refresh() {
         final int previousSource = source;
-        source = MainScreenBackground.getSource();
+        final boolean scopeEnabled = MainScreenBackground.isEnabledOnScope(scope);
+        source = scopeEnabled ? MainScreenBackground.getSource() : MainScreenBackground.SOURCE_NONE;
         if (previousSource != source) clearScrollMotion();
-        nativeWallpaper = source == MainScreenBackground.SOURCE_NONE
+        nativeWallpaper = scopeEnabled && source == MainScreenBackground.SOURCE_NONE
                 && !Theme.DEFAULT_BACKGROUND_SLUG.equals(Theme.getSelectedBackgroundSlug())
                 ? Theme.getCachedWallpaperNonBlocking() : null;
         final boolean attached = isAttachedToWindow();
@@ -286,7 +309,7 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
                     source, MainScreenBackground.getStyle(), 0f, scroll);
         }
         // Keep uncovered headings and account labels readable while letting wallpaper depth breathe.
-        canvas.drawColor((surface & 0x00ffffff) | 0x1c000000);
+        canvas.drawColor((surface & 0x00ffffff) | 0x0c000000);
     }
 
     private boolean drawNativeWallpaper(Canvas canvas, int width, int height, float scroll, boolean scrollAllowed) {

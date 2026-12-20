@@ -7,7 +7,7 @@ import static org.junit.Assert.*;
 public class WallpaperBlurGeometryTest {
     @Test
     public void limitsWorkInBothOrientationsAndKeepsProportions() {
-        int[] limits = {340, 256, 200, 176, 152};
+        int[] limits = {560, 480, 400, 340, 300};
         float previousRadius = 0;
         for (int step = 1; step <= limits.length; step++) {
             WallpaperBlurGeometry portrait = new WallpaperBlurGeometry(1080, 2400, step, 0);
@@ -39,7 +39,7 @@ public class WallpaperBlurGeometryTest {
         assertEquals(60, preview.height);
         WallpaperBlurGeometry sliver = new WallpaperBlurGeometry(1, 8192, 5, 1);
         assertEquals(1, sliver.width);
-        assertEquals(152, sliver.height);
+        assertEquals(300, sliver.height);
         assertTrue(sliver.effectRadius > 0);
     }
 
@@ -62,7 +62,7 @@ public class WallpaperBlurGeometryTest {
     }
 
     @Test public void standardBlurIsIndependentOfTheNewGlassSettings() {
-        int[] radii = {5, 8, 9, 11, 11};
+        int[] radii = {4, 6, 8, 9, 10};
         for (int step = 1; step <= 5; step++) {
             WallpaperBlurGeometry normal = new WallpaperBlurGeometry(1080, 2400, step, 0, 0);
             assertEquals(radii[step - 1], normal.stackRadius);

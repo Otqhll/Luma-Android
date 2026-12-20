@@ -2936,7 +2936,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private boolean isMainScreenBgActive() {
-        return isMainScreenBgSupported() && (backdrop == null ? MainScreenBackground.isActive()
+        return isMainScreenBgSupported() && (backdrop == null
+                ? MainScreenBackground.getSourceForScope(MainScreenBackground.SCOPE_HOME) != MainScreenBackground.SOURCE_NONE
                 : backdrop.configuredSource() != MainScreenBackground.SOURCE_NONE);
     }
 
@@ -2947,7 +2948,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private int visibleBackdropSource() {
         if (!canShowBackdrop()) return MainScreenBackground.SOURCE_NONE;
-        return backdrop == null ? MainScreenBackground.getSource() : backdrop.configuredSource();
+        return backdrop == null ? MainScreenBackground.getSourceForScope(MainScreenBackground.SCOPE_HOME) : backdrop.configuredSource();
     }
 
     private boolean canTrackWallpaperSwipe() {
@@ -2991,7 +2992,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (backdrop == null) return;
         boolean top = parentLayout == null || parentLayout.getLastFragment() == this
                 || (hasMainTabs && parentLayout.getLastFragment() instanceof MainTabsActivity);
-        backdrop.configure(isMainScreenBgSupported() ? MainScreenBackground.getSource() : MainScreenBackground.SOURCE_NONE, top && !inPreviewMode);
+        backdrop.configure(isMainScreenBgSupported() ? MainScreenBackground.getSourceForScope(MainScreenBackground.SCOPE_HOME) : MainScreenBackground.SOURCE_NONE, top && !inPreviewMode);
         updateBackdropPlayback();
     }
 

@@ -1353,7 +1353,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         float alpha = (1f - isProfile * hide) * animatorTabsVisible.getFloatValue() * dragFade;
         if (tabletLayout) {
             alpha = 0.0f;
-        } else if (MainScreenBackground.isActive()) {
+        } else if (MainScreenBackground.isActive() && MainScreenBackground.isEnabledOnScope(MainScreenBackground.SCOPE_HOME)) {
             final float isChats = 1f - MathUtils.clamp(Math.abs(positionChats() - animatedPosition), 0, 1);
             alpha *= 1f - isChats * (1f - MainScreenBackground.getSurfaceAlpha() / 255f);
         }

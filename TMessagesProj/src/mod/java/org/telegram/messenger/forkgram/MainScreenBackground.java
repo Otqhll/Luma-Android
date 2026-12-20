@@ -63,6 +63,12 @@ public class MainScreenBackground {
     public static final int STYLE_NORMAL = 0;
     public static final int STYLE_NARROW_STRIPES = 1;
     public static final int STYLE_WIDE_STRIPES = 2;
+
+    public static final int SCOPE_HOME = 0;
+    public static final int SCOPE_SETTINGS = 1;
+    public static final int SCOPE_PROFILE = 2;
+    public static final int SCOPE_MOD = 3;
+    public static final int SCOPE_CONTACTS = 4;
     public static final int STYLE_LIGHT = 3;
     public static final int STYLE_GRID = 4;
     public static final int STYLE_LIQUID = 5;
@@ -83,10 +89,10 @@ public class MainScreenBackground {
     private static final String DRAFT_APK_ART_FILE_NAME = "fork_main_apk_art_draft.png";
     private static final long MAX_VIDEO_IMPORT_BYTES = WallpaperVideoImport.MAX_BYTES;
 
-    private static final int[] SURFACE_ALPHAS_DARK = {244, 214, 186, 160, 136, 114};
-    private static final int[] SURFACE_ALPHAS_LIGHT = {248, 226, 204, 184, 166, 148};
-    private static final float[] UI_ALPHAS = {1.0f, 1.0f, 0.99f, 0.97f, 0.94f, 0.90f};
-    private static final float[] BLUR_FRACTIONS = {0f, 0.015f, 0.032f, 0.055f, 0.082f, 0.118f};
+    private static final int[] SURFACE_ALPHAS_DARK = {236, 194, 152, 112, 74, 38};
+    private static final int[] SURFACE_ALPHAS_LIGHT = {244, 206, 168, 130, 94, 60};
+    private static final float[] UI_ALPHAS = {1.0f, 1.0f, 1.0f, 0.99f, 0.98f, 0.96f};
+    private static final float[] BLUR_FRACTIONS = {0f, 0.009f, 0.018f, 0.030f, 0.044f, 0.060f};
 
     private static volatile boolean systemWallpaperWindowActive = false;
 
@@ -365,6 +371,38 @@ public class MainScreenBackground {
 
     public static boolean isActive() {
         return getSource() != SOURCE_NONE;
+    }
+
+    private static String scopePrefKey(int scope) {
+        switch (scope) {
+            case SCOPE_HOME: return PREF_SHOW_ON_HOME;
+            case SCOPE_SETTINGS: return PREF_SHOW_ON_SETTINGS;
+            case SCOPE_PROFILE: return PREF_SHOW_ON_PROFILE;
+            case SCOPE_MOD: return PREF_SHOW_ON_MOD;
+            case SCOPE_CONTACTS: return PREF_SHOW_ON_CONTACTS;
+            default: return null;
+        }
+    }
+
+    public static boolean isEnabledOnScope(int scope) {
+        final String key = scopePrefKey(scope);
+        if (key == null) return true;
+        try {
+            return prefs().getBoolean(key, true);
+        } catch (ClassCastException ignored) {
+            return true;
+        }
+    }
+
+    public static void setEnabledOnScope(int scope, boolean enabled) {
+        final String key = scopePrefKey(scope);
+        if (key == null) return;
+        prefs().edit().putBoolean(key, enabled).apply();
+        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
+    }
+
+    public static int getSourceForScope(int scope) {
+        return isEnabledOnScope(scope) ? getSource() : SOURCE_NONE;
     }
 
     public static int getBlurStep() {

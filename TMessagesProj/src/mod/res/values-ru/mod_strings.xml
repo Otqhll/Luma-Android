@@ -356,4 +356,12 @@
     <string name="MainBgLiveBlackHole">Чёрная дыра</string>
     <string name="CustomStudioPrismRim">Призматическая кромка стекла</string>
     <string name="CustomStudioPrismRimSub">Переливающиеся грани с преломлением на карточках, доке, кнопках и пузырьках</string>
+    <string name="MainBgScopeHeader">Где показывать обои</string>
+    <string name="MainBgScopeHint">Изменения применяются сразу для выбранных экранов.</string>
+    <string name="MainBgScopeHome">Список чатов</string>
+    <string name="MainBgScopeSettings">Настройки</string>
+    <string name="MainBgScopeProfile">Профили</string>
+    <string name="MainBgScopeMod">Экраны мода</string>
+    <string name="MainBgScopeContacts">Контакты</string>
+    <string name="MainBgScopeChats">Внутри чатов</string>
 </resources>

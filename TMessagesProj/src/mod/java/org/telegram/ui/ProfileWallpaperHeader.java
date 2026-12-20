@@ -11,7 +11,7 @@ import android.view.View;
  * The shader clamps back to the original opaque header on both sides: action bar, text
  * and scrolling contents keep precisely the stock background. Never decodes or redraws a photo. */
 final class ProfileWallpaperHeader {
-    private static final float[] STOPS = {0f, .28f, .72f, 1f};
+    private static final float[] STOPS = {0f, .24f, .78f, 1f};
     private final Paint paint = new Paint(Paint.DITHER_FLAG);
     private final Matrix transform = new Matrix();
     private LinearGradient tint;
@@ -28,20 +28,20 @@ final class ProfileWallpaperHeader {
         top = Math.max(0, top);
         bottom = Math.min(height, bottom);
         // Fail closed on missing layout, a fading header or non-finite child coordinates.
-        if (color >>> 24 != 255 || !(width > 0 && bottom - top >= 1f)) return false;
+        if (color >>> 24 != 255 || !(width > 0 && height >= 1f && bottom - top >= 1f)) return false;
         if (tint == null || color != tintColor) {
             tintColor = color;
-            final int lightTint = (color & 0x00ffffff) | 0x30000000;
-            tint = new LinearGradient(0, 0, 0, 1, new int[]{color, lightTint, lightTint, color},
+            final int rgb = color & 0x00ffffff;
+            tint = new LinearGradient(0, 0, 0, 1,
+                    new int[]{rgb | 0x5c000000, rgb | 0x1e000000, rgb | 0x12000000, rgb | 0x06000000},
                     STOPS, Shader.TileMode.CLAMP);
             paint.setShader(tint);
             oldTop = Float.NaN;
         }
-        if (top != oldTop || bottom != oldBottom) {
-            oldTop = top;
-            oldBottom = bottom;
-            transform.setScale(1f, bottom - top);
-            transform.postTranslate(0f, top);
+        if (0f != oldTop || height != oldBottom) {
+            oldTop = 0f;
+            oldBottom = height;
+            transform.setScale(1f, height);
             tint.setLocalMatrix(transform);
         }
         canvas.drawRect(0, 0, width, height, paint);

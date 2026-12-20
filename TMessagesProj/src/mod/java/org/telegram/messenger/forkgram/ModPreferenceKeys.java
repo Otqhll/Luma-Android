@@ -39,6 +39,11 @@ public final class ModPreferenceKeys {
     static final String PREF_BLUR = "fork_main_bg_blur";
     static final String PREF_TRANSPARENCY = "fork_main_bg_transparency";
     public static final String PREF_SETTINGS_CARD_TRANSPARENCY = "luma_settings_card_transparency_pct";
+    public static final String PREF_SHOW_ON_HOME = "luma_wp_show_home";
+    public static final String PREF_SHOW_ON_SETTINGS = "luma_wp_show_settings";
+    public static final String PREF_SHOW_ON_PROFILE = "luma_wp_show_profile";
+    public static final String PREF_SHOW_ON_MOD = "luma_wp_show_mod";
+    public static final String PREF_SHOW_ON_CONTACTS = "luma_wp_show_contacts";
     static final String PREF_STYLE = "fork_main_bg_style";
     static final String PREF_ZOOM = "fork_main_bg_zoom";
 

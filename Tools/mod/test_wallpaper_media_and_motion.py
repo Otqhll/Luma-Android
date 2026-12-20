@@ -280,6 +280,7 @@ class WallpaperEditorCheck {
     Object savedSettings() { return null; }
     String percent(int step) { return ""; }
     void requestPreviewRender() {}
+    void refreshScopeSwitches() {}
     void loadDraftBaseAndRefresh() { reloads++; }
 """, """
     public static void main(String[] args) {
