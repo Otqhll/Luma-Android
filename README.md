@@ -1,30 +1,42 @@
 # Luma for Android
 
-Luma is an unofficial Android client that uses the [Telegram API](https://core.telegram.org/api).
+[![Latest Release](https://img.shields.io/github/v/release/ico154551-commits/Telegram-Android?label=download&color=3b82f6)](https://github.com/ico154551-commits/Telegram-Android/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-Android%20(arm64--v8a)-22c55e)](https://github.com/ico154551-commits/Telegram-Android/releases/latest)
+[![License](https://img.shields.io/badge/license-GPLv2-64748b)](LICENSE)
+
+**Luma** is an unofficial open-source Android client using the [Telegram API](https://core.telegram.org/api).
 It is an independent fork of [Telegram for Android](https://github.com/DrKLO/Telegram), distributed under the [GNU GPL](LICENSE).
-Luma supports official sponsored messages. It adds no advertising network or paid subscription of its own.
+Luma supports official sponsored messages and adds no advertising network or paid subscription of its own.
 
-The optional gift preview uses a human-readable marker in your Telegram bio only after you confirm the exact text. Anyone who can view the bio can read that marker in any client. A preview grants no ownership.
-
-Music searches go to the selected service only when you submit them. Audius and Apple Music show results in Luma. SoundCloud handles search and playback on its own site or app. For direct public track links, Luma requests the title via [SoundCloud oEmbed](https://developers.soundcloud.com/docs/oembed).
-
-See the [Luma code layout and update guide](Tools/mod/architecture.md) before integrating upstream changes.
+> **Русский:** Luma — неофициальный open-source клиент Telegram для Android с переработанным стеклянным интерфейсом (Liquid Glass / Outlined / Soft Cards / Airy Minimal), студией кастомизации, зимней темой (гирлянда, лёгкий снег, обои), каруселью папок и разделом музыки. Готовый APK без пароля — в [Releases](https://github.com/ico154551-commits/Telegram-Android/releases/latest).
 
 ## Download
 
-**Source code** · [Download ZIP](https://github.com/ico154551-commits/Telegram-Android/archive/refs/heads/dev.zip), or open the [`dev` branch](https://github.com/ico154551-commits/Telegram-Android/tree/dev) and choose **Code → Download ZIP**. The ZIP is source code, not an installer. To build, clone `dev` with its submodules:
+- **Android installer (ARM64 APK):** Download **`Luma-arm64-v8a.apk`** from the [latest release](https://github.com/ico154551-commits/Telegram-Android/releases/latest).
+- **Source code:** Clone the active [`dev` branch](https://github.com/ico154551-commits/Telegram-Android/tree/dev) with submodules:
 
 ```bash
 git clone --branch dev --recurse-submodules https://github.com/ico154551-commits/Telegram-Android.git
 ```
 
-**Android installer (APK)** · No public APK is published. If an installable build is released, it will be listed under **Assets** on [GitHub Releases](https://github.com/ico154551-commits/Telegram-Android/releases). The “Source code” archives in Releases are not APKs.
+## Key Features
+
+- **Custom Interface Studio:** Live preview and presets (`Liquid Glass`, `Neo Cards`, `Hyper Minimal`, `Contour Glass`, `Soft Capsule`, `Apple Frost`, `AMOLED Stealth`, `Daylight Silk`, `Aura`).
+- **Redesigned Chat List & Search:** Airy glass, outlined, soft tonal, and minimal row styles, matching pinned Archive card, glass search bar, and high-contrast unread badges.
+- **Refined Settings & Navigation:** Full-width frosted settings cards, aligned quick shortcuts, floating translucent bottom dock, and folder carousel.
+- **Winter / New Year Theme:** Optional twinkling header garland with subtle glow, lightweight ambient snowfall, and updated `Aurora` / `Cabin` winter wallpapers.
+- **Music & Utilities:** Built-in Music folder (Audius, Apple Music, SoundCloud links via [oEmbed](https://developers.soundcloud.com/docs/oembed)) and optional gift preview (uses a readable bio marker only after explicit confirmation).
+
+## Notes & Architecture
+
+- Music searches go to the selected service only when you submit them. Audius and Apple Music show results in Luma; SoundCloud handles search and playback on its own site or app.
+- See the [Luma code layout and update guide](Tools/mod/architecture.md) before integrating upstream changes.
 
 ## Building Luma
 
-Use the `dev` branch, JDK 21, the Android SDK and your own [Telegram application credentials](https://core.telegram.org/api/obtaining_api_id).
-The [ARM64 workflow](.github/workflows/build.yml) uses `APP_ID` and `APP_HASH` for the application and `APK_PASSWORD` for signing and archive protection. Application credentials are recoverable from the APK. Keep signing and archive passwords private.
-Read the [Telegram API Terms](https://core.telegram.org/api/terms) and [security guidelines](https://core.telegram.org/mtproto/security_guidelines) before distribution. Include the Telegram API disclosure and any monetization methods in each store description. Supply the corresponding source for the version you distribute.
+Use the `dev` branch, JDK 21, Android SDK 36, NDK 27.2.12479018, and your own [Telegram application credentials](https://core.telegram.org/api/obtaining_api_id).
+The [ARM64 workflow](.github/workflows/build.yml) uses `APP_ID` and `APP_HASH` for the application and `APK_PASSWORD` strictly for private APK signing.
+Read the [Telegram API Terms](https://core.telegram.org/api/terms) and [security guidelines](https://core.telegram.org/mtproto/security_guidelines) before distribution. Include the Telegram API disclosure in store descriptions and supply the corresponding source for the version you distribute.
 
 ## Upstream project notes
 
