@@ -1842,7 +1842,23 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         paint.setAlpha(Math.round(paint.getAlpha() * under));
                     }
                     if (progressToGradient != 0f || !drawLocalHeader(canvas, height, y1)) {
-                        canvas.drawRect(0, 0, getMeasuredWidth(), y1, paint);
+                        if (progressToGradient < 0.05f && drawingLocalProfileWallpaper && !capturing
+                                && playProfileAnimation == 0 && !openAnimationInProgress && !transitionAnimationInProress
+                                && !isPulledDown && currentExpandAnimatorValue == 0f && mediaHeaderAnimationProgress == 0f
+                                && headerBlurFactor <= 0.05f && !searchMode && !isInPreviewMode()
+                                && (pinchToZoomHelper == null || !pinchToZoomHelper.isInOverlayMode())
+                                && canUseLocalProfileWallpaper()) {
+                            if (wallpaperHeader == null) wallpaperHeader = new ProfileWallpaperHeader();
+                            if (!wallpaperHeader.draw(canvas, getThemedColor(Theme.key_windowBackgroundGray),
+                                    getMeasuredWidth(), y1, 0, y1)) {
+                                canvas.drawRect(0, 0, getMeasuredWidth(), y1, paint);
+                            }
+                        } else {
+                            canvas.drawRect(0, 0, getMeasuredWidth(), y1, paint);
+                            if (drawingLocalProfileWallpaper && listView != null && listView.isAnimating()) {
+                                postInvalidateOnAnimation();
+                            }
+                        }
                     }
                 }
                 if (progressToGradient > 0) {
