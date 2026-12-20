@@ -49,10 +49,11 @@ final class WinterWallpaperArt {
         brightStar(canvas, paint, 182, 46, 1.8f, 0xffc8f0ff);
         brightStar(canvas, paint, 326, 128, 2.0f, 0xffe8f8ff);
 
-        // Multi-layered shimmering aurora borealis curtains
+        // Multi-layered shimmering aurora borealis curtains + delicate vertical rays
         curtain(canvas, paint, 118, 92, 0x002de6b4, 0x703ff0c4, 0x386996ff);
         curtain(canvas, paint, 152, 110, 0x0046e8b8, 0xa84bf5c8, 0x4c4ab8e6);
         curtain(canvas, paint, 208, 86, 0x0052c4e8, 0x7259e8d2, 0x308b78f0);
+        auroraRays(canvas, paint);
         ribbon(canvas, paint, 146, 36, 0xc864ffd6, 0x7838a2d8);
         ribbon(canvas, paint, 204, 48, 0x8a7df5d4, 0x685b86ea);
 
@@ -151,6 +152,21 @@ final class WinterWallpaperArt {
         specks(canvas, paint, 55, LOGICAL_HEIGHT, 0xddfff4e8, 113);
     }
 
+    private static void auroraRays(Canvas canvas, Paint paint) {
+        for (int i = 0; i < 18; i++) {
+            float x = 10f + i * 20f + ((i * 7) % 9);
+            float w = 4f + (i % 4) * 3.2f;
+            float top = 64f + (float) Math.sin(i * 0.65) * 28f;
+            float bot = 225f + (float) Math.cos(i * 0.5) * 36f;
+            int mid = i % 3 == 0 ? 0x266affd6 : i % 3 == 1 ? 0x1e58d8ff : 0x1a827eff;
+            paint.setShader(new LinearGradient(x, top, x, bot,
+                    new int[]{0x00000000, mid, mid & 0x18ffffff, 0x00000000},
+                    new float[]{0f, 0.35f, 0.75f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawRect(x, top, x + w, bot, paint);
+        }
+        paint.setShader(null);
+    }
+
     private static void curtain(Canvas canvas, Paint paint, float topY, float depth, int topCol, int midCol, int botCol) {
         Path path = new Path();
         path.moveTo(-20, topY + 26);
@@ -215,9 +231,20 @@ final class WinterWallpaperArt {
     }
 
     private static void drawHouse(Canvas canvas, Paint paint) {
-        // Warm golden window glow spilling out onto snow
-        glow(canvas, paint, 200, 524, 78, 0x72ffc070);
-        glow(canvas, paint, 198, 558, 54, 0x48ffb86c);
+        // Warm golden window glow spilling out onto snow + gentle path reflection
+        glow(canvas, paint, 200, 524, 82, 0x78ffc070);
+        glow(canvas, paint, 198, 560, 58, 0x4effb86c);
+        Path lightPath = new Path();
+        lightPath.moveTo(169, 546);
+        lightPath.lineTo(224, 546);
+        lightPath.lineTo(206, 608);
+        lightPath.lineTo(134, 608);
+        lightPath.close();
+        paint.setShader(new LinearGradient(192, 546, 170, 608,
+                new int[]{0x4affd28a, 0x1affbe76, 0x00ffbe76},
+                new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawPath(lightPath, paint);
+        paint.setShader(null);
 
         // Chimney + gentle drifting smoke puffs
         paint.setColor(0xff4a3346);

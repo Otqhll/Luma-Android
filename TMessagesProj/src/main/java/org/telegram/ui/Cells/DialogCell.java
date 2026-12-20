@@ -3827,7 +3827,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private ChatUnreadBadge unreadBadge;
     {
         customAvatarRingPaint.setStyle(Paint.Style.STROKE);
-        customAvatarRingPaint.setStrokeWidth(dpf2(1.25f));
+        customAvatarRingPaint.setStrokeWidth(dpf2(1.0f));
     }
 
     private int computeEffectiveAvatarRadius() {
@@ -5003,7 +5003,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 int ringCol = isUnread()
                         ? CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider))
                         : (dark ? 0xFFFFFFFF : 0xFF000000);
-                int ringAlpha = isUnread() ? (dark ? 155 : 135) : (dark ? 48 : 34);
+                int ringAlpha = isUnread() ? (dark ? 128 : 110) : (dark ? 34 : 24);
                 customAvatarRingPaint.setColor(ColorUtils.setAlphaComponent(ringCol, ringAlpha));
                 float rPad = dpf2(1.4f);
                 customCardRect.set(

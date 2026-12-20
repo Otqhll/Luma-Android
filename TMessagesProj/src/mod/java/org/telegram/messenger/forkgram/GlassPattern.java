@@ -29,11 +29,11 @@ enum GlassPattern {
                     int bend = (int) (size * .2 * wave[x]);
                     double crest = wave[(size + 3 * y + bend) % size];
                     double ripple = wave[(size + 2 * x - y + size / 4) % size];
-                    shade = 21 * crest + 9 * ripple;
+                    shade = 17 * crest + 7 * ripple;
                 } else if (this == GRID) {
-                    shade = bevel(u) + bevel(v) + 10 * (1 - u - v);
+                    shade = bevel(u) + bevel(v) + 8 * (1 - u - v);
                 } else {
-                    shade = 46 * Math.pow(1 - u, 12) + 25 * (.5 - u) - 25 * u * u;
+                    shade = 34 * Math.pow(1 - u, 12) + 18 * (.5 - u) - 18 * u * u;
                 }
                 int alpha = (int) Math.round(Math.abs(shade));
                 pixels[y * size + x] = (alpha << 24) | (shade >= 0 ? 0x00ffffff : 0);

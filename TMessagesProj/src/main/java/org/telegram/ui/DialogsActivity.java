@@ -1066,8 +1066,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             final float y = top + actionBar.getHeight() - dp(10);
             if (y < 0 || y + height > getHeight()) return;
             final int saved = canvas.save();
+            float phase = LiveWallpaperRenderer.areMotionAnimationsEnabled()
+                    ? (android.os.SystemClock.uptimeMillis() % 60000L) * 0.001f : 0f;
+            LumaWinterLights.drawHeaderGlow(canvas, getWidth(), Math.min(dp(64), y + dp(28)), phase);
             canvas.translate((getWidth() - width) / 2f, y);
-            LumaWinterLights.draw(canvas, width, height);
+            LumaWinterLights.draw(canvas, width, height, phase);
             canvas.restoreToCount(saved);
         }
 

@@ -285,8 +285,8 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
                     MainScreenBackground.getTransparencyStep(), MainScreenBackground.getBlurStep(),
                     source, MainScreenBackground.getStyle(), 0f, scroll);
         }
-        // Keep uncovered headings and account labels readable even on high-contrast photos.
-        canvas.drawColor((surface & 0x00ffffff) | 0x38000000);
+        // Keep uncovered headings and account labels readable while letting wallpaper depth breathe.
+        canvas.drawColor((surface & 0x00ffffff) | 0x1c000000);
     }
 
     private boolean drawNativeWallpaper(Canvas canvas, int width, int height, float scroll, boolean scrollAllowed) {

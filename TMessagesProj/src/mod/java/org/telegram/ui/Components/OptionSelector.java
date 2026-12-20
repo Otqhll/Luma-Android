@@ -6,6 +6,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -32,7 +33,7 @@ public class OptionSelector extends HorizontalScrollView {
     public OptionSelector(Context context, Utilities.Callback<Integer> onSelect, int... titles) {
         super(context);
         setHorizontalScrollBarEnabled(true);
-        setScrollbarFadingEnabled(false);
+        setScrollbarFadingEnabled(true);
         setScrollBarSize(dp(2));
         setHorizontalFadingEdgeEnabled(true);
         setFadingEdgeLength(dp(8));
@@ -142,7 +143,13 @@ public class OptionSelector extends HorizontalScrollView {
         int fill = CustomUiDrawHelper.actionColor(accent, surface);
         int ink = CustomUiDrawHelper.contrastText(fill);
         int idle = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText), surface);
-        setBackground(Theme.createRoundRectDrawable(dp(17), surface));
+        GradientDrawable track = new GradientDrawable();
+        track.setCornerRadius(dp(18));
+        track.setColor(surface);
+        boolean dark = ColorUtils.calculateLuminance(surface | 0xff000000) <= 0.18;
+        track.setStroke(Math.max(1, dp(0.6f)),
+                ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 24 : 15));
+        setBackground(track);
         for (int i = 0; i < choices.length; i++) {
             boolean selected = i == selection;
             style(choices[i], selected, selected ? fill : Color.TRANSPARENT, selected ? ink : idle);

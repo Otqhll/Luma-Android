@@ -2,8 +2,10 @@ package org.telegram.ui.Components;
 
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Shader;
 
 import androidx.core.graphics.ColorUtils;
 
@@ -87,8 +89,49 @@ public final class LumaWinterLights {
         return () -> store.unregisterOnSharedPreferenceChangeListener(observer);
     }
 
+    private static LinearGradient glowWarm;
+    private static LinearGradient glowIcy;
+
+    /** Subtle ambient glow cast by the header garland onto the glass top edge (zero per-frame allocations). */
+    public static void drawHeaderGlow(Canvas canvas, float width, float height, float timeSec) {
+        if (!(width > 0f) || !(height > 0f) || Float.isInfinite(width) || Float.isInfinite(height)) return;
+        Paint paint = PAINT.get();
+        boolean icy = isIcy();
+        LinearGradient shader;
+        if (icy) {
+            if (glowIcy == null) {
+                glowIcy = new LinearGradient(0f, 0f, 0f, 1f,
+                        new int[]{0x2a7cd8ff, 0x128ce8d8, 0x00000000},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+            }
+            shader = glowIcy;
+        } else {
+            if (glowWarm == null) {
+                glowWarm = new LinearGradient(0f, 0f, 0f, 1f,
+                        new int[]{0x26ffcf7d, 0x107ee4ba, 0x00000000},
+                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+            }
+            shader = glowWarm;
+        }
+        float pulse = timeSec > 0f ? 0.80f + 0.20f * (float) Math.sin(timeSec * 1.15f) : 0.92f;
+        paint.setStyle(Paint.Style.FILL);
+        paint.setShader(shader);
+        paint.setAlpha(Math.round(255f * pulse));
+        int save = canvas.save();
+        canvas.scale(1f, height);
+        canvas.drawRect(0f, 0f, width, 1f, paint);
+        canvas.restoreToCount(save);
+        paint.setShader(null);
+        paint.setAlpha(255);
+    }
+
     /** Draws a delicate draped fairy-light garland in [0,width] × [0,height], with no opaque pill box. */
     public static void draw(Canvas canvas, float width, float height) {
+        draw(canvas, width, height, 0f);
+    }
+
+    /** Optional animated phase in seconds for gentle twinkling header garlands. Zero keeps bulbs steady. */
+    public static void draw(Canvas canvas, float width, float height, float timeSec) {
         if (!(width >= AndroidUtilities.dpf2(12)) || !(height >= AndroidUtilities.dpf2(3))
                 || Float.isInfinite(width) || Float.isInfinite(height)) return;
         final int clip = canvas.save();
@@ -148,14 +191,17 @@ public final class LumaWinterLights {
                 float drop = compact ? 0f : radius * 1.15f;
                 float bulbY = Math.min(height - radius * 1.45f, cy + drop);
                 int color = palette[i % palette.length];
+                float twinkle = timeSec > 0f
+                        ? 0.70f + 0.30f * (float) Math.sin(timeSec * (1.8f + (i % 4) * 0.43f) + i * 1.93f)
+                        : 1f;
 
                 // Soft outer ambient halo
-                paint.setColor(ColorUtils.setAlphaComponent(color, compact ? 70 : 62));
-                canvas.drawCircle(cx, bulbY, radius * (compact ? 1.8f : 2.3f), paint);
+                paint.setColor(ColorUtils.setAlphaComponent(color, Math.round((compact ? 70 : 68) * twinkle)));
+                canvas.drawCircle(cx, bulbY, radius * (compact ? 1.8f : 2.35f + 0.35f * (twinkle - 0.7f)), paint);
 
                 // Inner warm bloom
-                paint.setColor(ColorUtils.setAlphaComponent(color, 130));
-                canvas.drawCircle(cx, bulbY, radius * 1.42f, paint);
+                paint.setColor(ColorUtils.setAlphaComponent(color, Math.round(136 * twinkle)));
+                canvas.drawCircle(cx, bulbY, radius * 1.44f, paint);
 
                 // Socket cap on non-compact garlands
                 if (!compact) {
@@ -165,11 +211,11 @@ public final class LumaWinterLights {
                 }
 
                 // Lit bulb body
-                paint.setColor(color);
+                paint.setColor(ColorUtils.setAlphaComponent(color, Math.round(215 + 40 * twinkle)));
                 canvas.drawCircle(cx, bulbY, radius, paint);
 
                 // Crisp specular highlight dot inside bulb
-                paint.setColor(ColorUtils.setAlphaComponent(0xffffffff, 210));
+                paint.setColor(ColorUtils.setAlphaComponent(0xffffffff, Math.round(165 + 75 * twinkle)));
                 canvas.drawCircle(cx - radius * 0.24f, bulbY - radius * 0.24f, Math.max(0.45f, radius * 0.34f), paint);
             }
         } finally {

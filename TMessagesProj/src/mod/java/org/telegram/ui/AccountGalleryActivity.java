@@ -773,12 +773,12 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
             coverPaint.setAlpha(Math.round(lerp(158, 255, focus)));
             canvas.drawRect(cardRect, coverPaint);
             coverPaint.setShader(null);
-            coverPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, 28));
+            coverPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, 18));
             for (int i = 0; i < 3; i++) {
                 float r = depth * (0.76f + i * 0.32f);
                 canvas.drawCircle(cardRect.right - width * 0.08f, cardRect.top - depth * 0.32f, r, coverPaint);
             }
-            coverPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, 23));
+            coverPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, 14));
             canvas.drawCircle(cardRect.left, cardRect.top + depth * 1.32f, depth, coverPaint);
             canvas.restore();
         }

@@ -185,20 +185,21 @@ public final class DockRestoreHandleView extends View {
         int dividerCol = Theme.getColor(Theme.key_divider, resourcesProvider);
         int iconCol = custom ? palette.restoreInk : Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
 
-        // Soft elevation shadow
-        glowPaint.setColor(dark ? 0x52000000 : 0x24000000);
-        canvas.drawRoundRect(left + dp(1), top + dp(2), left + pw - dp(1), top + ph + dp(2.5f), r, r, glowPaint);
+        // Soft ambient shadow
+        glowPaint.setColor(dark ? 0x36000000 : 0x18000000);
+        canvas.drawRoundRect(left + dp(1), top + dp(1.5f), left + pw - dp(1), top + ph + dp(2f), r, r, glowPaint);
 
-        // Native Telegram themed surface pill
+        // Frosted glass pill matching the dock aesthetic
         pillPaint.setShader(null);
-        pillPaint.setColor(ColorUtils.setAlphaComponent(bgCol, dark ? 228 : 238));
+        pillPaint.setColor(ColorUtils.setAlphaComponent(bgCol, dark ? 182 : 210));
         canvas.drawRoundRect(pillRect, r, r, pillPaint);
 
         strokePaint.setShader(null);
-        strokePaint.setColor(ColorUtils.setAlphaComponent(dividerCol, 160));
+        strokePaint.setStrokeWidth(AndroidUtilities.dpf2(0.65f));
+        strokePaint.setColor(ColorUtils.setAlphaComponent(dark ? 0xFFFFFFFF : dividerCol, dark ? 48 : 110));
         canvas.drawRoundRect(pillRect, r, r, strokePaint);
 
-        // Upward chevron (+ subtle accent unread dot if unread > 0)
+        // Upward chevron (+ subtle glowing accent unread dot if unread > 0)
         float cy = top + ph * 0.5f;
         float cx = w * 0.5f - (hasUnread ? dp(5.5f) : 0f);
         chevPaint.setColor(custom ? iconCol : ColorUtils.setAlphaComponent(iconCol, 210));
@@ -210,8 +211,10 @@ public final class DockRestoreHandleView extends View {
 
         if (hasUnread) {
             float dotX = w * 0.5f + dp(10.5f);
+            badgePaint.setColor(ColorUtils.setAlphaComponent(accent, 72));
+            canvas.drawCircle(dotX, cy, dp(5.2f), badgePaint);
             badgePaint.setColor(accent);
-            canvas.drawCircle(dotX, cy, dp(3.0f), badgePaint);
+            canvas.drawCircle(dotX, cy, dp(2.9f), badgePaint);
         }
     }
 }

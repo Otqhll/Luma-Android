@@ -280,7 +280,7 @@ final class TryOnCard extends FrameLayout {
                 ColorUtils.blendARGB(start | 0xff000000, 0xff201e29, .76f),
                 ColorUtils.blendARGB(end | 0xff000000, 0xff141820, .84f)});
         cover.setCornerRadius(dp(20));
-        cover.setStroke(dp(1), 0x3dffffff);
+        cover.setStroke(Math.max(1, dp(0.65f)), 0x2cffffff);
         surface.setBackground(cover);
         StarsIntroActivity.setGiftImage(pattern.getImageReceiver(), symbol != null ? symbol.document :
                 gift != null ? gift.getDocument() : null, 112);

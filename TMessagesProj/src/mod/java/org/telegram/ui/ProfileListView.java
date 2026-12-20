@@ -84,8 +84,15 @@ final class ProfileListView extends ScrollView {
             final boolean first = i == 0, last = i == count - 1, current = row.isSelected();
             skin.bind(row, (v, p) -> {
                 int top = dp(first ? 18 : 5), bottom = dp(last ? 18 : 5);
-                v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(top, top, bottom, bottom,
-                        rowFill(p, current), p.selector(), Color.WHITE));
+                android.graphics.drawable.Drawable base = Theme.createSimpleSelectorRoundRectDrawable(top, top, bottom, bottom,
+                        rowFill(p, current), p.selector(), Color.WHITE);
+                boolean dark = ColorUtils.calculateLuminance(p.surface() | 0xff000000) <= 0.18;
+                GradientDrawable rim = new GradientDrawable();
+                rim.setColor(Color.TRANSPARENT);
+                rim.setCornerRadii(new float[]{top, top, top, top, bottom, bottom, bottom, bottom});
+                rim.setStroke(Math.max(1, dp(0.6f)),
+                        ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 22 : 14));
+                v.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, rim}));
                 v.setPadding(dp(16), dp(10), dp(16), dp(10));
             });
             if (focusedAccount instanceof Integer && focusedAccount.equals(row.getTag())) row.requestFocus();

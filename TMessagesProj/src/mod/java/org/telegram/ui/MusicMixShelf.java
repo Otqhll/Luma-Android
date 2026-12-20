@@ -43,7 +43,8 @@ final class MusicMixShelf extends MusicPairLayout<MusicMixShelf.Card> {
             setLayoutDirection(rtl ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
             GradientDrawable cover = new GradientDrawable(rtl ? GradientDrawable.Orientation.TR_BL
                     : GradientDrawable.Orientation.TL_BR, new int[]{start, end});
-            cover.setCornerRadius(dp(17));
+            cover.setCornerRadius(dp(18));
+            cover.setStroke(Math.max(1, dp(0.6f)), 0x26ffffff);
             setBackground(cover);
             setClipToOutline(true);
             setWillNotDraw(false);

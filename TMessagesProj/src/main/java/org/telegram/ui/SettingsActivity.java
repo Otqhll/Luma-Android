@@ -305,8 +305,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     final float y = mSystemInsets.top + dp(4);
                     if (y >= 0 && y + height <= getHeight() && width >= dp(36)) {
                         final int saved = canvas.save();
+                        float phase = org.telegram.ui.Components.LiveWallpaperRenderer.areMotionAnimationsEnabled()
+                                ? (android.os.SystemClock.uptimeMillis() % 60000L) * 0.001f : 0f;
+                        LumaWinterLights.drawHeaderGlow(canvas, getWidth(), Math.min(dp(56), y + dp(26)), phase);
                         canvas.translate((getWidth() - width) * 0.5f, y);
-                        LumaWinterLights.draw(canvas, width, height);
+                        LumaWinterLights.draw(canvas, width, height, phase);
                         canvas.restoreToCount(saved);
                     }
                 }

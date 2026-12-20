@@ -216,7 +216,7 @@ final class WallpaperGallery extends LinearLayout {
             captionScrim = new View(context);
             captionScrim.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             captionScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0x00040a13, 0xc0040a13, 0xf0040a13}));
+                    new int[]{0x00060c18, 0x82060c18, 0xd8060c18}));
             addView(captionScrim, LayoutHelper.createFrame(MATCH_PARENT, 56, Gravity.BOTTOM));
 
             title = new TextView(context);
@@ -316,10 +316,10 @@ final class WallpaperGallery extends LinearLayout {
             boolean highlighted = isFocused() || isPressed();
             // The neighboring image may be bright, dark or the exact same hue as the user's
             // accent. A second edge leaves the selection/focus visible on either extreme.
-            halo.setStroke(isSelected() || highlighted ? dp(4) : 0,
+            halo.setStroke(isSelected() || highlighted ? dp(3) : 0,
                     highlighted ? Color.BLACK : CustomUiDrawHelper.contrastText(accent));
-            outline.setStroke(dp(highlighted || isSelected() ? 2 : 1),
-                    highlighted ? Color.WHITE : isSelected() ? accent : 0x24ffffff);
+            outline.setStroke(dp(highlighted || isSelected() ? 1.8f : 0.7f),
+                    highlighted ? Color.WHITE : isSelected() ? accent : 0x26ffffff);
         }
 
         @Override

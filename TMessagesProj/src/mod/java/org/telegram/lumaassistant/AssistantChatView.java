@@ -7,6 +7,7 @@ import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -298,7 +299,7 @@ final class AssistantChatView extends LinearLayout {
 
     private GradientDrawable outlined(int color, int radius, int stroke) {
         GradientDrawable fill = pill(color, radius);
-        fill.setStroke(dp(1), stroke);
+        fill.setStroke(Math.max(1, dp(0.65f)), stroke);
         return fill;
     }
 
@@ -329,7 +330,7 @@ final class AssistantChatView extends LinearLayout {
         muted = palette.secondary();
         accent = palette.accent();
         panel = palette.surface();
-        edge = ColorUtils.blendARGB(panel, palette.surfaceText(), .17f);
+        edge = ColorUtils.blendARGB(panel, palette.surfaceText(), .10f);
         int scrim = wallpaperVisible ? AssistantWallpaperInk.scrim(page) : page;
         // Precompute three floating roles once per repaint, not once for every message.
         floatingInk = wallpaperVisible ? AssistantWallpaperInk.onScrim(ink, scrim) : ink;
@@ -365,10 +366,10 @@ final class AssistantChatView extends LinearLayout {
 
     private void styleTab(TextView tab, boolean active) {
         tab.setSelected(active);
-        int bg = active ? ColorUtils.blendARGB(page, accent, .17f) : panel;
-        int border = active ? ColorUtils.blendARGB(page, accent, .55f) : panel;
-        tab.setBackground(control(bg, 16, border, accent));
-        tab.setTextColor(CustomUiDrawHelper.readableText(active ? accent : muted, bg));
+        int bg = active ? ColorUtils.blendARGB(page, accent, .18f) : Color.TRANSPARENT;
+        tab.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 42)),
+                pill(bg, 16), null));
+        tab.setTextColor(CustomUiDrawHelper.readableText(active ? accent : muted, active ? bg : panel));
         tab.setTypeface(Typeface.DEFAULT, active ? Typeface.BOLD : Typeface.NORMAL);
     }
 
@@ -610,7 +611,7 @@ final class AssistantChatView extends LinearLayout {
     private void paintStarter(TextView suggestion) {
         boolean enabled = suggestion.isEnabled(), chosen = suggestion.isSelected();
         int fill = chosen ? ColorUtils.blendARGB(panel, accent, .12f) : panel;
-        int stroke = chosen ? ColorUtils.blendARGB(panel, accent, .45f) : edge;
+        int stroke = chosen ? ColorUtils.blendARGB(panel, accent, .30f) : edge;
         suggestion.setBackground(control(fill, 15, stroke, accent));
         suggestion.setTextColor(CustomUiDrawHelper.readableText(enabled ? ink : muted, fill));
         Drawable mark = enabled ? icon(chosen ? R.drawable.msg_edit : R.drawable.msg_add, 18,
@@ -661,8 +662,8 @@ final class AssistantChatView extends LinearLayout {
         params.gravity = user ? endEdge() : startEdge();
         thread.addView(body, params);
         colors.add(() -> {
-            int fill = user ? ColorUtils.blendARGB(page, accent, .13f) : page;
-            if (user) body.setBackground(pill(fill, 19));
+            int fill = user ? ColorUtils.blendARGB(page, accent, .14f) : page;
+            if (user) body.setBackground(outlined(fill, 20, ColorUtils.blendARGB(fill, accent, .20f)));
             body.setTextColor(user ? CustomUiDrawHelper.readableText(ink, fill) : floatingInk);
         });
     }

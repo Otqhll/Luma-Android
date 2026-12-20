@@ -8,6 +8,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.util.TypedValue;
@@ -110,6 +111,12 @@ final class WallpaperComparisonActivity extends BaseFragment {
         labels.addView(afterLabel, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1));
 
         FrameLayout preview = new FrameLayout(context);
+        preview.setClipToOutline(true);
+        GradientDrawable previewFrame = new GradientDrawable();
+        previewFrame.setCornerRadius(dp(18));
+        previewFrame.setColor(Color.TRANSPARENT);
+        previewFrame.setStroke(Math.max(1, dp(0.6f)), 0x24ffffff);
+        preview.setBackground(previewFrame);
         comparison = new ComparisonView(context);
         preview.addView(comparison, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         samples = new LinearLayout(context);

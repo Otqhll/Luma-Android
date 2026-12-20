@@ -279,7 +279,13 @@ public class QuickControlCenterSheet extends BottomSheet {
     private LinearLayout section(Context context) {
         LinearLayout group = new LinearLayout(context);
         group.setOrientation(LinearLayout.VERTICAL);
-        group.setBackground(Theme.createRoundRectDrawable(dp(18), surface));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(20));
+        bg.setColor(surface);
+        boolean dark = Theme.isCurrentThemeDark();
+        bg.setStroke(Math.max(1, dp(0.6f)),
+                ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 24 : 15));
+        group.setBackground(bg);
         group.setClipToOutline(true);
         return group;
     }

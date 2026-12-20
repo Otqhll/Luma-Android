@@ -85,6 +85,7 @@ import org.telegram.ui.Components.InterfaceModeSelector;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LiveProceduralBackdropView;
 import org.telegram.ui.Components.LiveWallpaperRenderer;
+import org.telegram.ui.Components.LumaWinterLights;
 import org.telegram.ui.Components.Switch;
 import org.telegram.ui.Components.glass.DockTabGeometry;
 
@@ -1852,9 +1853,15 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(14), dp(14), dp(14));
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(18));
+        bg.setCornerRadius(dp(20));
         card.setBackground(bg);
-        chrome.bind(card, (v, palette) -> ((GradientDrawable) v.getBackground()).setColor(palette.surface()));
+        chrome.bind(card, (v, palette) -> {
+            GradientDrawable shape = (GradientDrawable) v.getBackground();
+            shape.setColor(palette.surface());
+            boolean dark = ColorUtils.calculateLuminance(palette.surface() | 0xff000000) <= 0.18;
+            shape.setStroke(Math.max(1, dp(0.6f)),
+                    ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 22 : 14));
+        });
 
         TextView header = new TextView(context);
         header.setText(title);
@@ -1937,7 +1944,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         scroll.setFocusable(false);
         scroll.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         scroll.setHorizontalScrollBarEnabled(true);
-        scroll.setScrollbarFadingEnabled(false);
+        scroll.setScrollbarFadingEnabled(true);
         scroll.setScrollBarSize(dp(2));
         LinearLayout row = new LinearLayout(context);
         row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -2062,7 +2069,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         scroll.setFillViewport(true);
         scroll.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         scroll.setHorizontalScrollBarEnabled(true);
-        scroll.setScrollbarFadingEnabled(false);
+        scroll.setScrollbarFadingEnabled(true);
         scroll.setScrollBarSize(dp(2));
         LinearLayout row = new LinearLayout(context);
         row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -2329,7 +2336,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         scroll.setSmoothScrollingEnabled(false);
         scroll.setFillViewport(true);
         scroll.setHorizontalScrollBarEnabled(true);
-        scroll.setScrollbarFadingEnabled(false);
+        scroll.setScrollbarFadingEnabled(true);
         scroll.setScrollBarSize(dp(2));
         scroll.addView(row);
         View[] options = new View[names.length];
@@ -3478,6 +3485,14 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             label(canvas, title, textPrimary, 13, centered ? w * 0.5f : dp(41), dp(20),
                     w - dp(82), centered ? Paint.Align.CENTER : Paint.Align.LEFT);
             icon(canvas, R.drawable.msg_search, w - dp(23), dp(20), dp(17), textPrimary);
+            if (LumaWinterLights.isEnabled()) {
+                float gw = Math.min(dp(136), w * 0.58f);
+                float gh = dp(9);
+                canvas.save();
+                canvas.translate((w - gw) * 0.5f, hdrH - dp(6));
+                LumaWinterLights.draw(canvas, gw, gh);
+                canvas.restore();
+            }
 
             // Mini 3D Folder Carousel strip when enabled
             float rowTop = dp(44);
@@ -3543,10 +3558,10 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 paint.setColor(avatar);
                 canvas.drawRoundRect(rTmp2, avR, avR, paint);
                 if (custom && CustomUiConfig.isChatAvatarRing()) {
-                    strokePaint.setStrokeWidth(dpf2(1.1f));
-                    strokePaint.setColor(ColorUtils.setAlphaComponent(i == 0 ? accent : Color.WHITE, 165));
-                    rTmp2.inset(-dpf2(1.5f), -dpf2(1.5f));
-                    canvas.drawRoundRect(rTmp2, avR + dpf2(1.5f), avR + dpf2(1.5f), strokePaint);
+                    strokePaint.setStrokeWidth(dpf2(0.95f));
+                    strokePaint.setColor(ColorUtils.setAlphaComponent(i == 0 ? accent : Color.WHITE, 128));
+                    rTmp2.inset(-dpf2(1.4f), -dpf2(1.4f));
+                    canvas.drawRoundRect(rTmp2, avR + dpf2(1.4f), avR + dpf2(1.4f), strokePaint);
                 }
                 if (i == 0) {
                     label(canvas, avatarLetter, CustomUiDrawHelper.contrastText(avatar),
@@ -3596,8 +3611,8 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                     if (dividerMode != CustomUiConfig.DIVIDER_HIDDEN) {
                         float end = dividerMode == CustomUiConfig.DIVIDER_INSET ? rTmp.right - dp(12) : w;
                         float y = rTmp.bottom + gapV * 0.5f;
-                        paint.setColor(ColorUtils.setAlphaComponent(textPrimary, 46));
-                        canvas.drawRect(textX, y - dpf2(0.65f), end, y, paint);
+                        paint.setColor(ColorUtils.setAlphaComponent(textPrimary, 28));
+                        canvas.drawRect(textX, y - dpf2(0.6f), end, y, paint);
                     }
                     label(canvas, "5", badgeText, 9.5f, rTmp2.centerX(), rTmp2.centerY(), bw, Paint.Align.CENTER);
                 }
@@ -3665,9 +3680,9 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                     ? Math.min(dockH * 0.5f, CustomUiConfig.scaleRadiusPx(CustomUiConfig.getDockCornerRadiusDp() * 0.6f))
                     : dockH * 0.5f;
             CustomUiDrawHelper.drawGlassCardSurface(canvas, rTmp, dockR, surface,
-                    custom ? CustomUiConfig.getDockOpacityPct() : 85,
+                    custom ? CustomUiConfig.getDockOpacityPct() : 72,
                     custom && CustomUiConfig.getDockStyle() == CustomUiConfig.DOCK_STYLE_CONTOUR_GLASS,
-                    false, accent, isDark);
+                    false, accent, isDark, CustomUiConfig.ROW_STYLE_FLOATING_GLASS);
 
             // 4 Mini Dock Tabs + Active Indicator
             float tabW = dockW / 4f;
@@ -3798,9 +3813,9 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             rTmp.set(dp(10), compTop, w - sendW - dp(16), compTop + compH);
             float compRad = custom ? Math.min(compH * 0.5f, CustomUiConfig.scaleRadiusPx(CustomUiConfig.getComposerRadiusDp() * 0.72f)) : compH * 0.5f;
             CustomUiDrawHelper.drawGlassCardSurface(canvas, rTmp, compRad, surface,
-                    custom ? CustomUiConfig.getComposerOpacityPct() : 90,
+                    custom ? CustomUiConfig.getComposerOpacityPct() : 76,
                     custom && CustomUiConfig.getComposerStyle() == CustomUiConfig.COMPOSER_OUTLINED_GLASS,
-                    false, accent, isDark);
+                    false, accent, isDark, CustomUiConfig.ROW_STYLE_FLOATING_GLASS);
 
             // Side icons (Emoji + Attach)
             if (custom && CustomUiConfig.getComposerSideButtonStyle() != CustomUiConfig.ICON_BTN_BARE) {
@@ -3837,7 +3852,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             // Mini Settings Card with 2 rows (Icon Tiles + Switch + Accent Value)
             rTmp.set(dp(12), dp(36), w - dp(12), dp(112));
             float cardRad = custom ? Math.min(dp(20), CustomUiConfig.scaleRadiusPx(16f)) : dp(12);
-            CustomUiDrawHelper.drawGlassCardSurface(canvas, rTmp, cardRad, surface, custom ? 86 : 95, false, false, accent, isDark);
+            CustomUiDrawHelper.drawGlassCardSurface(canvas, rTmp, cardRad, surface, custom ? 68 : 88, false, false, accent, isDark, CustomUiConfig.ROW_STYLE_FLOATING_GLASS);
 
             int iconTile = custom ? CustomUiConfig.getSettingsIconStyle() : CustomUiConfig.SETTINGS_ICON_NATIVE;
             for (int rIdx = 0; rIdx < 2; rIdx++) {

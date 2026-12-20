@@ -183,7 +183,7 @@
     <string name="CustomStudioBorderWidthValue">%1$.1f dp</string>
     <string name="CustomStudioHeaderButtonsHeader">Кнопки в шапке и «Назад»</string>
     <string name="CustomStudioIconBare">Классика</string>
-    <string name="CustomStudioIconCircleGlass">Стекл. круг</string>
+    <string name="CustomStudioIconCircleGlass">Круглое</string>
     <string name="CustomStudioIconSquircleGlass">Сквиркл</string>
     <string name="CustomStudioIconOutlined">Контур</string>
     <string name="CustomStudioIconSoftTint">Оттенок</string>
@@ -193,13 +193,13 @@
     <string name="CustomStudioComposerSideBtns">Кнопки эмодзи и скрепки</string>
     <string name="CustomStudioHeaderPanelTitle">Верхняя шапка</string>
     <string name="CustomStudioHeaderNative">Нативная</string>
-    <string name="CustomStudioHeaderCanopy">Стекл. вуаль</string>
+    <string name="CustomStudioHeaderCanopy">Вуаль</string>
     <string name="CustomStudioHeaderIsland">Парящий остров</string>
     <string name="CustomStudioHeaderFrosted">Матовая полоса</string>
     <string name="CustomStudioHeaderCenterTitle">Заголовок по центру</string>
     <string name="CustomStudioHeaderHairline">Световая линия снизу</string>
     <string name="CustomStudioDockPanelTitle">Нижняя панель вкладок</string>
-    <string name="CustomStudioDockGlassPill">Стекл. капсула</string>
+    <string name="CustomStudioDockGlassPill">Капсула</string>
     <string name="CustomStudioDockCrystal">Кристалл</string>
     <string name="CustomStudioDockEdgeToEdge">На всю ширину</string>
     <string name="CustomStudioDockMinimal">Компактная</string>
@@ -220,7 +220,7 @@
     <string name="CustomStudioDockTabBounce">Увеличение активной иконки</string>
     <string name="CustomStudioRowsHeader">Карточки в списке чатов</string>
     <string name="CustomStudioRowClassic">Классика</string>
-    <string name="CustomStudioRowFloatingGlass">Стекл. карточки</string>
+    <string name="CustomStudioRowFloatingGlass">Стекло</string>
     <string name="CustomStudioRowOutlined">Контурные</string>
     <string name="CustomStudioRowSoftCards">Мягкие</string>
     <string name="CustomStudioRowAiry">Воздушный</string>

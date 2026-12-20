@@ -7361,10 +7361,14 @@ public class ChatActivityEnterView extends FrameLayout implements
                     int bg = getThemedColor(Theme.key_chat_messagePanelBackground);
                     int accent = getThemedColor(Theme.key_featuredStickers_addButton);
                     boolean outlined = style == org.telegram.messenger.forkgram.CustomUiConfig.COMPOSER_OUTLINED_GLASS;
+                    int mappedRowStyle = style == org.telegram.messenger.forkgram.CustomUiConfig.COMPOSER_SOFT_CARD
+                            ? org.telegram.messenger.forkgram.CustomUiConfig.ROW_STYLE_SOFT_CARDS
+                            : (outlined ? org.telegram.messenger.forkgram.CustomUiConfig.ROW_STYLE_OUTLINED_CARDS
+                            : org.telegram.messenger.forkgram.CustomUiConfig.ROW_STYLE_FLOATING_GLASS);
                     CustomUiDrawHelper.drawGlassCardSurface(
                             canvas, customComposerRect, rad, bg,
                             org.telegram.messenger.forkgram.CustomUiConfig.getComposerOpacityPct(),
-                            outlined, false, accent, dark);
+                            outlined, false, accent, dark, mappedRowStyle);
                     return;
                 }
             }

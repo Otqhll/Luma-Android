@@ -29,6 +29,7 @@ public class LetterSectionCell extends FrameLayout {
 
     private TextView textView;
     private Paint primaryChip;
+    private Paint primaryRim;
     private Theme.ResourcesProvider primaryResources;
     private int primarySurface, primaryInk;
     private int previousRawInk;
@@ -57,6 +58,11 @@ public class LetterSectionCell extends FrameLayout {
     /** Main Contacts uses a small opaque alphabet chip, not a series of low-contrast floating letters. */
     public void setMainContactsStyle(Theme.ResourcesProvider provider) {
         if (primaryChip == null) primaryChip = new Paint(Paint.ANTI_ALIAS_FLAG);
+        if (primaryRim == null) {
+            primaryRim = new Paint(Paint.ANTI_ALIAS_FLAG);
+            primaryRim.setStyle(Paint.Style.STROKE);
+            primaryRim.setStrokeWidth(Math.max(1f, dp(0.55f)));
+        }
         primaryResources = provider;
         havePrimaryColors = false;
         invalidate();
@@ -79,10 +85,18 @@ public class LetterSectionCell extends FrameLayout {
                     Math.max(dp(14), textView.getPaint().measureText(textView.getText().toString()) * 0.5f + dp(7)));
             final float halfHeight = Math.min(textView.getHeight() * 0.5f,
                     Math.max(dp(14), (textView.getPaint().descent() - textView.getPaint().ascent()) * 0.5f + dp(1)));
+            float a = textView.getAlpha();
+            boolean dark = Theme.isCurrentThemeDark();
             primaryChip.setColor(primarySurface);
-            primaryChip.setAlpha(Math.round(textView.getAlpha() * 255f));
+            primaryChip.setAlpha(Math.round(a * (dark ? 210f : 228f)));
             canvas.drawRoundRect(centerX - halfWidth, centerY - halfHeight, centerX + halfWidth, centerY + halfHeight,
-                    dp(9), dp(9), primaryChip);
+                    dp(10), dp(10), primaryChip);
+            if (primaryRim != null) {
+                primaryRim.setColor(dark ? 0x26FFFFFF : 0x18000000);
+                primaryRim.setAlpha(Math.round(a * (dark ? 38f : 24f)));
+                canvas.drawRoundRect(centerX - halfWidth, centerY - halfHeight, centerX + halfWidth, centerY + halfHeight,
+                        dp(10), dp(10), primaryRim);
+            }
         }
         super.dispatchDraw(canvas);
     }

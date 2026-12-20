@@ -803,11 +803,22 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
 
     private void refreshCardSurfaces(int surface, int primary) {
         final int cardColor = SettingsCardTransparency.color(surface, settingsCardTransparency);
-        managementCard.setBackground(Theme.createRoundRectDrawable(dp(18), cardColor));
+        final boolean dark = ColorUtils.calculateLuminance(surface | 0xff000000) <= 0.18;
+        final int rimColor = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 24 : 15);
+        final int strokeW = Math.max(1, dp(0.6f));
+        managementCard.setBackground(outlinedCard(dp(20), cardColor, strokeW, rimColor));
         for (LinearLayout card : cards) {
-            card.setBackground(Theme.createRoundRectDrawable(dp(18), cardColor));
+            card.setBackground(outlinedCard(dp(20), cardColor, strokeW, rimColor));
             ((TextView) card.getChildAt(0)).setTextColor(primary);
         }
+    }
+
+    private static android.graphics.drawable.GradientDrawable outlinedCard(int radius, int fill, int strokeW, int strokeColor) {
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(radius);
+        bg.setColor(fill);
+        bg.setStroke(strokeW, strokeColor);
+        return bg;
     }
 
     private void refreshVisibility(boolean custom) {

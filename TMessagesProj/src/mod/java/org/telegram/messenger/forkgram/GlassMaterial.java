@@ -47,7 +47,7 @@ public final class GlassMaterial {
         if (w == lastWidth && h == lastHeight && style == lastStyle) return;
         if (style == STYLE_LIGHT) {
             paint.setShader(new RadialGradient(w * .72f, h * .28f, Math.max(w, h) * .75f,
-                    new int[]{0x66fff4dc, 0x2299c8ff, 0x0099c8ff},
+                    new int[]{0x4afff4dc, 0x1a99c8ff, 0x0099c8ff},
                     new float[]{0f, .5f, 1f}, Shader.TileMode.CLAMP));
         } else {
             GlassPattern pattern = pattern(style);

@@ -4,6 +4,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -19,6 +20,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.core.graphics.ColorUtils;
 import androidx.core.widget.NestedScrollView;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -107,7 +109,10 @@ public class ChatSorterBottomSheet extends BottomSheet {
         listScroll.setVerticalScrollBarEnabled(false);
         GradientDrawable listBg = new GradientDrawable();
         listBg.setColor(Theme.getColor(Theme.key_windowBackgroundGray));
-        listBg.setCornerRadius(dp(12));
+        listBg.setCornerRadius(dp(16));
+        boolean dark = Theme.isCurrentThemeDark();
+        listBg.setStroke(Math.max(1, dp(0.6f)),
+                ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 22 : 14));
         listScroll.setBackground(listBg);
 
         listContainer = new LinearLayout(context);

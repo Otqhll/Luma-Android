@@ -720,8 +720,14 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         winterSnowButton.setPadding(dp(12), dp(8), dp(12), dp(8));
         winterSnowButton.setFocusable(true);
         skin.bind(winterSnowButton, (view, p) -> {
-            view.setTextColor(p.surfaceAccent());
-            view.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14), p.page(), p.selector(), Color.WHITE));
+            int fill = ColorUtils.blendARGB(p.surface(), p.rawAccent(), .13f);
+            view.setTextColor(CustomUiDrawHelper.readableText(p.rawAccent(), fill));
+            android.graphics.drawable.Drawable base = Theme.createSimpleSelectorRoundRectDrawable(dp(14), fill, p.selector(), Color.WHITE);
+            GradientDrawable rim = new GradientDrawable();
+            rim.setColor(Color.TRANSPARENT);
+            rim.setCornerRadius(dp(14));
+            rim.setStroke(Math.max(1, dp(0.6f)), ColorUtils.setAlphaComponent(p.rawAccent(), 58));
+            view.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, rim}));
         });
         winterSnowButton.setOnClickListener(v -> {
             if (!applying && isWallpaperEditorActive() && MainScreenBackground.isWinterPreset(draft.source)

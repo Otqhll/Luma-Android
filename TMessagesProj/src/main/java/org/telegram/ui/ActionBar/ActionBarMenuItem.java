@@ -1576,8 +1576,13 @@ public class ActionBarMenuItem extends FrameLayout {
                             boolean dark = Theme.isCurrentThemeDark();
                             int surface = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
                             int accent = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
-                            int opacity = sStyle == org.telegram.messenger.forkgram.CustomUiConfig.SEARCH_BAR_SOFT_CARD ? 88
-                                    : (sStyle == org.telegram.messenger.forkgram.CustomUiConfig.SEARCH_BAR_OUTLINED ? 62 : 76);
+                            int opacity = sStyle == org.telegram.messenger.forkgram.CustomUiConfig.SEARCH_BAR_SOFT_CARD ? 68
+                                    : (sStyle == org.telegram.messenger.forkgram.CustomUiConfig.SEARCH_BAR_OUTLINED ? 48 : 56);
+                            int mappedRowStyle = sStyle == org.telegram.messenger.forkgram.CustomUiConfig.SEARCH_BAR_SOFT_CARD
+                                    ? org.telegram.messenger.forkgram.CustomUiConfig.ROW_STYLE_SOFT_CARDS
+                                    : (sStyle == org.telegram.messenger.forkgram.CustomUiConfig.SEARCH_BAR_OUTLINED
+                                    ? org.telegram.messenger.forkgram.CustomUiConfig.ROW_STYLE_OUTLINED_CARDS
+                                    : org.telegram.messenger.forkgram.CustomUiConfig.ROW_STYLE_FLOATING_GLASS);
                             org.telegram.ui.Components.CustomUiDrawHelper.drawGlassCardSurface(
                                     canvas,
                                     customSearchRect,
@@ -1587,7 +1592,8 @@ public class ActionBarMenuItem extends FrameLayout {
                                     sStyle == org.telegram.messenger.forkgram.CustomUiConfig.SEARCH_BAR_OUTLINED,
                                     false,
                                     accent,
-                                    dark
+                                    dark,
+                                    mappedRowStyle
                             );
                         }
                     }
