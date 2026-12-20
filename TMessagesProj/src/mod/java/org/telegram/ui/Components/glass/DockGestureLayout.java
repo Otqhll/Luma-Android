@@ -3,21 +3,24 @@ package org.telegram.ui.Components.glass;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.os.Build;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 
 import androidx.core.math.MathUtils;
+import androidx.dynamicanimation.animation.FloatValueHolder;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
 
+import org.telegram.lumamotion.LumaMotion;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.forkgram.ModTabs;
-import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.LiveWallpaperRenderer;
 
@@ -28,7 +31,8 @@ public final class DockGestureLayout extends FrameLayout {
     private final Runnable onDismiss;
     private float downX, downY, offset;
     private boolean tracking, dragging;
-    private ValueAnimator settle;
+    private SpringAnimation settleSpring;
+    private VelocityTracker velocityTracker;
     private float lastTabsBlurRadius;
 
     public DockGestureLayout(Context context, Runnable onMove, Runnable onDismiss) {
@@ -113,7 +117,10 @@ public final class DockGestureLayout extends FrameLayout {
                 float dy = event.getRawY() - downY;
                 if (dx > threshold && dx > Math.abs(dy)) tracking = false;
                 if (dy > threshold && dy > dx * 1.65f) {
-                    if (settle != null) settle.cancel();
+                    if (settleSpring != null) settleSpring.cancel();
+                    if (velocityTracker == null) velocityTracker = VelocityTracker.obtain();
+                    else velocityTracker.clear();
+                    velocityTracker.addMovement(event);
                     dragging = true;
                     updateOffset(dy);
                     return true;
@@ -137,12 +144,20 @@ public final class DockGestureLayout extends FrameLayout {
     public boolean onTouchEvent(MotionEvent event) {
         if (!dragging) return super.onTouchEvent(event);
         int action = event.getActionMasked();
+        if (velocityTracker != null) velocityTracker.addMovement(event);
         if (action == MotionEvent.ACTION_MOVE) {
             updateOffset(event.getRawY() - downY);
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
                 || action == MotionEvent.ACTION_POINTER_DOWN) {
             tracking = dragging = false;
             float dy = event.getRawY() - downY;
+            float vy = 0f;
+            if (velocityTracker != null) {
+                velocityTracker.computeCurrentVelocity(1000);
+                vy = velocityTracker.getYVelocity();
+                velocityTracker.recycle();
+                velocityTracker = null;
+            }
             long elapsed = Math.max(1, event.getEventTime() - event.getDownTime());
             if (action == MotionEvent.ACTION_UP && (dy > dp(30) || (dy > threshold && dy * 1000 / elapsed > dp(360)))) {
                 CustomUiDrawHelper.performHaptic(this, false);
@@ -153,23 +168,38 @@ public final class DockGestureLayout extends FrameLayout {
                 onMove.run();
                 return true;
             }
-            settle = ValueAnimator.ofFloat(offset, 0);
-            settle.setDuration(240);
-            settle.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-            settle.addUpdateListener(a -> {
-                offset = (float) a.getAnimatedValue();
+            if (settleSpring != null) settleSpring.cancel();
+            FloatValueHolder holder = new FloatValueHolder(offset);
+            settleSpring = new SpringAnimation(holder);
+            SpringForce force = new SpringForce(0f);
+            force.setStiffness(LumaMotion.springStiffness());
+            force.setDampingRatio(LumaMotion.springDamping());
+            settleSpring.setSpring(force);
+            settleSpring.setStartVelocity(Math.max(-2400f, Math.min(2400f, vy * 0.85f)));
+            settleSpring.addUpdateListener((anim, value, velocity) -> {
+                offset = Math.max(-dp(10), Math.min(dp(86), value));
                 onMove.run();
             });
-            settle.start();
+            settleSpring.addEndListener((anim, canceled, value, velocity) -> {
+                if (!canceled) {
+                    offset = 0f;
+                    onMove.run();
+                }
+            });
+            settleSpring.start();
         }
         return true;
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        if (settle != null) {
-            settle.cancel();
-            settle = null;
+        if (settleSpring != null) {
+            settleSpring.cancel();
+            settleSpring = null;
+        }
+        if (velocityTracker != null) {
+            velocityTracker.recycle();
+            velocityTracker = null;
         }
         offset = 0;
         tracking = dragging = false;

@@ -308,9 +308,17 @@ public class DialogsItemAnimator extends SimpleItemAnimator {
         final View view = holder.itemView;
         mAddAnimations.add(holder);
 
+        final boolean springScale = LumaMotion.isActive();
+        if (springScale) {
+            view.setScaleX(0.94f);
+            view.setScaleY(0.94f);
+        }
         final ViewPropertyAnimator animation = view.animate();
-        animation.alpha(1).setDuration(deleteDuration).setStartDelay(startDelay)
-                .setListener(new AnimatorListenerAdapter() {
+        animation.alpha(1).setDuration((long) LumaMotion.screenDuration(deleteDuration, true)).setStartDelay(startDelay);
+        if (springScale) {
+            animation.scaleX(1f).scaleY(1f).setInterpolator(sDefaultInterpolator);
+        }
+        animation.setListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationStart(Animator animator) {
                         dispatchAddStarting(holder);
@@ -319,11 +327,15 @@ public class DialogsItemAnimator extends SimpleItemAnimator {
                     @Override
                     public void onAnimationCancel(Animator animator) {
                         view.setAlpha(1);
+                        view.setScaleX(1f);
+                        view.setScaleY(1f);
                     }
 
                     @Override
                     public void onAnimationEnd(Animator animator) {
                         animation.setListener(null);
+                        view.setScaleX(1f);
+                        view.setScaleY(1f);
                         dispatchAddFinished(holder);
                         mAddAnimations.remove(holder);
                         dispatchFinishedWhenDone();

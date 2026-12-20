@@ -51,7 +51,37 @@ prepare() {
 
 assemble() {
     check_native_archives
+    local init_script
+    init_script="$(mktemp --suffix=.gradle)"
+    trap 'rm -f "$init_script"' RETURN
+    cat >"$init_script" <<'EOF'
+def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def prependMirror = { repos ->
+    if (repos.findByName('googleMavenCentralMirror') != null) return
+    def r = repos.maven {
+        name = 'googleMavenCentralMirror'
+        url = uri(mirrorUrl)
+    }
+    repos.remove(r)
+    repos.add(0, r)
+}
+beforeSettings { settings ->
+    prependMirror(settings.pluginManagement.repositories)
+    prependMirror(settings.dependencyResolutionManagement.repositories)
+}
+settingsEvaluated { settings ->
+    prependMirror(settings.pluginManagement.repositories)
+    prependMirror(settings.dependencyResolutionManagement.repositories)
+}
+allprojects { proj ->
+    prependMirror(proj.buildscript.repositories)
+    if (!proj.repositories.isEmpty()) {
+        prependMirror(proj.repositories)
+    }
+}
+EOF
     ./gradlew --no-daemon --no-build-cache --no-configuration-cache --no-parallel \
+        --init-script "$init_script" \
         --max-workers=2 -PpersonalBuild=true :TMessagesProj_App:assembleAfatRelease
 
     local apk=TMessagesProj_App/build/outputs/apk/afat/release/app.apk

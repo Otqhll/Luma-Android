@@ -27,6 +27,7 @@ import android.widget.Toast;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.widget.NestedScrollView;
 
+import org.telegram.lumamotion.LumaMotion;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
@@ -204,6 +205,7 @@ public class QuickControlCenterSheet extends BottomSheet {
         setCustomView(scroll);
         updateAppearance();
         refreshStates(false);
+        root.post(() -> LumaMotion.cascadeChildren(root, 8));
     }
 
     private static LinearLayout.LayoutParams fullWidth(int top, int bottom) {

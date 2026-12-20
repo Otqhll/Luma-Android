@@ -43,6 +43,9 @@ import android.widget.Button;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.dynamicanimation.animation.FloatValueHolder;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AccountInstance;
@@ -157,8 +160,10 @@ public class FolderCarouselView extends View {
     private final PointF blurOffsetPoint = new PointF();
 
     private float scrollPosition = 0f;
+    private float scrollVelocity = 0f;
     private int selectedIndex = 0;
-    private ValueAnimator snapAnimator;
+    private SpringAnimation snapAnimator;
+    private static final float SNAP_SCALE = 1000f;
 
     // Browsing is not a folder switch: only a confirmed card runs the existing delegate.
     private int previewIndex = -1;
@@ -738,18 +743,41 @@ public class FolderCarouselView extends View {
     }
 
     private void animateToIndex(int targetIndex) {
+        animateToIndex(targetIndex, 0f);
+    }
+
+    private void animateToIndex(int targetIndex, float velocityCardsPerSec) {
         if (snapAnimator != null) {
             snapAnimator.cancel();
         }
+        if (!LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
+            scrollPosition = targetIndex;
+            scrollVelocity = 0f;
+            invalidate();
+            return;
+        }
         float start = scrollPosition;
-        snapAnimator = ValueAnimator.ofFloat(start, targetIndex);
-        snapAnimator.setDuration(LumaMotion.carouselSnapDuration(260, Math.abs(targetIndex - start)));
-        snapAnimator.setInterpolator(LumaMotion.carouselSnap(CubicBezierInterpolator.EASE_OUT_QUINT));
-        snapAnimator.addUpdateListener(anim -> {
+        FloatValueHolder holder = new FloatValueHolder(start * SNAP_SCALE);
+        snapAnimator = new SpringAnimation(holder);
+        SpringForce force = new SpringForce(targetIndex * SNAP_SCALE);
+        force.setStiffness(LumaMotion.springStiffness());
+        force.setDampingRatio(LumaMotion.springDamping());
+        snapAnimator.setSpring(force);
+        float clampedVel = Math.max(-12f, Math.min(12f, velocityCardsPerSec));
+        snapAnimator.setStartVelocity(clampedVel * SNAP_SCALE);
+        snapAnimator.addUpdateListener((anim, value, velocity) -> {
             float prev = scrollPosition;
-            scrollPosition = (float) anim.getAnimatedValue();
+            scrollPosition = value / SNAP_SCALE;
+            float instVel = Math.max(-10f, Math.min(10f, velocity / SNAP_SCALE));
+            scrollVelocity = scrollVelocity * 0.55f + instVel * 0.45f;
             notifyCarouselScroll(scrollPosition - prev);
             invalidate();
+        });
+        snapAnimator.addEndListener((anim, canceled, value, velocity) -> {
+            if (!canceled) {
+                scrollVelocity = 0f;
+                invalidate();
+            }
         });
         snapAnimator.start();
     }
@@ -1093,6 +1121,7 @@ public class FolderCarouselView extends View {
                 }
                 float prevPos = scrollPosition;
                 scrollPosition = Math.max(-0.38f, Math.min(cards.size() - 0.62f, next));
+                scrollVelocity = scrollVelocity * 0.6f + Math.max(-10f, Math.min(10f, delta * 60f)) * 0.4f;
                 notifyCarouselScroll(scrollPosition - prevPos);
                 lastTouchX = x;
                 invalidate();
@@ -1129,7 +1158,9 @@ public class FolderCarouselView extends View {
                         target = Math.round(scrollPosition - vx / 2500f);
                         target = Math.max(0, Math.min(cards.size() - 1, target));
                     }
-                    if (verifyTarget(target)) selectAndNotify(target);
+                    float stepPx = Math.max(1f, LumaHomeLayout.pitch(getWidth(), dpf2(1f), morphProgress));
+                    float velocityCards = Math.max(-12f, Math.min(12f, -vx / stepPx));
+                    if (verifyTarget(target)) selectAndNotify(target, velocityCards);
                 } else if (dragAxis == 2) {
                     if (action == MotionEvent.ACTION_UP) {
                         velocityTracker.computeCurrentVelocity(1000);
@@ -1198,6 +1229,10 @@ public class FolderCarouselView extends View {
     }
 
     private void selectAndNotify(int index) {
+        selectAndNotify(index, 0f);
+    }
+
+    private void selectAndNotify(int index, float velocityCardsPerSec) {
         CardItem item = cards.get(index);
         try {
             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
@@ -1205,12 +1240,12 @@ public class FolderCarouselView extends View {
         }
         if (item.actionType == ACTION_SELECT_FILTER) {
             selectedIndex = index;
-            animateToIndex(index);
+            animateToIndex(index, velocityCardsPerSec);
             if (delegate != null) {
                 delegate.onCardSelected(ACTION_SELECT_FILTER, item.filterId);
             }
         } else {
-            animateToIndex(selectedIndex);
+            animateToIndex(selectedIndex, velocityCardsPerSec * 0.5f);
             if (delegate != null) {
                 delegate.onCardSelected(item.actionType, item.filterId);
             }
@@ -1377,7 +1412,8 @@ public class FolderCarouselView extends View {
                 : (0.94f + 0.06f * focus) * (1f - morph * 0.18f)) * pressDip;
         float alphaFactor = Math.max(0.52f, 1f - absDiff * 0.18f) * layerAlpha;
         float tiltMul = CustomUiConfig.isCustomMode() ? (CustomUiConfig.getFolderTiltPct() / 100f) : 1f;
-        float rotY = Math.max(-36f, Math.min(36f, -diff * 8f * tiltMul)) * (1f - morph);
+        float velTilt = LumaMotion.isActive() ? Math.max(-14f, Math.min(14f, -scrollVelocity * 2.2f)) * tiltMul : 0f;
+        float rotY = Math.max(-38f, Math.min(38f, (-diff * 8f * tiltMul) + velTilt)) * (1f - morph);
         float foldRotX = isCenterSlot ? (float) Math.sin(morph * Math.PI) * 14f * Math.min(1.2f, Math.max(0.3f, tiltMul)) : morph * 22f;
 
         canvas.save();

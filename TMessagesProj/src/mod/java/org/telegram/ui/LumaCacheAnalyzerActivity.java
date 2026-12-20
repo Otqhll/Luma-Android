@@ -24,6 +24,7 @@ import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.telegram.lumamotion.LumaMotion;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLoader;
@@ -199,6 +200,7 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
                 totalFiles = result.totalFiles();
                 scanning = false;
                 if (adapter != null) adapter.notifyDataSetChanged();
+                if (listView != null) listView.post(() -> LumaMotion.cascadeChildren(listView, 8));
             });
         });
     }

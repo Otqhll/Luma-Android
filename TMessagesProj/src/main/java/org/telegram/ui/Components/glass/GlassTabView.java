@@ -546,6 +546,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
                 ? LumaMotion.tabSelect(AnimatorUtils.DECELERATE_INTERPOLATOR)
                 : LumaMotion.sheetClose(AnimatorUtils.DECELERATE_INTERPOLATOR));
         isSelectedAnimator.setValue(selected, animated);
+        if (primaryNavigationTab && animated && selected) {
+            CustomUiDrawHelper.performHaptic(this, false);
+        }
         if (primaryNavigationTab) super.setSelected(selected);
         checkPlayAnimation(animated);
 

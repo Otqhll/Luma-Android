@@ -1,30 +1,39 @@
 package org.telegram.lumamotion;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
 import android.view.View;
+
+import androidx.dynamicanimation.animation.FloatValueHolder;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
 
 import org.telegram.messenger.R;
 import org.telegram.messenger.forkgram.CustomUiConfig;
-import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LiveWallpaperRenderer;
 
-/** Own only the press animation. Never cancel a simultaneous view fade or translation. */
-public final class PressMotion extends AnimatorListenerAdapter {
+/** Own only the press spring. Velocity is preserved across rapid taps and release-on-scroll. */
+public final class PressMotion {
+    private static final float SCALE_PRECISION = 1000f;
+
     private final View view;
     private final float initialX, initialY;
-    private final ValueAnimator animator = new ValueAnimator();
+    private final FloatValueHolder holder = new FloatValueHolder(SCALE_PRECISION);
+    private final SpringAnimation spring;
     private boolean pressed;
 
     private PressMotion(View view) {
         this.view = view;
         initialX = view.getScaleX();
         initialY = view.getScaleY();
-        animator.addUpdateListener(a -> {
-            float scale = (float) a.getAnimatedValue();
+        spring = new SpringAnimation(holder);
+        spring.setSpring(new SpringForce(SCALE_PRECISION));
+        spring.addUpdateListener((animation, value, velocity) -> {
+            float scale = value / SCALE_PRECISION;
+            if (!Float.isFinite(scale) || scale <= 0.1f) return;
             view.setScaleX(initialX * scale);
             view.setScaleY(initialY * scale);
+        });
+        spring.addEndListener((animation, canceled, value, velocity) -> {
+            if (!canceled && !pressed) reset();
         });
     }
 
@@ -34,7 +43,7 @@ public final class PressMotion extends AnimatorListenerAdapter {
         float target = CustomUiConfig.getEffectivePressScale();
         if (target == 1f || !LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
             if (motion != null) {
-                motion.animator.cancel();
+                motion.spring.cancel();
                 motion.reset();
             }
             return;
@@ -48,40 +57,28 @@ public final class PressMotion extends AnimatorListenerAdapter {
     }
 
     private void animate(boolean down, float target) {
-        // A release can arrive before the first frame of the press has been drawn.
-        animator.removeListener(this);
-        animator.cancel();
         pressed = down;
-        animator.addListener(this);
         float from = initialX == 0f ? 1f : view.getScaleX() / initialX;
-        if (!Float.isFinite(from) || (!down && Math.abs(from - 1f) < .001f)) {
+        if (!Float.isFinite(from) || (!down && !spring.isRunning() && Math.abs(from - 1f) < .001f)) {
+            spring.cancel();
             reset();
             return;
         }
         float speed = CustomUiConfig.getUiAnimDurationScale();
+        int style = CustomUiConfig.useLumaMotion() ? CustomUiConfig.getMotionStyle() : MotionCurves.SMOOTH;
         boolean bounce = CustomUiConfig.getPressBounceLevel() >= CustomUiConfig.BOUNCE_SNAPPY;
-        if (CustomUiConfig.useLumaMotion()) {
-            int style = CustomUiConfig.getMotionStyle();
-            LumaMotion curves = LumaMotion.forStyle(style);
-            int duration = MotionCurves.duration(style, true, speed);
-            float travel = Math.abs(1f - from) / Math.max(0.01f, Math.abs(1f - CustomUiConfig.getEffectivePressScale()));
-            animator.setDuration(down
-                    ? Math.max(42, Math.min(72, duration / 4))
-                    : MotionCurves.scaledDuration(style, true, travel, speed));
-            animator.setInterpolator(down ? curves.slowDown : bounce || style == MotionCurves.SPRING
-                    ? curves.bounce : curves.enter);
+        SpringForce force = spring.getSpring();
+        if (down) {
+            force.setStiffness(Math.min(1800f, LumaSpring.stiffness(MotionCurves.QUICK, speed) * 1.45f));
+            force.setDampingRatio(0.88f);
         } else {
-            int release = CustomUiConfig.getPressBounceLevel() == CustomUiConfig.BOUNCE_ELASTIC ? 260 : 190;
-            animator.setDuration(Math.round((down ? 95 : release) * speed));
-            animator.setInterpolator(down ? CubicBezierInterpolator.EASE_OUT
-                    : bounce ? CubicBezierInterpolator.EASE_OUT_BACK : CubicBezierInterpolator.EASE_OUT_QUINT);
+            force.setStiffness(LumaSpring.stiffness(style, speed));
+            float damping = LumaSpring.dampingRatio(style);
+            if (bounce) damping = Math.min(damping, 0.56f);
+            force.setDampingRatio(damping);
         }
-        animator.setFloatValues(from, target);
-        animator.start();
-    }
-
-    @Override public void onAnimationEnd(Animator animation) {
-        if (!pressed) reset();
+        if (!spring.isRunning()) holder.setValue(from * SCALE_PRECISION);
+        spring.animateToFinalPosition(target * SCALE_PRECISION);
     }
 
     private void reset() {

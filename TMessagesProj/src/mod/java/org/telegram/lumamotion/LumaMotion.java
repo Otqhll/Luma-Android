@@ -2,8 +2,11 @@ package org.telegram.lumamotion;
 
 import android.animation.Animator;
 import android.animation.TimeInterpolator;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.Interpolator;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LiveWallpaperRenderer;
@@ -40,6 +43,53 @@ public final class LumaMotion {
 
     public static boolean isActive() {
         return enabled();
+    }
+
+    public static float springStiffness() {
+        return LumaSpring.stiffness(CustomUiConfig.getMotionStyle(), CustomUiConfig.getUiAnimDurationScale());
+    }
+
+    public static float springDamping() {
+        return LumaSpring.dampingRatio(CustomUiConfig.getMotionStyle());
+    }
+
+    /** GPU-composited staggered entrance for cards and rows. Auto-clears transforms on finish/cancel. */
+    public static void cascadeChildren(ViewGroup container, int maxItems) {
+        if (!enabled() || container == null) return;
+        int count = Math.min(container.getChildCount(), Math.max(0, maxItems));
+        int style = CustomUiConfig.getMotionStyle();
+        long dur = Math.max(170L, Math.min(340L, Math.round((style == MotionCurves.QUICK ? 185 : style == MotionCurves.SPRING ? 300 : 255)
+                * CustomUiConfig.getUiAnimDurationScale())));
+        long stepMs = style == MotionCurves.QUICK ? 18L : 26L;
+        Interpolator interp = style == MotionCurves.SPRING ? MotionCurves::spring : MotionCurves::settle;
+        float offset = AndroidUtilities.dp(18);
+        int animated = 0;
+        for (int i = 0; i < count; i++) {
+            View child = container.getChildAt(i);
+            if (child == null || child.getVisibility() != View.VISIBLE) continue;
+            child.animate().cancel();
+            child.setAlpha(0f);
+            child.setTranslationY(offset);
+            child.setScaleX(0.965f);
+            child.setScaleY(0.965f);
+            long delay = Math.min(165L, animated * stepMs);
+            animated++;
+            child.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setStartDelay(delay)
+                    .setDuration(dur)
+                    .setInterpolator(interp)
+                    .withEndAction(() -> {
+                        child.setAlpha(1f);
+                        child.setTranslationY(0f);
+                        child.setScaleX(1f);
+                        child.setScaleY(1f);
+                    })
+                    .start();
+        }
     }
 
     private static LumaMotion current() {

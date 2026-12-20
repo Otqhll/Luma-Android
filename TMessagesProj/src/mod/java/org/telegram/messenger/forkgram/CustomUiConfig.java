@@ -416,7 +416,7 @@ public class CustomUiConfig {
             cornerScalePct = clamp(p.getInt(P_CORNER_SCALE, 100), 60, 140);
             pressBounceLevel = clamp(p.getInt(P_PRESS_BOUNCE, BOUNCE_SUBTLE), BOUNCE_OFF, BOUNCE_ELASTIC);
             glassSpecularSheen = p.getBoolean(P_GLASS_SHEEN, false);
-            hapticLevel = clamp(p.getInt(P_HAPTIC_LEVEL, 0), 0, 2);
+            hapticLevel = clamp(p.getInt(P_HAPTIC_LEVEL, 1), 0, 2);
 
             // Defaults tuned for flagship Liquid Glass reconstructed look
             fabShape = clamp(p.getInt(P_FAB_SHAPE, SHAPE_SQUIRCLE), SHAPE_CIRCLE, SHAPE_CUT_CORNER);

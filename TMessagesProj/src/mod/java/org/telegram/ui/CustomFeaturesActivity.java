@@ -25,6 +25,7 @@ import android.widget.Toast;
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.lumaassistant.AssistantActivity;
+import org.telegram.lumamotion.LumaMotion;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
@@ -466,6 +467,10 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         refreshBackground(false);
         refreshGlass();
         refreshSorter();
+        if (currentSection >= 0 && currentSection < pages.length && pages[currentSection] != null) {
+            final LinearLayout visiblePage = pages[currentSection];
+            visiblePage.post(() -> LumaMotion.cascadeChildren(visiblePage, 6));
+        }
         return host;
     }
 
