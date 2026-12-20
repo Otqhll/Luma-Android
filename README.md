@@ -1,22 +1,22 @@
 # Luma for Android
 
-[![Latest Release](https://img.shields.io/github/v/release/ico154551-commits/Luma-Android?label=download&color=3b82f6)](https://github.com/ico154551-commits/Luma-Android/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-Android%20(arm64--v8a)-22c55e)](https://github.com/ico154551-commits/Luma-Android/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/Otqhll/Luma-Android?label=download&color=3b82f6)](https://github.com/Otqhll/Luma-Android/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-Android%20(arm64--v8a)-22c55e)](https://github.com/Otqhll/Luma-Android/releases/latest)
 [![License](https://img.shields.io/badge/license-GPLv2-64748b)](LICENSE)
 
 **Luma** is an unofficial open-source Android client using the [Telegram API](https://core.telegram.org/api).
 It is an independent fork of [Telegram for Android](https://github.com/DrKLO/Telegram), distributed under the [GNU GPL](LICENSE).
 Luma supports official sponsored messages and adds no advertising network or paid subscription of its own.
 
-> **Русский:** Luma — неофициальный open-source клиент Telegram для Android с переработанным стеклянным интерфейсом (Liquid Glass / Outlined / Soft Cards / Airy Minimal), студией кастомизации, зимней темой (гирлянда, лёгкий снег, обои), каруселью папок и разделом музыки. Готовый APK без пароля — в [Releases](https://github.com/ico154551-commits/Luma-Android/releases/latest).
+> **Русский:** Luma — неофициальный open-source клиент Telegram для Android с переработанным стеклянным интерфейсом (Liquid Glass / Outlined / Soft Cards / Airy Minimal), студией кастомизации, зимней темой (гирлянда, лёгкий снег, обои), каруселью папок и разделом музыки. Готовый APK без пароля — в [Releases](https://github.com/Otqhll/Luma-Android/releases/latest).
 
 ## Download
 
-- **Android installer (ARM64 APK):** Download **`Luma-arm64-v8a.apk`** from the [latest release](https://github.com/ico154551-commits/Luma-Android/releases/latest).
-- **Source code:** Clone the active [`dev` branch](https://github.com/ico154551-commits/Luma-Android/tree/dev) with submodules:
+- **Android installer (ARM64 APK):** Download **`Luma-arm64-v8a.apk`** from the [latest release](https://github.com/Otqhll/Luma-Android/releases/latest).
+- **Source code:** Clone the active [`dev` branch](https://github.com/Otqhll/Luma-Android/tree/dev) with submodules:
 
 ```bash
-git clone --branch dev --recurse-submodules https://github.com/ico154551-commits/Luma-Android.git
+git clone --branch dev --recurse-submodules https://github.com/Otqhll/Luma-Android.git
 ```
 
 ## Screenshots
