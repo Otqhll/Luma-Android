@@ -33,6 +33,8 @@ import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
+
+import org.telegram.lumamotion.LumaMotion;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -320,9 +322,10 @@ public class FolderCarouselView extends View {
         }
         float target = compact ? 1f : 0f;
         if (animated) {
+            float distance = Math.abs(target - morphProgress);
             morphAnimator = ValueAnimator.ofFloat(morphProgress, target);
-            morphAnimator.setDuration(compact ? 260 : 300);
-            morphAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+            morphAnimator.setDuration(LumaMotion.partialDuration(compact ? 230 : 260, !compact, distance));
+            morphAnimator.setInterpolator(LumaMotion.transition(CubicBezierInterpolator.EASE_OUT_QUINT, !compact));
             morphAnimator.addUpdateListener(a -> {
                 morphProgress = (float) a.getAnimatedValue();
                 measuredCompact = morphProgress > 0.5f;
@@ -358,9 +361,10 @@ public class FolderCarouselView extends View {
         }
         float target = hidden ? 1f : 0f;
         if (animated) {
+            float distance = Math.abs(target - scrollHideProgress);
             scrollHideAnimator = ValueAnimator.ofFloat(scrollHideProgress, target);
-            scrollHideAnimator.setDuration(hidden ? 290 : 360);
-            scrollHideAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+            scrollHideAnimator.setDuration(LumaMotion.partialDuration(hidden ? 230 : 270, !hidden, distance));
+            scrollHideAnimator.setInterpolator(LumaMotion.transition(CubicBezierInterpolator.EASE_OUT_QUINT, !hidden));
             scrollHideAnimator.addUpdateListener(a -> {
                 scrollHideProgress = (float) a.getAnimatedValue();
                 invalidateParentContainer();
@@ -394,8 +398,8 @@ public class FolderCarouselView extends View {
             touchGlowAnimator.cancel();
         }
         touchGlowAnimator = ValueAnimator.ofFloat(touchGlowProgress, active ? 1f : 0f);
-        touchGlowAnimator.setDuration(active ? 120 : 280);
-        touchGlowAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT);
+        touchGlowAnimator.setDuration(active ? 95 : LumaMotion.partialDuration(240, false, touchGlowProgress));
+        touchGlowAnimator.setInterpolator(LumaMotion.transition(CubicBezierInterpolator.EASE_OUT, active));
         touchGlowAnimator.addUpdateListener(a -> {
             touchGlowProgress = (float) a.getAnimatedValue();
             invalidate();
@@ -737,8 +741,8 @@ public class FolderCarouselView extends View {
         }
         float start = scrollPosition;
         snapAnimator = ValueAnimator.ofFloat(start, targetIndex);
-        snapAnimator.setDuration(280);
-        snapAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+        snapAnimator.setDuration(LumaMotion.carouselSnapDuration(260, Math.abs(targetIndex - start)));
+        snapAnimator.setInterpolator(LumaMotion.carouselSnap(CubicBezierInterpolator.EASE_OUT_QUINT));
         snapAnimator.addUpdateListener(anim -> {
             float prev = scrollPosition;
             scrollPosition = (float) anim.getAnimatedValue();

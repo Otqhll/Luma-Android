@@ -9,7 +9,7 @@ public class MotionCurvesTest {
 
     @Test public void normalTransitionsStayBoundedAndDoNotReverse() {
         for (Curve curve : new Curve[]{MotionCurves::standard, MotionCurves::decelerate, MotionCurves::enter,
-                MotionCurves::exit, MotionCurves::symmetric, MotionCurves::quick, MotionCurves::settle}) {
+                MotionCurves::exit, MotionCurves::exitSmooth, MotionCurves::symmetric, MotionCurves::quick, MotionCurves::settle}) {
             float previous = curve.at(0);
             assertEquals(0f, previous, 0f);
             for (int i = 1; i <= 1000; i++) {
@@ -52,5 +52,13 @@ public class MotionCurvesTest {
         }
         assertTrue(MotionCurves.duration(MotionCurves.QUICK, true, 1f)
                 < MotionCurves.duration(MotionCurves.SMOOTH, true, 1f));
+        assertTrue(MotionCurves.exitSmooth(0.15f) > MotionCurves.standard(0.15f));
+        assertTrue(MotionCurves.scaledDuration(MotionCurves.SMOOTH, false, 0.2f, 1f)
+                < MotionCurves.scaledDuration(MotionCurves.SMOOTH, false, 1f, 1f));
+        assertTrue(MotionCurves.scaledDuration(MotionCurves.SMOOTH, true, 0f, 0f) >= 75);
+        assertTrue(MotionCurves.carouselJumpDuration(MotionCurves.SMOOTH, 0.2f, 1f)
+                < MotionCurves.carouselJumpDuration(MotionCurves.SMOOTH, 3f, 1f));
+        assertTrue(MotionCurves.carouselJumpDuration(MotionCurves.SPRING, 6f, 2f) <= 330);
+        assertTrue(MotionCurves.carouselJumpDuration(MotionCurves.QUICK, 0f, 0f) >= 105);
     }
 }

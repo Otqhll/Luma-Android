@@ -207,7 +207,7 @@ final class DialogsBackdrop {
             renderer.drawInteractiveSwipeOverlay(canvas, host.getWidth(), host.getHeight());
             if (playing && !glassCapture && host.isShown()) {
                 if (moving) host.postInvalidateOnAnimation();
-                else if (!system && renderer.isDrifting()) host.postInvalidateDelayed(42);
+                else if (!system && renderer.isDrifting()) host.postInvalidateDelayed(16);
             }
         }
         Theme.ResourcesProvider resourceProvider = fragment.getResourceProvider();

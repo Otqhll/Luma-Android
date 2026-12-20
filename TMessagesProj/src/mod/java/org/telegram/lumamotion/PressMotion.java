@@ -53,8 +53,8 @@ public final class PressMotion extends AnimatorListenerAdapter {
         animator.cancel();
         pressed = down;
         animator.addListener(this);
-        float from = view.getScaleX() / initialX;
-        if (!down && Math.abs(from - 1f) < .001f) {
+        float from = initialX == 0f ? 1f : view.getScaleX() / initialX;
+        if (!Float.isFinite(from) || (!down && Math.abs(from - 1f) < .001f)) {
             reset();
             return;
         }
@@ -64,7 +64,10 @@ public final class PressMotion extends AnimatorListenerAdapter {
             int style = CustomUiConfig.getMotionStyle();
             LumaMotion curves = LumaMotion.forStyle(style);
             int duration = MotionCurves.duration(style, true, speed);
-            animator.setDuration(down ? Math.max(45, duration / 3) : duration);
+            float travel = Math.abs(1f - from) / Math.max(0.01f, Math.abs(1f - CustomUiConfig.getEffectivePressScale()));
+            animator.setDuration(down
+                    ? Math.max(42, Math.min(72, duration / 4))
+                    : MotionCurves.scaledDuration(style, true, travel, speed));
             animator.setInterpolator(down ? curves.slowDown : bounce || style == MotionCurves.SPRING
                     ? curves.bounce : curves.enter);
         } else {

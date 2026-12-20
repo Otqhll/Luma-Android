@@ -21,6 +21,28 @@ public final class MotionCurves {
         return Math.max(90, Math.min(300, Math.round(base * scale)));
     }
 
+    /** Scales a transition duration smoothly for partial progress reversals (0..1 fraction). */
+    public static int scaledDuration(int style, boolean open, float fraction, float scale) {
+        float clamped = Float.isFinite(fraction) ? Math.max(0f, Math.min(1f, fraction)) : 1f;
+        int full = duration(style, open, scale);
+        float factor = 0.42f + 0.58f * clamped;
+        return Math.max(75, Math.min(300, Math.round(full * factor)));
+    }
+
+    /** Scales 3D folder snap timing by number of cards traversed so small nudges feel instant. */
+    public static int carouselJumpDuration(int style, float cards, float scale) {
+        float dist = Float.isFinite(cards) ? Math.max(0f, Math.min(6f, cards)) : 1f;
+        int full = duration(style, true, scale);
+        float factor = Math.min(1.28f, 0.62f + 0.22f * dist);
+        return Math.max(105, Math.min(330, Math.round(full * factor)));
+    }
+
+    // Crisp start (initial velocity 2.5) with zero-velocity, zero-acceleration arrival for back/close transitions.
+    public static float exitSmooth(float t) {
+        float u = 1 - t;
+        return 1 - u * u * u * (1 + 0.5f * t);
+    }
+
     // Ease quickly into motion and arrive with zero speed and acceleration.
     public static float standard(float t) {
         float u = 1 - t;

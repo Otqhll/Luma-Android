@@ -60,7 +60,24 @@ public final class LumaMotion {
 
     public static Interpolator transition(Interpolator stock, boolean opening) {
         if (!enabled()) return stock;
-        return opening ? current().enter : current().move;
+        if (opening) return current().enter;
+        return CustomUiConfig.getMotionStyle() == MotionCurves.QUICK ? MotionCurves::decelerate : MotionCurves::exitSmooth;
+    }
+
+    public static int partialDuration(int stockMs, boolean opening, float fraction) {
+        if (!enabled()) return stockMs;
+        return MotionCurves.scaledDuration(CustomUiConfig.getMotionStyle(), opening, fraction, CustomUiConfig.getUiAnimDurationScale());
+    }
+
+    public static int carouselSnapDuration(int stockMs, float cards) {
+        if (!enabled()) return stockMs;
+        return MotionCurves.carouselJumpDuration(CustomUiConfig.getMotionStyle(), cards, CustomUiConfig.getUiAnimDurationScale());
+    }
+
+    public static Interpolator carouselSnap(Interpolator stock) {
+        if (!enabled()) return stock;
+        int style = CustomUiConfig.getMotionStyle();
+        return style == MotionCurves.SPRING ? MotionCurves::spring : current().enter;
     }
 
     public static TimeInterpolator listDefault(TimeInterpolator explicit) {

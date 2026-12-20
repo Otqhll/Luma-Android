@@ -65,7 +65,7 @@ public class LiveProceduralBackdropView extends View {
         if (active) {
             renderer.drawInteractiveSwipeOverlay(canvas, w, h);
             if (renderer.hasActiveEffects()) postInvalidateOnAnimation();
-            else postInvalidateDelayed(25);
+            else postInvalidateDelayed(16);
         }
     }
 }
