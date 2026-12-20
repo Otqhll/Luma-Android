@@ -65,12 +65,19 @@ def prependMirror = { repos ->
     repos.remove(r)
     repos.add(0, r)
 }
+def ensurePluginPortal = { repos ->
+    if (repos.findByName('Gradle Central Plugin Repository') == null) {
+        repos.gradlePluginPortal()
+    }
+}
 beforeSettings { settings ->
     prependMirror(settings.pluginManagement.repositories)
+    ensurePluginPortal(settings.pluginManagement.repositories)
     prependMirror(settings.dependencyResolutionManagement.repositories)
 }
 settingsEvaluated { settings ->
     prependMirror(settings.pluginManagement.repositories)
+    ensurePluginPortal(settings.pluginManagement.repositories)
     prependMirror(settings.dependencyResolutionManagement.repositories)
 }
 allprojects { proj ->
