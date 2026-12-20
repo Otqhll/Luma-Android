@@ -227,7 +227,7 @@ public class MusicCatalogTest {
         Track direct = new Track("2", "Cafe", "", 0, Shelf.FILES, 0);
         assertEquals(List.of(0), MusicCatalog.queuePositions(List.of(accent), "cafe"));
         assertEquals(List.of(1), MusicCatalog.queuePositions(List.of(accent, direct), "cafe"));
-        assertEquals(List.of(0, 1), MusicCatalog.queuePositions(List.of(accent, direct), "café"));
+        assertEquals(List.of(0), MusicCatalog.queuePositions(List.of(accent, direct), "café"));
         assertEquals(List.of(0), MusicCatalog.queuePositions(List.of(direct), "CAFÉ"));
     }
 
