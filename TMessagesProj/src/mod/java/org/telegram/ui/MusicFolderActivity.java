@@ -305,14 +305,15 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     private LinearLayout browse(Context context) {
         LinearLayout head = column(context);
         skin.bind(head, (v, p) -> insetMusicCard(v,
-                Theme.createRoundRectDrawable(dp(16), p.page()), 0));
+                Theme.createRoundRectDrawable(dp(16), ColorUtils.setAlphaComponent(p.page(), 0x58)), 0));
         head.setPadding(dp(16), dp(8), dp(16), dp(4));
         local = column(context);
         head.addView(local, LayoutHelper.createLinear(MATCH, WRAP));
 
         LinearLayout importCard = column(context);
         importCard.setPadding(dp(12), dp(12), dp(12), dp(12));
-        skin.bind(importCard, (v, p) -> v.setBackground(Theme.createRoundRectDrawable(dp(18), p.surface())));
+        skin.bind(importCard, (v, p) -> v.setBackground(
+                Theme.createRoundRectDrawable(dp(18), ColorUtils.setAlphaComponent(p.surface(), 0xD2))));
         libraryWelcome = column(context);
         TextView welcomeTitle = skin.bind(text(context, 17, Color.TRANSPARENT, true),
                 (v, p) -> v.setTextColor(p.surfaceText()));

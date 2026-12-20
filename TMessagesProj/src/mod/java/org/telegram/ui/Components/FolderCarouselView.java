@@ -1158,6 +1158,16 @@ public class FolderCarouselView extends View {
                         target = Math.round(scrollPosition - vx / 2500f);
                         target = Math.max(0, Math.min(cards.size() - 1, target));
                     }
+                    if (target >= 0 && target < cards.size() && cards.get(target).actionType != ACTION_SELECT_FILTER) {
+                        int fallback = selectedIndex;
+                        for (int i = target - 1; i >= 0; i--) {
+                            if (cards.get(i).actionType == ACTION_SELECT_FILTER) {
+                                fallback = i;
+                                break;
+                            }
+                        }
+                        target = fallback;
+                    }
                     float stepPx = Math.max(1f, LumaHomeLayout.pitch(getWidth(), dpf2(1f), morphProgress));
                     float velocityCards = Math.max(-12f, Math.min(12f, -vx / stepPx));
                     if (verifyTarget(target)) selectAndNotify(target, velocityCards);
