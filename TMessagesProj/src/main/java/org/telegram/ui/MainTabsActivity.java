@@ -48,6 +48,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
+import org.telegram.lumamotion.LumaMotion;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
@@ -982,6 +983,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     private void updateEffectiveTabsVisibility(boolean animated) {
         boolean visible = !dockCoveredByIme && tabsAllowedByFragment && !tabsScrollHidden && !tabsPinnedHidden && !tabsUserSwipedHidden;
+        animatorTabsVisible.setDuration(LumaMotion.tabDuration(300));
+        animatorTabsVisible.setInterpolator(visible
+                ? LumaMotion.sheetOpen(CubicBezierInterpolator.EASE_OUT_QUINT)
+                : LumaMotion.sheetClose(CubicBezierInterpolator.EASE_OUT_QUINT));
         animatorTabsVisible.setValue(visible, animated && (!CustomUiConfig.isCustomMode()
                 || LiveWallpaperRenderer.areMotionAnimationsEnabled()));
         checkUi_tabsPosition();

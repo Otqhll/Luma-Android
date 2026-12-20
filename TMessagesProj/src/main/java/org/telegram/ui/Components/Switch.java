@@ -32,6 +32,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 
 import androidx.annotation.Keep;
 
+import org.telegram.lumamotion.LumaMotion;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.BaseCell;
@@ -240,7 +241,8 @@ public class Switch extends View implements Theme.Colorable {
 
     private void animateToCheckedState(boolean newCheckedState) {
         checkAnimator = ObjectAnimator.ofFloat(this, "progress", newCheckedState ? 1 : 0);
-        checkAnimator.setDuration(200);
+        checkAnimator.setDuration((long) LumaMotion.screenDuration(220f, newCheckedState));
+        checkAnimator.setInterpolator(LumaMotion.popupScale());
         checkAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
@@ -424,7 +426,7 @@ public class Switch extends View implements Theme.Colorable {
             } else if (overrideColorProgress == 2) {
                 colorProgress = a == 0 ? 1 : 0;
             } else {
-                colorProgress = progress;
+                colorProgress = Math.max(0f, Math.min(1f, progress));
             }
 
             color1 = processColor(Theme.getColor(trackColorKey, resourcesProvider));
@@ -519,7 +521,7 @@ public class Switch extends View implements Theme.Colorable {
             } else if (overrideColorProgress == 2) {
                 colorProgress = a == 0 ? 1 : 0;
             } else {
-                colorProgress = progress;
+                colorProgress = Math.max(0f, Math.min(1f, progress));
             }
 
             color1 = Theme.getColor(thumbColorKey, resourcesProvider);
@@ -539,7 +541,15 @@ public class Switch extends View implements Theme.Colorable {
             alpha = (int) (a1 + (a2 - a1) * colorProgress);
             paint.setColor(((alpha & 0xff) << 24) | ((red & 0xff) << 16) | ((green & 0xff) << 8) | (blue & 0xff));
 
-            canvasToDraw.drawCircle(tx, ty, AndroidUtilities.dp(8), paint);
+            if (LumaMotion.isActive()) {
+                float pClamped = Math.max(0f, Math.min(1f, progress));
+                float r = AndroidUtilities.dpf2(8f);
+                float stretch = (float) Math.sin(Math.PI * pClamped) * AndroidUtilities.dpf2(4.2f);
+                rectF.set(tx - r - stretch, ty - r, tx + r + stretch, ty + r);
+                canvasToDraw.drawRoundRect(rectF, r, r, paint);
+            } else {
+                canvasToDraw.drawCircle(tx, ty, AndroidUtilities.dp(8), paint);
+            }
 
             if (a == 0) {
                 if (iconDrawable != null) {

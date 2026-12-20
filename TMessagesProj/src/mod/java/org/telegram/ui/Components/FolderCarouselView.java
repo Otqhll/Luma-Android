@@ -325,7 +325,8 @@ public class FolderCarouselView extends View {
             float distance = Math.abs(target - morphProgress);
             morphAnimator = ValueAnimator.ofFloat(morphProgress, target);
             morphAnimator.setDuration(LumaMotion.partialDuration(compact ? 230 : 260, !compact, distance));
-            morphAnimator.setInterpolator(LumaMotion.transition(CubicBezierInterpolator.EASE_OUT_QUINT, !compact));
+            morphAnimator.setInterpolator(!compact ? LumaMotion.sheetOpen(CubicBezierInterpolator.EASE_OUT_QUINT)
+                    : LumaMotion.transition(CubicBezierInterpolator.EASE_OUT_QUINT, false));
             morphAnimator.addUpdateListener(a -> {
                 morphProgress = (float) a.getAnimatedValue();
                 measuredCompact = morphProgress > 0.5f;
@@ -364,7 +365,8 @@ public class FolderCarouselView extends View {
             float distance = Math.abs(target - scrollHideProgress);
             scrollHideAnimator = ValueAnimator.ofFloat(scrollHideProgress, target);
             scrollHideAnimator.setDuration(LumaMotion.partialDuration(hidden ? 230 : 270, !hidden, distance));
-            scrollHideAnimator.setInterpolator(LumaMotion.transition(CubicBezierInterpolator.EASE_OUT_QUINT, !hidden));
+            scrollHideAnimator.setInterpolator(!hidden ? LumaMotion.sheetOpen(CubicBezierInterpolator.EASE_OUT_QUINT)
+                    : LumaMotion.transition(CubicBezierInterpolator.EASE_OUT_QUINT, false));
             scrollHideAnimator.addUpdateListener(a -> {
                 scrollHideProgress = (float) a.getAnimatedValue();
                 invalidateParentContainer();

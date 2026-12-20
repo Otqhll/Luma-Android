@@ -2013,8 +2013,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         AndroidUtilities.cancelRunOnUIThread(exitTimeout);
         cancelWindowAnimation();
         if (!fromExit) {
-            containerView.setScaleX(WINDOW_ANIMATION_SCALE);
-            containerView.setScaleY(WINDOW_ANIMATION_SCALE);
+            float startScale = LumaMotion.isActive() ? 0.84f : WINDOW_ANIMATION_SCALE;
+            containerView.setScaleX(startScale);
+            containerView.setScaleY(startScale);
             windowContentView.setAlpha(0f);
         }
         windowAnimator = createWindowAnimator(1f, 1f);
@@ -2072,14 +2073,19 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     }
 
     private AnimatorSet createWindowAnimator(float scale, float alpha) {
+        final boolean opening = alpha > 0f;
+        final float targetScale = (!opening && LumaMotion.isActive()) ? 0.88f : scale;
         // decelerate_quint and decelerate_cubic of the system's animations
-        final Interpolator scaleInterpolator = LumaMotion.transition(new DecelerateInterpolator(2.5f), alpha > 0f);
-        final Interpolator alphaInterpolator = LumaMotion.transition(new DecelerateInterpolator(1.5f), alpha > 0f);
+        final Interpolator scaleInterpolator = opening && LumaMotion.isActive()
+                ? LumaMotion.popupScale()
+                : LumaMotion.transition(new DecelerateInterpolator(2.5f), opening);
+        final Interpolator alphaInterpolator = LumaMotion.transition(new DecelerateInterpolator(1.5f), opening);
+        final long scaleDur = (long) LumaMotion.screenDuration(opening ? WINDOW_ANIMATION_SCALE_DURATION : 180f, opening);
         final ArrayList<Animator> animators = new ArrayList<>();
-        final ObjectAnimator scaleX = ObjectAnimator.ofFloat(containerView, View.SCALE_X, containerView.getScaleX(), scale);
-        final ObjectAnimator scaleY = ObjectAnimator.ofFloat(containerView, View.SCALE_Y, containerView.getScaleY(), scale);
-        scaleX.setDuration(WINDOW_ANIMATION_SCALE_DURATION).setInterpolator(scaleInterpolator);
-        scaleY.setDuration(WINDOW_ANIMATION_SCALE_DURATION).setInterpolator(scaleInterpolator);
+        final ObjectAnimator scaleX = ObjectAnimator.ofFloat(containerView, View.SCALE_X, containerView.getScaleX(), targetScale);
+        final ObjectAnimator scaleY = ObjectAnimator.ofFloat(containerView, View.SCALE_Y, containerView.getScaleY(), targetScale);
+        scaleX.setDuration(scaleDur).setInterpolator(scaleInterpolator);
+        scaleY.setDuration(scaleDur).setInterpolator(scaleInterpolator);
         animators.add(scaleX);
         animators.add(scaleY);
         final ObjectAnimator alphaAnimator = ObjectAnimator.ofFloat(windowContentView, View.ALPHA, windowContentView.getAlpha(), alpha);
