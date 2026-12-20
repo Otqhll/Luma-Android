@@ -68,9 +68,8 @@ public class LiveWallpaperRenderer {
     private int sparkRandSeed = 0x51A7E29;
 
     private long lastFrameMs = 0L;
-    private float timeSec = 0f;
+    private float timeSec = SharedWallpaperMotion.currentTimeSec();
 
-    @Nullable
     private int currentSource = MainScreenBackground.SOURCE_NONE;
 
     private final Paint wake = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -421,6 +420,8 @@ public class LiveWallpaperRenderer {
             activeEffects = true;
         }
 
+        SharedWallpaperMotion.publish(now, timeSec, cameraX(), cameraY());
+
         return activeEffects
                 || springX.isMoving(targetParallaxX)
                 || springY.isMoving(targetParallaxY)
@@ -432,6 +433,7 @@ public class LiveWallpaperRenderer {
 
     public void resetClock() {
         lastFrameMs = 0L;
+        timeSec = SharedWallpaperMotion.syncTime(SystemClock.uptimeMillis(), CustomUiConfig.getWallpaperAnimSpeedScale());
     }
 
     public void pauseMotion() {

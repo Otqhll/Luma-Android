@@ -726,6 +726,15 @@ public class MainScreenBackground {
             // but never show an old refraction (e.g. Liquid while the user now selected Normal).
             bmpToDraw = cache != chat || BackdropRenderKey.sameAppearance(cache.key, source, version, blur, style, zoom)
                     ? cache.bitmap : null;
+            if (cache != chat) {
+                // Borrow a matching frame across Home <-> Settings so switching screens never flashes blank or stale.
+                BackdropCache peer = cache == settings ? home : settings;
+                boolean cacheMatches = BackdropRenderKey.sameAppearance(cache.key, source, version, blur, style, zoom);
+                if ((!cacheMatches || bmpToDraw == null) && peer.bitmap != null && !peer.bitmap.isRecycled()
+                        && BackdropRenderKey.sameAppearance(peer.key, source, version, blur, style, zoom)) {
+                    bmpToDraw = peer.bitmap;
+                }
+            }
             if (BackdropRenderKey.matches(cache.key, source, version, blur, style, zoom, renderW, renderH)) {
                 cache.pending = null;
                 cache.pendingCallbacks = null;

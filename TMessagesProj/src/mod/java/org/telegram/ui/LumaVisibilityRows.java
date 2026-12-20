@@ -62,6 +62,7 @@ final class LumaVisibilityRows {
         if (label == R.string.ModMusicTitleSwipe) return "ModMusicTitleSwipe";
         if (label == R.string.ChatSorterTitle) return "ChatSorterTitle";
         if (label == R.string.ModReviewBots) return "ModReviewBots";
+        if (label == R.string.LumaCheckUpdates) return "LumaCheckUpdates";
         if (label == R.string.ModResetTitle) return "ModResetTitle";
         if (label == R.string.LumaMotionTitle) return "LumaMotionTitle";
         if (label == R.string.CustomStudioModeRow) return "CustomStudioModeRow";

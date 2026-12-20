@@ -18,8 +18,6 @@ public class LiveProceduralBackdropView extends View {
     private int style = MainScreenBackground.STYLE_NORMAL;
     private boolean zoom = false;
     private boolean animating = true;
-    private long draftVersion;
-    private boolean useDraftApkArt = false;
 
     public LiveProceduralBackdropView(@NonNull Context context, @NonNull LiveWallpaperRenderer renderer) {
         super(context);
@@ -31,7 +29,6 @@ public class LiveProceduralBackdropView extends View {
         this.style = style;
         this.blurStep = MainScreenBackground.clampStep(blurStep);
         this.zoom = zoom;
-        this.useDraftApkArt = useDraftApkArt;
         invalidate();
     }
 

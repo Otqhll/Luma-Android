@@ -1,0 +1,52 @@
+package org.telegram.ui.Components;
+
+/** Shared continuous wallpaper phase and camera snapshot across Chats, Settings and tool screens. */
+public final class SharedWallpaperMotion {
+    private static final float MAX_GAP_SECONDS = 0.08f;
+
+    private static float timeSec;
+    private static long lastFrameMs;
+    private static float parallaxX;
+    private static float parallaxY;
+
+    private SharedWallpaperMotion() {}
+
+    public static synchronized float currentTimeSec() {
+        return timeSec;
+    }
+
+    public static synchronized float parallaxX() {
+        return parallaxX;
+    }
+
+    public static synchronized float parallaxY() {
+        return parallaxY;
+    }
+
+    /** Advances the shared phase across screen handoffs without jumping after long idle pauses. */
+    public static synchronized float syncTime(long nowMs, float speedScale) {
+        if (lastFrameMs > 0L && nowMs > lastFrameMs) {
+            float dt = Math.min(MAX_GAP_SECONDS, (nowMs - lastFrameMs) * 0.001f);
+            float scale = Float.isFinite(speedScale) ? Math.max(0f, Math.min(3f, speedScale)) : 1f;
+            timeSec += dt * scale;
+        }
+        lastFrameMs = nowMs;
+        return timeSec;
+    }
+
+    public static synchronized void publish(long nowMs, float currentTime, float px, float py) {
+        if (Float.isFinite(currentTime) && currentTime >= 0f) {
+            timeSec = currentTime;
+        }
+        lastFrameMs = nowMs;
+        parallaxX = Float.isFinite(px) ? Math.max(-1f, Math.min(1f, px)) : 0f;
+        parallaxY = Float.isFinite(py) ? Math.max(-1f, Math.min(1f, py)) : 0f;
+    }
+
+    public static synchronized void resetForTest() {
+        timeSec = 0f;
+        lastFrameMs = 0L;
+        parallaxX = 0f;
+        parallaxY = 0f;
+    }
+}

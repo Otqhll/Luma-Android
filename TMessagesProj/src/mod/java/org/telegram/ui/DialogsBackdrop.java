@@ -148,11 +148,22 @@ final class DialogsBackdrop {
         invalidateBackdrop();
     }
 
+    private float lastTabParallax;
+    private boolean hasLastTabParallax;
+
     void moveTabs(float position, int count) {
         if (count < 2 || !allowsMotionInputs()) return;
         float normalized = position / (count - 1) * 2f - 1f;
         renderer.setTargetParallaxX(normalized);
-        renderer.addSwipeImpulse((normalized - renderer.getParallaxX()) * 1.1f, 0f);
+        if (hasLastTabParallax) {
+            float delta = normalized - lastTabParallax;
+            if (Math.abs(delta) > 0.001f) {
+                float impulse = Math.max(-0.18f, Math.min(0.18f, delta * 0.28f));
+                renderer.addSwipeImpulse(impulse, 0f);
+            }
+        }
+        lastTabParallax = normalized;
+        hasLastTabParallax = true;
         // Keep following a pager gesture after it deactivates the chats tab.
         invalidateBackdrop();
     }
@@ -215,6 +226,7 @@ final class DialogsBackdrop {
     private VelocityTracker liveSwipeVelocityTracker;
 
     void cancelSwipe() {
+        hasLastTabParallax = false;
         if (liveTouchTracking) {
             liveTouchTracking = false;
             renderer.onTouchRelease(0f, 0f);

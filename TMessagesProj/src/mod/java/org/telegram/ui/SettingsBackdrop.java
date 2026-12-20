@@ -202,6 +202,7 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
     }
 
     void setForegroundActive(boolean active) {
+        if (foreground == active) return;
         foreground = active;
         if (!active) clearScrollMotion();
         refresh();
@@ -216,14 +217,16 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
                 && !Theme.DEFAULT_BACKGROUND_SLUG.equals(Theme.getSelectedBackgroundSlug())
                 ? Theme.getCachedWallpaperNonBlocking() : null;
         final boolean attached = isAttachedToWindow();
+        final boolean keepProceduralFrame = allowLive && attached && MainScreenBackground.isProceduralLive(source);
         playing = allowLive && foreground && attached && (MainScreenBackground.isProceduralLive(source)
                 || (MainScreenBackground.isLiveVideo(source) && MainScreenBackground.hasLiveVideoFile()));
-        if (playing && backdrop == null) {
+        if ((playing || keepProceduralFrame) && backdrop == null) {
             backdrop = new DialogsBackdrop(fragment, this, super::drawChild);
         }
         if (backdrop != null) {
             if (!playing) backdrop.setPlaying(false, false);
-            backdrop.configure(playing ? source : MainScreenBackground.SOURCE_NONE, playing);
+            final int configured = playing || keepProceduralFrame ? source : MainScreenBackground.SOURCE_NONE;
+            backdrop.configure(configured, playing);
             if (playing) backdrop.setPlaying(true, false);
         }
         if (sections != null) {
@@ -322,6 +325,7 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
         final int width = getWidth(), height = getHeight();
         if (width <= 0 || height <= 0) return;
         final int surface = fragment.getThemedColor(Theme.key_windowBackgroundGray);
+        final int tintSurface = fragment.getThemedColor(Theme.key_windowBackgroundWhite);
         final boolean scrollAllowed = !playing && allowsScrollMotion();
         final float scroll = updateScrollMotion(scrollAllowed);
         if (source == MainScreenBackground.SOURCE_NONE) {
@@ -330,7 +334,8 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
                 return;
             }
             canvas.drawColor((surface & 0x00ffffff) | 0xb8000000);
-        } else if (playing) {
+        } else if (playing || (allowLive && backdrop != null
+                && MainScreenBackground.isProceduralLive(source) && backdrop.configuredSource() == source)) {
             backdrop.draw(canvas, source, false);
         } else if (MainScreenBackground.isSystemLiveWallpaper(source)) {
             // The chat tab owns OS wallpaper flags; do not fight it during pager transitions.
@@ -341,13 +346,11 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
             canvas.drawColor(surface);
             MainScreenBackground.drawSettingsBackground(canvas, width, height, source, scroll, backdropReady);
             final Theme.ResourcesProvider provider = fragment.getResourceProvider();
-            MainScreenBackground.drawWallpaperFinish(canvas, getContext(), width, height, surface,
+            MainScreenBackground.drawWallpaperFinish(canvas, getContext(), width, height, tintSurface,
                     provider != null ? provider.isDark() : Theme.isCurrentThemeDark(),
                     MainScreenBackground.getTransparencyStep(), MainScreenBackground.getBlurStep(),
                     source, MainScreenBackground.getStyle(), 0f, scroll);
         }
-        // Keep uncovered headings and account labels readable while letting wallpaper depth breathe.
-        canvas.drawColor((surface & 0x00ffffff) | 0x0c000000);
     }
 
     private boolean drawNativeWallpaper(Canvas canvas, int width, int height, float scroll, boolean scrollAllowed) {
