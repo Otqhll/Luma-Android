@@ -52,9 +52,10 @@ final class DockSelectionPainter {
         if (style == CustomUiConfig.TAB_IND_NONE || width <= 0f || height <= 0f) return;
         final float cx = width * .5f;
         if (style == CustomUiConfig.TAB_IND_UNDERLINE) {
-            float half = Math.min(width * .24f, dpf2(13f)) * (.65f + .35f * progress);
-            float h = dpf2(2.5f);
-            float top = height - dpf2(4f);
+            float half = Math.min(width * .20f, dpf2(11f)) * (.68f + .32f * progress);
+            float h = dpf2(2.6f);
+            float top = height - dpf2(4.2f);
+            drawHalo(c, cx, top + h * 0.5f, half * 1.45f, h * 2.2f, .24f * alpha, color);
             fill.setColor(Theme.multAlpha(color, alpha));
             c.drawRoundRect(cx - half, top, cx + half, top + h, h / 2f, h / 2f, fill);
             return;
@@ -78,16 +79,16 @@ final class DockSelectionPainter {
         final float s = (.90f + .10f * progress) * Math.max(0f, Math.min(1f, attachScale));
         c.save();
         c.scale(s, s, rect.centerX(), rect.centerY());
-        fill.setColor(Theme.multAlpha(color, alpha * (dark ? .16f : .11f)));
+        fill.setColor(Theme.multAlpha(color, alpha * (dark ? .14f : .10f)));
         c.drawRoundRect(rect, r, r, fill);
         if (glow) {
             // Keep the tonal pool inside the rounded surface, including custom square/small corners.
-            drawHalo(c, rect.centerX(), rect.centerY(), rect.width() * .48f, rect.height() * .48f,
-                    alpha * (dark ? .18f : .12f), color);
+            drawHalo(c, rect.centerX(), rect.centerY(), rect.width() * .46f, rect.height() * .46f,
+                    alpha * (dark ? .16f : .10f), color);
         }
         if (outline || (glow && CustomUiConfig.isEffectiveGlassSheen())) {
-            rim.setStrokeWidth(dpf2(outline ? 1.3f : .85f));
-            rim.setColor(Theme.multAlpha(color, alpha * (outline ? .78f : dark ? .40f : .28f)));
+            rim.setStrokeWidth(dpf2(outline ? 1.15f : .65f));
+            rim.setColor(Theme.multAlpha(color, alpha * (outline ? .64f : dark ? .30f : .22f)));
             c.drawRoundRect(rect, r, r, rim);
         }
         c.restore();

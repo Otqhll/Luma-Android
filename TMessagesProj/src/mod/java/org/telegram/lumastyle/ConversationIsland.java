@@ -102,7 +102,7 @@ public final class ConversationIsland implements BlurredBackgroundColorProvider 
 
     @Override public int getOutlineColor() {
         return style() == CustomUiConfig.COMPOSER_OUTLINED_GLASS
-                ? ColorUtils.setAlphaComponent(accent(), 128) : stock.getOutlineColor();
+                ? ColorUtils.setAlphaComponent(accent(), 92) : stock.getOutlineColor();
     }
 
     @Override public float getOutlineWidth() {

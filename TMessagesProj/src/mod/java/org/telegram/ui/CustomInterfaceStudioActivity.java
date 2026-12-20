@@ -3455,7 +3455,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             int hdrStyle = custom ? CustomUiConfig.getHeaderStyle() : CustomUiConfig.HEADER_STYLE_NATIVE;
             if (hdrStyle == CustomUiConfig.HEADER_STYLE_FLOATING_ISLAND) {
                 rTmp.set(dp(8), dp(5), w - dp(8), dp(5) + hdrH - dp(4));
-                CustomUiDrawHelper.drawGlassCardSurface(canvas, rTmp, dp(15), surface, 78, false, false, accent, isDark);
+                CustomUiDrawHelper.drawGlassCardSurface(canvas, rTmp, dp(15), surface, 56, false, false, accent, isDark, CustomUiConfig.ROW_STYLE_FLOATING_GLASS);
             } else if (hdrStyle == CustomUiConfig.HEADER_STYLE_FROSTED_BAR || !custom) {
                 paint.setShader(null);
                 paint.setColor(ColorUtils.setAlphaComponent(surface, custom ? 195 : 235));
@@ -3488,13 +3488,13 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 float fcRad = custom ? Math.min(dp(12), CustomUiConfig.scaleRadiusPx(CustomUiConfig.getFolderCardRadiusDp() * 0.55f)) : dp(10);
                 // Side tilted mini folder cards
                 rTmp.set(w * 0.5f - fcW * 1.18f, fcCy - fcH * 0.40f, w * 0.5f - fcW * 0.54f, fcCy + fcH * 0.40f);
-                CustomUiDrawHelper.drawGlassCardSurface(canvas, rTmp, fcRad * 0.8f, surface, 56, false, false, accent, isDark);
+                CustomUiDrawHelper.drawGlassCardSurface(canvas, rTmp, fcRad * 0.8f, surface, 38, false, false, accent, isDark, CustomUiConfig.ROW_STYLE_FLOATING_GLASS);
                 rTmp.set(w * 0.5f + fcW * 0.54f, fcCy - fcH * 0.40f, w * 0.5f + fcW * 1.18f, fcCy + fcH * 0.40f);
-                CustomUiDrawHelper.drawGlassCardSurface(canvas, rTmp, fcRad * 0.8f, surface, 56, false, false, accent, isDark);
+                CustomUiDrawHelper.drawGlassCardSurface(canvas, rTmp, fcRad * 0.8f, surface, 38, false, false, accent, isDark, CustomUiConfig.ROW_STYLE_FLOATING_GLASS);
                 // Center active mini 3D glass folder card
                 rTmp.set(w * 0.5f - fcW * 0.5f, fcCy - fcH * 0.5f, w * 0.5f + fcW * 0.5f, fcCy + fcH * 0.5f);
                 CustomUiDrawHelper.drawGlassCardSurface(canvas, rTmp, fcRad, surface,
-                        custom ? CustomUiConfig.getFolderOpacityPct() : 80, false, true, accent, isDark);
+                        custom ? Math.min(82, CustomUiConfig.getFolderOpacityPct()) : 64, false, true, accent, isDark, CustomUiConfig.ROW_STYLE_FLOATING_GLASS);
                 paint.setShader(null);
                 paint.setColor(accent);
                 canvas.drawCircle(rTmp.left + dp(13), fcCy, dp(4.5f), paint);

@@ -178,23 +178,23 @@ public class CustomUiDrawHelper {
         float alphaFrac = Math.max(0.3f, Math.min(1f, alphaPct / 100f));
         int surfaceBase = Theme.getColor(Theme.key_windowBackgroundWhite);
 
-        // Two-tier volumetric ambient + accent glow behind floating action buttons
+        // Subtle ambient glow behind glowing/gradient action buttons
         if (btnStyle == CustomUiConfig.BTN_STYLE_GLOWING || btnStyle == CustomUiConfig.BTN_STYLE_GRADIENT) {
             tempRect.set(bounds);
-            tempRect.inset(-dpf2(4.2f), -dpf2(3.8f));
-            tempRect.offset(0, dpf2(2.6f));
-            buildShapePath(tempPath, tempRect, shapeType, cornerRadiusDp + 3.5f);
+            tempRect.inset(-dpf2(3.4f), -dpf2(3.0f));
+            tempRect.offset(0, dpf2(2.2f));
+            buildShapePath(tempPath, tempRect, shapeType, cornerRadiusDp + 3f);
             glowPaint.setShader(null);
             glowPaint.setColor(ColorUtils.setAlphaComponent(effectiveAccent,
-                    btnStyle == CustomUiConfig.BTN_STYLE_GLOWING ? (isDark ? 64 : 46) : (isDark ? 34 : 26)));
+                    btnStyle == CustomUiConfig.BTN_STYLE_GLOWING ? (isDark ? 44 : 32) : (isDark ? 24 : 18)));
             canvas.drawPath(tempPath, glowPaint);
 
             tempRect.set(bounds);
-            tempRect.inset(-dpf2(1.8f), -dpf2(1.6f));
-            tempRect.offset(0, dpf2(1.6f));
-            buildShapePath(tempPath, tempRect, shapeType, cornerRadiusDp + 1.5f);
+            tempRect.inset(-dpf2(1.4f), -dpf2(1.2f));
+            tempRect.offset(0, dpf2(1.2f));
+            buildShapePath(tempPath, tempRect, shapeType, cornerRadiusDp + 1.2f);
             glowPaint.setColor(ColorUtils.setAlphaComponent(effectiveAccent,
-                    btnStyle == CustomUiConfig.BTN_STYLE_GLOWING ? (isDark ? 112 : 82) : (isDark ? 58 : 44)));
+                    btnStyle == CustomUiConfig.BTN_STYLE_GLOWING ? (isDark ? 76 : 56) : (isDark ? 40 : 30)));
             canvas.drawPath(tempPath, glowPaint);
         }
 
@@ -263,21 +263,20 @@ public class CustomUiDrawHelper {
             canvas.save();
             canvas.clipPath(tempPath);
             if (CustomUiConfig.isEffectiveGlassSheen()) {
-                int topWhite = isDark ? 0x52FFFFFF : 0x72FFFFFF;
+                int topWhite = isDark ? 0x2EFFFFFF : 0x4CFFFFFF;
                 sheenPaint.setShader(new LinearGradient(
-                        0, bounds.top, 0, bounds.top + bounds.height() * 0.54f,
-                        new int[]{topWhite, isDark ? 0x16FFFFFF : 0x24FFFFFF, 0x00FFFFFF},
-                        new float[]{0f, 0.42f, 1f},
+                        0, bounds.top, 0, bounds.top + bounds.height() * 0.44f,
+                        new int[]{topWhite, isDark ? 0x0CFFFFFF : 0x16FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.45f, 1f},
                         Shader.TileMode.CLAMP
                 ));
-                canvas.drawRect(bounds.left, bounds.top, bounds.right, bounds.top + bounds.height() * 0.56f, sheenPaint);
+                canvas.drawRect(bounds.left, bounds.top, bounds.right, bounds.top + bounds.height() * 0.46f, sheenPaint);
 
-                // Inner subtle radial glass caustic highlight (top-left lens shine)
                 sheenPaint.setShader(new RadialGradient(
                         bounds.left + bounds.width() * 0.28f,
                         bounds.top + bounds.height() * 0.18f,
-                        Math.max(bounds.width(), bounds.height()) * 0.65f,
-                        isDark ? 0x3CFFFFFF : 0x56FFFFFF,
+                        Math.max(bounds.width(), bounds.height()) * 0.60f,
+                        isDark ? 0x20FFFFFF : 0x34FFFFFF,
                         0x00FFFFFF,
                         Shader.TileMode.CLAMP
                 ));
@@ -401,8 +400,8 @@ public class CustomUiDrawHelper {
 
         if (CustomUiConfig.isEffectiveGlassSheen() && iconBtnStyle != CustomUiConfig.ICON_BTN_SOFT_TINT) {
             sheenPaint.setShader(new LinearGradient(
-                    0, tempRect.top, 0, tempRect.top + sizePx * 0.5f,
-                    isDark ? 0x26FFFFFF : 0x44FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+                    0, tempRect.top, 0, tempRect.top + sizePx * 0.42f,
+                    isDark ? 0x1CFFFFFF : 0x32FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
             ));
             canvas.drawRoundRect(tempRect, rad, rad, sheenPaint);
         }

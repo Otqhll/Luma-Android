@@ -112,8 +112,8 @@ final class TryOnCard extends FrameLayout {
         title.setPaddingRelative(dp(10), dp(4), dp(10), dp(4));
         GradientDrawable badge = new GradientDrawable();
         badge.setCornerRadius(dp(10));
-        badge.setColor(0xff3d3852);
-        badge.setStroke(dp(1), 0xff6a607d);
+        badge.setColor(0xaa3d3852);
+        badge.setStroke(Math.max(1, dp(0.6f)), 0x66a89ec0);
         title.setBackground(badge);
         if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
         title.setText(getString(R.string.ModLookTitle));

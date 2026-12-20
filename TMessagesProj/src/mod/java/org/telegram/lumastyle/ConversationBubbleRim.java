@@ -48,10 +48,10 @@ public final class ConversationBubbleRim {
         }
         if (!CustomUiConfig.isBubbleGlassRim()) return;
         strength = Math.min(5, Math.max(1, strength));
-        STROKE.setStrokeWidth(AndroidUtilities.dpf2(.5f + .12f * strength));
+        STROKE.setStrokeWidth(AndroidUtilities.dpf2(.42f + .10f * strength));
         if (CustomUiConfig.isEffectiveGlassPrismRim()) {
-            int first = ColorUtils.setAlphaComponent(Color.WHITE, 48 + 14 * strength);
-            int last = ColorUtils.setAlphaComponent(color, 38 + 12 * strength);
+            int first = ColorUtils.setAlphaComponent(Color.WHITE, 32 + 10 * strength);
+            int last = ColorUtils.setAlphaComponent(color, 24 + 8 * strength);
             // Cache the shader; the same chat contains many differently-sized bubbles.
             GradientCache cache = out ? OUT : IN;
             if (cache.shader == null || cache.first != first || cache.last != last) {
@@ -72,9 +72,9 @@ public final class ConversationBubbleRim {
             STROKE.setShader(cache.shader);
         } else {
             int ink = dark ? Color.WHITE : 0xff293443;
-            if (out) ink = ColorUtils.blendARGB(ink, color, .30f);
+            if (out) ink = ColorUtils.blendARGB(ink, color, .26f);
             STROKE.setColor(ink);
-            STROKE.setAlpha(Math.round((20 + 10 * strength) * alpha));
+            STROKE.setAlpha(Math.round((16 + 8 * strength) * alpha));
         }
         shape(canvas, bounds, silhouette, radius);
         STROKE.setShader(null);

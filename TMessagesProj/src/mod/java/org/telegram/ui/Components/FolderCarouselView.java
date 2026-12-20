@@ -1316,8 +1316,12 @@ public class FolderCarouselView extends View {
         final int opacity = Math.round(255 * alpha);
         float trackRadius = dpf2(5.5f);
         badgeRect.set(startX - trackRadius, dotY - trackRadius, endX + trackRadius, dotY + trackRadius);
-        indicatorPaint.setColor(ColorUtils.setAlphaComponent(indicatorSurface, opacity));
+        indicatorPaint.setColor(ColorUtils.setAlphaComponent(indicatorSurface, Math.round(opacity * (Theme.isCurrentThemeDark() ? 0.64f : 0.78f))));
         canvas.drawRoundRect(badgeRect, trackRadius, trackRadius, indicatorPaint);
+        borderPaint.setShader(null);
+        borderPaint.setStrokeWidth(dpf2(0.55f));
+        borderPaint.setColor(ColorUtils.setAlphaComponent(Theme.isCurrentThemeDark() ? Color.WHITE : Color.BLACK, Math.round(opacity * (Theme.isCurrentThemeDark() ? 0.14f : 0.08f))));
+        canvas.drawRoundRect(badgeRect, trackRadius, trackRadius, borderPaint);
         float x = startX;
         for (int slot = 0; slot < count; slot++) {
             final int i = first + (direction == 1 ? slot : count - 1 - slot);
@@ -1405,9 +1409,9 @@ public class FolderCarouselView extends View {
             cardTouchTransform.mapRect(pillTouchRect);
         }
 
-        // A single short shadow separates the rail without making the selected item look stacked.
-        shadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK, Math.round((dark ? 38 : 20) * alphaFactor)));
-        badgeRect.set(left + dp(1), top + dp(2), right - dp(1), bottom + dp(2));
+        // Soft ambient shadow separates the floating glass rail without stacking heavy slabs.
+        shadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK, Math.round((dark ? 28 : 14) * alphaFactor)));
+        badgeRect.set(left + dp(1), top + dp(2), right - dp(1), bottom + dp(2.5f));
         canvas.drawRoundRect(badgeRect, radius, radius, shadowPaint);
 
         // Clip rounded glass prism interior
@@ -1434,11 +1438,11 @@ public class FolderCarouselView extends View {
         int muted = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2);
         // Keep category colours on their icon, rather than washing the entire rail in a second accent.
         int glowColor = selected ? railAccent : muted;
-        int targetOpacity = hasLiveBlur ? (dark ? 218 : 226) : (dark ? 234 : 241);
+        int targetOpacity = hasLiveBlur ? (dark ? 168 : 194) : (dark ? 192 : 216);
         if (CustomUiConfig.isCustomMode()) {
-            targetOpacity = Math.max(60, Math.min(250, Math.round(targetOpacity * (CustomUiConfig.getFolderOpacityPct() / 78f))));
+            targetOpacity = Math.max(52, Math.min(242, Math.round(targetOpacity * (CustomUiConfig.getFolderOpacityPct() / 78f))));
         }
-        int surface = selected ? ColorUtils.blendARGB(themeBg, railAccent, dark ? 0.075f : 0.045f) : themeBg;
+        int surface = selected ? ColorUtils.blendARGB(themeBg, railAccent, dark ? 0.065f : 0.04f) : themeBg;
         // Preserve the choice of transparent glass above the content. For exceptionally
         // clear cards, shade only toward the label instead of adding a second body or outlining text.
         int captionBackdrop = 0;
@@ -1484,18 +1488,17 @@ public class FolderCarouselView extends View {
             canvas.drawRect(cardRect, glowPaint);
         }
 
-        // 5. Subtle specular highlight across the glass surface
+        // Delicate top edge highlight across the frosted glass surface
         if (CustomUiConfig.isCustomMode() && CustomUiConfig.isGlassSpecularSheen()) {
-            float sweepShift = -diff * cardW * 0.30f;
+            float sweepShift = -diff * cardW * 0.28f;
             sheenPaint.setShader(new LinearGradient(
                     left + sweepShift, top,
-                    left + cardW * 0.65f + sweepShift, bottom,
+                    left + cardW * 0.55f + sweepShift, top + cardH * 0.55f,
                     new int[]{
-                            ColorUtils.setAlphaComponent(Color.WHITE, Math.round((dark ? 18 : 30) * alphaFactor)),
-                            ColorUtils.setAlphaComponent(Color.WHITE, Math.round((dark ? 5 : 10) * alphaFactor)),
+                            ColorUtils.setAlphaComponent(Color.WHITE, Math.round((dark ? 14 : 24) * alphaFactor)),
                             0x00FFFFFF
                     },
-                    new float[]{0f, 0.38f, 1f}, Shader.TileMode.CLAMP));
+                    new float[]{0f, 1f}, Shader.TileMode.CLAMP));
             canvas.drawRect(cardRect, sheenPaint);
         }
 
@@ -1512,20 +1515,19 @@ public class FolderCarouselView extends View {
 
         canvas.restoreToCount(clipSave);
 
-        // A quiet keyline at rest; the optional prism finish remains an explicit custom choice.
+        // A quiet crystal keyline at rest; softer accent hairline on the selected folder.
         int dividerCol = Theme.getColor(Theme.key_divider);
-        // Keyline and notch mean “this folder is open”; scale/keyboard ring mean “this card is in focus”.
-        borderPaint.setStrokeWidth(dpf2(selected ? 1f : 0.75f));
+        borderPaint.setStrokeWidth(dpf2(selected ? 0.8f : 0.6f));
         if (selected && CustomUiConfig.isCustomMode() && CustomUiConfig.isEffectiveGlassPrismRim()) {
             borderPaint.setColor(Color.WHITE);
             borderPaint.setShader(new LinearGradient(left, top, right, bottom,
-                    ColorUtils.setAlphaComponent(railAccent, Math.round(122 * alphaFactor)),
-                    ColorUtils.setAlphaComponent(CustomUiDrawHelper.shiftHue(railAccent, 52f), Math.round(78 * alphaFactor)),
+                    ColorUtils.setAlphaComponent(railAccent, Math.round(92 * alphaFactor)),
+                    ColorUtils.setAlphaComponent(dark ? Color.WHITE : dividerCol, Math.round(38 * alphaFactor)),
                     Shader.TileMode.CLAMP));
         } else {
             borderPaint.setShader(null);
-            borderPaint.setColor(ColorUtils.setAlphaComponent(selected ? railAccent : dividerCol,
-                    Math.round((selected ? 100 : 55) * alphaFactor)));
+            borderPaint.setColor(ColorUtils.setAlphaComponent(selected ? railAccent : (dark ? Color.WHITE : dividerCol),
+                    Math.round((selected ? 76 : (dark ? 36 : 46)) * alphaFactor)));
         }
         float hs = borderPaint.getStrokeWidth() * 0.5f;
         badgeRect.set(left + hs, top + hs, right - hs, bottom - hs);
@@ -1563,17 +1565,17 @@ public class FolderCarouselView extends View {
             lowMarkContrast = ColorUtils.calculateContrast(accent, base) < 3.0;
             markOutline = CustomUiDrawHelper.contrastText(accent);
         }
-        float halfMark = Math.min(dpf2(7), cardW * 0.16f);
-        float y = top + dpf2(2);
+        float halfMark = Math.min(dpf2(10), cardW * 0.18f);
+        float y = top + dpf2(4.2f);
         if (lowMarkContrast || targetOpacity < 180) {
-            float r = dpf2(1.75f), extra = dpf2(0.75f);
+            float r = dpf2(1.9f), extra = dpf2(0.8f);
             badgeRect.set(cx - halfMark - extra, y - r, cx + halfMark + extra, y + r);
-            indicatorPaint.setColor(ColorUtils.setAlphaComponent(markOutline, Math.round(255 * alphaFactor)));
+            indicatorPaint.setColor(ColorUtils.setAlphaComponent(markOutline, Math.round(170 * alphaFactor)));
             canvas.drawRoundRect(badgeRect, r, r, indicatorPaint);
         }
-        badgeRect.set(cx - halfMark, y - dpf2(1), cx + halfMark, y + dpf2(1));
-        indicatorPaint.setColor(ColorUtils.setAlphaComponent(accent, Math.round(255 * alphaFactor)));
-        canvas.drawRoundRect(badgeRect, dpf2(1), dpf2(1), indicatorPaint);
+        badgeRect.set(cx - halfMark, y - dpf2(1.1f), cx + halfMark, y + dpf2(1.1f));
+        indicatorPaint.setColor(ColorUtils.setAlphaComponent(accent, Math.round(235 * alphaFactor)));
+        canvas.drawRoundRect(badgeRect, dpf2(1.1f), dpf2(1.1f), indicatorPaint);
     }
 
     private void drawCounter(Canvas canvas, CardItem item, float x, float centerY, float width,
@@ -1606,7 +1608,7 @@ public class FolderCarouselView extends View {
             int iconTint = item.accentColor != 0 ? item.accentColor : glowColor;
             iconBgPaint.setColor(ColorUtils.setAlphaComponent(iconTint, Math.round((focus > 0.52f ? 49 : 32) * alpha)));
             canvas.drawCircle(iconCx, iconCy, iconR, iconBgPaint);
-            iconRingPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.round((focus > 0.52f ? 102 : 46) * alpha)));
+            iconRingPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.round((focus > 0.52f ? (dark ? 44 : 74) : (dark ? 24 : 38)) * alpha)));
             canvas.drawCircle(iconCx, iconCy, iconR, iconRingPaint);
 
             if (item.cachedIcon != null) {

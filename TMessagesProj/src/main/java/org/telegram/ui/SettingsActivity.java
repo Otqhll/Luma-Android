@@ -82,6 +82,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.messenger.SharedPrefsHelper;
@@ -120,6 +121,7 @@ import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.ImageUpdater;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.LumaAmbientSnow;
 import org.telegram.ui.Components.LumaWinterLights;
 import org.telegram.ui.Components.LinkSpanDrawable;
 import org.telegram.ui.Components.Paint.PersistColorPalette;
@@ -259,6 +261,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         wallpaperStyle = null;
         setHasOwnBackground(true);
         contentView = new SizeNotifierFrameLayout(context) {
+            private final LumaAmbientSnow ambientSnow = new LumaAmbientSnow();
             private Runnable stopWinterObserver;
 
             @Override
@@ -276,6 +279,17 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     stopWinterObserver = null;
                 }
                 super.onDetachedFromWindow();
+            }
+
+            @Override
+            protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                boolean result = super.drawChild(canvas, child, drawingTime);
+                if (child == settingsBackdrop && !isPaused && LumaWinterLights.isEnabled()
+                        && (searchItem == null || !searchItem.isSearchFieldVisible2())
+                        && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter) {
+                    ambientSnow.draw(canvas, this, getWidth(), getHeight(), true);
+                }
+                return result;
             }
 
             @Override

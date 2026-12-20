@@ -8,6 +8,7 @@ import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.Layout;
 import android.text.TextUtils;
@@ -189,8 +190,19 @@ public final class PersonalSettingsShortcuts extends ViewGroup {
             outline.addState(new int[]{android.R.attr.state_enabled, android.R.attr.state_focused},
                     new InsetDrawable(ring, dp(2)));
             tile.setForeground(outline);
-            tile.setBackground(Theme.createSimpleSelectorRoundRectDrawable(tl, tr, br, bl, colors.fill(),
-                    ColorUtils.setAlphaComponent(colors.accent(), 35), Color.WHITE));
+            Drawable base = Theme.createSimpleSelectorRoundRectDrawable(tl, tr, br, bl, colors.fill(),
+                    ColorUtils.setAlphaComponent(colors.accent(), 35), Color.WHITE);
+            if (transparency > 0) {
+                boolean dark = ColorUtils.calculateLuminance(colors.fill() | 0xff000000) <= 0.18;
+                GradientDrawable rim = new GradientDrawable();
+                rim.setColor(Color.TRANSPARENT);
+                rim.setCornerRadii(new float[]{tl, tl, tr, tr, br, br, bl, bl});
+                rim.setStroke(Math.max(1, dp(0.6f)),
+                        ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 28 : 18));
+                tile.setBackground(new LayerDrawable(new Drawable[]{base, rim}));
+            } else {
+                tile.setBackground(base);
+            }
         }
     }
 }

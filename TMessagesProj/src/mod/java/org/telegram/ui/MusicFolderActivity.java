@@ -1155,7 +1155,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             GradientDrawable card = new GradientDrawable();
             card.setColor(p.surface());
             card.setCornerRadius(dp(18));
-            card.setStroke(dp(1), ColorUtils.blendARGB(p.surface(), p.surfaceAccent(), .26f));
+            card.setStroke(Math.max(1, dp(0.75f)), ColorUtils.blendARGB(p.surface(), p.surfaceAccent(), .16f));
             v.setBackground(card);
         });
         panel.setPadding(dp(10), dp(8), dp(10), dp(6));

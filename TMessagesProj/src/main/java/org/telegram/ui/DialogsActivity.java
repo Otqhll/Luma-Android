@@ -204,6 +204,7 @@ import org.telegram.ui.Components.DialogsActivityTopBubblesFadeView;
 import org.telegram.ui.Components.DialogsActivityTopPanelLayout;
 import org.telegram.ui.Components.FolderCarouselView;
 import org.telegram.ui.Components.LumaHomeLayout;
+import org.telegram.ui.Components.LumaAmbientSnow;
 import org.telegram.ui.Components.LumaWinterLights;
 import org.telegram.ui.Components.FragmentFloatingButton;
 import org.telegram.ui.Components.FragmentSearchField;
@@ -642,6 +643,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private final Paint headerGlassGradientPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint headerHairlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF headerIslandRect = new RectF();
+    private final LumaAmbientSnow ambientSnow = new LumaAmbientSnow();
     private DialogsActivityTopBubblesFadeView topBubblesFadeView;
     private ActiveGiftAuctionsHintCell activeGiftAuctionsHintCell;
     private DialogsHintCell dialogsHintCell;
@@ -991,11 +993,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         headerIslandRect.set(rectTmp.left + insetH, islandTop, rectTmp.right - insetH, islandBottom);
                         float rad = Math.min(headerIslandRect.height() * 0.5f, CustomUiConfig.scaleRadiusPx(22f));
                         int opPct = isMainScreenBgActive()
-                                ? Math.round(lerp(56f, 84f, surfaceFactor))
-                                : (isThemeLight ? 92 : 86);
+                                ? Math.round(lerp(42f, 68f, surfaceFactor))
+                                : (isThemeLight ? 86 : 78);
                         org.telegram.ui.Components.CustomUiDrawHelper.drawGlassCardSurface(
                                 canvas, headerIslandRect, rad, bgSurface, opPct,
-                                false, false, accent, !isThemeLight);
+                                false, false, accent, !isThemeLight, CustomUiConfig.ROW_STYLE_FLOATING_GLASS);
                         return;
                     }
                 } else if (hdrStyle == CustomUiConfig.HEADER_STYLE_FROSTED_BAR) {
@@ -1011,19 +1013,20 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     return;
                 }
 
-                // Seamless translucent glass canopy
+                // Seamless translucent glass canopy melting softly into the wallpaper
                 int baseTint = isThemeLight ? 0xFFF3F6FC : 0xFF0A0F1A;
-                int topAlpha = Math.round(lerp(56f, isThemeLight ? 156f : 138f, surfaceFactor));
-                int midAlpha = Math.round(lerp(28f, isThemeLight ? 102f : 86f, surfaceFactor));
-                float fadeBottom = rectTmp.bottom + dp(14);
+                int topAlpha = Math.round(lerp(40f, isThemeLight ? 128f : 112f, surfaceFactor));
+                int midAlpha = Math.round(lerp(18f, isThemeLight ? 72f : 60f, surfaceFactor));
+                float fadeBottom = rectTmp.bottom + dp(20);
                 headerGlassGradientPaint.setShader(new LinearGradient(
                         0, rectTmp.top, 0, fadeBottom,
                         new int[]{
                                 ColorUtils.setAlphaComponent(baseTint, topAlpha),
                                 ColorUtils.setAlphaComponent(baseTint, midAlpha),
+                                ColorUtils.setAlphaComponent(baseTint, Math.round(midAlpha * 0.28f)),
                                 0x00000000
                         },
-                        new float[]{0f, 0.68f, 1f},
+                        new float[]{0f, 0.52f, 0.78f, 1f},
                         Shader.TileMode.CLAMP
                 ));
                 canvas.drawRect(rectTmp.left, rectTmp.top, rectTmp.right, fadeBottom, headerGlassGradientPaint);
@@ -1088,6 +1091,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             || CustomUiConfig.getChatRowStyle() == CustomUiConfig.ROW_STYLE_SOFT_CARDS);
                     canvas.drawColor(getThemedColor(useCardCanvas ? Theme.key_windowBackgroundGray : Theme.key_windowBackgroundWhite));
                 }
+                final boolean showSnow = parentChatsTabActive && !isPaused
+                        && !inPreviewMode && !searching && !searchIsShowed
+                        && searchAnimationProgress == 0f && progressToActionMode == 0f
+                        && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter
+                        && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment());
+                ambientSnow.draw(canvas, this, getWidth(), getHeight(), showSnow);
             }
             if (invalidateScrollY && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment()) && progressToActionMode == 0) {
                 invalidateScrollY = false;

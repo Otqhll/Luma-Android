@@ -2,12 +2,16 @@ package org.telegram.ui;
 
 
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.View;
 
 import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CustomUiDrawHelper;
@@ -25,11 +29,16 @@ final class SettingsWallpaperStyle implements RecyclerView.OnChildAttachStateCha
     private int transparency;
 
     private final Theme.ResourcesProvider resources;
+    private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rimRect = new RectF();
+    private final Path rimPath = new Path();
+    private final float[] rimRadii = new float[8];
     private SettingsActionInk.Section colors;
 
     SettingsWallpaperStyle(UniversalRecyclerView list, Theme.ResourcesProvider resources) {
         this.list = list;
         this.resources = resources;
+        rimPaint.setStyle(Paint.Style.STROKE);
         // The original drawer owns clipping and corners. Only its section color changes;
         // the gray gutters stay clear, and native transition alpha is applied exactly once.
         final Theme.ResourcesProvider paint = new Theme.ResourcesProvider() {
@@ -39,8 +48,29 @@ final class SettingsWallpaperStyle implements RecyclerView.OnChildAttachStateCha
             // The input colors already went through the screen's provider (including compact mode).
             @Override public boolean isCompactMode() { return false; }
         };
-        sectionDrawer = (canvas, rect, top, bottom, alpha) ->
-                RecyclerListView.drawBackgroundRect(canvas, rect, top, bottom, alpha, paint);
+        sectionDrawer = (canvas, rect, top, bottom, alpha) -> {
+            RecyclerListView.drawBackgroundRect(canvas, rect, top, bottom, alpha, paint);
+            if (colors != null && rect.width() > 0 && rect.height() > 0 && alpha > 0.02f) {
+                boolean dark = resources != null ? resources.isDark() : Theme.isCurrentThemeDark();
+                float sw = AndroidUtilities.dpf2(0.60f);
+                rimPaint.setStrokeWidth(sw);
+                rimPaint.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK,
+                        Math.round((dark ? 32 : 20) * alpha)));
+                rimRect.set(rect);
+                rimRect.inset(sw * 0.5f, sw * 0.5f);
+                if (top <= 0 && bottom <= 0) {
+                    canvas.drawRect(rimRect, rimPaint);
+                } else if (top == bottom) {
+                    canvas.drawRoundRect(rimRect, top, top, rimPaint);
+                } else {
+                    rimPath.rewind();
+                    rimRadii[0] = rimRadii[1] = rimRadii[2] = rimRadii[3] = Math.max(0f, top - sw * 0.5f);
+                    rimRadii[4] = rimRadii[5] = rimRadii[6] = rimRadii[7] = Math.max(0f, bottom - sw * 0.5f);
+                    rimPath.addRoundRect(rimRect, rimRadii, Path.Direction.CW);
+                    canvas.drawPath(rimPath, rimPaint);
+                }
+            }
+        };
         list.addOnChildAttachStateChangeListener(this);
     }
 

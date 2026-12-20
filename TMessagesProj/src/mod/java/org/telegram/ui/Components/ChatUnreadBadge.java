@@ -22,6 +22,11 @@ public final class ChatUnreadBadge {
     private float gradientHeight;
     private LinearGradient gradient;
 
+    private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private LinearGradient rimGradient;
+    private float rimHeight;
+    private int rimAlpha = -1;
+
     public ChatUnreadBadge() {
         rim.setStyle(Paint.Style.STROKE);
     }
@@ -59,8 +64,8 @@ public final class ChatUnreadBadge {
         float radius = Math.min(bounds.height() * (style == CustomUiConfig.BADGE_SQUIRCLE ? 0.36f : 0.5f),
                 CustomUiConfig.scaleRadiusPx(CustomUiConfig.getUnreadBadgeRadiusDp()) * scale);
         if (gradient != null) {
-            float spread = dpf2(2.2f) * scale;
-            fill.setColor(ColorUtils.setAlphaComponent(base, Math.round(alpha * 0.27f)));
+            float spread = dpf2(1.8f) * scale;
+            fill.setColor(ColorUtils.setAlphaComponent(base, Math.round(alpha * 0.20f)));
             canvas.drawRoundRect(bounds.left - spread, bounds.top - spread, bounds.right + spread, bounds.bottom + spread,
                     radius + spread, radius + spread, fill);
             canvas.save();
@@ -71,15 +76,27 @@ public final class ChatUnreadBadge {
             fill.setShader(null);
             canvas.restore();
             if (CustomUiConfig.isEffectiveGlassSheen()) {
-                rim.setStrokeWidth(dpf2(0.85f) * scale);
-                rim.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.round(alpha * 0.52f)));
-                canvas.drawRoundRect(bounds, radius, radius, rim);
+                if (rimGradient == null || rimHeight != bounds.height() || rimAlpha != alpha) {
+                    rimHeight = bounds.height();
+                    rimAlpha = alpha;
+                    rimGradient = new LinearGradient(0, 0, 0, bounds.height(),
+                            ColorUtils.setAlphaComponent(Color.WHITE, Math.round(alpha * 0.36f)),
+                            ColorUtils.setAlphaComponent(Color.WHITE, Math.round(alpha * 0.08f)),
+                            Shader.TileMode.CLAMP);
+                }
+                canvas.save();
+                canvas.translate(bounds.left, bounds.top);
+                rim.setStrokeWidth(dpf2(0.60f) * scale);
+                rim.setShader(rimGradient);
+                canvas.drawRoundRect(0, 0, bounds.width(), bounds.height(), radius, radius, rim);
+                rim.setShader(null);
+                canvas.restore();
             }
         } else {
             fill.setColor(ColorUtils.setAlphaComponent(background, alpha));
             canvas.drawRoundRect(bounds, radius, radius, fill);
             if (style == CustomUiConfig.BADGE_OUTLINED) {
-                rim.setStrokeWidth(dpf2(1.4f) * scale);
+                rim.setStrokeWidth(dpf2(1.1f) * scale);
                 rim.setColor(ColorUtils.setAlphaComponent(border, alpha));
                 canvas.drawRoundRect(bounds, radius, radius, rim);
             }
