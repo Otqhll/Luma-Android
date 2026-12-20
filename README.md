@@ -19,6 +19,14 @@ Luma supports official sponsored messages and adds no advertising network or pai
 git clone --branch dev --recurse-submodules https://github.com/ico154551-commits/Telegram-Android.git
 ```
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/settings.jpg" width="30%" alt="Settings with glass cards and winter garland" />
+  <img src="docs/screenshots/wallpaper_editor.jpg" width="30%" alt="Main Screen live wallpaper editor" />
+  <img src="docs/screenshots/mod_settings.jpg" width="30%" alt="Mod settings" />
+</p>
+
 ## Key Features
 
 - **Custom Interface Studio:** Live preview and presets (`Liquid Glass`, `Neo Cards`, `Hyper Minimal`, `Contour Glass`, `Soft Capsule`, `Apple Frost`, `AMOLED Stealth`, `Daylight Silk`, `Aura`).
