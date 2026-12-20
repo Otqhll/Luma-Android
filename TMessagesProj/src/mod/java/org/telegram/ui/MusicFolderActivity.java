@@ -2217,7 +2217,6 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     @Override public void onPause() {
         interruptedChange = catalogChange;
         appendRequest++;
-        cancelSubmitInput();
         if (titleGesture != null) titleGesture.interrupt();
         seekGesture.interrupt();
         // Drop posted taps even if the same screen is resumed before the callback runs.
