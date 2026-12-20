@@ -66,6 +66,7 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
     private DialogsBackdrop backdrop;
     private RecyclerListView sections;
     private boolean managesSectionTransparency;
+    private boolean passiveVisibilityOnly;
     private int sectionTransparency;
     private final Paint sectionRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF sectionRimRect = new RectF();
@@ -135,7 +136,7 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
     }
 
     void bindSections(RecyclerListView list, boolean manageTransparency) {
-        if (sections == list && managesSectionTransparency == manageTransparency) return;
+        if (sections == list && managesSectionTransparency == manageTransparency && !passiveVisibilityOnly) return;
         if (sections != null) {
             sections.removeOnScrollListener(sectionMotion);
             if (managesSectionTransparency && sectionTransparency != 0) {
@@ -144,8 +145,25 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
         }
         sectionTransparency = 0;
         managesSectionTransparency = manageTransparency;
+        passiveVisibilityOnly = false;
         sections = list;
         if (sections != null && isAttachedToWindow()) sections.addOnScrollListener(sectionMotion);
+        refresh();
+    }
+
+    /** Passive directory lists keep native cards when hidden or without a wallpaper, never hooking scroll motion. */
+    void bindPassiveSections(RecyclerListView list) {
+        if (sections == list && passiveVisibilityOnly) return;
+        if (sections != null) {
+            sections.removeOnScrollListener(sectionMotion);
+            if (managesSectionTransparency && sectionTransparency != 0) {
+                sections.setSectionsBackgroundDrawer(null);
+            }
+        }
+        sectionTransparency = 0;
+        managesSectionTransparency = true;
+        passiveVisibilityOnly = true;
+        sections = list;
         refresh();
     }
 
@@ -230,11 +248,21 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
             if (playing) backdrop.setPlaying(true, false);
         }
         if (sections != null) {
-            // Keep the white section cards; only remove the gray fill between them.
-            sections.setSectionsDrawBackground(!hasSelectedWallpaper());
+            // Keep the section cards; only remove the gray fill between them when this layer is visible.
+            final boolean showBehind = hasSelectedWallpaper() && (!passiveVisibilityOnly || getVisibility() == View.VISIBLE);
+            sections.setSectionsDrawBackground(!showBehind);
         }
         refreshSectionTransparency();
         invalidate();
+    }
+
+    @Override protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (passiveVisibilityOnly && sections != null) {
+            final boolean showBehind = visibility == View.VISIBLE && hasSelectedWallpaper();
+            sections.setSectionsDrawBackground(!showBehind);
+            refreshSectionTransparency();
+        }
     }
 
     boolean hasLumaWallpaper() {
@@ -247,8 +275,9 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
 
     private void refreshSectionTransparency() {
         final boolean hasLumaWallpaper = hasLumaWallpaper();
+        final boolean layerVisible = !passiveVisibilityOnly || getVisibility() == View.VISIBLE;
         if (managesSectionTransparency && sections != null) {
-            final int percent = hasLumaWallpaper ? getCardTransparency() : 0;
+            final int percent = hasLumaWallpaper && layerVisible ? getCardTransparency() : 0;
             if (sectionTransparency != percent) {
                 final boolean replaceDrawer = (sectionTransparency == 0) != (percent == 0);
                 sectionTransparency = percent;
@@ -292,7 +321,7 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (sections != null) sections.addOnScrollListener(sectionMotion);
+        if (sections != null && !passiveVisibilityOnly) sections.addOnScrollListener(sectionMotion);
         final NotificationCenter center = NotificationCenter.getGlobalInstance();
         center.addObserver(this, NotificationCenter.mainScreenBgChangedFork);
         center.addObserver(this, NotificationCenter.didSetNewWallpapper);

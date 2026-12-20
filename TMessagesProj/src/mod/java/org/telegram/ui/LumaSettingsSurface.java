@@ -29,4 +29,9 @@ public final class LumaSettingsSurface {
         if (lumaWallpaperListener != null) layer.setLumaWallpaperListener(lumaWallpaperListener);
         return layer;
     }
+
+    /** Reveal the passive backdrop between section cards only while the backdrop view itself is visible. */
+    public static void bindPassiveList(View backdrop, org.telegram.ui.Components.RecyclerListView list) {
+        if (backdrop instanceof SettingsBackdrop layer) layer.bindPassiveSections(list);
+    }
 }

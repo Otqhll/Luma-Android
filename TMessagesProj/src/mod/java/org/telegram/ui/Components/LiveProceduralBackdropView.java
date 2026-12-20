@@ -44,12 +44,6 @@ public class LiveProceduralBackdropView extends View {
     }
 
     @Override
-    protected void onVisibilityChanged(View changedView, int visibility) {
-        super.onVisibilityChanged(changedView, visibility);
-        if (renderer != null && changedView == this && visibility != VISIBLE) renderer.releaseScene();
-    }
-
-    @Override
     protected void onDetachedFromWindow() {
         renderer.releaseScene();
         super.onDetachedFromWindow();

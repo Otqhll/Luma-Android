@@ -21,21 +21,28 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.Utilities;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.util.HashMap;
 
-/** One instance per canvas owner. Only immutable decoded maps are shared across renderers. */
+/** One instance per canvas owner. Immutable decoded maps and mesh bytes are shared across renderers. */
 public final class OrbitalScene {
     private static final String DIRECTORY = "wallpapers/";
     private static final HashMap<String, WeakReference<Bitmap>> textures = new HashMap<>();
+    private static final HashMap<String, Bitmap> pinnedTextures = new HashMap<>();
+    private static final HashMap<String, byte[]> meshBytes = new HashMap<>();
+    private static int pinnedSource = -1;
 
     private static synchronized Bitmap texture(String name) throws IOException {
+        Bitmap pinned = pinnedTextures.get(name);
+        if (pinned != null && !pinned.isRecycled()) return pinned;
         WeakReference<Bitmap> ref = textures.get(name);
         Bitmap bitmap = ref == null ? null : ref.get();
-        if (bitmap == null) {
+        if (bitmap == null || bitmap.isRecycled()) {
             try (InputStream input = ApplicationLoader.applicationContext.getAssets().open(DIRECTORY + name + ".webp")) {
                 bitmap = BitmapFactory.decodeStream(input);
             }
@@ -46,9 +53,34 @@ public final class OrbitalScene {
         return bitmap;
     }
 
-    private static DataInputStream mesh(String name) throws IOException {
-        return new DataInputStream(new BufferedInputStream(
-                ApplicationLoader.applicationContext.getAssets().open(DIRECTORY + name + ".mesh")));
+    private static synchronized void pinSourceTextures(int source) {
+        if (pinnedSource == source) return;
+        pinnedSource = source;
+        pinnedTextures.clear();
+        String[] names = source == SOURCE_LIVE_BLACK_HOLE ? new String[]{"stars", "plasma"}
+                : source == SOURCE_LIVE_SUPER_SATURN ? new String[]{"stars", "saturn", "rings"}
+                : source == SOURCE_LIVE_SUPER_MARS ? new String[]{"stars", "mars"} : new String[0];
+        for (String name : names) {
+            WeakReference<Bitmap> ref = textures.get(name);
+            Bitmap bmp = ref == null ? null : ref.get();
+            if (bmp != null && !bmp.isRecycled()) pinnedTextures.put(name, bmp);
+        }
+    }
+
+    private static synchronized DataInputStream mesh(String name) throws IOException {
+        byte[] cached = meshBytes.get(name);
+        if (cached == null) {
+            try (InputStream input = new BufferedInputStream(
+                    ApplicationLoader.applicationContext.getAssets().open(DIRECTORY + name + ".mesh"));
+                 ByteArrayOutputStream out = new ByteArrayOutputStream(32768)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = input.read(buf)) != -1) out.write(buf, 0, n);
+                cached = out.toByteArray();
+            }
+            meshBytes.put(name, cached);
+        }
+        return new DataInputStream(new ByteArrayInputStream(cached));
     }
 
     private volatile int requested = -1;
@@ -74,6 +106,7 @@ public final class OrbitalScene {
         Utilities.globalQueue.postRunnable(() -> {
             if (request != generation) return;
             Frame next = load(source);
+            if (next != null) pinSourceTextures(source);
             AndroidUtilities.runOnUIThread(() -> {
                 if (request == generation) {
                     frame = next;
@@ -88,6 +121,7 @@ public final class OrbitalScene {
         if (requested == source) return;
         requested = source;
         frame = load(source);
+        if (frame != null) pinSourceTextures(source);
     }
 
     private static Frame load(int source) {

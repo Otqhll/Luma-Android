@@ -463,6 +463,7 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
                 updateContactsWallpaper();
             });
             updateContactsWallpaper();
+            LumaSettingsSurface.bindPassiveList(contactsWallpaper, listView);
         }
 
         listView.setEmptyView(emptyView);
