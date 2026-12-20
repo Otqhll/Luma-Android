@@ -272,6 +272,7 @@ public class StickersActivity extends BaseFragment implements NotificationCenter
         layoutManager.setOrientation(LinearLayoutManager.VERTICAL);
         listView.setLayoutManager(layoutManager);
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        SettingsBackdrop.add(this, frameLayout, false).bindSections(listView);
         return fragmentView;
     }
 

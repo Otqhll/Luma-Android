@@ -1629,9 +1629,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         localWallpaperInk = ink;
         localWallpaperSecondary = secondary;
         localWallpaperOpacityPercent = localWallpaperTransparency;
-        localWallpaperCardOpacity = Math.max(
-                SettingsActionInk.cardOpacity(surface, ink, localWallpaperTransparency),
-                SettingsActionInk.cardOpacity(surface, secondary, localWallpaperTransparency));
+        final float primaryOpacity = SettingsActionInk.cardOpacity(surface, ink, localWallpaperTransparency);
+        localWallpaperCardOpacity = localWallpaperTransparency == 0 ? 1f : Math.max(primaryOpacity, 0.74f);
     }
 
     /** A card of a list over the screen's background: white, or the background through the colour matrix. */

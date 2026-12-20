@@ -4,7 +4,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
@@ -14,6 +16,7 @@ import android.os.SystemClock;
 import android.view.View;
 import android.widget.FrameLayout;
 
+import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -28,6 +31,7 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LiveWallpaperRenderer;
 import org.telegram.ui.Components.RecyclerListView;
+import org.telegram.ui.Components.SettingsActionInk;
 import org.telegram.ui.Components.WallpaperSpring;
 
 import java.lang.ref.WeakReference;
@@ -63,6 +67,10 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
     private RecyclerListView sections;
     private boolean managesSectionTransparency;
     private int sectionTransparency;
+    private final Paint sectionRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF sectionRimRect = new RectF();
+    private final Path sectionRimPath = new Path();
+    private final float[] sectionRimRadii = new float[8];
     private final SharedPreferences.OnSharedPreferenceChangeListener transparencyListener = (prefs, key) -> {
         if (ModPreferenceKeys.PREF_SETTINGS_CARD_TRANSPARENCY.equals(key)) refreshSectionTransparency();
     };
@@ -99,7 +107,12 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
                 || fragment instanceof ThemeActivity
                 || fragment instanceof LanguageSelectActivity
                 || fragment instanceof NotificationsSettingsActivity
-                || fragment instanceof PrivacySettingsActivity) {
+                || fragment instanceof PrivacySettingsActivity
+                || fragment instanceof FiltersSetupActivity
+                || fragment instanceof SessionsActivity
+                || fragment instanceof LiteModeSettingsActivity
+                || fragment instanceof UserInfoActivity
+                || fragment instanceof StickersActivity) {
             return MainScreenBackground.SCOPE_SETTINGS;
         }
         return MainScreenBackground.SCOPE_MOD;
@@ -238,9 +251,34 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
                 sectionTransparency = percent;
                 if (replaceDrawer) {
                     final RecyclerListView list = sections;
-                    list.setSectionsBackgroundDrawer(percent == 0 ? null
-                            : (canvas, rect, top, bottom, alpha) -> list.drawBackgroundRect(canvas, rect,
-                                    top, bottom, alpha * SettingsCardTransparency.opacity(sectionTransparency)));
+                    sectionRimPaint.setStyle(Paint.Style.STROKE);
+                    list.setSectionsBackgroundDrawer(percent == 0 ? null : (canvas, rect, top, bottom, alpha) -> {
+                        final Theme.ResourcesProvider provider = fragment.getResourceProvider();
+                        final int surface = Theme.getColor(Theme.key_windowBackgroundWhite, provider);
+                        final int ink = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, provider);
+                        final float safeOpacity = SettingsActionInk.cardOpacity(surface, ink, sectionTransparency);
+                        list.drawBackgroundRect(canvas, rect, top, bottom, alpha * safeOpacity);
+                        if (rect.width() > 0 && rect.height() > 0 && alpha > 0.02f) {
+                            final boolean dark = provider != null ? provider.isDark() : Theme.isCurrentThemeDark();
+                            final float sw = AndroidUtilities.dpf2(0.60f);
+                            sectionRimPaint.setStrokeWidth(sw);
+                            sectionRimPaint.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK,
+                                    Math.round((dark ? 30 : 18) * alpha)));
+                            sectionRimRect.set(rect);
+                            sectionRimRect.inset(sw * 0.5f, sw * 0.5f);
+                            if (top <= 0 && bottom <= 0) {
+                                canvas.drawRect(sectionRimRect, sectionRimPaint);
+                            } else if (top == bottom) {
+                                canvas.drawRoundRect(sectionRimRect, top, top, sectionRimPaint);
+                            } else {
+                                sectionRimPath.rewind();
+                                sectionRimRadii[0] = sectionRimRadii[1] = sectionRimRadii[2] = sectionRimRadii[3] = Math.max(0f, top - sw * 0.5f);
+                                sectionRimRadii[4] = sectionRimRadii[5] = sectionRimRadii[6] = sectionRimRadii[7] = Math.max(0f, bottom - sw * 0.5f);
+                                sectionRimPath.addRoundRect(sectionRimRect, sectionRimRadii, Path.Direction.CW);
+                                canvas.drawPath(sectionRimPath, sectionRimPaint);
+                            }
+                        }
+                    });
                 } else {
                     sections.invalidate();
                 }

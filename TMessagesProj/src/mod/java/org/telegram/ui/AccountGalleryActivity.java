@@ -74,6 +74,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
     private boolean listMode;
     private AccountCarouselView carouselView;
     private boolean isDismissing = false;
+    private boolean hasBackdropWallpaper = false;
 
     @Override
     public boolean onFragmentCreate() {
@@ -135,7 +136,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
         skin = new LumaScreenPalette.Bindings(LumaScreenPalette.from(getResourceProvider()));
-        skin.bind(root, (v, p) -> v.setBackgroundColor(p.page()));
+        skin.bind(root, (v, p) -> v.setBackgroundColor(hasBackdropWallpaper ? Color.TRANSPARENT : p.page()));
 
         listMode = !PersonalOption.PROFILE_CARDS.enabled();
         layoutSelector = new OptionSelector(context, index -> {
@@ -173,7 +174,11 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         bottomBar.addView(addAccountBtn, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
         root.addView(bottomBar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
-        fragmentView = root;
+        FrameLayout surface = LumaSettingsSurface.wrap(this, root, active -> {
+            hasBackdropWallpaper = active;
+            if (skin != null) skin.update(root);
+        });
+        fragmentView = surface;
         return fragmentView;
     }
 

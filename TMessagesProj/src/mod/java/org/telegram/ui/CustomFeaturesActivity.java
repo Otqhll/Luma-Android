@@ -50,6 +50,7 @@ import org.telegram.ui.Components.InterfaceModeSelector;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.OptionSelector;
 import org.telegram.ui.Components.QuickControlCenterSheet;
+import org.telegram.ui.Components.SettingsActionInk;
 import org.telegram.ui.Components.Switch;
 
 import java.util.ArrayList;
@@ -797,19 +798,35 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
 
     private void refreshRows(int accent, int surface, int primary) {
         final int gray = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
-        final int secondary = SettingsWallpaperStyle.readableSecondary(gray, surface, settingsCardTransparency);
+        if (settingsCardTransparency > 0) {
+            final SettingsActionInk.Section palette = SettingsActionInk.section(surface, primary, gray, accent, settingsCardTransparency);
+            for (AppearanceRow row : rows) row.refresh(accent, palette.fill() | 0xff000000, palette.title(), palette.detail());
+            return;
+        }
+        final int secondary = SettingsWallpaperStyle.readableSecondary(gray, surface, 0);
         for (AppearanceRow row : rows) row.refresh(accent, surface, primary, secondary);
     }
 
     private void refreshCardSurfaces(int surface, int primary) {
-        final int cardColor = SettingsCardTransparency.color(surface, settingsCardTransparency);
+        final int gray = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
+        final int accent = ColorUtils.setAlphaComponent(accentColor(), 255);
+        final int cardColor;
+        final int headingColor;
+        if (settingsCardTransparency > 0) {
+            final SettingsActionInk.Section palette = SettingsActionInk.section(surface, primary, gray, accent, settingsCardTransparency);
+            cardColor = palette.fill();
+            headingColor = palette.title();
+        } else {
+            cardColor = surface;
+            headingColor = primary;
+        }
         final boolean dark = ColorUtils.calculateLuminance(surface | 0xff000000) <= 0.18;
-        final int rimColor = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 24 : 15);
+        final int rimColor = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 28 : 16);
         final int strokeW = Math.max(1, dp(0.6f));
         managementCard.setBackground(outlinedCard(dp(20), cardColor, strokeW, rimColor));
         for (LinearLayout card : cards) {
             card.setBackground(outlinedCard(dp(20), cardColor, strokeW, rimColor));
-            ((TextView) card.getChildAt(0)).setTextColor(primary);
+            ((TextView) card.getChildAt(0)).setTextColor(headingColor);
         }
     }
 

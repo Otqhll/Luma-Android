@@ -264,6 +264,9 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         listView.setSections();
         listView.setSectionsDrawBackground(true);
         listView.setClipToPadding(false);
+        if (fragmentView instanceof android.widget.FrameLayout) {
+            SettingsBackdrop.add(this, (android.widget.FrameLayout) fragmentView, false).bindSections(listView);
+        }
         if (parentLayout != null && parentLayout.isRightLayout()) {
             simpleActionBar.setBackButtonImage(R.drawable.ic_ab_close);
         }

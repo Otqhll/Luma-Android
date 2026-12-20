@@ -91,7 +91,7 @@ public class MainScreenBackground {
 
     private static final int[] SURFACE_ALPHAS_DARK = {236, 194, 152, 112, 74, 38};
     private static final int[] SURFACE_ALPHAS_LIGHT = {244, 206, 168, 130, 94, 60};
-    private static final float[] UI_ALPHAS = {1.0f, 1.0f, 1.0f, 0.99f, 0.98f, 0.96f};
+    private static final float[] UI_ALPHAS = {1.0f, 1.0f, 1.0f, 1.0f, 0.99f, 0.98f};
     private static final float[] BLUR_FRACTIONS = {0f, 0.009f, 0.018f, 0.030f, 0.044f, 0.060f};
 
     private static volatile boolean systemWallpaperWindowActive = false;

@@ -1620,7 +1620,7 @@ public class FolderCarouselView extends View {
 
         if (item.counter != null) {
             float x = rtl ? left + dp(10) : right - dp(10) - badgeW;
-            int fill = selected ? glowColor : Theme.getColor(Theme.key_chats_unreadCounterMuted);
+            int fill = selected ? CustomUiDrawHelper.badgeFill(glowColor) : Theme.getColor(Theme.key_chats_unreadCounterMuted);
             drawCounter(canvas, item, x, top + dp(20), badgeW, false, fill, alpha);
         }
 

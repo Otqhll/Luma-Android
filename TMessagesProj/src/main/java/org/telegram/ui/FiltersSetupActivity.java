@@ -790,6 +790,7 @@ public class FiltersSetupActivity extends BaseFragment implements NotificationCe
         itemTouchHelper.attachToRecyclerView(listView);
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         listView.setAdapter(adapter = new ListAdapter(context));
+        SettingsBackdrop.add(this, frameLayout, false).bindSections(listView);
         listView.setOnItemClickListener((view, position, x, y) -> {
             if (position < 0 || position >= items.size()) {
                 return;

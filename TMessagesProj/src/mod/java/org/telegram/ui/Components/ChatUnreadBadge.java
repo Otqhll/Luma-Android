@@ -39,7 +39,8 @@ public final class ChatUnreadBadge {
         gradient = null;
         if (style == CustomUiConfig.BADGE_OUTLINED || style == CustomUiConfig.BADGE_SOFT_TINT) {
             // Composite against a known surface so a photo behind a translucent row cannot wash out the number.
-            float strength = style == CustomUiConfig.BADGE_OUTLINED ? 0.12f : 0.26f;
+            boolean dark = ColorUtils.calculateLuminance(surface) < 0.4;
+            float strength = style == CustomUiConfig.BADGE_OUTLINED ? 0.12f : (dark ? 0.36f : 0.22f);
             background = ColorUtils.blendARGB(surface, base, strength);
             ink = CustomUiDrawHelper.readableText(base, background);
             border = CustomUiDrawHelper.ensureContrast(base, background, 3);
@@ -97,6 +98,10 @@ public final class ChatUnreadBadge {
             if (style == CustomUiConfig.BADGE_OUTLINED) {
                 rim.setStrokeWidth(dpf2(1.1f) * scale);
                 rim.setColor(ColorUtils.setAlphaComponent(border, alpha));
+                canvas.drawRoundRect(bounds, radius, radius, rim);
+            } else if (style == CustomUiConfig.BADGE_SOFT_TINT) {
+                rim.setStrokeWidth(dpf2(0.65f) * scale);
+                rim.setColor(ColorUtils.setAlphaComponent(border, Math.round(alpha * 0.42f)));
                 canvas.drawRoundRect(bounds, radius, radius, rim);
             }
         }

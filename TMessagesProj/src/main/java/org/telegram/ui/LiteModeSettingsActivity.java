@@ -124,6 +124,7 @@ public class LiteModeSettingsActivity extends BaseFragment {
         itemAnimator.setSupportsChangeAnimations(false);
         listView.setItemAnimator(itemAnimator);
         contentView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        SettingsBackdrop.add(this, contentView, false).bindSections(listView);
         listView.setOnItemClickListener((view, position, x, y) -> {
             if (view == null || position < 0 || position >= items.size()) {
                 return;
