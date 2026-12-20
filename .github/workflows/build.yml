@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: personal-android-${{ github.ref }}
@@ -53,23 +53,48 @@ jobs:
         run: python3 -B Tools/mod/native_api.py
       - name: Build ARM64 release
         run: bash Tools/mod/build_android.sh assemble
-      - name: Sign, verify and encrypt
+      - name: Sign and verify APK
         env:
           APK_PASSWORD: ${{ secrets.APK_PASSWORD }}
         run: |
           umask 077
           python3 -B Tools/mod/sign_apk.py TMessagesProj_App/build/outputs/apk/afat/release/app.apk "$RUNNER_TEMP/signed.apk"
-          python3 -B Tools/mod/package_apk.py "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/personal-arm64.7z"
-      - name: Upload encrypted archive
+          cp "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/Luma-arm64-v8a.apk"
+          SHA=$(sha256sum "$RUNNER_TEMP/Luma-arm64-v8a.apk" | awk '{print $1}')
+          echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
+          SIZE=$(du -h "$RUNNER_TEMP/Luma-arm64-v8a.apk" | awk '{print $1}')
+          echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
+      - name: Upload APK artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: telegram-personal-arm64-v8a
-          path: ${{ runner.temp }}/personal-arm64.7z
+          name: Luma-arm64-v8a
+          path: ${{ runner.temp }}/Luma-arm64-v8a.apk
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
+      - name: Publish public GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="luma-arm64-b${{ github.run_number }}"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          cat > "$RUNNER_TEMP/release_notes.md" <<EOF
+          ## Luma ARM64 (#${{ github.run_number }} — \`${SHORT_SHA}\`)
+
+          Открытый подписанный установочный файл **\`Luma-arm64-v8a.apk\`** (${APK_SIZE}) для Android \`arm64-v8a\`.
+
+          - **Коммит:** \`${GITHUB_SHA}\`
+          - **SHA-256:** \`${APK_SHA256}\`
+          - **Установка:** скачайте \`Luma-arm64-v8a.apk\` и установите на телефон (архив и пароль не нужны). Подпись приватная, обновления ставятся поверх предыдущих сборок.
+          EOF
+          gh release create "$TAG" "$RUNNER_TEMP/Luma-arm64-v8a.apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Luma ARM64 #${{ github.run_number }}" \
+            --notes-file "$RUNNER_TEMP/release_notes.md" \
+            --latest
       - name: Remove personal build outputs
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/signed.apk.idsig" "$RUNNER_TEMP/personal-arm64.7z"
+          rm -f "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/signed.apk.idsig" "$RUNNER_TEMP/Luma-arm64-v8a.apk" "$RUNNER_TEMP/release_notes.md"
           rm -rf TMessagesProj/build/personal TMessagesProj_App/build/outputs/apk
