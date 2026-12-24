@@ -3,9 +3,6 @@ package org.telegram.ui.Components;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.RadialGradient;
-import android.graphics.Rect;
-import android.graphics.RectF;
 import android.graphics.Shader;
 
 import androidx.core.graphics.ColorUtils;
@@ -22,36 +19,12 @@ final class LiveWallpaperScene {
     int tintPct, tintColor;
 
     private final OrbitalScene orbitalScene = new OrbitalScene();
-    private final Paint orbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int tintWidth, tintHeight, lastTintPct, lastTintColor;
-    private final Paint starPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint meteorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-    private final Rect srcRect = new Rect();
-    private final RectF dstRect = new RectF();
-
-    private static final int STAR_COUNT = 84;
-    private static final float[] LAYER_PARALLAX = {.32f, .78f, 1.48f};
-    private static final float[] LAYER_RADIUS = {1.05f, 1.65f, 2.4f};
-    private final float[] starX = new float[STAR_COUNT];
-    private final float[] starY = new float[STAR_COUNT];
-    private final int[] starLayer = new int[STAR_COUNT];
-    private final float[] starPhase = new float[STAR_COUNT];
 
     LiveWallpaperScene() {
-        int seed = 0x4E81C3A5;
-        for (int i = 0; i < STAR_COUNT; i++) {
-            seed = seed * 1103515245 + 12345;
-            starX[i] = ((seed >>> 16) & 0x7FFF) / 32767f;
-            seed = seed * 1103515245 + 12345;
-            starY[i] = ((seed >>> 16) & 0x7FFF) / 32767f;
-            starLayer[i] = i % 3;
-            seed = seed * 1103515245 + 12345;
-            starPhase[i] = (((seed >>> 16) & 0x7FFF) / 32767f) * 6.28318f;
-        }
         meteorPaint.setStrokeCap(Paint.Cap.ROUND);
-        starPaint.setStrokeCap(Paint.Cap.ROUND);
     }
 
     void prepare(Runnable invalidate) {
@@ -64,9 +37,13 @@ final class LiveWallpaperScene {
 
     void release() {
         orbitalScene.release();
+        tintPaint.setShader(null);
+        meteorPaint.setShader(null);
+        tintWidth = tintHeight = 0;
     }
 
     void draw(Canvas canvas, int width, int height) {
+        if (width <= 0 || height <= 0) return;
         canvas.save();
         if (zoom) canvas.scale(1.14f, 1.14f, width * .5f, height * .5f);
         orbitalScene.draw(canvas, width, height, source, timeSec, parallaxX, parallaxY);
@@ -86,30 +63,6 @@ final class LiveWallpaperScene {
             canvas.drawRect(0, 0, width, height, tintPaint);
         }
         canvas.restore();
-    }
-
-    private void drawStarfield(Canvas canvas, int w, int h, float px, float py) {
-        float density = Math.max(1f, w / 360f);
-        float streakX = this.streakX * w;
-        float streakY = this.streakY * h;
-        boolean drawStreaks = Math.abs(streakX) > 2.2f || Math.abs(streakY) > 2.2f;
-
-        for (int i = 0; i < STAR_COUNT; i++) {
-            int layer = starLayer[i];
-            float mul = LAYER_PARALLAX[layer];
-            float sx = ((starX[i] * w - px * mul + w * 8f) % w);
-            float sy = ((starY[i] * h - py * mul + h * 8f) % h);
-            float twinkle = 0.55f + 0.45f * (float) Math.sin(timeSec * (1.8f + layer * 0.7f) + starPhase[i]);
-            int alpha = Math.max(24, Math.min(245, Math.round((105 + layer * 50) * twinkle)));
-            starPaint.setColor((alpha << 24) | (layer == 2 ? 0xE6F2FF : 0xFFFFFF));
-            float r = LAYER_RADIUS[layer] * density;
-            if (drawStreaks && layer >= 1) {
-                starPaint.setStrokeWidth(r * 1.45f);
-                canvas.drawLine(sx, sy, sx - streakX * mul, sy - streakY * mul, starPaint);
-            } else {
-                canvas.drawCircle(sx, sy, r, starPaint);
-            }
-        }
     }
 
     private void drawMeteor(Canvas canvas, int w, int h) {

@@ -9,7 +9,7 @@ public final class StyleCatalog {
     private static final int[] PRESETS = {0, 1, 2, 3, 4, 5, 6, 7, AURA};
 
     public static int idAt(int index) {
-        return PRESETS[index];
+        return index >= 0 && index < PRESETS.length ? PRESETS[index] : -1;
     }
 
     public static int indexOf(int id) {

@@ -46,7 +46,7 @@ public final class AppearanceRow extends FrameLayout {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setScreenReaderFocusable(true);
         focusRing.setStyle(Paint.Style.STROKE);
         focusRing.setStrokeWidth(dp(2));
-        setOnClickListener(v -> action.run());
+        if (action != null) setOnClickListener(v -> action.run());
         icon = new ImageView(context);
         icon.setImageResource(iconRes);
         icon.setPadding(dp(5), dp(5), dp(5), dp(5));
@@ -113,14 +113,15 @@ public final class AppearanceRow extends FrameLayout {
     @Override
     protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
-        if (!isFocused() || isInTouchMode()) return;
+        if (!isFocused() || isInTouchMode() || getWidth() <= dp(6) || getHeight() <= dp(6)) return;
         focusRing.setColor(title.getCurrentTextColor());
         canvas.drawRoundRect(dp(3), dp(3), getWidth() - dp(3), getHeight() - dp(3),
                 dp(12), dp(12), focusRing);
     }
 
     public String getSearchTitle() {
-        return title.getText().toString();
+        CharSequence text = title.getText();
+        return text == null ? "" : text.toString();
     }
 
     public int getSearchTitleRes() {

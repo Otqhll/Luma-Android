@@ -53,4 +53,26 @@ public class TemporaryCacheTest {
         assertEquals(55, Files.size(file));
         assertTrue(Files.isSymbolicLink(link));
     }
+
+    @Test
+    public void nullCandidatesAndNestedRootsAreSafeWithoutDoubleCounting() throws Exception {
+        TemporaryCache empty = new TemporaryCache((File[]) null);
+        assertEquals(0, empty.size());
+        assertEquals(0, empty.clear());
+
+        File parent = temp.newFolder("root");
+        File sibling = temp.newFolder("root2");
+        File child = Files.createDirectory(parent.toPath().resolve("nested")).toFile();
+        Files.write(parent.toPath().resolve("a.tmp"), new byte[10]);
+        Files.write(child.toPath().resolve("b.tmp"), new byte[20]);
+        Files.write(sibling.toPath().resolve("c.tmp"), new byte[30]);
+
+        TemporaryCache parentFirst = new TemporaryCache(parent, child, sibling);
+        assertEquals(60, parentFirst.size());
+
+        TemporaryCache childFirst = new TemporaryCache(child, parent, sibling);
+        assertEquals(60, childFirst.size());
+        assertEquals(60, childFirst.clear());
+        assertEquals(0, parentFirst.size());
+    }
 }

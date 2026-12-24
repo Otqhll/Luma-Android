@@ -6,10 +6,13 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.Key;
 import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.security.ProviderException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 
@@ -30,24 +33,30 @@ final class OwnerCredentialStore {
     private OwnerCredentialStore() {}
 
     static synchronized String existingToken(Context app, long userId) {
-        if (userId <= 0) return null;
+        if (app == null || userId <= 0) return null;
         try {
             String stored = preferences(app).getString(Long.toString(userId), null);
             return stored == null ? null : read(userId, stored);
-        } catch (Exception e) {
+        } catch (GeneralSecurityException | IOException | IllegalArgumentException | ProviderException e) {
             return null;
         }
     }
 
     static synchronized String createOrGetFingerprint(Context app, long userId) {
-        if (userId <= 0) return null;
+        if (app == null || userId <= 0) return null;
         try {
             SharedPreferences prefs = preferences(app);
             String key = Long.toString(userId);
             String stored = prefs.getString(key, null);
             if (stored != null) {
-                String token = read(userId, stored);
-                return token == null ? null : fingerprint(token);
+                try {
+                    String token = read(userId, stored);
+                    if (token != null) return fingerprint(token);
+                } catch (GeneralSecurityException | IOException | IllegalArgumentException | ProviderException ignored) {
+                    // Key invalidated or ciphertext corrupted; clear and regenerate below.
+                }
+                prefs.edit().remove(key).apply();
+                deleteKey(userId);
             }
             byte[] generated = new byte[TOKEN_BYTES];
             new SecureRandom().nextBytes(generated);
@@ -68,14 +77,24 @@ final class OwnerCredentialStore {
             } finally {
                 Arrays.fill(generated, (byte) 0);
             }
-        } catch (Exception e) {
+        } catch (GeneralSecurityException | IOException | IllegalArgumentException | ProviderException e) {
             return null;
         }
     }
 
     private static SharedPreferences preferences(Context app) {
         // App backup is disabled. Neither this ciphertext nor its Keystore key is synced.
-        return app.getSharedPreferences("luma_qwen_owner_v1", Context.MODE_PRIVATE);
+        Context ctx = app.getApplicationContext();
+        return (ctx != null ? ctx : app).getSharedPreferences("luma_qwen_owner_v1", Context.MODE_PRIVATE);
+    }
+
+    private static void deleteKey(long userId) {
+        try {
+            KeyStore store = KeyStore.getInstance(PROVIDER);
+            store.load(null);
+            store.deleteEntry(ALIAS_PREFIX + userId);
+        } catch (GeneralSecurityException | IOException | ProviderException ignored) {
+        }
     }
 
     private static SecretKey getKey(long userId, boolean create) throws Exception {

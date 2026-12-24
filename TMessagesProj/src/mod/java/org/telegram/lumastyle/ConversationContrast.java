@@ -18,8 +18,9 @@ public final class ConversationContrast {
         private int lastFill, lastText, lastTime, lastRequested = -1;
         private float lastAlpha;
         public float alpha(int fill, int text, int timestamp, float opacity) {
-            if ((fill >>> 24) != 255) return opacity;
-            int requested = Math.round(opacity * 255f);
+            float safeOpacity = Float.isNaN(opacity) ? 1f : Math.max(0f, Math.min(1f, opacity));
+            if ((fill >>> 24) != 255) return safeOpacity;
+            int requested = Math.round(safeOpacity * 255f);
             if (requested != lastRequested || fill != lastFill || text != lastText || timestamp != lastTime) {
                 lastRequested = requested;
                 lastFill = fill;
@@ -35,7 +36,7 @@ public final class ConversationContrast {
 
     public static int readableAlpha(int fill, int text, int requested, double ratio) {
         requested = Math.max(0, Math.min(255, requested));
-        if (requested == 255) return 255;
+        if (requested == 255 || !Double.isFinite(ratio) || ratio <= 1.0) return requested;
         int solid = fill | 0xff000000;
         // Don't increase opacity to chase a ratio that even the user's opaque theme cannot reach.
         if (contrast(over(text, solid), solid) < ratio) return requested;

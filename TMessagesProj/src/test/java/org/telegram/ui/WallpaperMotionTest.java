@@ -30,4 +30,17 @@ public class WallpaperMotionTest {
         for (int i = 0; i < 20; i++) b = WallpaperMotion.release(b, .008f, 8);
         assertEquals(a, b, .0001f);
     }
+
+    @Test public void nonFiniteInputsStayFiniteAndBounded() {
+        assertTrue(Float.isFinite(WallpaperMotion.x(Float.NaN, 0.25f)));
+        assertTrue(Float.isFinite(WallpaperMotion.y(Float.POSITIVE_INFINITY, -0.25f)));
+        assertTrue(Float.isFinite(WallpaperMotion.x(Float.NEGATIVE_INFINITY, Float.NaN)));
+        assertTrue(Math.abs(WallpaperMotion.y(1.5f, Float.POSITIVE_INFINITY)) <= 1f);
+        assertEquals(1f, WallpaperMotion.x(Float.NaN, 1f), 0f);
+
+        assertEquals(0f, WallpaperMotion.release(Float.NaN, Float.NaN, 16), 0f);
+        float recovered = WallpaperMotion.release(Float.POSITIVE_INFINITY, 0.02f, 16);
+        assertTrue(Float.isFinite(recovered) && recovered > 0f);
+        assertEquals(0f, WallpaperMotion.release(1f, Float.NaN, 16), 0f);
+    }
 }

@@ -59,4 +59,24 @@ public class WallpaperSpringTest {
         assertEquals(.008f, WallpaperSpring.frameSeconds(42, 50), .00001f);
         assertEquals(.05f, WallpaperSpring.frameSeconds(1, 100000L), 0f);
     }
+
+    @Test public void handlesNonFiniteTargetsAndExtremeDurationsSafely() {
+        WallpaperSpring axis = new WallpaperSpring();
+        axis.addVelocity(Float.POSITIVE_INFINITY);
+        assertEquals(0f, axis.velocity(), 0f);
+
+        axis.addVelocity(1.5f);
+        assertTrue(axis.isMoving(Float.NaN));
+        assertTrue(axis.isMoving(Float.POSITIVE_INFINITY));
+
+        axis.step(0.5f, 1e38f, true);
+        assertTrue(Float.isFinite(axis.position()));
+        assertTrue(Float.isFinite(axis.velocity()));
+        assertEquals(0.5f, axis.position(), 1e-4f);
+        assertFalse(axis.isMoving(Float.NaN));
+        assertFalse(axis.isMoving(Float.NEGATIVE_INFINITY));
+
+        axis.step(0.9f, -0.5f, false);
+        assertEquals(0.5f, axis.position(), 1e-4f);
+    }
 }

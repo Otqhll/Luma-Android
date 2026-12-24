@@ -28,4 +28,14 @@ public class SingleRecentEmojiTest {
         assertFalse(SingleRecentEmoji.remove(counts,items,null,0));
         assertEquals(old,counts);assertEquals(ordered,items);
     }
+
+    @Test public void nullCollectionsAndNegativeCountsReturnFalseSafely() {
+        Map<String,Integer> counts = new HashMap<>(Map.of("👍", 2));
+        List<String> items = new ArrayList<>(List.of("👍"));
+        assertFalse(SingleRecentEmoji.remove(null, items, "👍", 2));
+        assertFalse(SingleRecentEmoji.remove(counts, null, "👍", 2));
+        assertFalse(SingleRecentEmoji.remove(counts, items, "👍", -1));
+        assertEquals(Map.of("👍", 2), counts);
+        assertEquals(List.of("👍"), items);
+    }
 }

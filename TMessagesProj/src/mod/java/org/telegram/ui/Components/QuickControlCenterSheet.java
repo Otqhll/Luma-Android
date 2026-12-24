@@ -205,7 +205,9 @@ public class QuickControlCenterSheet extends BottomSheet {
         setCustomView(scroll);
         updateAppearance();
         refreshStates(false);
-        root.post(() -> LumaMotion.cascadeChildren(root, 8));
+        root.post(() -> {
+            if (!isDismissed()) LumaMotion.cascadeChildren(root, 8);
+        });
     }
 
     private static LinearLayout.LayoutParams fullWidth(int top, int bottom) {
@@ -505,6 +507,7 @@ public class QuickControlCenterSheet extends BottomSheet {
             slider.setAccentColor(accent);
         });
         slider.setOnTouchStateListener(dragging -> {
+            if (isDismissed()) return;
             if (getWindow() != null) {
                 getWindow().setDimAmount(dragging ? 0.05f : 0.45f);
             }

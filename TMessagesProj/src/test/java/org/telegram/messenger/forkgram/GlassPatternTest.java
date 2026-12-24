@@ -47,4 +47,37 @@ public class GlassPatternTest {
     private int shade(int pixel) {
         return (pixel >>> 24) * ((pixel & 255) == 0 ? -1 : 1);
     }
+
+    @Test public void handlesInvalidDimensionsAndNonFiniteOffsetsSafely() {
+        for (GlassPattern pattern : GlassPattern.values()) {
+            assertEquals(0, pattern.tile(0).length);
+            assertEquals(0, pattern.tile(-8).length);
+            assertEquals(0, pattern.offsets(0, 16f, true).length);
+            assertEquals(0, pattern.offsets(-5, 16f, false).length);
+
+            assertTrue(pattern.period(0, 200) >= 1f);
+            assertTrue(pattern.period(-10, -20) >= 1f);
+
+            int[] fallback = pattern.offsets(16, Float.NaN, true, Float.NaN);
+            assertEquals(16, fallback.length);
+            int[] zeroPeriod = pattern.offsets(16, 0f, true, .5f);
+            assertArrayEquals(pattern.offsets(16, 1f, true, .5f), zeroPeriod);
+
+            for (int pixel : pattern.tile(64)) {
+                int alpha = pixel >>> 24;
+                assertTrue(alpha >= 0 && alpha <= 255);
+            }
+        }
+    }
+
+    @Test public void negativeSampleCoordinatesWrapPeriodically() {
+        for (GlassPattern pattern : new GlassPattern[]{GlassPattern.NARROW, GlassPattern.WIDE, GlassPattern.GRID}) {
+            int p = pattern == GlassPattern.NARROW ? 6 : 16;
+            for (int x = -p; x < 0; x++) {
+                for (int y = -p; y < 0; y++) {
+                    assertEquals(pattern.sampleShade(x + p, y + p, 0, 0), pattern.sampleShade(x, y, 0, 0));
+                }
+            }
+        }
+    }
 }

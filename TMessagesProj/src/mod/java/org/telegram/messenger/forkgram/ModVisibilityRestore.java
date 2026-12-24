@@ -20,7 +20,7 @@ final class ModVisibilityRestore {
     }
 
     static Set<String> snapshot(Set<String> current, Set<String> known) {
-        if (known == null || known.isEmpty() || current.isEmpty()) return Collections.emptySet();
+        if (current == null || known == null || known.isEmpty() || current.isEmpty()) return Collections.emptySet();
         Set<String> saved = new HashSet<>();
         for (String id : known) if (valid(id) && current.contains(id)) saved.add(id);
         return Collections.unmodifiableSet(saved);
@@ -28,13 +28,14 @@ final class ModVisibilityRestore {
 
     /** Null = no write. Unknown future IDs, including newer sections, always survive. */
     static Set<String> remaining(Set<String> current, Set<String> known, Set<String> shown, boolean singleSection) {
-        if (known == null || known.isEmpty() || shown == null || shown.isEmpty()) return null;
+        if (current == null || known == null || known.isEmpty() || shown == null || shown.isEmpty()) return null;
         int sections = 0;
         for (String id : known) {
             if (!valid(id)) return null;
             if (id.startsWith("section.")) sections++;
         }
-        if (sections == 0 || singleSection && sections != 1 || !known.containsAll(shown)) return null;
+        if (sections == 0 || singleSection && sections != 1) return null;
+        for (String id : shown) if (!valid(id) || !known.contains(id)) return null;
         for (String id : known) if (current.contains(id) != shown.contains(id)) return null;
         Set<String> remaining = new HashSet<>(current);
         remaining.removeAll(shown);

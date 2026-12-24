@@ -33,5 +33,8 @@ public class ContactsRowTypographyTest {
         assertEquals(13, ContactsRowTypography.largerDp(12, 0, 13));
         assertEquals(15, ContactsRowTypography.largerDp(Float.NaN, 2, 15));
         assertEquals(13, ContactsRowTypography.largerDp(12, Float.NaN, 13));
+        assertEquals(15, ContactsRowTypography.largerDp(40, Float.POSITIVE_INFINITY, 15));
+        assertEquals(10, ContactsRowTypography.nextLineTop(10, -20, -5));
+        assertEquals(56, ContactsRowTypography.rowHeight(56, 20, -10, -4));
     }
 }

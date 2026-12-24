@@ -33,14 +33,16 @@ public final class GlassMaterial {
     }
 
     static void draw(Canvas canvas, int w, int h, int style) {
-        if (style <= STYLE_NORMAL || style > STYLE_LIQUID || w <= 0 || h <= 0) return;
+        if (canvas == null || style <= STYLE_NORMAL || style > STYLE_LIQUID || w <= 0 || h <= 0) return;
         GlassMaterial material = LOCAL.get();
         if (material == null) {
             material = new GlassMaterial();
             LOCAL.set(material);
         }
         material.configure(w, h, style);
-        canvas.drawRect(0, 0, w, h, material.paint);
+        if (material.paint.getShader() != null) {
+            canvas.drawRect(0, 0, w, h, material.paint);
+        }
     }
 
     private void configure(int w, int h, int style) {
@@ -51,6 +53,10 @@ public final class GlassMaterial {
                     new float[]{0f, .5f, 1f}, Shader.TileMode.CLAMP));
         } else {
             GlassPattern pattern = pattern(style);
+            if (pattern == null) {
+                paint.setShader(null);
+                return;
+            }
             if (tiles[style] == null) {
                 Bitmap tile = Bitmap.createBitmap(pattern.tile(SIZE), SIZE, SIZE, Bitmap.Config.ARGB_8888);
                 tiles[style] = new BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
@@ -67,7 +73,7 @@ public final class GlassMaterial {
 
     // The picker shows a sharp, untinted sample of each material, independent of slider values.
     static void styleSample(Bitmap bitmap, int style) {
-        if (style == STYLE_NORMAL) return;
+        if (style == STYLE_NORMAL || !isWritableBitmap(bitmap)) return;
         int w = bitmap.getWidth(), h = bitmap.getHeight();
         if (style == STYLE_LIGHT) {
             Canvas canvas = new Canvas(bitmap);
@@ -84,13 +90,20 @@ public final class GlassMaterial {
             return;
         }
 
-        new Refraction(w, h, style, true).apply(bitmap);
+        if (pattern(style) != null) {
+            new Refraction(w, h, style, true).apply(bitmap);
+        }
     }
 
     static void refract(Bitmap bitmap, int style) {
-        if (pattern(style) != null) {
+        if (pattern(style) != null && isWritableBitmap(bitmap)) {
             new Refraction(bitmap.getWidth(), bitmap.getHeight(), style).apply(bitmap);
         }
+    }
+
+    private static boolean isWritableBitmap(Bitmap bitmap) {
+        return bitmap != null && !bitmap.isRecycled() && bitmap.isMutable()
+                && bitmap.getWidth() > 0 && bitmap.getHeight() > 0;
     }
 
     /** Owned by the scene worker and reused across frames of the same size and style. */
@@ -106,9 +119,16 @@ public final class GlassMaterial {
 
         private Refraction(int width, int height, int style, boolean sample) {
             this.sample = sample;
+            pattern = pattern(style);
+            if (pattern == null || width <= 0 || height <= 0) {
+                w = 0;
+                h = 0;
+                rows = 0;
+                dx = dy = src = band = null;
+                return;
+            }
             w = width;
             h = height;
-            pattern = pattern(style);
             float period = pattern.period(w, h);
             dx = pattern.offsets(w, period, true, sample ? 0f : .5f);
             dy = pattern.offsets(h, period, false, sample ? 0f : .5f);
@@ -118,6 +138,10 @@ public final class GlassMaterial {
         }
 
         public void apply(Bitmap bitmap) {
+            if (pattern == null || w <= 0 || h <= 0 || !isWritableBitmap(bitmap)
+                    || bitmap.getWidth() != w || bitmap.getHeight() != h) {
+                return;
+            }
             boolean liquid = pattern == GlassPattern.LIQUID;
             bitmap.getPixels(src, 0, w, 0, 0, w, h);
             for (int top = 0; top < h; top += rows) {
@@ -141,7 +165,8 @@ public final class GlassMaterial {
     }
 
     public static float period(int style, int width, int height) {
-        return pattern(style).period(width, height);
+        GlassPattern p = pattern(style);
+        return p != null ? p.period(width, height) : 1f;
     }
 
     private static int adjustBrightness(int color, int delta) {

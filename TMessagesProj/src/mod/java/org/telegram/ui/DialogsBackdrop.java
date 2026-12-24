@@ -117,6 +117,12 @@ final class DialogsBackdrop {
 
     void release() {
         setPlaying(false);
+        cancelSwipe();
+        if (gyro != null) {
+            gyro.setEnabled(false);
+            gyro.setCallback(null);
+            gyro = null;
+        }
         videoView.releasePlayer();
         renderer.releaseScene();
     }
@@ -169,6 +175,7 @@ final class DialogsBackdrop {
     }
 
     void draw(Canvas canvas, int source, boolean glassCapture) {
+        if (host.getWidth() <= 0 || host.getHeight() <= 0) return;
         final boolean system = MainScreenBackground.isSystemLiveWallpaper(source);
         int style = MainScreenBackground.getStyle();
         float px = 0f, py = 0f;
@@ -323,7 +330,7 @@ final class DialogsBackdrop {
             float xOff = Math.max(0f, Math.min(1f, 0.5f + renderer.getParallaxX() * 0.45f * gain));
             float yOff = Math.max(0f, Math.min(1f, 0.5f + renderer.getParallaxY() * 0.35f * gain));
             wm.setWallpaperOffsets(host.getWindowToken(), xOff, yOff);
-        } catch (Throwable ignored) {
+        } catch (RuntimeException ignored) {
         }
     }
 
@@ -339,7 +346,7 @@ final class DialogsBackdrop {
                 wm.sendWallpaperCommand(host.getWindowToken(), WallpaperManager.COMMAND_TAP,
                         Math.round(rawX), Math.round(rawY), 0, null);
             }
-        } catch (Throwable ignored) {
+        } catch (RuntimeException ignored) {
         }
     }
 }

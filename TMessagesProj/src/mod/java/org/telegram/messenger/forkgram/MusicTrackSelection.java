@@ -26,11 +26,13 @@ public final class MusicTrackSelection {
 
     public MusicTrackSelection(List<Track> catalog, MusicPlaylist destination) {
         limit = destination == null ? MusicPlaylist.MAX_TRACKS : Math.max(0, destination.remainingCapacity());
-        for (Track track : catalog) {
-            if (!MusicPlaylist.isLocal(track) || local.containsKey(track.key)) continue;
-            if (destination != null && destination.contains(track)) continue;
-            local.put(track.key, track);
-            rows.add(track);
+        if (catalog != null) {
+            for (Track track : catalog) {
+                if (!MusicPlaylist.isLocal(track) || local.containsKey(track.key)) continue;
+                if (destination != null && destination.contains(track)) continue;
+                local.put(track.key, track);
+                rows.add(track);
+            }
         }
     }
 

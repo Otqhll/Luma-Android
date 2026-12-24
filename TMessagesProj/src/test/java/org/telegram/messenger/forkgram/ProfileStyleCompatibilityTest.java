@@ -83,6 +83,35 @@ public final class ProfileStyleCompatibilityTest {
         assertEquals(CONTROL_CENTER, restoreSecondaryAction(profile, HIDDEN));
     }
 
+    @Test
+    public void nullProfilesOffStyleWithTrueToggleAndOutOfRangeCurrentClampCleanly() {
+        assertEquals(CONTROL_CENTER, ProfileStyleCompatibility.secondaryAction(null, CONTROL_CENTER, HIDDEN, STORIES));
+
+        ProfileStyleCompatibility.TouchEffect nullEffect =
+                ProfileStyleCompatibility.wallpaperTouch(null, 99, true, OFF, SPARKS, PRISM);
+        assertEquals(PRISM, nullEffect.style);
+        assertTrue(nullEffect.enabled);
+
+        ProfileStyleCompatibility.TouchEffect nullOff =
+                ProfileStyleCompatibility.wallpaperTouch(null, OFF, true, OFF, SPARKS, PRISM);
+        assertEquals(OFF, nullOff.style);
+        assertFalse(nullOff.enabled);
+
+        ProfileJsonEnvelope offWithTrueToggle = new ProfileJsonEnvelope();
+        offWithTrueToggle.put("wpTouchFx", OFF);
+        offWithTrueToggle.put("wpRipples", true);
+        ProfileStyleCompatibility.TouchEffect resolvedOff = restoreTouch(offWithTrueToggle, PRISM, true);
+        assertEquals(OFF, resolvedOff.style);
+        assertFalse(resolvedOff.enabled);
+
+        ProfileJsonEnvelope legacyWithOutOfRange = new ProfileJsonEnvelope();
+        legacyWithOutOfRange.put("wpRipples", true);
+        ProfileStyleCompatibility.TouchEffect clamped =
+                ProfileStyleCompatibility.wallpaperTouch(legacyWithOutOfRange, 99, false, OFF, SPARKS, PRISM);
+        assertEquals(PRISM, clamped.style);
+        assertTrue(clamped.enabled);
+    }
+
     private static ProfileStyleCompatibility.TouchEffect restoreTouch(ProfileJsonEnvelope profile, int style, boolean enabled) {
         return ProfileStyleCompatibility.wallpaperTouch(profile, style, enabled, OFF, SPARKS, PRISM);
     }

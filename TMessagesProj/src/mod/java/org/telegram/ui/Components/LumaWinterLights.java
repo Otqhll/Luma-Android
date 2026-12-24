@@ -78,6 +78,7 @@ public final class LumaWinterLights {
 
     /** Observe while attached. Run the returned callback when detaching or destroying the screen. */
     public static Runnable observe(Runnable callback) {
+        if (callback == null) return () -> {};
         SharedPreferences store = prefs();
         SharedPreferences.OnSharedPreferenceChangeListener observer = (ignored, key) -> {
             if (key == null || ModPreferenceKeys.PREF_WINTER_LIGHTS.equals(key)
@@ -89,12 +90,12 @@ public final class LumaWinterLights {
         return () -> store.unregisterOnSharedPreferenceChangeListener(observer);
     }
 
-    private static LinearGradient glowWarm;
-    private static LinearGradient glowIcy;
+    private static volatile LinearGradient glowWarm;
+    private static volatile LinearGradient glowIcy;
 
     /** Subtle ambient glow cast by the header garland onto the glass top edge (zero per-frame allocations). */
     public static void drawHeaderGlow(Canvas canvas, float width, float height, float timeSec) {
-        if (!(width > 0f) || !(height > 0f) || Float.isInfinite(width) || Float.isInfinite(height)) return;
+        if (canvas == null || !(width > 0f) || !(height > 0f) || Float.isInfinite(width) || Float.isInfinite(height)) return;
         Paint paint = PAINT.get();
         boolean icy = isIcy();
         LinearGradient shader;
@@ -113,7 +114,8 @@ public final class LumaWinterLights {
             }
             shader = glowWarm;
         }
-        float pulse = timeSec > 0f ? 0.80f + 0.20f * (float) Math.sin(timeSec * 1.15f) : 0.92f;
+        float pulse = timeSec > 0f && !Float.isInfinite(timeSec)
+                ? 0.80f + 0.20f * (float) Math.sin(timeSec * 1.15f) : 0.92f;
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(shader);
         paint.setAlpha(Math.round(255f * pulse));
@@ -132,7 +134,7 @@ public final class LumaWinterLights {
 
     /** Optional animated phase in seconds for gentle twinkling header garlands. Zero keeps bulbs steady. */
     public static void draw(Canvas canvas, float width, float height, float timeSec) {
-        if (!(width >= AndroidUtilities.dpf2(12)) || !(height >= AndroidUtilities.dpf2(3))
+        if (canvas == null || !(width >= AndroidUtilities.dpf2(12)) || !(height >= AndroidUtilities.dpf2(3))
                 || Float.isInfinite(width) || Float.isInfinite(height)) return;
         final int clip = canvas.save();
         try {
@@ -174,6 +176,7 @@ public final class LumaWinterLights {
             paint.setColor(icy ? CORD_ICY : CORD_WARM);
             canvas.drawPath(wire, paint);
 
+            boolean animated = timeSec > 0f && !Float.isInfinite(timeSec);
             paint.setStyle(Paint.Style.FILL);
             for (int i = 0; i < lights; i++) {
                 float cx = (i + 1) * spacing;
@@ -191,7 +194,7 @@ public final class LumaWinterLights {
                 float drop = compact ? 0f : radius * 1.15f;
                 float bulbY = Math.min(height - radius * 1.45f, cy + drop);
                 int color = palette[i % palette.length];
-                float twinkle = timeSec > 0f
+                float twinkle = animated
                         ? 0.70f + 0.30f * (float) Math.sin(timeSec * (1.8f + (i % 4) * 0.43f) + i * 1.93f)
                         : 1f;
 

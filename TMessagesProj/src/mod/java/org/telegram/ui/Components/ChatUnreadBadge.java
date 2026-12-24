@@ -37,6 +37,11 @@ public final class ChatUnreadBadge {
         this.base = base;
         this.surface = surface;
         gradient = null;
+        if (style != CustomUiConfig.BADGE_GLASS_GLOW) {
+            rimGradient = null;
+            rimHeight = 0f;
+            rimAlpha = -1;
+        }
         if (style == CustomUiConfig.BADGE_OUTLINED || style == CustomUiConfig.BADGE_SOFT_TINT) {
             // Composite against a known surface so a photo behind a translucent row cannot wash out the number.
             boolean dark = ColorUtils.calculateLuminance(surface) < 0.4;
@@ -59,12 +64,21 @@ public final class ChatUnreadBadge {
 
     /** Returns the foreground color to use for this badge's digits. */
     public int draw(Canvas canvas, RectF bounds, int accent, int surface, int alpha, float scale, Paint outline) {
+        if (canvas == null || bounds == null) return ink;
+        float w = bounds.width();
+        float h = bounds.height();
+        if (Float.isNaN(w) || Float.isInfinite(w) || Float.isNaN(h) || Float.isInfinite(h) || w <= 0f || h <= 0f) {
+            return ink;
+        }
         int style = CustomUiConfig.getUnreadBadgeStyle();
-        updateColors(style, ColorUtils.setAlphaComponent(accent, 255), ColorUtils.setAlphaComponent(surface, 255), bounds.height());
-        float radius = Math.min(bounds.height() * (style == CustomUiConfig.BADGE_SQUIRCLE ? 0.36f : 0.5f),
-                CustomUiConfig.scaleRadiusPx(CustomUiConfig.getUnreadBadgeRadiusDp()) * scale);
+        updateColors(style, ColorUtils.setAlphaComponent(accent, 255), ColorUtils.setAlphaComponent(surface, 255), h);
+        alpha = Math.max(0, Math.min(255, alpha));
+        if (alpha == 0) return ink;
+        float safeScale = Float.isNaN(scale) || Float.isInfinite(scale) || scale <= 0f ? 1f : scale;
+        float radius = Math.max(0f, Math.min(h * (style == CustomUiConfig.BADGE_SQUIRCLE ? 0.36f : 0.5f),
+                CustomUiConfig.scaleRadiusPx(CustomUiConfig.getUnreadBadgeRadiusDp()) * safeScale));
         if (gradient != null) {
-            float spread = dpf2(1.8f) * scale;
+            float spread = dpf2(1.8f) * safeScale;
             fill.setColor(ColorUtils.setAlphaComponent(base, Math.round(alpha * 0.20f)));
             canvas.drawRoundRect(bounds.left - spread, bounds.top - spread, bounds.right + spread, bounds.bottom + spread,
                     radius + spread, radius + spread, fill);
@@ -72,23 +86,23 @@ public final class ChatUnreadBadge {
             canvas.translate(bounds.left, bounds.top);
             fill.setShader(gradient);
             fill.setAlpha(alpha);
-            canvas.drawRoundRect(0, 0, bounds.width(), bounds.height(), radius, radius, fill);
+            canvas.drawRoundRect(0, 0, w, h, radius, radius, fill);
             fill.setShader(null);
             canvas.restore();
             if (CustomUiConfig.isEffectiveGlassSheen()) {
-                if (rimGradient == null || rimHeight != bounds.height() || rimAlpha != alpha) {
-                    rimHeight = bounds.height();
+                if (rimGradient == null || rimHeight != h || rimAlpha != alpha) {
+                    rimHeight = h;
                     rimAlpha = alpha;
-                    rimGradient = new LinearGradient(0, 0, 0, bounds.height(),
+                    rimGradient = new LinearGradient(0, 0, 0, h,
                             ColorUtils.setAlphaComponent(Color.WHITE, Math.round(alpha * 0.36f)),
                             ColorUtils.setAlphaComponent(Color.WHITE, Math.round(alpha * 0.08f)),
                             Shader.TileMode.CLAMP);
                 }
                 canvas.save();
                 canvas.translate(bounds.left, bounds.top);
-                rim.setStrokeWidth(dpf2(0.60f) * scale);
+                rim.setStrokeWidth(dpf2(0.60f) * safeScale);
                 rim.setShader(rimGradient);
-                canvas.drawRoundRect(0, 0, bounds.width(), bounds.height(), radius, radius, rim);
+                canvas.drawRoundRect(0, 0, w, h, radius, radius, rim);
                 rim.setShader(null);
                 canvas.restore();
             }
@@ -96,11 +110,11 @@ public final class ChatUnreadBadge {
             fill.setColor(ColorUtils.setAlphaComponent(background, alpha));
             canvas.drawRoundRect(bounds, radius, radius, fill);
             if (style == CustomUiConfig.BADGE_OUTLINED) {
-                rim.setStrokeWidth(dpf2(1.1f) * scale);
+                rim.setStrokeWidth(dpf2(1.1f) * safeScale);
                 rim.setColor(ColorUtils.setAlphaComponent(border, alpha));
                 canvas.drawRoundRect(bounds, radius, radius, rim);
             } else if (style == CustomUiConfig.BADGE_SOFT_TINT) {
-                rim.setStrokeWidth(dpf2(0.65f) * scale);
+                rim.setStrokeWidth(dpf2(0.65f) * safeScale);
                 rim.setColor(ColorUtils.setAlphaComponent(border, Math.round(alpha * 0.42f)));
                 canvas.drawRoundRect(bounds, radius, radius, rim);
             }

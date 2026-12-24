@@ -779,7 +779,8 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             more.setFocusable(true);
             addPart(more, LayoutHelper.createLinear(48, 48));
             setOnLongClickListener(v -> {
-                if (!acceptsPlayerInput(v) || revision != queryRevision || !tracks.contains(item)) return false;
+                if (!acceptsPlayerInput(v) || revision != queryRevision || item == null || item.key == null
+                        || !tracks.contains(item)) return false;
                 if (!player.fullTrack()) return false;
                 if (item.key.equals(player.current().key)) showPlayerMenu();
                 else queueActions(item);
@@ -1176,7 +1177,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
                     if (!canChangeLibrary() || library != result || playlistId != id || search.hasFocus()
                             || list.isInTouchMode() || mode != Shelf.ALL) return;
                     TrackRow moved = visibleTrack(to);
-                    if (moved != null && key.equals(moved.item.key)) moved.more.requestFocus();
+                    if (moved != null && moved.item != null && key.equals(moved.item.key)) moved.more.requestFocus();
                 });
             }
         });
@@ -2045,7 +2046,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
                 private String pressedKey;
 
                 boolean matchesTrack() {
-                    return pressedKey == null || pressedKey.equals(track.key);
+                    return pressedKey == null || (track != null && pressedKey.equals(track.key));
                 }
 
                 // Only consume stale gestures; the View dispatches valid clicks itself.
@@ -2103,8 +2104,9 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
 
     private void updateProgress() {
         AndroidUtilities.cancelRunOnUIThread(tick);
+        if (destroyed || player == null || controls == null) return;
         Track current = player.current();
-        if (destroyed || current == null || controls == null) return;
+        if (current == null) return;
         int position = player.position();
         if (!seekGesture.isDraggingOn(current)) {
             seek.setProgress(position);
@@ -2236,7 +2238,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.customUiStyleChangedFork);
         catalogChange = interruptedChange = null;
         pendingRemoval = null;
-        if (visibleQueue != null) visibleQueue.dialog.dismiss();
+        if (visibleQueue != null && visibleQueue.dialog != null) visibleQueue.dialog.dismiss();
         AndroidUtilities.cancelRunOnUIThread(tick);
         if (bot != null) bot.close();
         if (player != null) player.close();
@@ -2266,7 +2268,8 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     }
 
     private static String clock(int ms) {
-        return String.format(Locale.ROOT, "%d:%02d", ms / 60000, ms / 1000 % 60);
+        int safe = Math.max(0, ms);
+        return String.format(Locale.ROOT, "%d:%02d", safe / 60000, safe / 1000 % 60);
     }
 
     private static LinearLayout column(Context context) {
@@ -2367,7 +2370,8 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         button.setPadding(dp(10), dp(4), dp(10), dp(4));
         skin.bind(button, (v, p) -> {
             v.setTextColor(p.surfaceText());
-            v.getCompoundDrawables()[rtl ? 2 : 0].mutate().setTint(p.surfaceAccent());
+            android.graphics.drawable.Drawable glyph = v.getCompoundDrawables()[rtl ? 2 : 0];
+            if (glyph != null) glyph.mutate().setTint(p.surfaceAccent());
             v.setBackground(roundedAction(14, p.surface(), p));
         });
         button.setOnClickListener(click);

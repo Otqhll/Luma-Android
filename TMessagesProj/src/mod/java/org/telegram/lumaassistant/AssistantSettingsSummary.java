@@ -37,6 +37,9 @@ final class AssistantSettingsSummary {
             text.append("\n• ").append(getString(R.string.LumaCloudAssistantSettingOn));
         }
         if (receipt.requested().has("settingsTransparency")
+                && receipt.requested().get("settingsTransparency").isJsonPrimitive()
+                && receipt.requested().get("settingsTransparency").getAsJsonPrimitive().isNumber()
+                && receipt.requested().get("settingsTransparency").getAsInt() > 0
                 && (!MainScreenBackground.isActive() || MainScreenBackground.isSystemLiveWallpaper())) {
             text.append("\n\n").append(getString(R.string.LumaCloudAssistantWallpaperNeeded));
         }
@@ -104,17 +107,19 @@ final class AssistantSettingsSummary {
     private static String display(String key, JsonPrimitive value) {
         if (value.isBoolean()) return getString(value.getAsBoolean()
                 ? R.string.LumaCloudAssistantSettingOn : R.string.LumaCloudAssistantSettingOff);
+        if (!value.isNumber()) return value.getAsString();
         int n = value.getAsInt();
         return switch (key) {
-            case "accent" -> String.format(Locale.ROOT, "#%06X", n & 0xFFFFFF);
-            case "motionStyle" -> getString(new int[]{R.string.LumaMotionSmooth, R.string.LumaMotionQuick,
-                    R.string.LumaMotionSpring}[n]);
+            case "accent" -> n == 0 ? getString(R.string.CustomStudioThemeAccent)
+                    : String.format(Locale.ROOT, "#%06X", n & 0xFFFFFF);
+            case "motionStyle" -> choiceString(n, R.string.LumaMotionSmooth, R.string.LumaMotionQuick,
+                    R.string.LumaMotionSpring);
             case "preset" -> CustomInterfaceStudioActivity.presetName(n);
             case "mode" -> getString(n == 0 ? R.string.CustomStudioModeBasicShort : R.string.CustomStudioModeCustomShort);
-            case "wallpaper" -> getString(new int[]{R.string.ControlCenterOff, R.string.MainBgPresetMountains,
-                    R.string.MainBgLiveSaturn, R.string.MainBgLiveMars, R.string.MainBgLiveBlackHole}[n]);
-            case "rowDensity" -> getString(new int[]{R.string.CustomStudioDensityCompact,
-                    R.string.CustomStudioDensityStandard, R.string.CustomStudioDensitySpacious}[n]);
+            case "wallpaper" -> choiceString(n, R.string.ControlCenterOff, R.string.MainBgPresetMountains,
+                    R.string.MainBgLiveSaturn, R.string.MainBgLiveMars, R.string.MainBgLiveBlackHole);
+            case "rowDensity" -> choiceString(n, R.string.CustomStudioDensityCompact,
+                    R.string.CustomStudioDensityStandard, R.string.CustomStudioDensitySpacious);
             case "settingsTransparency", "uiSpeed", "cornerScale", "fabIconScale", "fabAlpha",
                     "dockOpacity", "dockIconScale", "rowOpacity", "folderOpacity", "folderTilt",
                     "bubbleInAlpha", "bubbleOutAlpha", "compOpacity", "wpSpeed", "wpTint", "wpIntensity" -> n + "%";
@@ -179,6 +184,10 @@ final class AssistantSettingsSummary {
                     "Обычный", "Узкие полосы", "Широкие полосы", "Светлый", "Сетка", "Жидкий");
             default -> Integer.toString(n);
         };
+    }
+
+    private static String choiceString(int index, int... resources) {
+        return index >= 0 && index < resources.length ? getString(resources[index]) : Integer.toString(index);
     }
 
     private static String pick(int index, String... enAndRu) {

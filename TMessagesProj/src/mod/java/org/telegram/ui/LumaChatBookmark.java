@@ -51,6 +51,7 @@ final class LumaChatBookmark {
     }
 
     static boolean allowsPeer(ChatActivity host, TLRPC.Chat currentChat, TLRPC.User currentUser, TLRPC.UserFull userInfo) {
+        if (host == null) return false;
         long dialog = host.getDialogId();
         if (!host.canNavigateHistory() || host.isPeerNoForwards() || dialog == 777000 || dialog == UserObject.VERIFY) return false;
         if (currentChat != null) {
@@ -62,11 +63,13 @@ final class LumaChatBookmark {
         }
         if (currentUser == null || currentUser.self || dialog != currentUser.id) return false;
         TLRPC.UserFull latest = host.getMessagesController().getUserFull(currentUser.id);
-        return (latest != null || userInfo != null) && !host.getMessagesController().isUserNoForwards(latest)
+        TLRPC.UserFull resolved = latest != null ? latest : userInfo;
+        return resolved != null && !host.getMessagesController().isUserNoForwards(resolved)
                 && TextUtils.isEmpty(host.getMessagesController().getRestrictionReason(currentUser.restriction_reason));
     }
 
     static boolean active(ChatActivity host) {
+        if (host == null) return false;
         int account = host.getCurrentAccount();
         return host.canUseLumaBookmarkPeer() && host.isLastFragment()
                 && ModDialogChoices.isCurrentOwner(host, host.getParentActivity(), account)
@@ -107,6 +110,7 @@ final class LumaChatBookmark {
 
     // Background history updates may remove an exact marker without opening its dialog or showing a bulletin.
     static void clearAuthoritativeDeletion(ChatActivity host, int expected) {
+        if (host == null || expected <= 0) return;
         int account = host.getCurrentAccount();
         ChatBookmarkIndex index = read(account);
         if (index.remove(host.getDialogId(), expected)) write(account, index);
@@ -119,6 +123,7 @@ final class LumaChatBookmark {
                     && host.getDialogId() == dialog && active(host) && stored(host) == message;
         }
         MessageObject targetIn(List<MessageObject> results) {
+            if (results == null) return null;
             for (MessageObject item : results) {
                 if (item != null && item.getId() == message && item.getDialogId() == dialog
                         && item.currentAccount == account) return item;

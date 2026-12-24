@@ -65,6 +65,7 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
     private static final int SEARCH_MAX_PAGES = 3;
 
     private void search(long dialog) {
+        close();
         host.busy(true);
         searchPage(dialog, 0, SEARCH_MAX_PAGES, new ArrayList<>(), new HashSet<>());
     }
@@ -84,17 +85,19 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
                 return;
             }
             int next = 0;
-            for (TLRPC.Message m : res.messages) {
-                if (m.id <= 0 || (offset > 0 && m.id >= offset)) continue;
-                // Advance using the full page, including entries intentionally excluded below.
-                if (next == 0 || m.id < next) next = m.id;
-                if (tracks.size() >= SEARCH_PAGE || !seen.add(m.id) || m.out || m.ttl != 0
-                        || m.ttl_period != 0 || m.media == null || m.media.ttl_seconds != 0) continue;
-                MessageObject obj = new MessageObject(account, m, false, false);
-                if (obj.getDialogId() == dialog && eligible(obj)) tracks.add(obj);
+            if (res.messages != null) {
+                for (TLRPC.Message m : res.messages) {
+                    if (m.id <= 0 || (offset > 0 && m.id >= offset)) continue;
+                    // Advance using the full page, including entries intentionally excluded below.
+                    if (next == 0 || m.id < next) next = m.id;
+                    if (tracks.size() >= SEARCH_PAGE || !seen.add(m.id) || m.out || m.ttl != 0
+                            || m.ttl_period != 0 || m.media == null || m.media.ttl_seconds != 0) continue;
+                    MessageObject obj = new MessageObject(account, m, false, false);
+                    if (obj.getDialogId() == dialog && eligible(obj)) tracks.add(obj);
+                }
             }
             if (pagesLeft > 1 && tracks.size() < SEARCH_PAGE && next > 0 && !host.isPaused()
-                    && (res.messages.size() >= SEARCH_PAGE || res.count > seen.size())) {
+                    && ((res.messages != null && res.messages.size() >= SEARCH_PAGE) || res.count > seen.size())) {
                 searchPage(dialog, next, pagesLeft - 1, tracks, seen);
                 return;
             }
@@ -132,8 +135,8 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
         pending = track;
         TLRPC.Document doc = track.getDocument();
         File file = host.getFileLoader().getPathToAttach(doc, true);
-        if (!file.isFile()) file = host.getFileLoader().getPathToAttach(doc);
-        if (file.isFile()) {
+        if (file == null || !file.isFile()) file = host.getFileLoader().getPathToAttach(doc);
+        if (file != null && file.isFile()) {
             finish(file);
             return;
         }
@@ -146,7 +149,7 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (fileName == null || !fileName.equals(args[0])) return;
+        if (fileName == null || args == null || args.length == 0 || !fileName.equals(args[0])) return;
         finish(id == NotificationCenter.fileLoaded && args.length > 1 && args[1] instanceof File f ? f : null);
     }
 
@@ -154,7 +157,7 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
         MessageObject track = pending;
         close();
         if (!host.available()) return;
-        if (track == null || file == null || !eligible(track) || file.length() != track.getDocument().size) {
+        if (track == null || file == null || !file.isFile() || !eligible(track) || file.length() != track.getDocument().size) {
             host.busy(false);
             host.toast(R.string.ModMusicError);
             return;

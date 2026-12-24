@@ -33,6 +33,7 @@ final class MessageTools {
     }
 
     static boolean allowsMessageContentTools(ChatActivity host, MessageObject item) {
+        if (host == null) return false;
         Activity owner = host.getParentActivity();
         if (item == null || item.messageOwner == null || item.deleted || item.getId() <= 0
                 || owner == null || owner.isFinishing() || owner.isDestroyed() || host.isFinished || host.isPaused() || host.isRemovingFromStack()
@@ -53,11 +54,14 @@ final class MessageTools {
     private static String text(MessageObject item) {
         TLRPC.Message message = item.messageOwner;
         if (message.rich_message != null || TextUtils.isEmpty(message.message)) return null;
-        for (TLRPC.MessageEntity entity : message.entities) {
-            if (entity instanceof TLRPC.TL_messageEntitySpoiler) return null;
+        if (message.entities != null) {
+            for (TLRPC.MessageEntity entity : message.entities) {
+                if (entity instanceof TLRPC.TL_messageEntitySpoiler) return null;
+            }
         }
         // Copy the same visible text/caption Telegram would copy, without its formatting spans.
-        return ChatActivity.getMessageContent(item, 0, false).toString();
+        CharSequence content = ChatActivity.getMessageContent(item, 0, false);
+        return content == null ? null : content.toString();
     }
 
     private static boolean allowsCleanLink(ChatActivity host, MessageObject item,
@@ -78,9 +82,9 @@ final class MessageTools {
         String clean = TrackingLinkTools.withoutTracking(target);
         if (clean == null) return;
         menu.add(R.drawable.msg_link, getString(R.string.ModCopyWithoutTracking), () -> {
-            if (cell != null && cell.getMessageObject() == item && dialog == host.getVisibleDialog()
+            if (cell != null && dialog != null && cell.getMessageObject() == item && dialog == host.getVisibleDialog()
                     && dialog.isShowing() && allowsCleanLink(host, item, style, target)
-                    && AndroidUtilities.addToClipboard(clean)) {
+                    && AndroidUtilities.addToClipboard(clean) && BulletinFactory.canShowBulletin(host)) {
                 BulletinFactory.of(host).createCopyLinkBulletin().show();
             }
         });
@@ -103,11 +107,13 @@ final class MessageTools {
 
     private static String visibleLinks(TLRPC.Message message) {
         TreeMap<Integer, String> byOffset = new TreeMap<>();
-        for (TLRPC.MessageEntity entity : message.entities) {
-            // Do not export TextUrl destinations behind unrelated link labels.
-            if (entity instanceof TLRPC.TL_messageEntityUrl) {
-                String url = MessageTextTools.visibleLink(message.message, entity.offset, entity.length);
-                if (url != null) byOffset.putIfAbsent(entity.offset, url);
+        if (message.entities != null) {
+            for (TLRPC.MessageEntity entity : message.entities) {
+                // Do not export TextUrl destinations behind unrelated link labels.
+                if (entity instanceof TLRPC.TL_messageEntityUrl) {
+                    String url = MessageTextTools.visibleLink(message.message, entity.offset, entity.length);
+                    if (url != null) byOffset.putIfAbsent(entity.offset, url);
+                }
             }
         }
         return TextUtils.join("\n", new LinkedHashSet<>(byOffset.values()));
@@ -120,7 +126,9 @@ final class MessageTools {
 
     private static void copyDetails(ChatActivity host, String value, int success) {
         if (AndroidUtilities.addToClipboard(value)) {
-            BulletinFactory.of(host).createCopyBulletin(getString(success)).show();
+            if (BulletinFactory.canShowBulletin(host)) {
+                BulletinFactory.of(host).createCopyBulletin(getString(success)).show();
+            }
         } else {
             android.widget.Toast.makeText(host.getParentActivity(), getString(R.string.ModMsgCopyFailed),
                     android.widget.Toast.LENGTH_SHORT).show();
@@ -186,7 +194,7 @@ final class MessageTools {
                         } else if (index == 2) {
                             new MessageReader(host, plain).show();
                         } else if (index == 3 && !links.isEmpty() && links.equals(visibleLinks(latest.messageOwner))
-                                && AndroidUtilities.addToClipboard(links)) {
+                                && AndroidUtilities.addToClipboard(links) && BulletinFactory.canShowBulletin(host)) {
                             BulletinFactory.of(host).createCopyBulletin(getString(R.string.ModVisibleLinksCopied)).show();
                         }
                     }

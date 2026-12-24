@@ -250,15 +250,15 @@ public final class AssistantActivity extends BaseFragment {
     private void confirmOwnerEnrollment() {
         final int account = currentAccount;
         final long id = userId;
-        if (ownerEnrollmentPending || !isSelectedIdentity(account, id)) return;
+        if (!ready() || ownerEnrollmentPending || !isSelectedIdentity(account, id)) return;
         final Context app = getParentActivity().getApplicationContext();
         showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
                 .setTitle(getString(R.string.LumaCloudAssistantOwnerAccess))
                 .setMessage(getString(R.string.LumaCloudAssistantOwnerAccessAbout))
                 .setNegativeButton(getString(R.string.Cancel), null)
                 .setPositiveButton(getString(R.string.LumaCloudAssistantCopyFingerprint), (dialog, which) -> {
-                    if (!ready() || ownerEnrollmentPending || currentAccount != account
-                            || userId != id || !isSelectedIdentity(account, id)) return;
+                    if (!ready() || ownerEnrollmentPending || worker.isShutdown()
+                            || currentAccount != account || userId != id || !isSelectedIdentity(account, id)) return;
                     ownerEnrollmentPending = true;
                     worker.execute(() -> {
                         String fingerprint = isSelectedIdentity(account, id)
@@ -276,6 +276,7 @@ public final class AssistantActivity extends BaseFragment {
     }
 
     private void send(String text) {
+        if (destroyed || worker.isShutdown() || getParentActivity() == null) return;
         final long ticket = ++epoch, id = active().activeId();
         final int account = currentAccount;
         final AssistantSettingsBridge.Snapshot before = settingsMode ? AssistantSettingsBridge.capture(account) : null;
@@ -415,6 +416,7 @@ public final class AssistantActivity extends BaseFragment {
     @Override public void onFragmentDestroy() {
         destroyed = true;
         invalidateRequest();
+        ui.removeCallbacksAndMessages(null);
         worker.shutdownNow();
         receipt = null;
         chats.reset();

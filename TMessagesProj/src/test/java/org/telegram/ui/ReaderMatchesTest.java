@@ -1,6 +1,8 @@
 package org.telegram.ui;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -125,5 +127,64 @@ public class ReaderMatchesTest {
         hits.find(body, "");
         hits.edge(false);
         assertEquals(-1, hits.start());
+    }
+
+    @Test
+    public void nullAndEmptyInputsResetPriorMatchesAndTooLongState() {
+        ReaderMatches hits = new ReaderMatches();
+        hits.find("hello", "hello");
+        assertEquals(1, hits.count());
+
+        hits.find(null, "hello");
+        assertEquals(0, hits.count());
+        assertEquals(0, hits.number());
+        assertEquals(-1, hits.start());
+        assertEquals(-1, hits.end());
+        assertFalse(hits.tooLong());
+
+        hits.find("hello", "x".repeat(ReaderMatches.MAX_QUERY + 1));
+        assertTrue(hits.tooLong());
+
+        hits.find("hello", null);
+        assertEquals(0, hits.count());
+        assertFalse(hits.tooLong());
+
+        hits.find(null, "x".repeat(ReaderMatches.MAX_QUERY + 1));
+        assertTrue(hits.tooLong());
+        assertEquals(0, hits.count());
+
+        hits.find("", "x");
+        assertFalse(hits.tooLong());
+        assertEquals(0, hits.count());
+    }
+
+    @Test
+    public void handlesUnpairedSurrogatesAndCanonicalClusterEdgeCases() {
+        ReaderMatches hits = new ReaderMatches();
+        String brokenMessage = "a\uD83De\u0301b\uD83D\uD83D\uDE80";
+        hits.find(brokenMessage, "é");
+        assertEquals(1, hits.count());
+        assertEquals("e\u0301", brokenMessage.substring(hits.start(), hits.end()));
+
+        hits.find(brokenMessage, "🚀");
+        assertEquals(1, hits.count());
+        assertEquals("🚀", brokenMessage.substring(hits.start(), hits.end()));
+
+        hits.find(brokenMessage, "a\uD83D");
+        assertEquals(0, hits.count());
+
+        String reordered = "x a\u0323\u0301 y";
+        hits.find(reordered, "a\u0301\u0323");
+        assertEquals(1, hits.count());
+        assertEquals("a\u0323\u0301", reordered.substring(hits.start(), hits.end()));
+
+        String expanding = "\u0344 \u0958";
+        hits.find(expanding, "\u0308\u0301");
+        assertEquals(1, hits.count());
+        assertEquals("\u0344", expanding.substring(hits.start(), hits.end()));
+
+        hits.find(expanding, "\u0915");
+        assertEquals(1, hits.count());
+        assertEquals("\u0958", expanding.substring(hits.start(), hits.end()));
     }
 }

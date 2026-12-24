@@ -86,4 +86,35 @@ public class AssistantSettingsProposalTest {
             }
         }
     }
+
+    @Test public void rejectsRemovedOrUnimplementedPersonalOptionKeys() {
+        for (String legacy : new String[]{
+                "compact_unread_badges", "compact_chat_stickers", "home_downloads_shortcut",
+                "home_archive_shortcut", "block_double_tap", "block_next_swipe",
+                "keep_chat_awake", "remove_one_recent_emoji", "fast_notifications", "no_link_previews"
+        }) {
+            assertNull(legacy, parse("{\"" + legacy + "\":true}"));
+            assertFalse(legacy, AssistantSettingsProposal.SYSTEM_PROMPT.contains(legacy));
+        }
+    }
+
+    @Test public void rejectsDuplicateKeysNonFiniteNumbersAndContradictionsAtBoundaries() {
+        assertNull(parse("{\"lumaMotion\":true,\"lumaMotion\":false}"));
+        assertNull(parse("{\"settingsTransparency\":01}"));
+        assertNull(parse("{\"settingsTransparency\":NaN}"));
+        assertNull(parse("{\"settingsTransparency\":Infinity}"));
+        assertNull(parse("{\"settingsTransparency\":9999999999}"));
+        assertNull(parse("{\"lumaMotion\":true,}"));
+        assertNull(parse("{\"lumaMotion\":true/*comment*/}"));
+        assertNull(parse("{\"preset\":0,\"mode\":0}"));
+        assertNotNull(parse("{\"preset\":0,\"mode\":1}"));
+        assertNull(parse("{\"accent\":\"#123456\\n\"}"));
+        assertNull(parse("{\"accent\":\"123456\"}"));
+        assertNull(parse("{\"accent\":\"#12345g\"}"));
+        assertEquals(0xffabcdef, parse("{\"accent\":\"#AbCdEf\"}").get("accent").getAsInt());
+
+        String base = "{\"mode\":1}";
+        assertNotNull(parse(" ".repeat(4096 - base.length()) + base));
+        assertNull(parse(" ".repeat(4097 - base.length()) + base));
+    }
 }

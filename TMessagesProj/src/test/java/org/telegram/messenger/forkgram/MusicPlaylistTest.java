@@ -183,4 +183,45 @@ public class MusicPlaylistTest {
             assertEquals(expected, new MusicPlaylist(8, "List", keys).queueTail(queue, saved));
         }
     }
+
+    @Test public void nullInputsAndSparseCollectionsAreHandledWithoutNpe() {
+        MusicPlaylist empty = new MusicPlaylist(1, null, null);
+        assertEquals("", empty.name);
+        assertEquals(MusicPlaylist.MAX_TRACKS, empty.remainingCapacity());
+        assertTrue(empty.sameSnapshot(new MusicPlaylist(1, "", Collections.emptyList())));
+
+        List<String> sparseKeys = java.util.Arrays.asList(null, local.key, null);
+        MusicPlaylist playlist = new MusicPlaylist(2, "Mix", sparseKeys);
+        assertFalse(playlist.contains(null));
+        assertFalse(playlist.contains(new Track(null, "Title", "Artist", 10, Shelf.FILES, 0)));
+        assertTrue(playlist.contains(local));
+
+        assertTrue(playlist.resolve(null).isEmpty());
+        assertEquals(List.of(local), playlist.resolve(java.util.Arrays.asList(null, local, bot)));
+
+        assertFalse(playlist.inSavedOrder(null));
+        assertFalse(playlist.inSavedOrder(Collections.singletonList(null)));
+        assertFalse(MusicPlaylist.canSaveQueue(null));
+        assertFalse(MusicPlaylist.canSaveQueue(java.util.Arrays.asList(local, null)));
+
+        List<MusicPlaylist> sparsePlaylists = java.util.Arrays.asList(null, playlist);
+        assertFalse(MusicPlaylist.nameInUse(null, "Mix", 0));
+        assertFalse(MusicPlaylist.nameInUse(sparsePlaylists, "", 0));
+        assertTrue(MusicPlaylist.nameInUse(sparsePlaylists, "mix", 0));
+        assertNull(MusicPlaylist.find(null, 2));
+        assertSame(playlist, MusicPlaylist.find(sparsePlaylists, 2));
+    }
+
+    @Test public void orphanCombiningMarksCannotBecomePlaylistNamesAndCapacityNeverGoesNegative() {
+        assertEquals("", MusicPlaylist.cleanName("\u0301"));
+        assertEquals("", MusicPlaylist.cleanName(" \u0301 "));
+        assertEquals("A B", MusicPlaylist.cleanName("A \u0301B"));
+        assertEquals("AB", MusicPlaylist.cleanName("\u0301AB"));
+
+        List<String> overLimit = new ArrayList<>();
+        for (int i = 0; i < MusicPlaylist.MAX_TRACKS + 5; i++) {
+            overLimit.add(String.format(Locale.ROOT, "%064x", i));
+        }
+        assertEquals(0, new MusicPlaylist(9, "Over", overLimit).remainingCapacity());
+    }
 }

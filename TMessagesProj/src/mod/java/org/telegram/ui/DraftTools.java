@@ -171,7 +171,7 @@ final class DraftTools {
 
     private static Activity activeActivity(ChatActivity host) {
         // The previous screen resumes before the outgoing chat finishes its animation.
-        if (host.isFinished || host.isPaused() || host.isRemovingFromStack()) return null;
+        if (host == null || host.isFinished || host.isPaused() || host.isRemovingFromStack()) return null;
         Activity activity = host.getParentActivity();
         return activity == null || activity.isFinishing() || activity.isDestroyed() ? null : activity;
     }
@@ -439,18 +439,20 @@ final class DraftTools {
         if (narrow) describeAction(dialog, AlertDialog.BUTTON_POSITIVE, getString(R.string.ModDraftShowPreview));
         if (swap != null) {
             View button = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
-            String hint = getString(R.string.ModDraftSwapHint);
-            button.setContentDescription(hint);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) button.setTooltipText(hint);
-            button.setEnabled(canSwap(find, replace));
-            TextWatcherImpl update = new TextWatcherImpl() {
-                @Override public void afterTextChanged(Editable editable) {
-                    button.setEnabled(canSwap(find, replace));
-                }
-            };
-            find.addTextChangedListener(update);
-            replace.addTextChangedListener(update);
-            fitResizedActions(dialog, R.string.ModDraftPreviewShort, 0);
+            if (button != null) {
+                String hint = getString(R.string.ModDraftSwapHint);
+                button.setContentDescription(hint);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) button.setTooltipText(hint);
+                button.setEnabled(canSwap(find, replace));
+                TextWatcherImpl update = new TextWatcherImpl() {
+                    @Override public void afterTextChanged(Editable editable) {
+                        button.setEnabled(canSwap(find, replace));
+                    }
+                };
+                find.addTextChangedListener(update);
+                replace.addTextChangedListener(update);
+                fitResizedActions(dialog, R.string.ModDraftPreviewShort, 0);
+            }
         }
         // Multiline Enter belongs to the field. Only a complete Ctrl+Enter in the
         // same editor and revision may open the existing, non-writing preview.
@@ -504,8 +506,10 @@ final class DraftTools {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && form.getResources().getConfiguration().keyboard == Configuration.KEYBOARD_QWERTY) {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                    .setTooltipText(getString(R.string.ModDraftShowPreview) + " (Ctrl+Enter)");
+            View positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            if (positive != null) {
+                positive.setTooltipText(getString(R.string.ModDraftShowPreview) + " (Ctrl+Enter)");
+            }
         }
         boolean screenReader = AndroidUtilities.isAccessibilityScreenReaderEnabled();
         if (!screenReader) active.requestFocus();
@@ -960,6 +964,7 @@ final class DraftTools {
             undo.applied = applied;
             Bulletin notice = BulletinFactory.of(host).createSimpleBulletin(0, getString(R.string.ModDraftEdited),
                     actionLabel(R.string.UndoNoCaps, R.string.ModDraftUndo, "Undo"), Bulletin.DURATION_PROLONG, undo::restore);
+            if (notice == null) return;
             if (notice.getLayout() instanceof Bulletin.ButtonLayout layout) ModActionKeys.bind(layout.getButton());
             undo.bulletin = notice;
             EditText field = original.editor();
@@ -992,7 +997,7 @@ final class DraftTools {
             ChatActivity owner = host;
             Draft before = original;
             String expected = applied;
-            boolean live = bulletin.isShowing() && SystemClock.elapsedRealtime() < deadline;
+            boolean live = bulletin != null && bulletin.isShowing() && SystemClock.elapsedRealtime() < deadline;
             close();
             if (live && canRestore(owner, before, expected)) write(before, before.text(), before.selection());
         }
@@ -1010,7 +1015,7 @@ final class DraftTools {
             applied = null;
             Bulletin notice = bulletin;
             bulletin = null;
-            if (notice.isShowing()) notice.hide();
+            if (notice != null && notice.isShowing()) notice.hide();
         }
     }
 }

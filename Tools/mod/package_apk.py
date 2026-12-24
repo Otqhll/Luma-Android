@@ -13,7 +13,7 @@ import tempfile
 def password_line(password):
     # Keep the existing passphrase byte-for-byte, including internal spaces.
     # An empty line or a control character is ambiguous at the 7-Zip prompt.
-    if not password.strip() or not password.isprintable():
+    if not isinstance(password, str) or not password.strip() or not password.isprintable():
         raise ValueError("APK_PASSWORD must be a nonempty printable line")
     return password.encode("utf-8") + b"\n"
 
@@ -29,11 +29,11 @@ def package(apk, output, password):
     line = password_line(password)
     if not apk.is_file() or apk.suffix.lower() != ".apk":
         raise ValueError("Expected a signed .apk file")
-    if output.suffix.lower() != ".7z" or output.exists():
+    if output.suffix.lower() != ".7z" or output.exists() or output.is_symlink():
         raise ValueError("Choose a new .7z output file")
 
     seven_zip = shutil.which("7zz") or shutil.which("7z")
-    signer = shutil.which(os.environ.get("APKSIGNER", "apksigner"))
+    signer = shutil.which(os.environ.get("APKSIGNER") or "apksigner")
     if not seven_zip or not signer:
         raise ValueError("Install 7-Zip and Android SDK apksigner")
     # The child processes receive only tool paths and locale. A bare -p reads
@@ -73,10 +73,14 @@ def package(apk, output, password):
         # Stream the decrypted bytes directly into SHA-256, never into CI logs.
         with subprocess.Popen([seven_zip, "x", "-so", archive.name], stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, **options) as extract:
-            extract.stdin.write(line)
-            extract.stdin.close()
+            broken_pipe = False
+            try:
+                extract.stdin.write(line)
+                extract.stdin.close()
+            except BrokenPipeError:
+                broken_pipe = True
             actual = sha256(extract.stdout)
-            if extract.wait() or actual != expected:
+            if broken_pipe or extract.wait() or actual != expected:
                 raise ValueError("Archive round-trip verification failed")
         # Same filesystem, atomic publication, no overwriting an older build.
         os.link(archive, output)

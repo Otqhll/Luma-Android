@@ -80,4 +80,15 @@ public class ModResetGroupTest {
                 "fork_ui_slot_name_0", "fork_ui_future_setting"));
         remove(EnumSet.allOf(ModResetGroup.class), key -> assertFalse(key, protectedKeys.contains(key)));
     }
+
+    @Test
+    public void nullSelectionAndNullCallbacksAreSafeNoOps() {
+        Set<String> removed = new HashSet<>();
+        remove(null, removed::add);
+        assertTrue(removed.isEmpty());
+        remove(EnumSet.allOf(ModResetGroup.class), null);
+        for (ModResetGroup group : values()) {
+            assertFalse(group.hasSettings(null));
+        }
+    }
 }

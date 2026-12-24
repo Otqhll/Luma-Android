@@ -6,14 +6,13 @@ public final class WallpaperReadability {
 
     /** Returns true when high transparency plus low blur can reduce text contrast on busy wallpapers. */
     public static boolean isLowContrast(int source, int transparencyStep, int blurStep) {
-        if (source == 0) return false; // SOURCE_NONE has no wallpaper behind text.
-        return transparencyStep >= 4 && blurStep <= 1;
+        return warningLevel(source, transparencyStep, blurStep) > 0;
     }
 
     /** Returns 0 (good), 1 (moderate warning), or 2 (strong warning). */
     public static int warningLevel(int source, int transparencyStep, int blurStep) {
-        if (source == 0) return 0;
-        if (transparencyStep >= 5 && blurStep == 0) return 2;
+        if (source <= 0) return 0; // SOURCE_NONE has no wallpaper behind text.
+        if (transparencyStep >= 5 && blurStep <= 0) return 2;
         if (transparencyStep >= 4 && blurStep <= 1) return 1;
         return 0;
     }

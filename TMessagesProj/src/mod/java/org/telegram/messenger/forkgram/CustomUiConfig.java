@@ -10,12 +10,14 @@ import org.telegram.lumastyle.AuraPalette;
 import org.telegram.lumastyle.AuraStyle;
 import org.telegram.lumastyle.StyleCatalog;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.SharedConfig;
 
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.Objects;
 
 /**
  * Central high-performance configuration & preset engine for the Reconstructed Custom UI Studio.
@@ -365,7 +367,17 @@ public class CustomUiConfig {
     private static volatile boolean glassPrismRim;
 
     private static SharedPreferences prefs() {
-        return MessagesController.getGlobalMainSettings();
+        return ApplicationLoader.applicationContext == null ? null : MessagesController.getGlobalMainSettings();
+    }
+
+    private static String safeString(SharedPreferences p, String key, String fallback) {
+        if (p == null) return fallback;
+        try {
+            String value = p.getString(key, fallback);
+            return value == null ? fallback : value;
+        } catch (ClassCastException ignored) {
+            return fallback;
+        }
     }
 
     private static int clamp(int v, int min, int max) {
@@ -397,6 +409,9 @@ public class CustomUiConfig {
                 return;
             }
             SharedPreferences source = prefs();
+            if (source == null) {
+                return;
+            }
             StyleInput p = new StyleInput(source);
             // Older versions defaulted to custom and did not store MODE when the user
             // merely edited an active preset. Retain that explicit pre-upgrade customization.
@@ -540,6 +555,7 @@ public class CustomUiConfig {
     private static void syncBubbleRadiusWithTelegram(boolean restoreNative) {
         if (interfaceMode == MODE_BASIC && !restoreNative) return;
         SharedPreferences p = prefs();
+        if (p == null) return;
         if (!p.contains(P_BASIC_BUBBLE_RAD)) {
             p.edit().putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius).apply();
         }
@@ -570,14 +586,19 @@ public class CustomUiConfig {
     }
 
     public static void setInterfaceMode(int mode) {
-        ensureInit();
         int clamped = clamp(mode, MODE_BASIC, MODE_CUSTOM);
-        if (interfaceMode == clamped) {
-            return;
+        synchronized (CustomUiConfig.class) {
+            ensureInit();
+            if (interfaceMode == clamped) {
+                return;
+            }
+            boolean restoreNative = transitionMode(clamped);
+            SharedPreferences p = prefs();
+            if (p != null) {
+                p.edit().putInt(P_MODE, clamped).apply();
+            }
+            syncBubbleRadiusWithTelegram(restoreNative);
         }
-        boolean restoreNative = transitionMode(clamped);
-        prefs().edit().putInt(P_MODE, clamped).apply();
-        syncBubbleRadiusWithTelegram(restoreNative);
         notifyChanged();
     }
 
@@ -594,16 +615,17 @@ public class CustomUiConfig {
     }
 
     public static void applyPreset(int preset) {
-        ensureInit();
         if (preset == PRESET_AURA) {
             importProfileJson(AuraStyle.profile());
             return;
         }
         if (preset < PRESET_LIQUID_GLASS || preset > PRESET_DAYLIGHT_SILK) return;
-        int pId = preset;
-        tonalCards = false;
-        transitionMode(MODE_CUSTOM);
-        activePreset = pId;
+        synchronized (CustomUiConfig.class) {
+            ensureInit();
+            int pId = preset;
+            tonalCards = false;
+            transitionMode(MODE_CUSTOM);
+            activePreset = pId;
 
         if (pId == PRESET_LIQUID_GLASS) {
             cornerScalePct = 100;
@@ -1235,14 +1257,16 @@ public class CustomUiConfig {
             glassPrismRim = true;
         }
 
-        persistAll();
-        syncBubbleRadiusWithTelegram();
+            persistAll();
+            syncBubbleRadiusWithTelegram();
+        }
         notifyChanged();
     }
 
     public static EnumSet<ModResetGroup> savedGroups() {
         SharedPreferences p = prefs();
         EnumSet<ModResetGroup> groups = EnumSet.noneOf(ModResetGroup.class);
+        if (p == null) return groups;
         for (ModResetGroup group : ModResetGroup.values()) {
             if (group.hasSettings(p::contains)) groups.add(group);
         }
@@ -1251,70 +1275,79 @@ public class CustomUiConfig {
 
     /** Apply one edit after confirmation. A partial style reset no longer matches a named preset. */
     public static void resetGroups(ModResetSelection selection, int account) {
-        if (selection.isEmpty()) return;
-        EnumSet<ModResetGroup> saved = savedGroups();
-        EnumSet<ModResetGroup> groups = saved.clone();
-        groups.retainAll(selection.groups);
+        if (selection == null || selection.isEmpty()) return;
+        SharedPreferences p = prefs();
+        if (p == null) return;
+        synchronized (CustomUiConfig.class) {
+            EnumSet<ModResetGroup> saved = savedGroups();
+            EnumSet<ModResetGroup> groups = saved.clone();
+            groups.retainAll(selection.groups);
 
-        SharedPreferences.Editor editor = prefs().edit();
-        ModResetGroup.remove(groups, key -> {
-            PersonalOption.invalidateResetReceipt(key);
-            editor.remove(key);
-        });
-        selection.removeSlots(editor::remove);
-        if (selection.masking) ModPrivacy.removeMaskingPreferences(editor);
-        if (selection.dock) ModTabs.setHidden(account, false);
-        if (groups.contains(ModResetGroup.MODE)) {
-            // A retained manual preset must not reactivate custom mode after a selective reset.
-            editor.putBoolean(P_MODE_RESET, true);
-            if (isBasicMode()) {
-                editor.putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius);
+            SharedPreferences.Editor editor = p.edit();
+            ModResetGroup.remove(groups, key -> {
+                PersonalOption.invalidateResetReceipt(key);
+                editor.remove(key);
+            });
+            selection.removeSlots(editor::remove);
+            if (selection.masking) ModPrivacy.removeMaskingPreferences(editor);
+            if (selection.dock) ModTabs.setHidden(account, false);
+            if (groups.contains(ModResetGroup.MODE)) {
+                // A retained manual preset must not reactivate custom mode after a selective reset.
+                editor.putBoolean(P_MODE_RESET, true);
+                if (isBasicMode()) {
+                    editor.putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius);
+                }
             }
-        }
-        EnumSet<ModResetGroup> styles = EnumSet.of(ModResetGroup.APPEARANCE, ModResetGroup.BUTTONS,
-                ModResetGroup.PANELS, ModResetGroup.ROWS, ModResetGroup.CHAT, ModResetGroup.MOTION);
-        styles.retainAll(saved);
-        boolean updateStyle = !Collections.disjoint(groups, styles);
-        if (updateStyle) {
-            if (groups.containsAll(styles)) {
-                editor.remove(P_PRESET);
-            } else {
-                editor.putInt(P_PRESET, PRESET_MANUAL);
+            EnumSet<ModResetGroup> styles = EnumSet.of(ModResetGroup.APPEARANCE, ModResetGroup.BUTTONS,
+                    ModResetGroup.PANELS, ModResetGroup.ROWS, ModResetGroup.CHAT, ModResetGroup.MOTION);
+            styles.retainAll(saved);
+            boolean updateStyle = !Collections.disjoint(groups, styles);
+            if (updateStyle) {
+                if (groups.containsAll(styles)) {
+                    editor.remove(P_PRESET);
+                } else {
+                    editor.putInt(P_PRESET, PRESET_MANUAL);
+                }
             }
-        }
-        boolean restoreNativeRadius = groups.contains(ModResetGroup.MODE) && isCustomMode();
-        editor.apply();
-        if (groups.contains(ModResetGroup.WALLPAPER)) MainScreenBackground.invalidateCache();
-        if (groups.contains(ModResetGroup.GLASS)) ChatGlassStyle.invalidateCache();
-        if (updateStyle || groups.contains(ModResetGroup.MODE)) {
-            initialized = false;
-            ensureInit();
-            if (restoreNativeRadius) syncBubbleRadiusWithTelegram(true);
+            boolean restoreNativeRadius = groups.contains(ModResetGroup.MODE) && isCustomMode();
+            editor.apply();
+            if (groups.contains(ModResetGroup.WALLPAPER)) MainScreenBackground.invalidateCache();
+            if (groups.contains(ModResetGroup.GLASS)) ChatGlassStyle.invalidateCache();
+            if (updateStyle || groups.contains(ModResetGroup.MODE)) {
+                initialized = false;
+                ensureInit();
+                if (restoreNativeRadius) syncBubbleRadiusWithTelegram(true);
+            }
         }
         notifyChanged();
     }
 
     public static void resetCustomDefaults() {
-        accentOverride = 0;
-        systemAccent = false;
-        tonalCards = false;
-        motionStyle = MotionCurves.SMOOTH;
-        hapticLevel = 1;
-        fabHideStoriesSub = false;
-        secondaryFabAction = SEC_FAB_CONTROL_CENTER;
-        lumaMotion = true;
-        uiAnimSpeedPct = 100;
-        wpAnimSpeedPct = 100;
-        wpThemeTintPct = 0;
-        wpTouchEffectStyle = WP_TOUCH_RIPPLES_SPARKS;
-        wpGyroTilt = false;
-        wpSyncToChats = true;
-        wpParallaxInvert = false;
-        applyPreset(PRESET_LIQUID_GLASS);
+        synchronized (CustomUiConfig.class) {
+            ensureInit();
+            accentOverride = 0;
+            systemAccent = false;
+            tonalCards = false;
+            motionStyle = MotionCurves.SMOOTH;
+            hapticLevel = 1;
+            fabHideStoriesSub = false;
+            secondaryFabAction = SEC_FAB_CONTROL_CENTER;
+            lumaMotion = true;
+            uiAnimSpeedPct = 100;
+            wpAnimSpeedPct = 100;
+            wpThemeTintPct = 0;
+            wpTouchEffectStyle = WP_TOUCH_RIPPLES_SPARKS;
+            wpGyroTilt = false;
+            wpSyncToChats = true;
+            wpParallaxInvert = false;
+            applyPreset(PRESET_LIQUID_GLASS);
+        }
     }
 
     private static void persistAll() {
-        prefs().edit()
+        SharedPreferences p = prefs();
+        if (p == null) return;
+        p.edit()
                 .putInt(P_MODE, interfaceMode)
                 .putInt(P_PRESET, activePreset)
                 .putInt(P_ACCENT_OVERRIDE, accentOverride)
@@ -2165,10 +2198,11 @@ public class CustomUiConfig {
      * all visual layers (accent, geometry, buttons, panels, rows, chat, and swipe effects).
      */
     public static void applyRandomHarmonicStyle() {
-        ensureInit();
-        java.util.Random r = new java.util.Random();
-        transitionMode(MODE_CUSTOM);
-        activePreset = PRESET_MANUAL;
+        synchronized (CustomUiConfig.class) {
+            ensureInit();
+            java.util.Random r = new java.util.Random();
+            transitionMode(MODE_CUSTOM);
+            activePreset = PRESET_MANUAL;
 
         // Curated accent (excluding index 0 so random always brings a fresh signature color)
         systemAccent = false;
@@ -2247,8 +2281,9 @@ public class CustomUiConfig {
         wpTouchEffectStyle = 1 + r.nextInt(WP_TOUCH_PRISM_RING);
         wpTouchRipples = true;
 
-        persistAll();
-        syncBubbleRadiusWithTelegram();
+            persistAll();
+            syncBubbleRadiusWithTelegram();
+        }
         notifyChanged();
     }
 
@@ -2531,10 +2566,11 @@ public class CustomUiConfig {
 
     public static SavedStyle getSavedStyle(int slot) {
         if (slot < 0 || slot >= USER_SLOT_COUNT) return null;
-        String raw = prefs().getString(P_USER_SLOT_PREFIX + slot, null);
+        SharedPreferences storage = prefs();
+        String raw = safeString(storage, P_USER_SLOT_PREFIX + slot, null);
         if (raw == null) return null;
         try {
-            return new SavedStyle(prefs().getString(P_SLOT_NAME_PREFIX + slot, ""), raw);
+            return new SavedStyle(safeString(storage, P_SLOT_NAME_PREFIX + slot, ""), raw);
         } catch (org.json.JSONException ignored) {
             return null;
         }
@@ -2545,12 +2581,14 @@ public class CustomUiConfig {
         if (slot < 0 || slot >= USER_SLOT_COUNT) return false;
         if (expected == null) return getSavedStyle(slot) == null;
         SharedPreferences storage = prefs();
-        return expected.raw.equals(storage.getString(P_USER_SLOT_PREFIX + slot, null))
-                && expected.storedName.equals(storage.getString(P_SLOT_NAME_PREFIX + slot, ""));
+        if (storage == null) return false;
+        return Objects.equals(expected.raw, safeString(storage, P_USER_SLOT_PREFIX + slot, null))
+                && Objects.equals(expected.storedName, safeString(storage, P_SLOT_NAME_PREFIX + slot, ""));
     }
 
     public static boolean hasSlotSettings(int slot) {
-        return ModResetSelection.hasSlot(slot, prefs()::contains);
+        SharedPreferences storage = prefs();
+        return storage != null && ModResetSelection.hasSlot(slot, storage::contains);
     }
 
     public static boolean hasUserSlot(int slot) {
@@ -2559,28 +2597,30 @@ public class CustomUiConfig {
 
     public static boolean saveUserSlot(int slot) {
         if (slot < 0 || slot >= USER_SLOT_COUNT) return false;
-        return saveUserSlot(slot, prefs().getString(P_SLOT_NAME_PREFIX + slot, ""));
+        return saveUserSlot(slot, safeString(prefs(), P_SLOT_NAME_PREFIX + slot, ""));
     }
 
     public static boolean saveUserSlot(int slot, String name) {
-        if (slot < 0 || slot >= USER_SLOT_COUNT) return false;
+        SharedPreferences storage = prefs();
+        if (slot < 0 || slot >= USER_SLOT_COUNT || storage == null) return false;
         String json = exportProfileJson();
         if (json == null || json.length() <= 4) return false;
-        prefs().edit().putString(P_USER_SLOT_PREFIX + slot, json)
+        storage.edit().putString(P_USER_SLOT_PREFIX + slot, json)
                 .putString(P_SLOT_NAME_PREFIX + slot, LocalStyleLabel.clean(name)).apply();
         return true;
     }
 
     public static void renameUserSlot(int slot, String name) {
-        if (slot < 0 || slot >= USER_SLOT_COUNT) return;
-        prefs().edit().putString(P_SLOT_NAME_PREFIX + slot, LocalStyleLabel.clean(name)).apply();
+        SharedPreferences storage = prefs();
+        if (slot < 0 || slot >= USER_SLOT_COUNT || storage == null) return;
+        storage.edit().putString(P_SLOT_NAME_PREFIX + slot, LocalStyleLabel.clean(name)).apply();
     }
 
     public static boolean loadUserSlot(int slot) {
         if (slot < 0 || slot >= USER_SLOT_COUNT) {
             return false;
         }
-        String raw = prefs().getString(P_USER_SLOT_PREFIX + slot, null);
+        String raw = safeString(prefs(), P_USER_SLOT_PREFIX + slot, null);
         if (raw == null || raw.length() <= 4) {
             return false;
         }
@@ -2588,10 +2628,11 @@ public class CustomUiConfig {
     }
 
     public static void clearUserSlot(int slot) {
-        if (slot < 0 || slot >= USER_SLOT_COUNT) {
+        SharedPreferences storage = prefs();
+        if (slot < 0 || slot >= USER_SLOT_COUNT || storage == null) {
             return;
         }
-        prefs().edit().remove(P_USER_SLOT_PREFIX + slot).remove(P_SLOT_NAME_PREFIX + slot).apply();
+        storage.edit().remove(P_USER_SLOT_PREFIX + slot).remove(P_SLOT_NAME_PREFIX + slot).apply();
     }
 
     public static void setWallpaperSpringInertia(boolean enabled) {
@@ -2792,8 +2833,9 @@ public class CustomUiConfig {
         ProfilePreview preview = previewProfileFromText(raw);
         if (preview.result != ProfileImportResult.READY) return preview.result;
         ProfileJsonEnvelope j = preview.settings;
-        ensureInit();
-        boolean restoreNative = transitionMode(j.optInt("mode", MODE_BASIC));
+        synchronized (CustomUiConfig.class) {
+            ensureInit();
+            boolean restoreNative = transitionMode(j.optInt("mode", MODE_BASIC));
         activePreset = j.optInt("preset", PRESET_MANUAL);
         accentOverride = j.optInt("accent", accentOverride);
         // Full legacy profiles predate these options. Partial assistant edits preserve unrelated values.
@@ -2897,8 +2939,9 @@ public class CustomUiConfig {
         onlineDotStyle = clamp(j.optInt("onlineDot", onlineDotStyle), ONLINE_DOT_NATIVE, ONLINE_DOT_ACCENT);
         glassPrismRim = j.optBoolean("prismRim", glassPrismRim);
 
-        persistAll();
-        syncBubbleRadiusWithTelegram(restoreNative);
+            persistAll();
+            syncBubbleRadiusWithTelegram(restoreNative);
+        }
         notifyChanged();
         return ProfileImportResult.APPLIED;
     }

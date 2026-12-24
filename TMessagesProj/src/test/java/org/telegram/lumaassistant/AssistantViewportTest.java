@@ -49,4 +49,27 @@ public class AssistantViewportTest {
         }
         assertNull(view.change(1, false, 1, THREAD, null, 29).restoreY());
     }
+
+    @Test public void switchingBackToOldestCachedChatAtCapacityRestoresItsOffset() {
+        AssistantViewport view = new AssistantViewport();
+        int cap = AssistantConversations.MAX_CONVERSATIONS + 1;
+        for (long id = 1; id <= cap + 1; id++) {
+            view.change(1, false, id, THREAD, null, (int) id * 10);
+        }
+        AssistantViewport.Change backToOldest = view.change(1, false, 1, THREAD, null, 999);
+        assertTrue(backToOldest.rebuild());
+        assertEquals(Integer.valueOf(20), backToOldest.restoreY());
+        assertNull(view.change(1, false, 2, THREAD, null, 50).restoreY());
+    }
+
+    @Test public void defensiveSnapshotAndNegativeOffsetClampingAndNullSafety() {
+        AssistantViewport view = new AssistantViewport();
+        java.util.ArrayList<WorkerAssistantClient.Message> mutable = new java.util.ArrayList<>(THREAD);
+        assertTrue(view.change(5, false, 1, mutable, null, -25).rebuild());
+        mutable.clear();
+        assertTrue(view.change(5, false, 1, mutable, null, 0).rebuild());
+        assertTrue(view.change(5, false, 2, null, null, -25).rebuild());
+        assertEquals(Integer.valueOf(0), view.change(5, false, 1, THREAD, null, 15).restoreY());
+        assertEquals(0, view.droppedPrefix(null));
+    }
 }

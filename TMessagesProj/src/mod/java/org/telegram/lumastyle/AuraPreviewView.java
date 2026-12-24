@@ -19,6 +19,7 @@ public final class AuraPreviewView extends View {
     }
 
     @Override protected void onDraw(Canvas canvas) {
+        if (getWidth() <= 0 || getHeight() <= 0) return;
         boolean dark = Theme.isCurrentThemeDark();
         int base = Theme.getColor(Theme.key_windowBackgroundWhite);
         int accent = AuraPalette.accent();

@@ -123,11 +123,13 @@ final class LumaVisibilityRows {
     void invalidateSelection() { dirty = true; }
 
     void section(LinearLayout card, int label) {
+        if (card == null) return;
         String name = sectionName(label);
         if (name != null) cards.put(card, new Binding(new Group(new Entry("section." + name, label))));
     }
 
     void item(LinearLayout card, View row, int label) {
+        if (card == null || row == null) return;
         Binding binding = cards.get(card);
         if (binding == null) return; // the always-available manager is not part of the catalog
         if (label == R.string.NotificationsAndSounds) {

@@ -6,6 +6,7 @@ import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 final class MessageTextTools {
     private MessageTextTools() {}
@@ -33,7 +34,11 @@ final class MessageTextTools {
     private static final String EN = "`qwertyuiop[]asdfghjkl;'zxcvbnm,." + "~QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>";
     private static final String RU = "ёйцукенгшщзхъфывапролджэячсмитьбю" + "ЁЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ";
 
+    private static final Pattern MULTI_HORIZONTAL_SPACE = Pattern.compile("[ \t]+");
+    private static final Pattern EDGE_SPACE_PER_LINE = Pattern.compile("(?m)^ | $");
+
     static String keyboard(String text, boolean toRussian) {
+        if (text == null) return null;
         String from = toRussian ? EN : RU;
         String to = toRussian ? RU : EN;
         StringBuilder result = new StringBuilder(text);
@@ -45,18 +50,21 @@ final class MessageTextTools {
     }
 
     static String cleanSpaces(String text) {
-        return text.replaceAll("[ \t]+", " ").replaceAll("(?m)^ | $", "");
+        if (text == null) return null;
+        return EDGE_SPACE_PER_LINE.matcher(MULTI_HORIZONTAL_SPACE.matcher(text).replaceAll(" ")).replaceAll("");
     }
 
     enum DraftOperation {
         TO_RU, TO_EN, UPPER, LOWER, SPACES, JOIN_LINES, BLANK_LINES;
 
         String apply(String text, Locale locale) {
+            if (text == null) return null;
+            Locale effectiveLocale = locale == null ? Locale.ROOT : locale;
             return switch (this) {
                 case TO_RU -> keyboard(text, true);
                 case TO_EN -> keyboard(text, false);
-                case UPPER -> text.toUpperCase(locale);
-                case LOWER -> text.toLowerCase(locale);
+                case UPPER -> text.toUpperCase(effectiveLocale);
+                case LOWER -> text.toLowerCase(effectiveLocale);
                 case SPACES -> cleanSpaces(text);
                 case JOIN_LINES -> joinWrappedLines(text);
                 case BLANK_LINES -> collapseBlankLines(text);
@@ -64,12 +72,18 @@ final class MessageTextTools {
         }
 
         Replacement inSelection(String text, TextSelection selection, Locale locale) {
+            if (text == null) return Replacement.rejected(ReplacementStatus.INVALID_TEXT);
+            if (selection == null) return Replacement.rejected(ReplacementStatus.UNSAFE_SELECTION);
             if (text.length() > DRAFT_REPLACEMENT_LIMIT) return Replacement.rejected(ReplacementStatus.TOO_LONG);
+            if (!isWellFormed(text)) return Replacement.rejected(ReplacementStatus.INVALID_TEXT);
             int start = Math.min(selection.start(), selection.end());
             int end = Math.max(selection.start(), selection.end());
-            if (start < 0 || start == end || end > text.length()) {
+            if (start < 0 || start == end || end > text.length()
+                    || Character.isLowSurrogate(text.charAt(start))
+                    || Character.isHighSurrogate(text.charAt(end - 1))) {
                 return Replacement.rejected(ReplacementStatus.UNSAFE_SELECTION);
             }
+            Locale effectiveLocale = locale == null ? Locale.ROOT : locale;
             String fragment = text.substring(start, end);
             String changed;
             if (this == SPACES) {
@@ -82,7 +96,7 @@ final class MessageTextTools {
                 // A selection may end partway through the next list marker.
                 changed = joinWrappedLines(fragment, text, start);
             } else {
-                changed = apply(fragment, locale);
+                changed = apply(fragment, effectiveLocale);
             }
             // Reuse literal replacement's grapheme checks and directed selection mapping.
             return replaceInSelection(text, fragment, changed, selection, true);
@@ -95,6 +109,7 @@ final class MessageTextTools {
 
     /** Reduce three or more line breaks to two; leave ordinary paragraphs and indentation untouched. */
     static String collapseBlankLines(String text) {
+        if (text == null) return null;
         StringBuilder compact = null;
         int copied = 0, breaks = 0, first = 0, afterFirst = 0;
         for (int start = 0; start < text.length(); ) {
@@ -130,6 +145,7 @@ final class MessageTextTools {
     }
 
     static String joinWrappedLines(String text) {
+        if (text == null) return null;
         return joinWrappedLines(text, text, 0);
     }
 
@@ -205,6 +221,7 @@ final class MessageTextTools {
 
     record TextSelection(int start, int end) {
         static TextSelection capture(CharSequence text, int start, int end) {
+            if (text == null) return new TextSelection(0, 0);
             if (start < 0 || end < 0) return new TextSelection(text.length(), text.length());
             return new TextSelection(boundary(text, start), boundary(text, end));
         }
@@ -225,6 +242,7 @@ final class MessageTextTools {
 
     /** Literal, case-sensitive replacement of non-overlapping matches in the original text. */
     static Replacement replaceLiteral(String source, String query, String replacement) {
+        if (source == null) return Replacement.rejected(ReplacementStatus.INVALID_TEXT);
         return replaceLiteral(source, query, replacement, new TextSelection(source.length(), source.length()));
     }
 
@@ -241,12 +259,13 @@ final class MessageTextTools {
     }
 
     static boolean canLimitToSelection(String text, TextSelection selection) {
-        if (selection.start() == selection.end() || text.length() > DRAFT_REPLACEMENT_LIMIT) return false;
+        if (text == null || selection == null || selection.start() == selection.end()
+                || text.length() > DRAFT_REPLACEMENT_LIMIT || !isWellFormed(text)) return false;
         return isSafeSelection(selection, characterEdges(text));
     }
 
     static String selectedFragment(String text, TextSelection selection) {
-        if (!canLimitToSelection(text, selection) || !isWellFormed(text)) return null;
+        if (!canLimitToSelection(text, selection)) return null;
         int start = Math.min(selection.start(), selection.end());
         int end = Math.max(selection.start(), selection.end());
         return end - start == text.length() ? null : text.substring(start, end);
@@ -279,6 +298,8 @@ final class MessageTextTools {
 
     private static Replacement replaceLiteral(String source, String query, String replacement, TextSelection selection,
                                               boolean firstOnly, boolean selectionOnly) {
+        if (source == null || query == null || replacement == null) return Replacement.rejected(ReplacementStatus.INVALID_TEXT);
+        if (selection == null) return Replacement.rejected(ReplacementStatus.UNSAFE_SELECTION);
         if (query.isEmpty()) return Replacement.rejected(ReplacementStatus.EMPTY_QUERY);
         if (source.length() > DRAFT_REPLACEMENT_LIMIT || query.length() > DRAFT_REPLACEMENT_LIMIT
                 || replacement.length() > DRAFT_REPLACEMENT_LIMIT) return Replacement.rejected(ReplacementStatus.TOO_LONG);
@@ -389,6 +410,7 @@ final class MessageTextTools {
     }
 
     static boolean isBlankDraft(String text) {
+        if (text == null) return true;
         for (int i = 0; i < text.length(); ) {
             int point = text.codePointAt(i);
             if (visibleInDraft(point)) return false;
@@ -421,10 +443,11 @@ final class MessageTextTools {
     }
 
     static int characters(String text) {
-        return text.codePointCount(0, text.length());
+        return text == null ? 0 : text.codePointCount(0, text.length());
     }
 
     static int words(String text) {
+        if (text == null || text.isEmpty()) return 0;
         BreakIterator iterator = BreakIterator.getWordInstance(Locale.getDefault());
         iterator.setText(text);
         int count = 0;

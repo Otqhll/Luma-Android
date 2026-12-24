@@ -11,7 +11,7 @@ import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.Components.LiveWallpaperRenderer;
 
 /** Own only the press spring. Velocity is preserved across rapid taps and release-on-scroll. */
-public final class PressMotion {
+public final class PressMotion implements View.OnAttachStateChangeListener {
     private static final float SCALE_PRECISION = 1000f;
 
     private final View view;
@@ -29,19 +29,26 @@ public final class PressMotion {
         spring.addUpdateListener((animation, value, velocity) -> {
             float scale = value / SCALE_PRECISION;
             if (!Float.isFinite(scale) || scale <= 0.1f) return;
-            view.setScaleX(initialX * scale);
-            view.setScaleY(initialY * scale);
+            float sx = initialX * scale;
+            float sy = initialY * scale;
+            if (Float.isFinite(sx) && Float.isFinite(sy)) {
+                view.setScaleX(sx);
+                view.setScaleY(sy);
+            }
         });
         spring.addEndListener((animation, canceled, value, velocity) -> {
             if (!canceled && !pressed) reset();
         });
+        view.addOnAttachStateChangeListener(this);
     }
 
     public static void update(View view, boolean pressed) {
-        PressMotion motion = (PressMotion) view.getTag(R.id.luma_press_motion);
+        if (view == null) return;
+        Object tag = view.getTag(R.id.luma_press_motion);
+        PressMotion motion = tag instanceof PressMotion ? (PressMotion) tag : null;
         if (!pressed && motion == null) return;
         float target = CustomUiConfig.getEffectivePressScale();
-        if (target == 1f || !LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
+        if (!Float.isFinite(target) || target == 1f || !LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
             if (motion != null) {
                 motion.spring.cancel();
                 motion.reset();
@@ -49,7 +56,9 @@ public final class PressMotion {
             return;
         }
         if (motion == null) {
-            if (view.getScaleX() == 0 || view.getScaleY() == 0) return;
+            float sx = view.getScaleX();
+            float sy = view.getScaleY();
+            if (!Float.isFinite(sx) || !Float.isFinite(sy) || sx == 0f || sy == 0f) return;
             motion = new PressMotion(view);
             view.setTag(R.id.luma_press_motion, motion);
         }
@@ -59,7 +68,8 @@ public final class PressMotion {
     private void animate(boolean down, float target) {
         pressed = down;
         float from = initialX == 0f ? 1f : view.getScaleX() / initialX;
-        if (!Float.isFinite(from) || (!down && !spring.isRunning() && Math.abs(from - 1f) < .001f)) {
+        if (!Float.isFinite(from) || from <= 0f || !Float.isFinite(target) || target <= 0.1f
+                || (!down && !spring.isRunning() && Math.abs(from - 1f) < .001f)) {
             spring.cancel();
             reset();
             return;
@@ -82,8 +92,17 @@ public final class PressMotion {
     }
 
     private void reset() {
+        pressed = false;
+        view.removeOnAttachStateChangeListener(this);
         view.setScaleX(initialX);
         view.setScaleY(initialY);
         view.setTag(R.id.luma_press_motion, null);
+    }
+
+    @Override public void onViewAttachedToWindow(View v) {}
+
+    @Override public void onViewDetachedFromWindow(View v) {
+        spring.cancel();
+        reset();
     }
 }

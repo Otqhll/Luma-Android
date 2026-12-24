@@ -2,7 +2,11 @@ package org.telegram.messenger.forkgram;
 
 import org.junit.Test;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.zip.CRC32;
+import java.util.zip.Deflater;
 
 import static org.junit.Assert.*;
 
@@ -66,5 +70,63 @@ public class LumaStyleCodeTest {
         }
         assertNull(LumaStyleCode.decodeBase64Url(""));
         assertNull(LumaStyleCode.decodeBase64Url("A"));
+        assertNull(LumaStyleCode.decodeBase64Url(null));
+        assertNull(LumaStyleCode.encodeBase64Url(null));
+    }
+
+    @Test
+    public void base64UrlRejectsNonCanonicalPaddingBits() {
+        String oneByte = LumaStyleCode.encodeBase64Url(new byte[]{0x01});
+        assertEquals("AQ", oneByte);
+        assertNull(LumaStyleCode.decodeBase64Url("AR"));
+        assertNull(LumaStyleCode.decodeBase64Url("AS"));
+        assertNull(LumaStyleCode.decodeBase64Url("Af"));
+
+        String twoBytes = LumaStyleCode.encodeBase64Url(new byte[]{0x00, 0x01});
+        assertEquals("AAE", twoBytes);
+        assertNull(LumaStyleCode.decodeBase64Url("AAF"));
+        assertNull(LumaStyleCode.decodeBase64Url("AAG"));
+        assertNull(LumaStyleCode.decodeBase64Url("AAH"));
+    }
+
+    @Test
+    public void rejectsInvalidUtf8EvenWithMatchingCrcAndRejectsUnpairedSurrogates() {
+        assertNull(LumaStyleCode.encode("{\"bad\":\"\ud800\"}"));
+
+        byte[] invalidUtf8 = new byte[]{(byte) 0xFF, (byte) 0xC3, 0x28};
+        CRC32 crc = new CRC32();
+        crc.update(invalidUtf8);
+        long checksum = crc.getValue();
+
+        Deflater deflater = new Deflater(Deflater.DEFAULT_COMPRESSION, true);
+        deflater.setInput(invalidUtf8);
+        deflater.finish();
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        byte[] buf = new byte[64];
+        while (!deflater.finished()) {
+            int n = deflater.deflate(buf);
+            if (n > 0) compressed.write(buf, 0, n);
+        }
+        deflater.end();
+
+        byte[] comp = compressed.toByteArray();
+        byte[] packet = new byte[4 + comp.length];
+        packet[0] = (byte) ((checksum >>> 24) & 0xFF);
+        packet[1] = (byte) ((checksum >>> 16) & 0xFF);
+        packet[2] = (byte) ((checksum >>> 8) & 0xFF);
+        packet[3] = (byte) (checksum & 0xFF);
+        System.arraycopy(comp, 0, packet, 4, comp.length);
+
+        String forged = LumaStyleCode.PREFIX + LumaStyleCode.encodeBase64Url(packet);
+        assertNull(LumaStyleCode.decode(forged));
+    }
+
+    @Test
+    public void roundTripsMultibyteUtf8Content() {
+        String json = "{\"v\":1,\"label\":\"Привет 🎨\"}";
+        String code = LumaStyleCode.encode(json);
+        assertNotNull(code);
+        assertEquals(json, LumaStyleCode.decode(code));
+        assertTrue(json.getBytes(StandardCharsets.UTF_8).length > json.length());
     }
 }

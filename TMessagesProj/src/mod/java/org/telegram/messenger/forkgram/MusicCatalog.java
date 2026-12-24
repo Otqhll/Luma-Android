@@ -36,23 +36,36 @@ public final class MusicCatalog {
 
         public Track(String key, String title, String artist, int duration, Shelf source, int resource) {
             this.key = key;
-            this.title = title;
-            this.artist = artist;
+            this.title = title == null ? "" : title;
+            this.artist = artist == null ? "" : artist;
             this.duration = duration;
             this.source = source;
             this.resource = resource;
-            keywords = normalize(title + " " + artist);
+            keywords = normalize(this.title + " " + this.artist);
             // Local metadata is indexed once.
             folded = foldAccents(keywords);
         }
     }
 
     private static String normalize(String text) {
-        return text.toLowerCase(Locale.ROOT).replace('ё', 'е').trim();
+        return text == null ? "" : text.toLowerCase(Locale.ROOT).replace('ё', 'е').trim();
     }
 
     private static String[] queryWords(String query) {
-        return QUERY_SEPARATOR.split(normalize(query));
+        String normalized = normalize(query);
+        if (normalized.isEmpty()) return new String[0];
+        String[] raw = QUERY_SEPARATOR.split(normalized);
+        int count = 0;
+        for (String w : raw) {
+            if (!w.isEmpty()) count++;
+        }
+        if (count == raw.length) return raw;
+        String[] words = new String[count];
+        int index = 0;
+        for (String w : raw) {
+            if (!w.isEmpty()) words[index++] = w;
+        }
+        return words;
     }
 
     private static boolean matches(Track track, String[] words) {
@@ -68,13 +81,14 @@ public final class MusicCatalog {
 
     /** A read-only view of the original playback indices, including when the queue is shuffled. */
     public static List<Integer> queuePositions(List<Track> queue, String query) {
+        if (queue == null || queue.isEmpty()) return new QueuePositions(null, 0);
         int count = queue.size();
         String[] words = queryWords(query);
-        if (words.length == 0 || (words.length == 1 && words[0].isEmpty())) {
+        if (words.length == 0) {
             return new QueuePositions(null, count);
         }
         List<Integer> direct = queuePositions(queue, words, false);
-        if (!direct.isEmpty() || query.length() < 2 || query.length() > 96) return direct;
+        if (!direct.isEmpty() || query == null || query.length() < 2 || query.length() > 96) return direct;
         return queuePositions(queue, queryWords(foldAccents(normalize(query))), true);
     }
 
@@ -127,10 +141,13 @@ public final class MusicCatalog {
     }
 
     private static boolean onShelf(Track track, Set<String> likes, Shelf shelf) {
-        return shelf == Shelf.LIKED ? likes.contains(track.key) : shelf == Shelf.ALL || track.source == shelf;
+        if (track == null || shelf == null) return false;
+        if (shelf == Shelf.LIKED) return likes != null && track.key != null && likes.contains(track.key);
+        return shelf == Shelf.ALL || track.source == shelf;
     }
 
     public static List<Track> filter(List<Track> tracks, Set<String> likes, Shelf shelf, String query) {
+        if (tracks == null || tracks.isEmpty()) return new ArrayList<>();
         String[] words = queryWords(query);
         ArrayList<Track> result = new ArrayList<>();
         for (Track track : tracks) {
@@ -145,8 +162,11 @@ public final class MusicCatalog {
 
     /** Only the local library uses alternatives. Exact results are never reordered or widened. */
     public static LocalResults searchLocal(List<Track> tracks, Set<String> likes, Shelf shelf, String query) {
+        if (tracks == null || tracks.isEmpty()) {
+            return new LocalResults(new ArrayList<>(), Match.DIRECT, null);
+        }
         List<Track> direct = filter(tracks, likes, shelf, query);
-        if (!direct.isEmpty() || tracks.isEmpty() || query.length() < 2 || query.length() > 96) {
+        if (!direct.isEmpty() || query == null || query.length() < 2 || query.length() > 96) {
             return new LocalResults(direct, Match.DIRECT, null);
         }
         String raw = query.trim().toLowerCase(Locale.ROOT);
@@ -207,11 +227,21 @@ public final class MusicCatalog {
     /** Restore the visible track by playback key after an edit, or keep the nearest surviving row. */
     public static int restoreQueuePosition(List<Track> queue, List<Integer> positions,
                                            String anchorKey, int previousPosition) {
-        if (positions.isEmpty()) return -1;
-        if (anchorKey != null) {
+        if (positions == null || positions.isEmpty()) return -1;
+        if (anchorKey != null && queue != null) {
             for (int i = 0; i < positions.size(); i++) {
-                int index = positions instanceof QueuePositions fast ? fast.indexAt(i) : positions.get(i);
-                if (anchorKey.equals(queue.get(index).key)) return i;
+                int index;
+                if (positions instanceof QueuePositions fast) {
+                    index = fast.indexAt(i);
+                } else {
+                    Integer boxed = positions.get(i);
+                    if (boxed == null) continue;
+                    index = boxed;
+                }
+                if (index >= 0 && index < queue.size()) {
+                    Track track = queue.get(index);
+                    if (track != null && anchorKey.equals(track.key)) return i;
+                }
             }
         }
         return Math.max(0, Math.min(previousPosition, positions.size() - 1));
@@ -221,7 +251,7 @@ public final class MusicCatalog {
 
     /** Sort a filtered copy only. The library and the playing queue have their own order. */
     public static void sort(List<Track> tracks, Sort order) {
-        if (order == Sort.ORIGINAL || tracks.size() < 2) return;
+        if (tracks == null || order == null || order == Sort.ORIGINAL || tracks.size() < 2) return;
         if (order == Sort.LONGEST || order == Sort.SHORTEST) {
             tracks.sort((a, b) -> {
                 if (a.duration <= 0 || b.duration <= 0) return Boolean.compare(a.duration <= 0, b.duration <= 0);
@@ -241,9 +271,10 @@ public final class MusicCatalog {
 
     /** Reuse the prepared playlist only if the visible results still have the same order. */
     public static boolean matchesQueue(List<Track> tracks, int count, IntFunction<String> keyAt) {
-        if (count != tracks.size()) return false;
+        if (tracks == null || keyAt == null || count != tracks.size()) return false;
         for (int i = 0; i < count; i++) {
-            if (!tracks.get(i).key.equals(keyAt.apply(i))) return false;
+            Track track = tracks.get(i);
+            if (track == null || track.key == null || !track.key.equals(keyAt.apply(i))) return false;
         }
         return true;
     }
@@ -251,10 +282,16 @@ public final class MusicCatalog {
     public static String clean(String text) {
         if (text == null) return "";
         StringBuilder result = new StringBuilder();
-        for (int i = 0; i < text.length() && result.length() < 120;) {
+        for (int i = 0; i < text.length();) {
             int c = text.codePointAt(i);
-            i += Character.charCount(c);
-            if (Character.isISOControl(c) || Character.getType(c) == Character.FORMAT) continue;
+            int charCount = Character.charCount(c);
+            i += charCount;
+            if (Character.isISOControl(c) || Character.getType(c) == Character.FORMAT
+                    || Character.getType(c) == Character.SURROGATE) {
+                continue;
+            }
+            if (result.length() == 0 && c <= ' ') continue;
+            if (result.length() + charCount > 120) break;
             result.appendCodePoint(c);
         }
         return result.toString().trim();

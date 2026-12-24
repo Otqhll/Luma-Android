@@ -17,6 +17,7 @@ enum GlassPattern {
 
     // One seamless tile. Its alpha carries the highlights and shadows over a photo or live frame.
     int[] tile(int size) {
+        if (size <= 0) return new int[0];
         int[] pixels = new int[size * size];
         double[] wave = new double[size];
         for (int i = 0; i < size; i++) wave[i] = Math.sin(2 * Math.PI * i / size);
@@ -27,15 +28,15 @@ enum GlassPattern {
                 double shade;
                 if (this == LIQUID) {
                     int bend = (int) (size * .2 * wave[x]);
-                    double crest = wave[(size + 3 * y + bend) % size];
-                    double ripple = wave[(size + 2 * x - y + size / 4) % size];
+                    double crest = wave[positiveMod(3 * y + bend, size)];
+                    double ripple = wave[positiveMod(2 * x - y + size / 4, size)];
                     shade = 17 * crest + 7 * ripple;
                 } else if (this == GRID) {
                     shade = bevel(u) + bevel(v) + 8 * (1 - u - v);
                 } else {
                     shade = 34 * Math.pow(1 - u, 12) + 18 * (.5 - u) - 18 * u * u;
                 }
-                int alpha = (int) Math.round(Math.abs(shade));
+                int alpha = Math.max(0, Math.min(255, (int) Math.round(Math.abs(shade))));
                 pixels[y * size + x] = (alpha << 24) | (shade >= 0 ? 0x00ffffff : 0);
             }
         }
@@ -51,8 +52,11 @@ enum GlassPattern {
     }
 
     int[] offsets(int count, float period, boolean horizontal, float pixelCenter) {
+        if (count <= 0) return new int[0];
         int[] result = new int[count];
         if (!horizontal && (this == NARROW || this == WIDE)) return result;
+        if (!Float.isFinite(period) || period <= 0f) period = 1f;
+        if (!Float.isFinite(pixelCenter)) pixelCenter = .5f;
         for (int i = 0; i < count; i++) {
             double phase = (i + pixelCenter) / period;
             double offset;
@@ -69,13 +73,18 @@ enum GlassPattern {
 
     int sampleShade(int x, int y, int dx, int dy) {
         if (this == LIQUID) return (dx + dy) >> 1;
-        float u = (x % samplePeriod) / (float) samplePeriod;
+        float u = positiveMod(x, samplePeriod) / (float) samplePeriod;
         if (this == GRID) {
-            float v = (y % samplePeriod) / (float) samplePeriod;
+            float v = positiveMod(y, samplePeriod) / (float) samplePeriod;
             if (u < .08f || v < .08f) return 20;
             if (u > .92f || v > .92f) return -16;
             return Math.round((.5f - (u + v) * .5f) * 14f);
         }
         return Math.round(u < .14f ? (1f - u / .14f) * 44f : (.48f - u) * 34f);
+    }
+
+    private static int positiveMod(int value, int modulus) {
+        int mod = value % modulus;
+        return mod < 0 ? mod + modulus : mod;
     }
 }

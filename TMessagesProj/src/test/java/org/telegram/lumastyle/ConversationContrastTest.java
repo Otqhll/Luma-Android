@@ -66,4 +66,44 @@ public class ConversationContrastTest {
         assertEquals(Math.round(.40f * 255f) / 255f,
                 cache.alpha(0xff808080, 0xff888888, 0xff888888, .40f), 0f);
     }
+
+    @Test public void bubbleCacheClampsOutOfRangeAndGuardsNonFiniteOpacity() {
+        ConversationContrast.BubbleCache cache = new ConversationContrast.BubbleCache();
+        assertEquals(1f, cache.alpha(0x80223141, 0xffffffff, 0xffc7d7e7, 1.5f), 0f);
+        assertEquals(1f, cache.alpha(0x80223141, 0xffffffff, 0xffc7d7e7, Float.POSITIVE_INFINITY), 0f);
+        assertEquals(0f, cache.alpha(0x80223141, 0xffffffff, 0xffc7d7e7, -0.2f), 0f);
+        assertEquals(0f, cache.alpha(0x80223141, 0xffffffff, 0xffc7d7e7, Float.NEGATIVE_INFINITY), 0f);
+        assertEquals(1f, cache.alpha(0x80223141, 0xffffffff, 0xffc7d7e7, Float.NaN), 0f);
+
+        assertEquals(1f, cache.alpha(0xff223141, 0xffffffff, 0xffc7d7e7, Float.NaN), 0f);
+        assertEquals(1f, cache.alpha(0xff223141, 0xffffffff, 0xffc7d7e7, 1.5f), 0f);
+        assertEquals(1f, cache.alpha(0xff223141, 0xffffffff, 0xffc7d7e7, Float.POSITIVE_INFINITY), 0f);
+
+        float zeroBoosted = cache.alpha(0xff223141, 0xffffffff, 0xffc7d7e7, 0f);
+        assertTrue(zeroBoosted > 0f && zeroBoosted < 1f);
+        assertEquals(zeroBoosted, cache.alpha(0xff223141, 0xffffffff, 0xffc7d7e7, -0.2f), 0f);
+        assertEquals(zeroBoosted, cache.alpha(0xff223141, 0xffffffff, 0xffc7d7e7, Float.NEGATIVE_INFINITY), 0f);
+
+        assertEquals(0f, cache.alpha(0xff808080, 0xff888888, 0xff888888, -0.2f), 0f);
+        assertEquals(1f, cache.alpha(0xff808080, 0xff888888, 0xff888888, 1.5f), 0f);
+    }
+
+    @Test public void readableAlphaHandlesTrivialNonFiniteAndExactBoundaryRatios() {
+        assertEquals(0, ConversationContrast.readableAlpha(0xff111111, 0xff808080, 0, 1.0));
+        assertEquals(42, ConversationContrast.readableAlpha(0xff111111, 0xff808080, 42, 0.5));
+        assertEquals(42, ConversationContrast.readableAlpha(0xff111111, 0xff808080, 42, 0.0));
+        assertEquals(42, ConversationContrast.readableAlpha(0xff111111, 0xff808080, 42, -2.0));
+        assertEquals(42, ConversationContrast.readableAlpha(0xff111111, 0xffffffff, 42, Double.NaN));
+        assertEquals(42, ConversationContrast.readableAlpha(0xff111111, 0xffffffff, 42, Double.POSITIVE_INFINITY));
+        assertEquals(0, ConversationContrast.readableAlpha(0xff808080, 0xff888888, -50, 4.5));
+
+        // 0xff000000 on 0xff757575 has contrast > 4.5 only at full/near-full opacity; verify 255 works cleanly.
+        double exact = ratio(0xff000000, 0xff757575);
+        int alpha = ConversationContrast.readableAlpha(0xff757575, 0xff000000, 100, exact);
+        assertTrue(alpha >= 100 && alpha <= 255);
+        for (int bg : new int[]{0xff000000, 0xffffffff, 0xff808080}) {
+            int surface = mix(0xff757575, bg, alpha);
+            assertTrue(ratio(surface, 0xff000000) + 1e-9 >= exact);
+        }
+    }
 }

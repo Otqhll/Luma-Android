@@ -24,12 +24,15 @@ public final class WallpaperSpring {
     }
 
     public void addVelocity(float impulse) {
+        if (!finite(velocity)) velocity = 0f;
         if (finite(impulse)) {
             velocity = Math.max(-MAX_VELOCITY, Math.min(MAX_VELOCITY, velocity + impulse));
         }
     }
 
     public void step(float target, float seconds, boolean spring) {
+        if (!finite(position)) position = 0f;
+        if (!finite(velocity)) velocity = 0f;
         if (!finite(target) || !finite(seconds) || seconds <= 0f) return;
         target = Math.max(-MAX_POSITION, Math.min(MAX_POSITION, target));
         if (spring) {
@@ -45,6 +48,11 @@ public final class WallpaperSpring {
             position = target + (position - target) * (float) Math.exp(-9 * seconds);
             velocity *= (float) Math.exp(-13.4 * seconds);
         }
+        if (!finite(position) || !finite(velocity)) {
+            position = target;
+            velocity = 0f;
+            return;
+        }
         if (position > MAX_POSITION) {
             position = MAX_POSITION;
             velocity = Math.min(velocity, 0f);
@@ -59,6 +67,8 @@ public final class WallpaperSpring {
     }
 
     public boolean isMoving(float target) {
+        if (!finite(position) || !finite(velocity)) return false;
+        if (!finite(target)) return Math.abs(velocity) > .004f;
         return Math.abs(position - target) > .002f || Math.abs(velocity) > .004f;
     }
 

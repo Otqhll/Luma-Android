@@ -80,4 +80,27 @@ public class LumaHomeLayoutTest {
         assertEquals(0f, LumaHomeLayout.passiveSearchAlpha(-1f), 0f);
         assertEquals(1f, LumaHomeLayout.passiveSearchAlpha(2f), 0f);
     }
+
+    @Test public void nonFiniteAndNegativeInputsStayFiniteAndBounded() {
+        assertEquals(0f, LumaHomeLayout.cardWidth(Float.NaN, 2f), 0f);
+        assertEquals(0f, LumaHomeLayout.cardWidth(400f, -2f), 0f);
+        assertEquals(0f, LumaHomeLayout.cardWidth(400f, Float.POSITIVE_INFINITY), 0f);
+
+        assertEquals(1f, LumaHomeLayout.pitch(Float.NaN, Float.NaN, Float.NaN), 0f);
+        assertTrue(Float.isFinite(LumaHomeLayout.pitch(400f, 2f, Float.NaN)));
+        assertTrue(Float.isFinite(LumaHomeLayout.center(Float.NaN, 2f, Float.NaN, 1, Float.NaN, false)));
+
+        assertEquals(0, LumaHomeLayout.visibleNeighbours(Float.NaN, 2f, 0f, 10));
+        assertEquals(0, LumaHomeLayout.visibleNeighbours(400f, Float.POSITIVE_INFINITY, 0f, 10));
+        assertTrue(LumaHomeLayout.visibleNeighbours(400f, 2f, Float.NaN, 10) > 0);
+
+        assertEquals(0f, LumaHomeLayout.indicatorPosition(Float.NaN, 5), 0f);
+        assertEquals(4f, LumaHomeLayout.indicatorPosition(Float.POSITIVE_INFINITY, 5), 0f);
+
+        assertEquals(0, LumaHomeLayout.indicatorCount(5, Float.NaN, 1f));
+        assertEquals(0, LumaHomeLayout.indicatorCount(5, 400f, Float.NaN));
+        assertEquals(0, LumaHomeLayout.indicatorCount(5, Float.POSITIVE_INFINITY, 1f));
+
+        assertEquals(0f, LumaHomeLayout.passiveSearchAlpha(Float.NaN), 0f);
+    }
 }

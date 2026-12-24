@@ -43,6 +43,7 @@ public final class OrbitalScene {
         WeakReference<Bitmap> ref = textures.get(name);
         Bitmap bitmap = ref == null ? null : ref.get();
         if (bitmap == null || bitmap.isRecycled()) {
+            if (ApplicationLoader.applicationContext == null) throw new IOException("Missing application context");
             try (InputStream input = ApplicationLoader.applicationContext.getAssets().open(DIRECTORY + name + ".webp")) {
                 bitmap = BitmapFactory.decodeStream(input);
             }
@@ -70,6 +71,7 @@ public final class OrbitalScene {
     private static synchronized DataInputStream mesh(String name) throws IOException {
         byte[] cached = meshBytes.get(name);
         if (cached == null) {
+            if (ApplicationLoader.applicationContext == null) throw new IOException("Missing application context");
             try (InputStream input = new BufferedInputStream(
                     ApplicationLoader.applicationContext.getAssets().open(DIRECTORY + name + ".mesh"));
                  ByteArrayOutputStream out = new ByteArrayOutputStream(32768)) {
@@ -85,7 +87,7 @@ public final class OrbitalScene {
 
     private volatile int requested = -1;
     private volatile int generation;
-    private Frame frame;
+    private volatile Frame frame;
     private final Paint copy = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final RectF output = new RectF();
     private Bitmap buffer;
@@ -135,16 +137,20 @@ public final class OrbitalScene {
 
     /** Used by the preview grid and cached backdrop, always on the background queue. */
     public static Bitmap still(int source, int w, int h) {
+        int safeW = Math.max(1, w);
+        int safeH = Math.max(1, h);
         Frame scene = load(source);
-        Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        if (scene != null) scene.draw(new Canvas(bitmap), w, h, 0, 0, 0);
+        Bitmap bitmap = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888);
+        if (scene != null) scene.draw(new Canvas(bitmap), safeW, safeH, 0, 0, 0);
         else bitmap.eraseColor(0xff0a1020);
         return bitmap;
     }
 
     public void draw(Canvas canvas, int w, int h, int source, float time, float px, float py) {
+        if (canvas == null || w <= 0 || h <= 0) return;
         prepare(source, null);
-        if (frame == null) {
+        Frame current = frame;
+        if (current == null) {
             canvas.drawColor(0xff060914);
             return;
         }
@@ -157,11 +163,11 @@ public final class OrbitalScene {
                 buffer = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
                 software = new Canvas(buffer);
             }
-            frame.draw(software, bw, bh, time, px, py);
+            current.draw(software, bw, bh, time, px, py);
             output.set(0, 0, w, h);
             canvas.drawBitmap(buffer, null, output, copy);
         } else {
-            frame.draw(canvas, w, h, time, px, py);
+            current.draw(canvas, w, h, time, px, py);
         }
     }
 
@@ -216,6 +222,9 @@ public final class OrbitalScene {
         }
 
         void draw(Canvas canvas, int w, int h, float time, float px, float py) {
+            if (!Float.isFinite(time)) time = 0f;
+            if (!Float.isFinite(px)) px = 0f;
+            if (!Float.isFinite(py)) py = 0f;
             float side = Math.min(w, h);
             float span = Math.max(w, h) * 1.14f;
             float dx = (w - span) * .5f - span * px * .025f;
@@ -260,6 +269,7 @@ public final class OrbitalScene {
         }
 
         private static void drawMesh(Canvas canvas, PlanetMesh body, Paint paint, short[] triangles, int count) {
+            if (count <= 0 || triangles == null || count > triangles.length) return;
             canvas.drawVertices(Canvas.VertexMode.TRIANGLES, body.xy.length, body.xy, 0, body.uv, 0,
                     body.colors, 0, triangles, 0, count, paint);
         }

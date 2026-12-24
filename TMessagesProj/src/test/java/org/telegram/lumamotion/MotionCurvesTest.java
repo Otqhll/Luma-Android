@@ -61,4 +61,38 @@ public class MotionCurvesTest {
         assertTrue(MotionCurves.carouselJumpDuration(MotionCurves.SPRING, 6f, 2f) <= 330);
         assertTrue(MotionCurves.carouselJumpDuration(MotionCurves.QUICK, 0f, 0f) >= 105);
     }
+
+    @Test public void nonFiniteAndNegativeScaleValuesAreSafelyBounded() {
+        for (int style = 0; style <= 2; style++) {
+            for (boolean open : new boolean[]{true, false}) {
+                int baseline = MotionCurves.duration(style, open, 1f);
+                assertEquals(baseline, MotionCurves.duration(style, open, Float.NaN));
+                assertEquals(baseline, MotionCurves.duration(style, open, Float.POSITIVE_INFINITY));
+                assertEquals(baseline, MotionCurves.duration(style, open, Float.NEGATIVE_INFINITY));
+                assertEquals(90, MotionCurves.duration(style, open, -2f));
+                assertEquals(300, MotionCurves.duration(style, open, 1e30f));
+
+                int baselineScaled = MotionCurves.scaledDuration(style, open, 1f, 1f);
+                assertEquals(baselineScaled, MotionCurves.scaledDuration(style, open, Float.NaN, Float.NaN));
+                assertEquals(75, MotionCurves.scaledDuration(style, open, -1f, -5f));
+                assertEquals(300, MotionCurves.scaledDuration(style, open, Float.POSITIVE_INFINITY, 1e20f));
+            }
+            int baselineJump = MotionCurves.carouselJumpDuration(style, 1f, 1f);
+            assertEquals(baselineJump, MotionCurves.carouselJumpDuration(style, Float.NaN, Float.NaN));
+            assertEquals(baselineJump, MotionCurves.carouselJumpDuration(style, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY));
+            assertEquals(105, MotionCurves.carouselJumpDuration(style, -3f, -1f));
+        }
+    }
+
+    @Test public void curvesClampOutOfRangeAndNonFiniteInputs() {
+        for (Curve curve : new Curve[]{MotionCurves::standard, MotionCurves::decelerate, MotionCurves::enter,
+                MotionCurves::exit, MotionCurves::exitSmooth, MotionCurves::symmetric, MotionCurves::quick,
+                MotionCurves::settle, MotionCurves::spring, MotionCurves::elastic}) {
+            assertEquals(0f, curve.at(Float.NaN), 0f);
+            assertEquals(0f, curve.at(Float.NEGATIVE_INFINITY), 0f);
+            assertEquals(1f, curve.at(Float.POSITIVE_INFINITY), 0f);
+            assertEquals(0f, curve.at(-0.5f), 0f);
+            assertEquals(1f, curve.at(1.5f), 0f);
+        }
+    }
 }

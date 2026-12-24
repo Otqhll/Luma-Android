@@ -4,7 +4,7 @@ package org.telegram.ui.Components;
 public final class SharedWallpaperMotion {
     private static final float MAX_GAP_SECONDS = 0.08f;
 
-    private static float timeSec;
+    private static double timeSec;
     private static long lastFrameMs;
     private static float parallaxX;
     private static float parallaxY;
@@ -12,7 +12,7 @@ public final class SharedWallpaperMotion {
     private SharedWallpaperMotion() {}
 
     public static synchronized float currentTimeSec() {
-        return timeSec;
+        return (float) timeSec;
     }
 
     public static synchronized float parallaxX() {
@@ -25,26 +25,31 @@ public final class SharedWallpaperMotion {
 
     /** Advances the shared phase across screen handoffs without jumping after long idle pauses. */
     public static synchronized float syncTime(long nowMs, float speedScale) {
+        if (nowMs <= 0L || nowMs < lastFrameMs) {
+            return (float) timeSec;
+        }
         if (lastFrameMs > 0L && nowMs > lastFrameMs) {
             float dt = Math.min(MAX_GAP_SECONDS, (nowMs - lastFrameMs) * 0.001f);
             float scale = Float.isFinite(speedScale) ? Math.max(0f, Math.min(3f, speedScale)) : 1f;
-            timeSec += dt * scale;
+            timeSec += (double) dt * scale;
         }
         lastFrameMs = nowMs;
-        return timeSec;
+        return (float) timeSec;
     }
 
     public static synchronized void publish(long nowMs, float currentTime, float px, float py) {
         if (Float.isFinite(currentTime) && currentTime >= 0f) {
             timeSec = currentTime;
         }
-        lastFrameMs = nowMs;
+        if (nowMs > 0L && nowMs >= lastFrameMs) {
+            lastFrameMs = nowMs;
+        }
         parallaxX = Float.isFinite(px) ? Math.max(-1f, Math.min(1f, px)) : 0f;
         parallaxY = Float.isFinite(py) ? Math.max(-1f, Math.min(1f, py)) : 0f;
     }
 
     public static synchronized void resetForTest() {
-        timeSec = 0f;
+        timeSec = 0d;
         lastFrameMs = 0L;
         parallaxX = 0f;
         parallaxY = 0f;

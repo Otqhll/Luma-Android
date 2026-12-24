@@ -2,14 +2,24 @@ package org.telegram.lumaassistant;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.Strictness;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 
+import java.io.IOException;
+import java.io.StringReader;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Versioned, account-bound local receipt. Does not read or store assistant chats. */
 final class AssistantUndoJournal {
     private static final int MAX_CHARS = 32_768;
     private static final String VERSION = "1";
+    private static final Pattern LOCAL_INT = Pattern.compile("-?[0-9]{1,9}");
+    private static final Pattern PROFILE_INT = Pattern.compile("-?(0|[1-9][0-9]{0,9})");
     private static final Set<String> NUMBERS = Set.of("settingsTransparency", "wallpaper", "homeBlur",
             "homeTransparency", "homeGlass", "chatBlur", "chatGlass", "chatTransparency");
     private static final Set<String> BOOLEANS = Set.of("hideDock", "wallpaperZoom", "folderCarousel", "autoHideBars");
@@ -32,14 +42,16 @@ final class AssistantUndoJournal {
 
     static Entry decode(long userId, String text) {
         if (userId <= 0 || text == null || text.isEmpty() || text.length() > MAX_CHARS) return null;
-        try {
-            JsonObject root = object(JsonParser.parseString(text));
-            if (root == null || root.size() != 4 || !VERSION.equals(string(root.get("version")))
+        try (JsonReader reader = new JsonReader(new StringReader(text))) {
+            reader.setStrictness(Strictness.STRICT);
+            JsonObject root = object(JsonParser.parseReader(reader));
+            if (root == null || reader.peek() != JsonToken.END_DOCUMENT || root.size() != 4
+                    || !VERSION.equals(string(root.get("version")))
                     || !Long.toString(userId).equals(string(root.get("user")))) return null;
             State before = fromJson(root.get("before"));
             State after = fromJson(root.get("after"));
             return validPair(before, after) ? new Entry(before, after) : null;
-        } catch (RuntimeException ignored) {
+        } catch (JsonParseException | IOException | IllegalStateException ignored) {
             return null;
         }
     }
@@ -77,7 +89,9 @@ final class AssistantUndoJournal {
         if (state == null || state.profile == null || state.local == null || state.profile.isEmpty()
                 || state.profile.size() > 300 || state.local.size() > 200) return false;
         for (JsonElement value : state.profile.asMap().values()) {
-            if (!value.isJsonPrimitive() || value.getAsJsonPrimitive().isString()) return false;
+            if (!value.isJsonPrimitive()) return false;
+            JsonPrimitive primitive = value.getAsJsonPrimitive();
+            if (!primitive.isBoolean() && !isProfileInt(primitive)) return false;
         }
         if (!state.local.keySet().containsAll(NUMBERS) || !state.local.keySet().containsAll(BOOLEANS)) return false;
         for (var entry : state.local.asMap().entrySet()) {
@@ -85,10 +99,22 @@ final class AssistantUndoJournal {
             if (!value.isJsonPrimitive()) return false;
             if (NUMBERS.contains(entry.getKey())) {
                 if (!value.getAsJsonPrimitive().isNumber()
-                        || !value.getAsString().matches("-?[0-9]{1,9}")) return false;
+                        || !LOCAL_INT.matcher(value.getAsString()).matches()) return false;
             } else if (!value.getAsJsonPrimitive().isBoolean()) return false;
         }
         return true;
+    }
+
+    private static boolean isProfileInt(JsonPrimitive value) {
+        if (!value.isNumber()) return false;
+        String text = value.getAsString();
+        if (!PROFILE_INT.matcher(text).matches()) return false;
+        try {
+            Integer.parseInt(text);
+            return true;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
     }
 
     private static JsonObject object(JsonElement e) {

@@ -12,14 +12,18 @@ final class ProfileLabel {
     private CharSequence rendered;
 
     ProfileLabel(String text, Ellipsizer ellipsizer) {
-        this.text = text;
+        this.text = text == null ? "" : text;
         this.ellipsizer = ellipsizer;
     }
 
     CharSequence fit(float width, float size) {
-        width = Math.max(0, width);
+        if (ellipsizer == null) return text;
+        if (Float.isNaN(width) || width <= 0f) width = 0f;
+        else if (Float.isInfinite(width)) width = Float.MAX_VALUE;
+        if (Float.isNaN(size) || Float.isInfinite(size) || size < 0f) size = 0f;
         if (rendered == null || width != lastWidth || size != lastSize) {
-            rendered = ellipsizer.fit(text, width);
+            CharSequence fitted = ellipsizer.fit(text, width);
+            rendered = fitted == null ? "" : fitted;
             lastWidth = width;
             lastSize = size;
         }

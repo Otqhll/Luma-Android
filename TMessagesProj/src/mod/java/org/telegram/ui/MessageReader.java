@@ -111,13 +111,18 @@ final class MessageReader {
             scroll.addOnLayoutChangeListener(reflow);
             body.addOnLayoutChangeListener(reflow);
         }
-        if (body.getResources().getConfiguration().screenHeightDp < 260) {
-            dialog.getButtonsLayout().setPadding(dp(8), 0, dp(8), 0);
+        View buttons = dialog.getButtonsLayout();
+        if (buttons != null && body.getResources().getConfiguration().screenHeightDp < 260) {
+            buttons.setPadding(dp(8), 0, dp(8), 0);
         }
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
-        dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setContentDescription(getString(R.string.ModFontSmaller));
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setContentDescription(getString(R.string.ModFontLarger));
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        }
+        View smaller = dialog.getButton(DialogInterface.BUTTON_NEUTRAL);
+        if (smaller != null) smaller.setContentDescription(getString(R.string.ModFontSmaller));
+        View larger = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+        if (larger != null) larger.setContentDescription(getString(R.string.ModFontLarger));
     }
 
     private boolean shortcut(int key, KeyEvent event) {
@@ -280,7 +285,7 @@ final class MessageReader {
             ((LinearLayout.LayoutParams) input.getLayoutParams()).topMargin = gap;
             ((LinearLayout.LayoutParams) navigation.getLayoutParams()).topMargin = stack ? 0 : gap;
             View buttons = dialog.getButtonsLayout();
-            if (buttons.getPaddingTop() != gap) {
+            if (buttons != null && buttons.getPaddingTop() != gap) {
                 buttons.setPadding(dp(8), gap, dp(8), gap);
                 // The button row was already measured during this pass.
                 buttons.post(buttons::requestLayout);
@@ -379,7 +384,7 @@ final class MessageReader {
         cancelTap(clear);
         cancelTap(previous);
         cancelTap(next);
-        boolean empty = input.length() == 0;
+        boolean empty = input == null || input.length() == 0;
         if (!empty) {
             // An IME may clear and replace the query before the old reading position is restored.
             if (beforeSearch < 0) beforeSearch = pendingAnchor >= 0 ? pendingAnchor : firstVisible();
@@ -484,7 +489,7 @@ final class MessageReader {
                     }
                 }
                 float distance = Math.copySign(Math.max(0, Math.abs(delta) - slop), delta);
-                int value = 2 * Math.round(size * (1f + distance / Math.max(dp(72), start)) / 2f);
+                int value = 2 * Math.round(size * (1f + distance / Math.max(1f, Math.max(dp(72), start))) / 2f);
                 applySize(Math.max(18, Math.min(48, value)), anchor);
             }
             return claimed;
@@ -511,10 +516,14 @@ final class MessageReader {
         body.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
         View smaller = dialog.getButton(DialogInterface.BUTTON_NEUTRAL);
         View larger = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
-        if (sizeSp == 18) cancelTap(smaller);
-        if (sizeSp == 48) cancelTap(larger);
-        smaller.setEnabled(sizeSp > 18);
-        larger.setEnabled(sizeSp < 48);
+        if (smaller != null) {
+            if (sizeSp == 18) cancelTap(smaller);
+            smaller.setEnabled(sizeSp > 18);
+        }
+        if (larger != null) {
+            if (sizeSp == 48) cancelTap(larger);
+            larger.setEnabled(sizeSp < 48);
+        }
         reveal(anchor, anchor == matches.start());
     }
 
@@ -569,7 +578,7 @@ final class MessageReader {
         ScrollView scroll = viewport();
         Layout layout = body.getLayout();
         if (scroll == null || layout == null) return;
-        int line = layout.getLineForOffset(pendingAnchor);
+        int line = layout.getLineForOffset(Math.min(pendingAnchor, layout.getText().length()));
         int y = textTop(scroll) + layout.getLineTop(line);
         if (centerPending) {
             int room = scroll.getHeight() - layout.getLineBottom(line) + layout.getLineTop(line);

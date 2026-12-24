@@ -82,7 +82,10 @@ public final class AssistantConversations {
         if (value == null) return false;
         for (int i = 0; i < value.length();) {
             int cp = Character.codePointAt(value, i);
-            if (!Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) return true;
+            if (!Character.isWhitespace(cp) && !Character.isSpaceChar(cp) && !isInvisibleOrControl(cp)
+                    && (cp < 0x200b || cp > 0x200d) && cp != 0xfeff) {
+                return true;
+            }
             i += Character.charCount(cp);
         }
         return false;
@@ -137,6 +140,12 @@ public final class AssistantConversations {
         return conversations.get(activeId);
     }
 
+    private static boolean isInvisibleOrControl(int cp) {
+        return Character.isISOControl(cp) || (cp >= 0xd800 && cp <= 0xdfff)
+                || cp == 0x061c || cp == 0x200e || cp == 0x200f
+                || (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069);
+    }
+
     private static String makeTitle(String prompt) {
         StringBuilder title = new StringBuilder();
         int length = 0;
@@ -148,8 +157,7 @@ public final class AssistantConversations {
                 space = length > 0;
                 continue;
             }
-            if (Character.isISOControl(cp) || cp == 0x061c || cp == 0x200e || cp == 0x200f
-                    || cp >= 0x202a && cp <= 0x202e || cp >= 0x2066 && cp <= 0x2069) continue;
+            if (isInvisibleOrControl(cp) || cp == 0x200b || cp == 0xfeff) continue;
 
             if (length + (space ? 2 : 1) > TITLE_CODE_POINTS) {
                 title.append('…');

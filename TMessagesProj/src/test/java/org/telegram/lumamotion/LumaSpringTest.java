@@ -56,4 +56,67 @@ public class LumaSpringTest {
                 LumaSpring.dampingRatio(MotionCurves.SPRING), 5.0f);
         assertTrue(Float.isFinite(spiked.position) && Math.abs(spiked.position) < 2f);
     }
+
+    @Test public void stepRecoversFromNonFiniteStateAndExtremeInputs() {
+        LumaSpring.State nanPos = new LumaSpring.State(Float.NaN, 5f);
+        LumaSpring.step(nanPos, 1f, 440f, 0.72f, 1f / 120f);
+        assertEquals(1f, nanPos.position, 0f);
+        assertEquals(0f, nanPos.velocity, 0f);
+        assertTrue(LumaSpring.isSettled(nanPos, 1f, 0.001f, 0.001f));
+
+        LumaSpring.State infState = new LumaSpring.State(Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY);
+        LumaSpring.step(infState, -2f, 440f, 0.72f, 1f / 120f);
+        assertEquals(-2f, infState.position, 0f);
+        assertEquals(0f, infState.velocity, 0f);
+
+        LumaSpring.State nanVel = new LumaSpring.State(0f, Float.NaN);
+        LumaSpring.step(nanVel, 1f, 440f, 0.72f, 1f / 120f);
+        assertTrue(Float.isFinite(nanVel.position) && nanVel.position > 0f);
+        assertTrue(Float.isFinite(nanVel.velocity) && nanVel.velocity > 0f);
+
+        LumaSpring.State zeroDtSanitize = new LumaSpring.State(Float.NaN, Float.NaN);
+        LumaSpring.step(zeroDtSanitize, 3f, 440f, 0.72f, 0f);
+        assertEquals(3f, zeroDtSanitize.position, 0f);
+        assertEquals(0f, zeroDtSanitize.velocity, 0f);
+
+        LumaSpring.State extremeStiffness = new LumaSpring.State(0f, 0f);
+        for (int i = 0; i < 60; i++) {
+            LumaSpring.step(extremeStiffness, 1f, Float.MAX_VALUE, Float.NaN, 1f / 60f);
+            assertTrue(Float.isFinite(extremeStiffness.position));
+            assertTrue(Float.isFinite(extremeStiffness.velocity));
+        }
+        assertTrue(LumaSpring.isSettled(extremeStiffness, 1f, 0.01f, 0.05f));
+
+        LumaSpring.State overflowState = new LumaSpring.State(Float.MAX_VALUE, Float.MAX_VALUE);
+        LumaSpring.step(overflowState, 1f, 1800f, 0.72f, 1f / 60f);
+        assertTrue(Float.isFinite(overflowState.position));
+        assertTrue(Float.isFinite(overflowState.velocity));
+
+        LumaSpring.State intact = new LumaSpring.State(0.5f, 0.25f);
+        LumaSpring.step(intact, Float.NaN, 440f, 0.72f, 1f / 60f);
+        assertEquals(0.5f, intact.position, 0f);
+        assertEquals(0.25f, intact.velocity, 0f);
+        LumaSpring.step(null, 1f, 440f, 0.72f, 1f / 60f);
+
+        float normalK = LumaSpring.stiffness(MotionCurves.SMOOTH, 1f);
+        assertEquals(normalK, LumaSpring.stiffness(MotionCurves.SMOOTH, Float.NaN), 0f);
+        assertEquals(normalK, LumaSpring.stiffness(MotionCurves.SMOOTH, Float.POSITIVE_INFINITY), 0f);
+        assertEquals(LumaSpring.stiffness(MotionCurves.SMOOTH, 0.5f),
+                LumaSpring.stiffness(MotionCurves.SMOOTH, -1f), 0f);
+    }
+
+    @Test public void isSettledHandlesCorruptedStateAndInvalidTolerances() {
+        assertTrue(LumaSpring.isSettled(null, 1f, 0.01f, 0.01f));
+        assertTrue(LumaSpring.isSettled(new LumaSpring.State(Float.NaN, 0f), 1f, 0.01f, 0.01f));
+        assertTrue(LumaSpring.isSettled(new LumaSpring.State(0f, Float.POSITIVE_INFINITY), 1f, 0.01f, 0.01f));
+        assertTrue(LumaSpring.isSettled(new LumaSpring.State(0f, 0f), Float.NaN, 0.01f, 0.01f));
+
+        LumaSpring.State far = new LumaSpring.State(0f, 0f);
+        assertFalse(LumaSpring.isSettled(far, 1f, -0.01f, 0.01f));
+        assertFalse(LumaSpring.isSettled(far, 1f, Float.NaN, Float.NaN));
+
+        LumaSpring.State atTarget = new LumaSpring.State(1f, 0f);
+        assertTrue(LumaSpring.isSettled(atTarget, 1f, -0.01f, -0.01f));
+        assertTrue(LumaSpring.isSettled(atTarget, 1f, Float.NaN, Float.NaN));
+    }
 }

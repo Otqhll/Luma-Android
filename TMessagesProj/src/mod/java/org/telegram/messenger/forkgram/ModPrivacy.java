@@ -75,7 +75,7 @@ public final class ModPrivacy {
     }
 
     static void removeMaskingPreferences(SharedPreferences.Editor editor) {
-        if (isLocked()) return;
+        if (editor == null || isLocked()) return;
         editor.remove(ENABLED);
         for (Field field : Field.values()) editor.remove(field.key);
     }
@@ -106,7 +106,7 @@ public final class ModPrivacy {
     }
 
     public static void toggle(Field field) {
-        if (isLocked() || !hideSensitiveData()) return;
+        if (field == null || isLocked() || !hideSensitiveData()) return;
         boolean next = !field.selected();
         boolean any = next;
         for (Field other : Field.values()) {
@@ -128,11 +128,13 @@ public final class ModPrivacy {
     }
 
     public static void bindAvatar(BackupImageView view, AvatarDrawable drawable, int account, TLRPC.User user) {
+        if (view == null || drawable == null) return;
         bindAvatar(view.getImageReceiver(), drawable, account, user);
         view.onNewImageSet();
     }
 
     public static void bindAvatar(ImageReceiver receiver, AvatarDrawable drawable, int account, TLRPC.User user) {
+        if (receiver == null || drawable == null) return;
         receiver.setCurrentAccount(account);
         if (hideSensitiveName()) {
             drawable.setInfo(account + 1L, Integer.toString(account + 1), null);
@@ -166,6 +168,7 @@ public final class ModPrivacy {
     }
 
     public static void collectVisibleAccountNumbers(ArrayList<Integer> accounts, int exclude) {
+        if (accounts == null) return;
         accounts.clear();
         for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
             if (account != exclude && isVisibleActivatedAccount(account)) accounts.add(account);

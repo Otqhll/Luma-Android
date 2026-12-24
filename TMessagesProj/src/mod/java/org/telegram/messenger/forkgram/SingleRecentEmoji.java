@@ -8,7 +8,8 @@ public final class SingleRecentEmoji {
     private SingleRecentEmoji() {}
 
     public static boolean remove(Map<String, Integer> counts, List<String> displayed, String key, int expectedCount) {
-        if (key == null || key.isEmpty() || key.startsWith("animated_") || expectedCount <= 0) return false;
+        if (counts == null || displayed == null || key == null || key.isEmpty()
+                || key.startsWith("animated_") || expectedCount <= 0) return false;
         Integer live = counts.get(key);
         if (live == null || live != expectedCount || !displayed.contains(key)) return false;
         counts.remove(key);

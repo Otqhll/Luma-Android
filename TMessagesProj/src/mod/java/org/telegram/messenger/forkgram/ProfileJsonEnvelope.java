@@ -1,5 +1,6 @@
 package org.telegram.messenger.forkgram;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.Strictness;
@@ -24,30 +25,52 @@ final class ProfileJsonEnvelope {
     }
 
     void put(String key, int value) {
-        values.addProperty(key, value);
+        if (key != null) values.addProperty(key, value);
     }
 
     void put(String key, boolean value) {
-        values.addProperty(key, value);
+        if (key != null) values.addProperty(key, value);
     }
 
     boolean has(String key) {
-        return values.has(key);
+        return key != null && values.has(key);
+    }
+
+    private Integer readInt(String key) {
+        if (key == null) return null;
+        JsonElement element = values.get(key);
+        if (!(element instanceof JsonPrimitive value) || !value.isNumber()) return null;
+        Number num = value.getAsNumber();
+        if (num instanceof Integer || num instanceof Short || num instanceof Byte) {
+            return num.intValue();
+        }
+        if (num instanceof Long) {
+            long l = num.longValue();
+            return l >= Integer.MIN_VALUE && l <= Integer.MAX_VALUE ? (int) l : null;
+        }
+        double d = num.doubleValue();
+        if (Double.isNaN(d) || Double.isInfinite(d) || Math.rint(d) != d
+                || d < Integer.MIN_VALUE || d > Integer.MAX_VALUE) {
+            return null;
+        }
+        return (int) d;
     }
 
     int optInt(String key, int fallback) {
-        JsonPrimitive value = values.getAsJsonPrimitive(key);
-        return value != null ? value.getAsInt() : fallback;
+        Integer value = readInt(key);
+        return value != null ? value : fallback;
     }
 
     boolean optBoolean(String key, boolean fallback) {
-        JsonPrimitive value = values.getAsJsonPrimitive(key);
-        return value != null ? value.getAsBoolean() : fallback;
+        if (key == null) return fallback;
+        JsonElement element = values.get(key);
+        if (!(element instanceof JsonPrimitive value) || !value.isBoolean()) return fallback;
+        return value.getAsBoolean();
     }
 
     boolean intInRange(String key, int min, int max) {
-        JsonPrimitive value = values.getAsJsonPrimitive(key);
-        return value != null && value.getAsInt() >= min && value.getAsInt() <= max;
+        Integer value = readInt(key);
+        return value != null && value >= min && value <= max;
     }
 
     String serialize() {
@@ -71,7 +94,7 @@ final class ProfileJsonEnvelope {
 
     /** The exporter supplies the field schema so added settings are validated without a second field list. */
     static ProfileJsonEnvelope read(CharSequence raw, ProfileJsonEnvelope schema) {
-        if (raw == null || isTooLong(raw)) return null;
+        if (raw == null || schema == null || isTooLong(raw)) return null;
         String snapshot = raw.toString();
         if (isTooLong(snapshot)) return null;
         try (JsonReader in = new JsonReader(new StringReader(snapshot))) {
@@ -84,7 +107,8 @@ final class ProfileJsonEnvelope {
                 String key = in.nextName();
                 if (!seen.add(key)) return null;
                 JsonToken token = in.peek();
-                JsonPrimitive expected = schema.values.getAsJsonPrimitive(key);
+                JsonElement expectedElement = schema.values.get(key);
+                JsonPrimitive expected = expectedElement instanceof JsonPrimitive ? (JsonPrimitive) expectedElement : null;
                 if (expected == null) {
                     // Ignore unknown scalar fields for compatibility, but keep the profile flat.
                     if (token == JsonToken.BEGIN_OBJECT || token == JsonToken.BEGIN_ARRAY) return null;

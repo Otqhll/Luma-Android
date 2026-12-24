@@ -124,9 +124,9 @@ public final class MusicStore {
                     }
                     MusicPlaylistTable.load(db, library.playlists);
                 }
-                AndroidUtilities.runOnUIThread(() -> { if (active()) done.accept(library); });
+                AndroidUtilities.runOnUIThread(() -> { if (done != null && active()) done.accept(library); });
             } catch (Exception e) {
-                AndroidUtilities.runOnUIThread(() -> { if (active()) done.accept(null); });
+                AndroidUtilities.runOnUIThread(() -> { if (done != null && active()) done.accept(null); });
             }
         });
     }
@@ -159,7 +159,7 @@ public final class MusicStore {
 
     private boolean currentTrack(SQLiteDatabase db, Track track) {
         if (!MusicPlaylist.isLocal(track)) throw new IllegalArgumentException();
-        return track.resource != 0 || file(track.key).isFile()
+        return file(track.key).isFile()
                 && DatabaseUtils.queryNumEntries(db, "tracks", "id=? AND title=? AND artist=? AND duration=? AND bot=?",
                 new String[]{track.key, track.title, track.artist, Integer.toString(track.duration),
                         track.source == Shelf.BOTS ? "1" : "0"}) == 1;
@@ -178,8 +178,12 @@ public final class MusicStore {
 
     // Low-level callers expect null on rejection. Screens can instead refresh from the returned catalog.
     private static Consumer<Library> appliedOnly(Consumer<Library> done) {
-        return result -> done.accept(result != null && (result.selectionChanged || result.nameConflict != null)
-                ? null : result);
+        return result -> {
+            if (done != null) {
+                done.accept(result != null && (result.selectionChanged || result.nameConflict != null)
+                        ? null : result);
+            }
+        };
     }
 
     public void createPlaylist(String name, List<Track> initial, Consumer<Library> done) {
@@ -187,7 +191,7 @@ public final class MusicStore {
     }
 
     public void createPlaylistFromSelection(String name, List<Track> initial, Consumer<Library> done) {
-        List<Track> snapshot = new ArrayList<>(initial);
+        List<Track> snapshot = initial == null ? Collections.emptyList() : new ArrayList<>(initial);
         editPlaylists((db, library) -> {
             if (snapshot.size() > MusicPlaylist.MAX_TRACKS) throw new IllegalArgumentException();
             if (!currentSelection(db, snapshot, library)) return;
@@ -210,7 +214,15 @@ public final class MusicStore {
         editPlaylists((db, library) -> MusicPlaylistTable.rename(db, id, name), done);
     }
 
+    private void reject(Consumer<Library> done) {
+        if (done != null) AndroidUtilities.runOnUIThread(() -> { if (active()) done.accept(null); });
+    }
+
     public void renamePlaylist(MusicPlaylist expected, String name, Consumer<Library> done) {
+        if (expected == null) {
+            reject(done);
+            return;
+        }
         editPlaylists(expected, (db, library) -> {
             if (MusicPlaylistTable.nameInUse(db, name, expected.id)) {
                 library.nameConflict = NameConflict.TAKEN;
@@ -225,6 +237,10 @@ public final class MusicStore {
     }
 
     public void deletePlaylist(MusicPlaylist expected, Consumer<Library> done) {
+        if (expected == null) {
+            reject(done);
+            return;
+        }
         editPlaylists(expected, (db, library) -> MusicPlaylistTable.delete(db, expected.id), done);
     }
 
@@ -237,11 +253,15 @@ public final class MusicStore {
     }
 
     public void addToPlaylist(MusicPlaylist expected, List<Track> selection, Consumer<Library> done) {
+        if (expected == null) {
+            reject(done);
+            return;
+        }
         addToPlaylist(expected.id, expected, selection, done);
     }
 
     private void addToPlaylist(long id, MusicPlaylist expected, List<Track> selection, Consumer<Library> done) {
-        List<Track> snapshot = new ArrayList<>(selection);
+        List<Track> snapshot = selection == null ? Collections.emptyList() : new ArrayList<>(selection);
         editPlaylists(expected, (db, library) -> {
             if (snapshot.isEmpty() || snapshot.size() > MusicPlaylist.MAX_TRACKS) throw new IllegalArgumentException();
             if (!currentSelection(db, snapshot, library)) return;
@@ -258,6 +278,10 @@ public final class MusicStore {
     }
 
     public void swapPlaylistTracks(MusicPlaylist expected, Track first, Track second, Consumer<Library> done) {
+        if (expected == null) {
+            reject(done);
+            return;
+        }
         swapPlaylistTracks(expected.id, expected, first, second, done);
     }
 
@@ -269,11 +293,21 @@ public final class MusicStore {
     }
 
     public void removeFromPlaylist(long id, Track track, Consumer<Library> done) {
-        editPlaylists((db, library) -> MusicPlaylistTable.remove(db, id, track.key), done);
+        editPlaylists((db, library) -> {
+            if (track == null || !MusicCatalog.isDigest(track.key)) throw new IllegalArgumentException();
+            MusicPlaylistTable.remove(db, id, track.key);
+        }, done);
     }
 
     public void removeFromPlaylist(MusicPlaylist expected, Track track, Consumer<Library> done) {
-        editPlaylists(expected, (db, library) -> MusicPlaylistTable.remove(db, expected.id, track.key), done);
+        if (expected == null) {
+            reject(done);
+            return;
+        }
+        editPlaylists(expected, (db, library) -> {
+            if (track == null || !MusicCatalog.isDigest(track.key)) throw new IllegalArgumentException();
+            MusicPlaylistTable.remove(db, expected.id, track.key);
+        }, done);
     }
 
     public void setLiked(Track track, boolean liked, Consumer<Library> done) {
@@ -299,7 +333,8 @@ public final class MusicStore {
         db.beginTransaction();
         try {
             // Only this owner's committed edit is eligible. Never delete on recovery.
-            if (file(key).exists() && DatabaseUtils.queryNumEntries(db, "tracks", "id=?", args) == 0) {
+            if (MusicCatalog.isDigest(key) && file(key).exists()
+                    && DatabaseUtils.queryNumEntries(db, "tracks", "id=?", args) == 0) {
                 // Keep newer rows and positions intact if the catalog changed during recovery.
                 db.execSQL("INSERT INTO tracks(rowid,id,title,artist,duration,bot) "
                         + "SELECT CASE WHEN saved_row IN (SELECT rowid FROM tracks) THEN NULL ELSE saved_row END,"
@@ -325,7 +360,7 @@ public final class MusicStore {
         String[] args = {track.key};
         if (DatabaseUtils.queryNumEntries(db, "tracks", "id=?", args) == 0) return;
         File audio = file(track.key);
-        File ownerFolder = new File(folder.getParentFile().getCanonicalFile(), folder.getName());
+        File ownerFolder = folder.getCanonicalFile();
         if (!audio.isFile() || !audio.getCanonicalFile().equals(new File(ownerFolder, track.key))) throw new IOException();
         // Pin this inode so even an unlink + same-name reimport cannot reuse it mid-edit.
         try (FileInputStream held = new FileInputStream(audio)) {
@@ -368,20 +403,21 @@ public final class MusicStore {
     }
 
     public void remove(Track track, Consumer<Library> done) {
-        remove(track, (removed, library) -> done.accept(library));
+        remove(track, (removed, library) -> { if (done != null) done.accept(library); });
     }
 
     /** File removal and the subsequent catalog refresh can succeed independently. */
     public void remove(Track track, BiConsumer<Boolean, Library> done) {
-        if (track.resource != 0) return;
+        if (track == null || track.resource != 0) return;
         AtomicBoolean removed = new AtomicBoolean();
-        execute((db, library) -> removeLocal(db, track, removed), result -> done.accept(removed.get(), result));
+        execute((db, library) -> removeLocal(db, track, removed),
+                result -> { if (done != null) done.accept(removed.get(), result); });
     }
 
     public void importFile(Uri uri, Consumer<Library> done) {
         execute((db, library) -> {
             Context context = ApplicationLoader.applicationContext;
-            if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()) || AndroidUtilities.isInternalUri(uri)
+            if (uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()) || AndroidUtilities.isInternalUri(uri)
                     || uri.getAuthority() == null || uri.getAuthority().startsWith(context.getPackageName())) throw new IOException();
             ContentResolver resolver = context.getContentResolver();
             String type = resolver.getType(uri);
@@ -403,6 +439,7 @@ public final class MusicStore {
 
     public void importBotAudio(File source, String name, Consumer<Library> done) {
         execute((db, library) -> {
+            if (source == null) throw new IOException();
             try (FileInputStream in = new FileInputStream(source)) {
                 save(db, library, in, name, true);
             }
@@ -413,9 +450,13 @@ public final class MusicStore {
         long free = MusicCatalog.MAX_LIBRARY;
         File[] files = folder.listFiles();
         if (files == null) throw new IOException();
+        int remainingFiles = 0;
         for (File f : files) {
             if (f.getName().endsWith(".part")) f.delete();
-            else if (MusicCatalog.isDigest(f.getName())) free -= f.length();
+            else {
+                remainingFiles++;
+                if (MusicCatalog.isDigest(f.getName())) free -= f.length();
+            }
         }
         File tmp = File.createTempFile("audio", ".part", folder);
         try {
@@ -431,7 +472,7 @@ public final class MusicStore {
                     return;
                 }
             }
-            if (!candidate.writtenFully() || files.length >= 505) throw new IOException();
+            if (!candidate.writtenFully() || remainingFiles >= 505) throw new IOException();
             ContentValues values = metadata(tmp, name);
             values.put("id", key);
             values.put("bot", bot ? 1 : 0);
@@ -464,8 +505,16 @@ public final class MusicStore {
         MediaMetadataRetriever reader = new MediaMetadataRetriever();
         try {
             reader.setDataSource(audio.getAbsolutePath());
-            int duration = Integer.parseInt(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
-            if (duration <= 0) throw new IOException();
+            String rawDuration = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            if (rawDuration == null) throw new IOException();
+            long durationMs;
+            try {
+                durationMs = Long.parseLong(rawDuration);
+            } catch (NumberFormatException e) {
+                throw new IOException(e);
+            }
+            if (durationMs <= 0 || durationMs > Integer.MAX_VALUE) throw new IOException();
+            int duration = (int) durationMs;
             String title = MusicCatalog.clean(reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE));
             ContentValues values = new ContentValues();
             values.put("title", title.isEmpty() ? MusicCatalog.clean(fallback) : title);

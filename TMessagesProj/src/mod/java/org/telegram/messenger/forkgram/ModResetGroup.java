@@ -49,6 +49,7 @@ public enum ModResetGroup {
     }
 
     boolean hasSettings(Predicate<String> contains) {
+        if (contains == null) return false;
         for (String key : keys) {
             if (contains.test(key)) return true;
         }
@@ -56,6 +57,7 @@ public enum ModResetGroup {
     }
 
     static void remove(EnumSet<ModResetGroup> selection, Consumer<String> remove) {
+        if (selection == null || remove == null) return;
         for (ModResetGroup group : selection) {
             for (String key : group.keys) remove.accept(key);
         }

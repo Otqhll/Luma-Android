@@ -25,7 +25,8 @@ public final class AuraPalette implements ComponentCallbacks {
 
     public static int surface(int base, int accent, boolean dark, boolean selected) {
         float tint = selected ? (dark ? .22f : .16f) : (dark ? .10f : .065f);
-        return ColorUtils.blendARGB(base, accent, tint);
+        int matchedAlphaAccent = (accent & 0x00ffffff) | (base & 0xff000000);
+        return ColorUtils.blendARGB(base, matchedAlphaAccent, tint);
     }
 
     public static int accent() {
@@ -42,7 +43,7 @@ public final class AuraPalette implements ComponentCallbacks {
     }
 
     private void refresh(Resources resources) {
-        if (Build.VERSION.SDK_INT < 31) return;
+        if (resources == null || Build.VERSION.SDK_INT < 31) return;
         try {
             light = resources.getColor(android.R.color.system_accent1_600, null);
             dark = resources.getColor(android.R.color.system_accent1_200, null);
@@ -53,7 +54,8 @@ public final class AuraPalette implements ComponentCallbacks {
     }
 
     @Override public void onConfigurationChanged(Configuration configuration) {
-        refresh(ApplicationLoader.applicationContext.getResources());
+        Context context = ApplicationLoader.applicationContext;
+        if (context != null) refresh(context.getResources());
     }
 
     @Override public void onLowMemory() {}

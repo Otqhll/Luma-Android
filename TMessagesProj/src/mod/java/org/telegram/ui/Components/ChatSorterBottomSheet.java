@@ -227,7 +227,8 @@ public class ChatSorterBottomSheet extends BottomSheet {
     }
 
     private void rescanAndBind(Context context) {
-        candidates = SmartChatSorter.scanRareChannels(currentAccount, currentMode);
+        ArrayList<SmartChatSorter.Candidate> scanned = SmartChatSorter.scanRareChannels(currentAccount, currentMode);
+        candidates = scanned != null ? scanned : new ArrayList<>();
         if (clearSelectionButton != null) {
             clearSelectionButton.cancelPendingInputEvents();
             clearSelectionButton.setOnClickListener(null);
@@ -265,6 +266,12 @@ public class ChatSorterBottomSheet extends BottomSheet {
         super.onStart();
         // An attached sheet can present this dialog without setting BaseFragment.visibleDialog.
         delegatedSheet = parentFragment.getVisibleDialog() == this ? null : parentFragment.getLastSheet();
+    }
+
+    @Override
+    public void dismissInternal() {
+        delegatedSheet = null;
+        super.dismissInternal();
     }
 
     private boolean canEditSelection(View source, ArrayList<SmartChatSorter.Candidate> bound) {
@@ -456,7 +463,7 @@ public class ChatSorterBottomSheet extends BottomSheet {
             AndroidUtilities.runOnUIThread(() -> {
                 applying = false;
                 if (result == null || !hasCurrentOwner(sortActionButton)) {
-                    dismiss();
+                    if (isShowing() && !isDismissed()) dismiss();
                     return;
                 }
                 String msg;

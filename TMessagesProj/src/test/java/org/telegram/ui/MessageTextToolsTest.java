@@ -448,4 +448,50 @@ public class MessageTextToolsTest {
         assertEquals(null, result.text());
         assertEquals(0, result.count());
     }
+
+    @Test
+    public void handlesNullAndEmptyInputsAndFallbackLocaleSafely() {
+        assertNull(MessageTextTools.keyboard(null, true));
+        assertNull(MessageTextTools.cleanSpaces(null));
+        assertNull(MessageTextTools.collapseBlankLines(null));
+        assertNull(MessageTextTools.joinWrappedLines(null));
+        assertTrue(MessageTextTools.isBlankDraft(null));
+        assertEquals(0, MessageTextTools.characters(null));
+        assertEquals(0, MessageTextTools.words(null));
+        assertEquals(new MessageTextTools.TextSelection(0, 0), MessageTextTools.TextSelection.capture(null, 0, 1));
+        assertFalse(MessageTextTools.canLimitToSelection(null, new MessageTextTools.TextSelection(0, 1)));
+        assertFalse(MessageTextTools.canLimitToSelection("abc", null));
+        assertFalse(MessageTextTools.canLimitToSelection("a\ud83dz", new MessageTextTools.TextSelection(0, 1)));
+        assertNull(MessageTextTools.selectedFragment(null, new MessageTextTools.TextSelection(0, 1)));
+        assertEquals(MessageTextTools.ReplacementStatus.INVALID_TEXT,
+                MessageTextTools.replaceLiteral(null, "a", "b").status());
+        assertEquals(MessageTextTools.ReplacementStatus.INVALID_TEXT,
+                MessageTextTools.replaceLiteral("abc", null, "b").status());
+        assertEquals(MessageTextTools.ReplacementStatus.INVALID_TEXT,
+                MessageTextTools.replaceLiteral("abc", "a", null).status());
+        assertEquals(MessageTextTools.ReplacementStatus.UNSAFE_SELECTION,
+                MessageTextTools.replaceLiteral("abc", "a", "b", null).status());
+        assertNull(MessageTextTools.DraftOperation.UPPER.apply(null, Locale.ROOT));
+        assertEquals("ABC", MessageTextTools.DraftOperation.UPPER.apply("abc", null));
+        assertEquals("abc", MessageTextTools.DraftOperation.LOWER.apply("ABC", null));
+    }
+
+    @Test
+    public void draftOperationRejectsSplitSurrogatesAsUnsafeSelectionAndMalformedTextAsInvalid() {
+        assertEquals(MessageTextTools.ReplacementStatus.UNSAFE_SELECTION,
+                MessageTextTools.DraftOperation.UPPER.inSelection("a👩🏽‍💻b",
+                        new MessageTextTools.TextSelection(0, 2), Locale.ROOT).status());
+        assertEquals(MessageTextTools.ReplacementStatus.UNSAFE_SELECTION,
+                MessageTextTools.DraftOperation.SPACES.inSelection("a🚀b",
+                        new MessageTextTools.TextSelection(2, 3), Locale.ROOT).status());
+        assertEquals(MessageTextTools.ReplacementStatus.INVALID_TEXT,
+                MessageTextTools.DraftOperation.UPPER.inSelection("a\uD83Db",
+                        new MessageTextTools.TextSelection(0, 1), Locale.ROOT).status());
+        assertEquals(MessageTextTools.ReplacementStatus.INVALID_TEXT,
+                MessageTextTools.DraftOperation.UPPER.inSelection(null,
+                        new MessageTextTools.TextSelection(0, 1), Locale.ROOT).status());
+        assertEquals(MessageTextTools.ReplacementStatus.UNSAFE_SELECTION,
+                MessageTextTools.DraftOperation.UPPER.inSelection("abc", null, Locale.ROOT).status());
+        assertEquals("a\r\nb", MessageTextTools.cleanSpaces("  a  \r\n  b  "));
+    }
 }

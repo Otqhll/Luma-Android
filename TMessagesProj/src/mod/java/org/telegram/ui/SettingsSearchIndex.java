@@ -100,8 +100,12 @@ final class SettingsSearchIndex {
     }
 
     void addSetting(int viewId, String title, String tab, String group, String aliases, Runnable reveal) {
-        String path = tab.equalsIgnoreCase(group) ? tab : tab + " · " + group;
-        if (recents == null || viewId <= 0) {
+        String safeTab = tab == null ? "" : tab;
+        String safeGroup = group == null ? "" : group;
+        String path = safeGroup.isEmpty() || safeTab.equalsIgnoreCase(safeGroup)
+                ? safeTab
+                : (safeTab.isEmpty() ? safeGroup : safeTab + " · " + safeGroup);
+        if (recents == null || viewId <= 0 || reveal == null) {
             add(title, path, true, aliases, reveal);
             return;
         }
@@ -166,7 +170,9 @@ final class SettingsSearchIndex {
 
     boolean select(int position, Result bound) {
         // A key or accessibility action can reach a row before a pending data rebind.
-        if (position < 0 || position >= size() || get(position) != bound) return false;
+        if (position < 0 || position >= size() || bound == null || get(position) != bound || bound.reveal == null) {
+            return false;
+        }
         bound.reveal.run();
         return true;
     }

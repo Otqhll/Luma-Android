@@ -195,4 +195,18 @@ public class StudioSearchQueryTest {
         assertEquals(-1, new StudioSearchQuery("oboi").rank("xxобои", "Стили", false));
         assertEquals(-1, new StudioSearchQuery("oboi").rank("обои_experimental", "Стили", false));
     }
+
+    @Test
+    public void nullInputsBomAndZeroWidthSpaceDoNotThrowOrHideMatches() {
+        StudioSearchQuery nullQuery = new StudioSearchQuery(null);
+        assertTrue(nullQuery.isEmpty());
+        assertEquals(0, nullQuery.rank(null, null, true, null));
+        assertEquals(-1, nullQuery.rank("Dock", "Panels", false));
+        assertEquals(-1, new StudioSearchQuery("dock").rank(null, null, true, null));
+
+        assertEquals(0, new StudioSearchQuery("\ufeffDock").rank("Dock", "Panels", true));
+        assertTrue(new StudioSearchQuery("\ufeff\u200b").isEmpty());
+        assertTrue(new StudioSearchQuery("dock\u200bheight").rank("Height", "Panels · Dock", false) >= 0);
+        assertEquals(0, new StudioSearchQuery("\ufeff🧑‍🔬").rank("🧑‍🔬", "Emoji", false));
+    }
 }

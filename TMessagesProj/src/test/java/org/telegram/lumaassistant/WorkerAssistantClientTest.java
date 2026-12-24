@@ -195,6 +195,85 @@ public class WorkerAssistantClientTest {
         assertTrue(mock.disconnected);
     }
 
+    @Test
+    public void decodeHandlesNullAndEmptyBodiesWithoutThrowing() {
+        assertEquals(WorkerAssistantClient.INVALID_RESPONSE, WorkerAssistantClient.decode(200, null).status());
+        assertEquals(WorkerAssistantClient.INVALID_RESPONSE, WorkerAssistantClient.decode(200, "").status());
+        WorkerAssistantClient.Result serverErr = WorkerAssistantClient.decode(500, null);
+        assertEquals(500, serverErr.status());
+        assertNull(serverErr.error());
+        WorkerAssistantClient.Result rateLimit = WorkerAssistantClient.decode(429, "");
+        assertEquals(429, rateLimit.status());
+        assertNull(rateLimit.error());
+    }
+
+    @Test
+    public void errorMessageTruncatesAtCodePointBoundaryWithoutTrailingWhitespace() {
+        String boundaryEmoji = "a".repeat(511) + "😀extra";
+        String truncatedEmoji = WorkerAssistantClient.decode(429, "{\"error\":\"" + boundaryEmoji + "\"}").error();
+        assertEquals("a".repeat(511) + "😀", truncatedEmoji);
+
+        String trailingSpace = "a".repeat(511) + " 😀";
+        String trimmedError = WorkerAssistantClient.decode(429, "{\"error\":\"" + trailingSpace + "\"}").error();
+        assertEquals("a".repeat(511), trimmedError);
+    }
+
+    @Test
+    public void rejectsOversizedDeclaredContentLengthHeaderBeyondIntRange() throws Exception {
+        FakeConnection oversized200 = new FakeConnection(new URL("https://example.invalid/"), 200, "{\"reply\":\"ok\"}") {
+            @Override public int getContentLength() { return -1; }
+            @Override public String getHeaderField(String name) {
+                return "Content-Length".equalsIgnoreCase(name) ? "3000000000" : null;
+            }
+            @Override public InputStream getInputStream() {
+                throw new AssertionError("Should not open stream when Content-Length exceeds limit");
+            }
+        };
+        assertEquals(WorkerAssistantClient.INVALID_RESPONSE, call(oversized200).execute().status());
+
+        FakeConnection oversized429 = new FakeConnection(new URL("https://example.invalid/"), 429, "{\"error\":\"slow\"}") {
+            @Override public int getContentLength() { return -1; }
+            @Override public String getHeaderField(String name) {
+                return "Content-Length".equalsIgnoreCase(name) ? "999999999999999999999" : null;
+            }
+            @Override public InputStream getErrorStream() {
+                throw new AssertionError("Should not open error stream when Content-Length exceeds limit");
+            }
+        };
+        WorkerAssistantClient.Result errResult = call(oversized429).execute();
+        assertEquals(429, errResult.status());
+        assertNull(errResult.error());
+
+        String prefix = "{\"reply\":\"";
+        String exactBody = prefix + "a".repeat(65_536 - prefix.length() - 2) + "\"}";
+        assertEquals(65_536, exactBody.getBytes(StandardCharsets.UTF_8).length);
+        assertEquals(200, call(fake(200, exactBody)).execute().status());
+    }
+
+    @Test
+    public void nullConnectionUrlNeverAttachesBearerAndCancelDuringOpenClosesConnection() throws Exception {
+        FakeConnection nullUrl = new FakeConnection(null, 200, "{\"reply\":\"ok\"}");
+        assertEquals(200, new WorkerAssistantClient.Call(42, List.of(), () -> nullUrl, 28_000, () -> "A".repeat(43)).execute().status());
+        assertNull(nullUrl.getRequestProperty("Authorization"));
+
+        FakeConnection opened = new FakeConnection(new URL("https://example.invalid/"), 200, "{\"reply\":\"ok\"}") {
+            @Override public OutputStream getOutputStream() {
+                throw new AssertionError("Should not write after cancel");
+            }
+            @Override public int getResponseCode() {
+                throw new AssertionError("Should not read after cancel");
+            }
+        };
+        WorkerAssistantClient.Call[] holder = new WorkerAssistantClient.Call[1];
+        WorkerAssistantClient.Call canceled = new WorkerAssistantClient.Call(42, List.of(), () -> {
+            holder[0].cancel();
+            return opened;
+        }, 28_000);
+        holder[0] = canceled;
+        assertEquals(WorkerAssistantClient.CANCELED, canceled.execute().status());
+        assertTrue(opened.disconnected);
+    }
+
     private static WorkerAssistantClient.Call call(FakeConnection mock) {
         return new WorkerAssistantClient.Call(10, List.of(), () -> mock, 28_000);
     }
@@ -203,7 +282,7 @@ public class WorkerAssistantClientTest {
         return new FakeConnection(new URL("https://example.invalid/"), status, body);
     }
 
-    private static final class FakeConnection extends HttpURLConnection {
+    private static class FakeConnection extends HttpURLConnection {
         final ByteArrayOutputStream output = new ByteArrayOutputStream();
         final byte[] body;
         final int status;

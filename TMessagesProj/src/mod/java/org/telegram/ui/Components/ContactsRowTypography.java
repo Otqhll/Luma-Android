@@ -5,15 +5,15 @@ final class ContactsRowTypography {
     private ContactsRowTypography() {}
 
     static int largerDp(float pixels, float density, int originalDp) {
-        if (!(density > 0) || Float.isNaN(pixels) || Float.isInfinite(pixels)) return originalDp;
+        if (!Float.isFinite(density) || density <= 0f || !Float.isFinite(pixels)) return originalDp;
         return Math.max(originalDp, Math.min(34, Math.round(pixels / density)));
     }
 
     static int nextLineTop(int firstTop, int firstHeight, int gap) {
-        return firstTop + firstHeight + gap;
+        return firstTop + Math.max(0, firstHeight) + Math.max(0, gap);
     }
 
     static int rowHeight(int minimum, int secondTop, int secondHeight, int bottom) {
-        return Math.max(minimum, secondTop + secondHeight + bottom);
+        return Math.max(minimum, secondTop + Math.max(0, secondHeight) + Math.max(0, bottom));
     }
 }

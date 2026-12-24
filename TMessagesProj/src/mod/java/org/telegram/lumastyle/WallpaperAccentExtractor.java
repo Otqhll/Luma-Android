@@ -2,7 +2,7 @@ package org.telegram.lumastyle;
 
 /** Picks a crisp, OLED-readable accent color from wallpaper pixels without Android dependencies. */
 public final class WallpaperAccentExtractor {
-    private static final int HUE_BUCKETS = 24;
+    private static final int HUE_BUCKETS = 36;
     private static final int DEFAULT_FALLBACK = 0xFF60A5FA;
 
     private WallpaperAccentExtractor() {}
@@ -17,6 +17,7 @@ public final class WallpaperAccentExtractor {
         double[] sumG = new double[HUE_BUCKETS];
         double[] sumB = new double[HUE_BUCKETS];
         double[] hsl = new double[3];
+        double step = 360.0 / HUE_BUCKETS;
 
         for (int pixel : argb) {
             int a = (pixel >>> 24) & 0xFF;
@@ -35,29 +36,43 @@ public final class WallpaperAccentExtractor {
 
             double lightnessWeight = Math.max(0.15, 1.0 - Math.abs(l - 0.52) * 1.45);
             double weight = s * lightnessWeight;
-            int bucket = (int) (h / (360.0 / HUE_BUCKETS));
-            if (bucket < 0) bucket = 0;
-            if (bucket >= HUE_BUCKETS) bucket = HUE_BUCKETS - 1;
+            double pos = h / step;
+            int b0 = (int) Math.floor(pos);
+            double frac = pos - b0;
+            b0 = ((b0 % HUE_BUCKETS) + HUE_BUCKETS) % HUE_BUCKETS;
+            int b1 = (b0 + 1) % HUE_BUCKETS;
+            double w0 = (1.0 - frac) * weight;
+            double w1 = frac * weight;
 
-            scores[bucket] += weight;
-            sumR[bucket] += r * weight;
-            sumG[bucket] += g * weight;
-            sumB[bucket] += b * weight;
+            scores[b0] += w0;
+            sumR[b0] += r * w0;
+            sumG[b0] += g * w0;
+            sumB[b0] += b * w0;
+
+            scores[b1] += w1;
+            sumR[b1] += r * w1;
+            sumG[b1] += g * w1;
+            sumB[b1] += b * w1;
         }
 
         int best = -1;
         double bestScore = 0.0;
         for (int i = 0; i < HUE_BUCKETS; i++) {
-            if (scores[i] > bestScore) {
-                bestScore = scores[i];
+            int prev = (i - 1 + HUE_BUCKETS) % HUE_BUCKETS;
+            int next = (i + 1) % HUE_BUCKETS;
+            double clusterScore = scores[prev] + scores[i] + scores[next];
+            if (clusterScore > bestScore) {
+                bestScore = clusterScore;
                 best = i;
             }
         }
         if (best < 0 || bestScore < 0.5) return safeFallback;
 
-        int avgR = clampByte((int) Math.round(sumR[best] / bestScore));
-        int avgG = clampByte((int) Math.round(sumG[best] / bestScore));
-        int avgB = clampByte((int) Math.round(sumB[best] / bestScore));
+        int prev = (best - 1 + HUE_BUCKETS) % HUE_BUCKETS;
+        int next = (best + 1) % HUE_BUCKETS;
+        int avgR = clampByte((int) Math.round((sumR[prev] + sumR[best] + sumR[next]) / bestScore));
+        int avgG = clampByte((int) Math.round((sumG[prev] + sumG[best] + sumG[next]) / bestScore));
+        int avgB = clampByte((int) Math.round((sumB[prev] + sumB[best] + sumB[next]) / bestScore));
 
         // Keep OLED dark-mode contrast comfortable without clipping neon hues.
         rgbToHsl(avgR, avgG, avgB, hsl);
@@ -75,9 +90,9 @@ public final class WallpaperAccentExtractor {
     }
 
     static void rgbToHsl(int rInt, int gInt, int bInt, double[] out) {
-        double r = rInt / 255.0;
-        double g = gInt / 255.0;
-        double b = bInt / 255.0;
+        double r = clampByte(rInt) / 255.0;
+        double g = clampByte(gInt) / 255.0;
+        double b = clampByte(bInt) / 255.0;
         double max = Math.max(r, Math.max(g, b));
         double min = Math.min(r, Math.min(g, b));
         double delta = max - min;
@@ -95,26 +110,30 @@ public final class WallpaperAccentExtractor {
                 h = ((r - g) / delta) + 4.0;
             }
             h *= 60.0;
+            h = ((h % 360.0) + 360.0) % 360.0;
         }
         out[0] = h;
-        out[1] = s;
-        out[2] = l;
+        out[1] = clamp(s, 0.0, 1.0);
+        out[2] = clamp(l, 0.0, 1.0);
     }
 
     static int hslToRgb(double h, double s, double l) {
-        double c = (1.0 - Math.abs(2.0 * l - 1.0)) * s;
-        double x = c * (1.0 - Math.abs((h / 60.0) % 2.0 - 1.0));
-        double m = l - c * 0.5;
+        double safeH = Double.isFinite(h) ? (((h % 360.0) + 360.0) % 360.0) : 0.0;
+        double safeS = Double.isFinite(s) ? clamp(s, 0.0, 1.0) : 0.0;
+        double safeL = Double.isFinite(l) ? clamp(l, 0.0, 1.0) : 0.5;
+        double c = (1.0 - Math.abs(2.0 * safeL - 1.0)) * safeS;
+        double x = c * (1.0 - Math.abs((safeH / 60.0) % 2.0 - 1.0));
+        double m = safeL - c * 0.5;
         double r, g, b;
-        if (h < 60.0) {
+        if (safeH < 60.0) {
             r = c; g = x; b = 0;
-        } else if (h < 120.0) {
+        } else if (safeH < 120.0) {
             r = x; g = c; b = 0;
-        } else if (h < 180.0) {
+        } else if (safeH < 180.0) {
             r = 0; g = c; b = x;
-        } else if (h < 240.0) {
+        } else if (safeH < 240.0) {
             r = 0; g = x; b = c;
-        } else if (h < 300.0) {
+        } else if (safeH < 300.0) {
             r = x; g = 0; b = c;
         } else {
             r = c; g = 0; b = x;

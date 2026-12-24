@@ -370,4 +370,24 @@ public class SettingsSearchIndexTest {
         index.search("walpaper");
         assertEquals(0, index.size());
     }
+
+    @Test
+    public void handlesNullQueriesMissingPathSegmentsAndNullCallbacksSafely() {
+        SettingsSearchIndex index = new SettingsSearchIndex(new SettingsSearchIndex.Recents("Recent"));
+        index.addSetting(1, "Dock", "Panels", null, null, null);
+        index.addSetting(2, "Theme", null, "Styles", "", null);
+        index.addSetting("Hidden", "", "", () -> {});
+        index.search(null);
+        assertEquals(3, index.size());
+        assertEquals("Panels", index.get(0).path);
+        assertEquals("Styles", index.get(1).path);
+        assertEquals("", index.get(2).path);
+
+        assertFalse(index.select(0, null));
+        assertFalse(index.select(0, index.get(0)));
+        index.search("Theme");
+        assertFalse(index.submit());
+        index.search("Hidden");
+        assertTrue(index.submit());
+    }
 }

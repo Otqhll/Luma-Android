@@ -83,6 +83,25 @@ public final class WallpaperDraftCommitTest {
         assertArrayEquals(NEW, Files.readAllBytes(draft.toPath()));
     }
 
+    @Test
+    public void nullArgumentsAreRejectedAndDotDotSegmentsStillResolveSameDirectory() throws IOException {
+        File saved = write(temp.newFile("saved"), PREVIOUS);
+        assertFalse(WallpaperDraftCommit.replace(null, saved));
+        assertFalse(WallpaperDraftCommit.replace(saved, null));
+        assertFalse(WallpaperDraftCommit.replace(null, null));
+
+        File sub = temp.newFolder("sub");
+        File aliasedSame = new File(sub, "../saved");
+        assertFalse(WallpaperDraftCommit.replace(aliasedSame, saved));
+        assertArrayEquals(PREVIOUS, Files.readAllBytes(saved.toPath()));
+
+        File draft = write(temp.newFile("draft"), NEW);
+        File aliasedDraft = new File(sub, "../draft");
+        assertTrue(WallpaperDraftCommit.replace(aliasedDraft, saved));
+        assertArrayEquals(NEW, Files.readAllBytes(saved.toPath()));
+        assertFalse(draft.exists());
+    }
+
     private static File write(File path, byte[] bytes) throws IOException {
         Files.write(path.toPath(), bytes);
         return path;

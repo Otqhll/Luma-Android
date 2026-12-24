@@ -30,14 +30,21 @@ public final class LumaQuickMode {
             int cardTransparency,
             boolean winterLights
     ) {
+        public Snapshot {
+            rowDensity = clamp(rowDensity, 0, 2);
+            transparencyStep = clamp(transparencyStep, 0, 5);
+            blurStep = clamp(blurStep, 0, 5);
+            cardTransparency = clamp(cardTransparency, 0, 100);
+        }
+
         public String serialize() {
             return (privacyEnabled ? "1" : "0") + ","
                     + (hideHomeStories ? "1" : "0") + ","
                     + (giftAnimations ? "1" : "0") + ","
-                    + clamp(rowDensity, 0, 2) + ","
-                    + clamp(transparencyStep, 0, 5) + ","
-                    + clamp(blurStep, 0, 5) + ","
-                    + clamp(cardTransparency, 0, 100) + ","
+                    + rowDensity + ","
+                    + transparencyStep + ","
+                    + blurStep + ","
+                    + cardTransparency + ","
                     + (winterLights ? "1" : "0");
         }
 
@@ -49,10 +56,10 @@ public final class LumaQuickMode {
                 boolean privacy = parseBit(p[0]);
                 boolean stories = parseBit(p[1]);
                 boolean gifts = parseBit(p[2]);
-                int density = clamp(Integer.parseInt(p[3]), 0, 2);
-                int trans = clamp(Integer.parseInt(p[4]), 0, 5);
-                int blur = clamp(Integer.parseInt(p[5]), 0, 5);
-                int cards = clamp(Integer.parseInt(p[6]), 0, 100);
+                int density = clamp(parseIntStrict(p[3]), 0, 2);
+                int trans = clamp(parseIntStrict(p[4]), 0, 5);
+                int blur = clamp(parseIntStrict(p[5]), 0, 5);
+                int cards = clamp(parseIntStrict(p[6]), 0, 100);
                 boolean lights = parseBit(p[7]);
                 return new Snapshot(privacy, stories, gifts, density, trans, blur, cards, lights);
             } catch (IllegalArgumentException ignored) {
@@ -105,6 +112,11 @@ public final class LumaQuickMode {
         if ("1".equals(s)) return true;
         if ("0".equals(s)) return false;
         throw new IllegalArgumentException("Expected 0 or 1");
+    }
+
+    private static int parseIntStrict(String s) {
+        if (s.isEmpty() || s.charAt(0) == '+') throw new NumberFormatException("Invalid integer");
+        return Integer.parseInt(s);
     }
 
     private static int clamp(int value, int min, int max) {

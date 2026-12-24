@@ -186,6 +186,7 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
             if (!scrollSpring.isMoving(0f)) scrollFrameAt = SystemClock.uptimeMillis();
             final float impulse = dy / (float) Math.max(1, AndroidUtilities.dp(180));
             final float gain = CustomUiConfig.getWallpaperSwipeScale();
+            if (Float.isNaN(gain) || Float.isInfinite(gain) || gain <= 0f) return;
             final float direction = CustomUiConfig.isWallpaperParallaxInvert() ? -1f : 1f;
             scrollSpring.addVelocity(Math.max(-.25f, Math.min(.25f, impulse * gain * direction)));
             postInvalidateOnAnimation();
@@ -285,17 +286,19 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
                     final RecyclerListView list = sections;
                     sectionRimPaint.setStyle(Paint.Style.STROKE);
                     list.setSectionsBackgroundDrawer(percent == 0 ? null : (canvas, rect, top, bottom, alpha) -> {
+                        if (rect == null || Float.isNaN(alpha) || alpha <= 0f) return;
+                        float safeAlpha = Math.min(1f, alpha);
                         final Theme.ResourcesProvider provider = fragment.getResourceProvider();
                         final int surface = Theme.getColor(Theme.key_windowBackgroundWhite, provider);
                         final int ink = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, provider);
                         final float safeOpacity = SettingsActionInk.cardOpacity(surface, ink, sectionTransparency);
-                        list.drawBackgroundRect(canvas, rect, top, bottom, alpha * safeOpacity);
-                        if (rect.width() > 0 && rect.height() > 0 && alpha > 0.02f) {
+                        list.drawBackgroundRect(canvas, rect, top, bottom, safeAlpha * safeOpacity);
+                        if (rect.width() > 0 && rect.height() > 0 && safeAlpha > 0.02f) {
                             final boolean dark = provider != null ? provider.isDark() : Theme.isCurrentThemeDark();
                             final float sw = AndroidUtilities.dpf2(0.60f);
                             sectionRimPaint.setStrokeWidth(sw);
                             sectionRimPaint.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK,
-                                    Math.round((dark ? 30 : 18) * alpha)));
+                                    Math.round((dark ? 30 : 18) * safeAlpha)));
                             sectionRimRect.set(rect);
                             sectionRimRect.inset(sw * 0.5f, sw * 0.5f);
                             if (top <= 0 && bottom <= 0) {
@@ -321,7 +324,10 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (sections != null && !passiveVisibilityOnly) sections.addOnScrollListener(sectionMotion);
+        if (sections != null) {
+            sections.removeOnScrollListener(sectionMotion);
+            if (!passiveVisibilityOnly) sections.addOnScrollListener(sectionMotion);
+        }
         final NotificationCenter center = NotificationCenter.getGlobalInstance();
         center.addObserver(this, NotificationCenter.mainScreenBgChangedFork);
         center.addObserver(this, NotificationCenter.didSetNewWallpapper);
@@ -393,7 +399,7 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
         } else {
             bitmap = snapshot(nativeWallpaper, width, height);
         }
-        if (bitmap == null || bitmap.isRecycled()
+        if (bitmap == null || bitmap.isRecycled() || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0
                 || !canvas.isHardwareAccelerated() && android.os.Build.VERSION.SDK_INT >= 26
                 && bitmap.getConfig() == Bitmap.Config.HARDWARE) return false;
         final float overscan = scrollAllowed ? .025f : 0f;
@@ -408,9 +414,13 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
 
     /** At most one low-resolution snapshot, shared across settings screens on the UI thread. */
     private static Bitmap snapshot(Drawable wallpaper, int width, int height) {
+        if (width <= 0 || height <= 0) return null;
         final float scale = Math.min(1f, 480f / Math.max(width, height));
         final int w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
-        if (wallpaper == snapshotSource.get() && w == snapshotWidth && h == snapshotHeight) return nativeSnapshot;
+        if (wallpaper == snapshotSource.get() && w == snapshotWidth && h == snapshotHeight
+                && (nativeSnapshot == null || !nativeSnapshot.isRecycled())) {
+            return nativeSnapshot;
+        }
         final Rect oldBounds = wallpaper.copyBounds();
         final Bitmap image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         try {

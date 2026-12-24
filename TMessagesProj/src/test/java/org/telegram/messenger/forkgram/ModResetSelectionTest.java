@@ -99,4 +99,30 @@ public class ModResetSelectionTest {
         assertTrue(ModResetSelection.hasSlot(2, "fork_ui_slot_name_2"::equals));
         assertFalse(ModResetSelection.hasSlot(2, "fork_ui_slot_name_1"::equals));
     }
+
+    @Test
+    public void nullAvailableAndNullCallbacksAndOutOfBoundsSlotsAreGuarded() {
+        ModResetSelection selection = new ModResetSelection();
+        assertTrue(selection.allSettings(null, false));
+        assertFalse(selection.allSettings(null, true));
+
+        selection.selectSettings(null, true, true);
+        assertTrue(selection.dock);
+        assertTrue(selection.groups.isEmpty());
+        assertTrue(selection.allSettings(null, true));
+
+        selection.selectSettings(null, true, false);
+        assertFalse(selection.dock);
+        assertTrue(selection.isEmpty());
+
+        assertFalse(selection.slot(-1));
+        assertFalse(selection.slot(ModResetSelection.SLOT_COUNT));
+        assertFalse(ModResetSelection.hasSlot(-1, k -> true));
+        assertFalse(ModResetSelection.hasSlot(ModResetSelection.SLOT_COUNT, k -> true));
+        assertFalse(ModResetSelection.hasSlot(0, null));
+
+        selection.toggleSlot(0);
+        selection.removeSlots(null);
+        assertTrue(selection.slot(0));
+    }
 }

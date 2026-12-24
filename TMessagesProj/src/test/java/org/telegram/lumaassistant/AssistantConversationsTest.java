@@ -166,6 +166,45 @@ public class AssistantConversationsTest {
         assertTrue(AssistantConversations.hasPromptContent(unicodeSpaces + "ответ"));
     }
 
+    @Test
+    public void rejectsControlBidiBomAndUnpairedSurrogateOnlyInputsAndCleansTitles() {
+        for (String invisible : new String[]{
+                "\u202e\u200e\u200f\u061c", "\u0000\u0007\u001f", "\u200b\u200c\u200d\ufeff",
+                "\ud800", "\udc00\ud800"
+        }) {
+            assertFalse(AssistantConversations.hasPromptContent(invisible));
+            AssistantConversations chats = new AssistantConversations();
+            assertFalse(chats.addTurn(chats.activeId(), invisible, "answer"));
+            assertTrue(chats.request(invisible).isEmpty());
+        }
+
+        AssistantConversations chats = new AssistantConversations();
+        long id = chats.activeId();
+        assertTrue(chats.addTurn(id, "\ufeff\u200b👨‍💻  настройки\ud800  Luma", "готово"));
+        assertEquals("👨‍💻 настройки Luma", chats.summaries().get(0).title());
+
+        AssistantConversations edgeTitle = new AssistantConversations();
+        String exact43PlusSpace = "a".repeat(43) + " bc";
+        assertTrue(edgeTitle.addTurn(edgeTitle.activeId(), exact43PlusSpace, "ok"));
+        assertEquals("a".repeat(43) + "…", edgeTitle.summaries().get(0).title());
+    }
+
+    @Test
+    public void deletingActiveOrNonActiveChatUpdatesSelectionPredictably() {
+        AssistantConversations chats = new AssistantConversations();
+        long first = chats.activeId();
+        long second = chats.create();
+        long third = chats.create();
+        assertTrue(chats.delete(first));
+        assertEquals(third, chats.activeId());
+        assertTrue(chats.delete(third));
+        assertEquals(second, chats.activeId());
+        assertFalse(chats.delete(second + 99));
+        assertTrue(chats.delete(second));
+        assertEquals(1, chats.summaries().size());
+        assertTrue(chats.activeId() > third);
+    }
+
     private static List<String> contents(List<WorkerAssistantClient.Message> messages) {
         ArrayList<String> contents = new ArrayList<>();
         for (WorkerAssistantClient.Message message : messages) contents.add(message.content());

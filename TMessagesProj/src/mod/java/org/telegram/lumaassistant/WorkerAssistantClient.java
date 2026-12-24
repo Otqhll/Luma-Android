@@ -171,7 +171,8 @@ public final class WorkerAssistantClient {
             active.setRequestProperty("Accept", "application/json");
             active.setRequestProperty("User-Agent", "LumaAssistant/1");
             active.setRequestProperty("Cache-Control", "no-store");
-            if (userId > 0 && bearer != null && ENDPOINT.equals(active.getURL().toExternalForm())) {
+            if (userId > 0 && bearer != null && active.getURL() != null
+                    && ENDPOINT.equals(active.getURL().toExternalForm())) {
                 String token = bearer.load();
                 if (token != null && OWNER_TOKEN.matcher(token).matches()) {
                     remaining(start);
@@ -189,7 +190,9 @@ public final class WorkerAssistantClient {
                 return result(status);
             }
             long declared = active.getContentLength();
-            if (declared > MAX_RESPONSE_BYTES) return result(status == 200 ? INVALID_RESPONSE : status);
+            if (declared > MAX_RESPONSE_BYTES || exceedsMaxBytes(active.getHeaderField("Content-Length"))) {
+                return result(status == 200 ? INVALID_RESPONSE : status);
+            }
             try (InputStream input = status == 200 ? active.getInputStream() : active.getErrorStream()) {
                 if (input == null) return result(status == 200 ? INVALID_RESPONSE : status);
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -244,7 +247,23 @@ public final class WorkerAssistantClient {
         return result;
     }
 
+    private static boolean exceedsMaxBytes(String header) {
+        if (header == null) return false;
+        String trimmed = header.trim();
+        if (trimmed.isEmpty()) return false;
+        try {
+            return Long.parseLong(trimmed) > MAX_RESPONSE_BYTES;
+        } catch (NumberFormatException ignored) {
+            for (int i = 0; i < trimmed.length(); i++) {
+                char c = trimmed.charAt(i);
+                if (c < '0' || c > '9') return false;
+            }
+            return true;
+        }
+    }
+
     static Result decode(int status, String text) {
+        if (text == null || text.isEmpty()) return result(status == 200 ? INVALID_RESPONSE : status);
         JsonObject root;
         try {
             root = object(JsonParser.parseString(text));
@@ -256,7 +275,7 @@ public final class WorkerAssistantClient {
             String error = clean(string(root.get("error")));
             if (error == null) return result(status);
             if (error.codePointCount(0, error.length()) > MAX_ERROR_CODE_POINTS) {
-                error = error.substring(0, error.offsetByCodePoints(0, MAX_ERROR_CODE_POINTS));
+                error = trimTrailingWhitespace(error.substring(0, error.offsetByCodePoints(0, MAX_ERROR_CODE_POINTS)));
             }
             return new Result(status, null, error);
         }
@@ -312,5 +331,15 @@ public final class WorkerAssistantClient {
             last -= Character.charCount(cp);
         }
         return first == last ? null : visible.substring(first, last);
+    }
+
+    private static String trimTrailingWhitespace(String value) {
+        int last = value.length();
+        while (last > 0) {
+            int cp = Character.codePointBefore(value, last);
+            if (!Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) break;
+            last -= Character.charCount(cp);
+        }
+        return last == value.length() ? value : value.substring(0, last);
     }
 }

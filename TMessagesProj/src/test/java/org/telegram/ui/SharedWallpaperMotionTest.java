@@ -39,4 +39,17 @@ public class SharedWallpaperMotionTest {
         assertEquals(0.08f, SharedWallpaperMotion.syncTime(5000L, 1f), 1e-4f);
         assertEquals(0.10f, SharedWallpaperMotion.syncTime(5020L, Float.POSITIVE_INFINITY), 1e-4f);
     }
+
+    @Test
+    public void staleTimestampsDoNotRewindLastFrameClock() {
+        SharedWallpaperMotion.publish(2000L, 1.0f, 0f, 0f);
+        // Backwards or non-positive timestamps must not move lastFrameMs backwards.
+        assertEquals(1.0f, SharedWallpaperMotion.syncTime(1500L, 1f), 1e-4f);
+        assertEquals(1.0f, SharedWallpaperMotion.syncTime(0L, 1f), 1e-4f);
+        SharedWallpaperMotion.publish(1200L, -3.0f, 0f, 0f);
+        // Next real frame 10 ms after 2000L must advance by 0.01 s, not jump by MAX_GAP_SECONDS (0.08 s).
+        assertEquals(1.01f, SharedWallpaperMotion.syncTime(2010L, 1f), 1e-4f);
+        // Negative speedScale clamps to 0f.
+        assertEquals(1.01f, SharedWallpaperMotion.syncTime(2050L, -2f), 1e-4f);
+    }
 }

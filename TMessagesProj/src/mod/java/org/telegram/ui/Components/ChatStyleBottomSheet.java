@@ -151,6 +151,8 @@ public class ChatStyleBottomSheet extends BottomSheet {
         super.onWindowFocusChanged(hasFocus);
         if (!hasFocus) {
             // A queued texture tap must not survive a quick switch away and back.
+            blurSlider.cancelPendingInputEvents();
+            bubbleSlider.cancelPendingInputEvents();
             picker.cancelPendingInputEvents();
         } else if (isShowing() && !isDismissed()) {
             // The controls update themselves before their callbacks. Restore the

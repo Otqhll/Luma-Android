@@ -30,6 +30,7 @@ final class BotReview {
     private record Bot(long id, boolean deleted, String label) {}
 
     static void show(BaseFragment host) {
+        if (host == null) return;
         Activity activity = host.getParentActivity();
         int account = host.getCurrentAccount();
         if (!isCurrentOwner(host, activity, account) || !ModPrivacy.isVisibleActivatedAccount(account)) return;
@@ -38,7 +39,7 @@ final class BotReview {
         ArrayList<Bot> bots = new ArrayList<>();
         HashSet<Long> seen = new HashSet<>();
         for (TLRPC.Dialog dialog : controller.getAllDialogs()) {
-            if (!DialogObject.isUserDialog(dialog.id) || !seen.add(dialog.id)) continue;
+            if (dialog == null || !DialogObject.isUserDialog(dialog.id) || !seen.add(dialog.id)) continue;
             TLRPC.User user = controller.getUser(dialog.id);
             if (user == null || !user.bot || user.id == owner) continue;
             String name = MusicCatalog.clean(user.first_name);
@@ -100,7 +101,7 @@ final class BotReview {
 
     private static void confirm(BaseFragment host, int account, long owner, ArrayList<Bot> review) {
         Activity activity = host.getParentActivity();
-        if (!isCurrentOwner(host, activity, account)) return;
+        if (!isCurrentOwner(host, activity, account) || !ModPrivacy.isVisibleActivatedAccount(account)) return;
         StringBuilder text = new StringBuilder(getString(R.string.ModBotDeleteConfirm)).append('\n');
         for (Bot bot : review) text.append("\n• ").append(bot.label);
         AlertDialog confirm = new AlertDialog.Builder(host.getParentActivity(), host.getResourceProvider())

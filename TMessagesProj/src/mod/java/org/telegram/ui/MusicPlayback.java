@@ -106,23 +106,27 @@ final class MusicPlayback implements Player.Listener {
         return player != null && player.getPlaybackState() == Player.STATE_BUFFERING;
     }
 
+    private static int clampMs(long ms) {
+        return ms <= 0 ? 0 : (int) Math.min(ms, Integer.MAX_VALUE);
+    }
+
     int position() {
-        return player == null ? 0 : (int) player.getCurrentPosition();
+        return player == null ? 0 : clampMs(player.getCurrentPosition());
     }
 
     int buffered() {
-        return player == null ? 0 : (int) player.getBufferedPosition();
+        return player == null ? 0 : clampMs(player.getBufferedPosition());
     }
 
     int duration() {
         Track track = current();
         if (track == null) return 0;
         long duration = player.getDuration();
-        return duration > 0 && duration <= Integer.MAX_VALUE ? (int) duration : track.duration;
+        return duration > 0 && duration <= Integer.MAX_VALUE ? (int) duration : Math.max(0, track.duration);
     }
 
     void seek(int ms) {
-        if (player != null && player.isCurrentMediaItemSeekable()) player.seekTo(ms);
+        if (player != null && player.isCurrentMediaItemSeekable()) player.seekTo(Math.max(0, ms));
     }
 
     boolean seekable() {
@@ -134,7 +138,7 @@ final class MusicPlayback implements Player.Listener {
     }
 
     void select(List<Track> list, int index) {
-        if (!store.active() || index < 0 || index >= list.size()) return;
+        if (list == null || !store.active() || index < 0 || index >= list.size()) return;
         try {
             if (player == null) createPlayer();
             if (MusicCatalog.matchesQueue(list, player.getMediaItemCount(), i -> player.getMediaItemAt(i).mediaId)) {
@@ -241,7 +245,10 @@ final class MusicPlayback implements Player.Listener {
         Timeline timeline = player.getCurrentTimeline();
         int i = timeline.getFirstWindowIndex(shuffle);
         while (i != C.INDEX_UNSET) {
-            result.add((Track) player.getMediaItemAt(i).localConfiguration.tag);
+            MediaItem item = player.getMediaItemAt(i);
+            if (item.localConfiguration != null && item.localConfiguration.tag instanceof Track track) {
+                result.add(track);
+            }
             i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, shuffle);
         }
         return result;
@@ -261,13 +268,13 @@ final class MusicPlayback implements Player.Listener {
     }
 
     boolean matchesAppendableQueue(List<Track> expected) {
-        return acceptsPlaylist() && !expected.isEmpty() && MusicCatalog.matchesQueue(expected,
+        return acceptsPlaylist() && expected != null && !expected.isEmpty() && MusicCatalog.matchesQueue(expected,
                 player.getMediaItemCount(), i -> player.getMediaItemAt(i).mediaId)
                 && MusicPlaylist.canSaveQueue(queue());
     }
 
     boolean appendPlaylist(List<Track> expected, MusicPlaylist playlist, List<Track> saved) {
-        if (!matchesAppendableQueue(expected)) return false;
+        if (playlist == null || saved == null || !matchesAppendableQueue(expected)) return false;
         List<Track> tail = playlist.queueTail(expected, saved);
         if (tail.isEmpty() || expected.size() + tail.size() > MusicPlaylist.MAX_TRACKS) return false;
         try {
@@ -286,7 +293,7 @@ final class MusicPlayback implements Player.Listener {
     }
 
     private int indexOf(String key) {
-        if (player != null) {
+        if (player != null && key != null) {
             for (int i = 0; i < player.getMediaItemCount(); i++) {
                 if (key.equals(player.getMediaItemAt(i).mediaId)) return i;
             }
@@ -301,7 +308,7 @@ final class MusicPlayback implements Player.Listener {
     }
 
     boolean enqueue(Track track, boolean next) {
-        if (!fullTrack() || track.key.equals(current().key)) return false;
+        if (track == null || track.key == null || !fullTrack() || track.key.equals(current().key)) return false;
         int from = indexOf(track.key);
         int target = next ? player.getCurrentMediaItemIndex() + 1 : player.getMediaItemCount();
         try {
@@ -369,10 +376,10 @@ final class MusicPlayback implements Player.Listener {
     }
 
     void close() {
-        if (player == null) return;
         handler.removeCallbacks(sleep);
         sleepAt = 0;
         stopAfterTrack = false;
+        if (player == null) return;
         player.removeListener(this);
         player.release();
         player = null;

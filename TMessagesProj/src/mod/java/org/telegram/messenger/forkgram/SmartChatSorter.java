@@ -4,6 +4,7 @@ import android.content.SharedPreferences;
 import android.text.TextUtils;
 
 import org.telegram.messenger.AccountInstance;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.LocaleController;
@@ -19,7 +20,7 @@ import org.telegram.ui.FilterCreateActivity;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 
 /**
  * Local smart assistant engine ("Бот-сортировщик чатов"):
@@ -63,6 +64,9 @@ public class SmartChatSorter {
     }
 
     private static SharedPreferences prefs(int account) {
+        if (ApplicationLoader.applicationContext == null || account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT) {
+            return null;
+        }
         // The native logout path clears this account's private preferences before slot reuse.
         return UserConfig.getInstance(account).getPreferences();
     }
@@ -71,19 +75,24 @@ public class SmartChatSorter {
      * Records a channel/group visit in O(1) async SharedPreferences write.
      */
     public static void recordDialogVisit(int account, long dialogId) {
-        if (UserConfig.getInstance(account).getClientUserId() == 0 || dialogId >= 0
-                || DialogObject.isEncryptedDialog(dialogId) || DialogObject.isFolderDialogId(dialogId)) {
+        if (!UserConfig.isValidAccount(account) || !DialogObject.isChatDialog(dialogId)) {
             return;
         }
-        try {
-            SharedPreferences p = prefs(account);
-            int prevCount = p.getInt(VISIT_COUNT + dialogId, 0);
-            p.edit()
-                    .putLong(VISITS + dialogId, System.currentTimeMillis())
-                    .putInt(VISIT_COUNT + dialogId, prevCount + 1)
-                    .apply();
-        } catch (Throwable ignored) {
+        SharedPreferences p = prefs(account);
+        if (p == null) {
+            return;
         }
+        int prevCount = 0;
+        try {
+            prevCount = p.getInt(VISIT_COUNT + dialogId, 0);
+        } catch (ClassCastException ignored) {
+            // Corrupted count preference is overwritten with a fresh integer count below.
+        }
+        int nextCount = prevCount < 0 ? 1 : (prevCount < Integer.MAX_VALUE ? prevCount + 1 : Integer.MAX_VALUE);
+        p.edit()
+                .putLong(VISITS + dialogId, System.currentTimeMillis())
+                .putInt(VISIT_COUNT + dialogId, nextCount)
+                .apply();
     }
 
     /**
@@ -91,9 +100,15 @@ public class SmartChatSorter {
      */
     public static ArrayList<Candidate> scanRareChannels(int account, int mode) {
         ArrayList<Candidate> out = new ArrayList<>();
+        if (!UserConfig.isValidAccount(account)) {
+            return out;
+        }
         AccountInstance acc = AccountInstance.getInstance(account);
         MessagesController mc = acc.getMessagesController();
         SharedPreferences p = prefs(account);
+        if (p == null) {
+            return out;
+        }
         long now = System.currentTimeMillis();
 
         ArrayList<TLRPC.Dialog> mainDialogs = mc.getDialogs(0);
@@ -101,9 +116,10 @@ public class SmartChatSorter {
             return out;
         }
 
-        int unreadThreshold = mode == MODE_GENTLE ? 40 : (mode == MODE_SMART ? 12 : 5);
-        int daysThreshold = mode == MODE_GENTLE ? 14 : (mode == MODE_SMART ? 7 : 3);
-        int unvisitedUnreadThreshold = mode == MODE_GENTLE ? 20 : (mode == MODE_SMART ? 8 : 5);
+        int normalizedMode = (mode == MODE_GENTLE || mode == MODE_SMART || mode == MODE_STRICT) ? mode : MODE_SMART;
+        int unreadThreshold = normalizedMode == MODE_GENTLE ? 40 : (normalizedMode == MODE_SMART ? 12 : 5);
+        int daysThreshold = normalizedMode == MODE_GENTLE ? 14 : (normalizedMode == MODE_SMART ? 7 : 3);
+        int unvisitedUnreadThreshold = normalizedMode == MODE_GENTLE ? 20 : (normalizedMode == MODE_SMART ? 8 : 5);
 
         int nonPinnedRank = 0;
         for (int i = 0; i < mainDialogs.size(); i++) {
@@ -112,7 +128,7 @@ public class SmartChatSorter {
                 continue;
             }
             int currentRank = nonPinnedRank++;
-            if (d.id >= 0 || DialogObject.isFolderDialogId(d.id) || DialogObject.isEncryptedDialog(d.id)) {
+            if (!DialogObject.isChatDialog(d.id)) {
                 continue;
             }
             TLRPC.Chat chat = mc.getChat(-d.id);
@@ -121,9 +137,20 @@ public class SmartChatSorter {
             }
 
             int unread = Math.max(0, mc.getDialogUnreadCount(d));
-            long lastVisitMs = p.getLong(VISITS + d.id, 0L);
-            int visits = p.getInt(VISIT_COUNT + d.id, 0);
-            int daysSince = lastVisitMs > 0 ? (int) Math.max(0L, (now - lastVisitMs) / DAY_MS) : -1;
+            long lastVisitMs = 0L;
+            int visits = 0;
+            try {
+                lastVisitMs = p.getLong(VISITS + d.id, 0L);
+            } catch (ClassCastException ignored) {
+                // Ignore corrupted visit timestamp entry rather than aborting scan.
+            }
+            try {
+                visits = Math.max(0, p.getInt(VISIT_COUNT + d.id, 0));
+            } catch (ClassCastException ignored) {
+                // Ignore corrupted visit counter entry rather than aborting scan.
+            }
+            long daysRaw = lastVisitMs > 0L ? Math.max(0L, (now - lastVisitMs) / DAY_MS) : -1L;
+            int daysSince = daysRaw >= 0L ? (int) Math.min(Integer.MAX_VALUE, daysRaw) : -1;
             boolean muted = mc.isDialogMuted(d.id, 0);
             int postGap = Math.max(0, d.top_message - d.read_inbox_max_id);
 
@@ -145,15 +172,15 @@ public class SmartChatSorter {
 
             if (unread >= unreadThreshold) {
                 qualifies = true;
-                score += Math.min(500, unread * 3);
+                score += (int) Math.min(500L, unread * 3L);
             }
             if (daysSince >= daysThreshold) {
                 qualifies = true;
-                score += daysSince * 18;
+                score += Math.min(1000, daysSince) * 18;
             }
             if (lastVisitMs == 0L && (unread >= unvisitedUnreadThreshold || postGap >= Math.max(8, unreadThreshold))) {
                 qualifies = true;
-                score += 65 + Math.min(350, Math.max(unread, postGap) * 2);
+                score += 65 + (int) Math.min(350L, Math.max(unread, postGap) * 2L);
             }
             if (muted && unread >= Math.max(4, unreadThreshold / 2) && visits <= 1) {
                 qualifies = true;
@@ -218,9 +245,19 @@ public class SmartChatSorter {
         }
 
         int account = fragment.getCurrentAccount();
+        if (!UserConfig.isValidAccount(account)) {
+            result.selectionChanged = true;
+            if (onDone != null) onDone.run(result);
+            return;
+        }
         MessagesController mc = MessagesController.getInstance(account);
         NotificationsController nc = NotificationsController.getInstance(account);
         SharedPreferences p = prefs(account);
+        if (p == null) {
+            result.serverRejected = true;
+            if (onDone != null) onDone.run(result);
+            return;
+        }
 
         final long owner = UserConfig.getInstance(account).getClientUserId();
         if (owner == 0 || fragment.getParentActivity() == null || !selectionStillEligible(mc, selectedIds)) {
@@ -228,7 +265,7 @@ public class SmartChatSorter {
             if (onDone != null) onDone.run(result);
             return;
         }
-        final ArrayList<Long> selection = new ArrayList<>(new java.util.LinkedHashSet<>(selectedIds));
+        final ArrayList<Long> selection = new ArrayList<>(new LinkedHashSet<>(selectedIds));
         final String folderName = LocaleController.getString(R.string.ChatSorterFolderName);
         MessagesController.DialogFilter targetFilter = findRareChannelsFilter(account);
 
@@ -248,7 +285,8 @@ public class SmartChatSorter {
             ArrayList<MessagesController.DialogFilter> filters = mc.getDialogFilters();
             if (filters != null) {
                 for (int i = 0; i < filters.size(); i++) {
-                    if (!filters.get(i).isDefault()) {
+                    MessagesController.DialogFilter df = filters.get(i);
+                    if (df != null && !df.isDefault()) {
                         existingCustom++;
                     }
                 }
@@ -296,7 +334,11 @@ public class SmartChatSorter {
                 creatingNew,
                 fragment,
                 () -> {
-                    if (UserConfig.getInstance(account).getClientUserId() != owner) return;
+                    if (!UserConfig.isValidAccount(account) || UserConfig.getInstance(account).getClientUserId() != owner) {
+                        result.serverRejected = true;
+                        if (onDone != null) onDone.run(result);
+                        return;
+                    }
                     p.edit().putInt(KEY_FOLDER_ID, intendedFilter.id)
                             .putString(KEY_FOLDER_STAMP, stamp(intendedFilter)).apply();
                     result.folderUpdated = true;
@@ -328,7 +370,7 @@ public class SmartChatSorter {
 
     private static boolean selectionStillEligible(MessagesController mc, ArrayList<Long> ids) {
         for (Long did : ids) {
-            if (did == null || did >= 0 || DialogObject.isFolderDialogId(did) || DialogObject.isEncryptedDialog(did)) return false;
+            if (did == null || !DialogObject.isChatDialog(did)) return false;
             TLRPC.Dialog dialog = mc.getDialog(did);
             TLRPC.Chat chat = mc.getChat(-did);
             if (dialog == null || dialog.pinned || dialog.folder_id != 0 || chat == null
@@ -343,10 +385,18 @@ public class SmartChatSorter {
     }
 
     public static MessagesController.DialogFilter findRareChannelsFilter(int account) {
-        MessagesController mc = MessagesController.getInstance(account);
+        if (!UserConfig.isValidAccount(account)) return null;
         SharedPreferences p = prefs(account);
-        int id = p.getInt(KEY_FOLDER_ID, -1);
-        String expected = p.getString(KEY_FOLDER_STAMP, "");
+        if (p == null) return null;
+        MessagesController mc = MessagesController.getInstance(account);
+        int id;
+        String expected;
+        try {
+            id = p.getInt(KEY_FOLDER_ID, -1);
+            expected = p.getString(KEY_FOLDER_STAMP, "");
+        } catch (ClassCastException ignored) {
+            return null;
+        }
         MessagesController.DialogFilter f = id >= 2 ? mc.dialogFiltersById.get(id) : null;
         // A matching title (or reused numeric ID) is not ownership.
         return f != null && !f.isDefault() && !TextUtils.isEmpty(expected) && expected.equals(stamp(f)) ? f : null;
@@ -358,8 +408,11 @@ public class SmartChatSorter {
 
     private static ArrayList<Long> restorable(int account) {
         ArrayList<Long> result = new ArrayList<>();
+        if (!UserConfig.isValidAccount(account)) return result;
+        SharedPreferences p = prefs(account);
+        if (p == null) return result;
         MessagesController mc = MessagesController.getInstance(account);
-        for (long id : loadSavedSortedIds(prefs(account))) {
+        for (long id : loadSavedSortedIds(p)) {
             TLRPC.Dialog dialog = mc.getDialog(id);
             if (id < 0 && dialog != null && dialog.folder_id == 1 && !dialog.pinned) result.add(id);
         }
@@ -371,11 +424,13 @@ public class SmartChatSorter {
     }
 
     public static int restoreSortedChannels(int account) {
+        if (!UserConfig.isValidAccount(account)) return 0;
         ArrayList<Long> ids = restorable(account);
         if (ids.isEmpty()) return 0;
+        final SharedPreferences p = prefs(account);
+        if (p == null) return 0;
         MessagesController.getInstance(account).addDialogToFolder(ids, 0, -1, null, 0);
         // Do not touch custom folders or forget tracked chats absent from the current cache.
-        final SharedPreferences p = prefs(account);
         final ArrayList<Long> remaining = loadSavedSortedIds(p);
         remaining.removeAll(ids);
         saveSortedIds(p, remaining);
@@ -386,24 +441,38 @@ public class SmartChatSorter {
 
     private static ArrayList<Long> loadSavedSortedIds(SharedPreferences p) {
         ArrayList<Long> out = new ArrayList<>();
-        String raw = p.getString(KEY_SORTED_IDS, "");
+        if (p == null) {
+            return out;
+        }
+        String raw;
+        try {
+            raw = p.getString(KEY_SORTED_IDS, "");
+        } catch (ClassCastException ignored) {
+            return out;
+        }
         if (TextUtils.isEmpty(raw)) {
             return out;
         }
         String[] parts = raw.split(",");
         for (String part : parts) {
+            String trimmed = part.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
             try {
-                if (!TextUtils.isEmpty(part)) {
-                    out.add(Long.parseLong(part.trim()));
+                long parsed = Long.parseLong(trimmed);
+                if (DialogObject.isChatDialog(parsed)) {
+                    out.add(parsed);
                 }
             } catch (NumberFormatException ignored) {
+                // Skip malformed token so valid tracked IDs remain restorable.
             }
         }
         return out;
     }
 
     private static void appendSavedSortedIds(SharedPreferences p, ArrayList<Long> newIds) {
-        HashSet<Long> set = new HashSet<>(loadSavedSortedIds(p));
+        LinkedHashSet<Long> set = new LinkedHashSet<>(loadSavedSortedIds(p));
         set.addAll(newIds);
         saveSortedIds(p, set);
     }

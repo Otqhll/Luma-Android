@@ -139,4 +139,19 @@ public class MusicTrackSelectionTest {
         assertEquals(LIMIT, full.toggle(b));
         assertTrue(full.snapshot().isEmpty());
     }
+
+    @Test public void nullCatalogAndNullKeyTracksAreHandledSafely() {
+        MusicTrackSelection empty = new MusicTrackSelection(null);
+        assertFalse(empty.hasCandidates());
+        assertEquals(0, empty.count());
+        assertEquals(MusicPlaylist.MAX_TRACKS, empty.limit());
+        assertTrue(empty.matches(null).isEmpty());
+        assertEquals(UNAVAILABLE, empty.toggle(song(1)));
+        assertEquals(0, empty.number(null));
+
+        Track nullKey = new Track(null, "No Key", "Artist", 100, Shelf.FILES, 0);
+        MusicTrackSelection withNullKey = new MusicTrackSelection(Arrays.asList(null, nullKey));
+        assertFalse(withNullKey.hasCandidates());
+        assertEquals(UNAVAILABLE, withNullKey.toggle(nullKey));
+    }
 }

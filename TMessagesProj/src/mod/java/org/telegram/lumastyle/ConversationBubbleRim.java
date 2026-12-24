@@ -31,8 +31,11 @@ public final class ConversationBubbleRim {
 
     public static void draw(Canvas canvas, RectF bounds, Path silhouette, float radius,
                             int strength, boolean out, int accent, boolean dark, float alpha) {
-        if (bounds.isEmpty() || alpha <= 0f) return;
+        if (canvas == null || bounds == null || !(bounds.width() > 0f && bounds.height() > 0f) || !(alpha > 0f)) {
+            return;
+        }
         alpha = Math.min(1f, alpha);
+        float safeRadius = radius > 0f ? radius : 0f;
         int color = CustomUiConfig.getEffectiveAccent(accent);
         STROKE.setShader(null);
         if (CustomUiConfig.isBubbleShadowGlow()) {
@@ -43,7 +46,7 @@ public final class ConversationBubbleRim {
             STROKE.setStrokeWidth(AndroidUtilities.dpf2(2.2f));
             int save = canvas.save();
             canvas.translate(0, AndroidUtilities.dpf2(.85f));
-            shape(canvas, bounds, silhouette, radius);
+            shape(canvas, bounds, silhouette, safeRadius);
             canvas.restoreToCount(save);
         }
         if (!CustomUiConfig.isBubbleGlassRim()) return;
@@ -76,7 +79,7 @@ public final class ConversationBubbleRim {
             STROKE.setColor(ink);
             STROKE.setAlpha(Math.round((16 + 8 * strength) * alpha));
         }
-        shape(canvas, bounds, silhouette, radius);
+        shape(canvas, bounds, silhouette, safeRadius);
         STROKE.setShader(null);
     }
 

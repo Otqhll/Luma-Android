@@ -11,29 +11,55 @@ public class ChatGlassStyle {
 
     private static final float[] BUBBLE_ALPHAS = {1.0f, 0.88f, 0.77f, 0.66f, 0.55f, 0.45f};
 
+    private static final Object LOCK = new Object();
     private static volatile boolean initialized;
     private static volatile int cachedBlurStep;
     private static volatile int cachedStyle;
     private static volatile int cachedBubbleStep;
 
+    private static int clampStyle(int style) {
+        return Math.max(MainScreenBackground.STYLE_NORMAL, Math.min(MainScreenBackground.STYLE_LIQUID, style));
+    }
+
+    private static int safeInt(SharedPreferences p, String key, int def) {
+        try {
+            return p.getInt(key, def);
+        } catch (ClassCastException ignored) {
+            // Reset corrupted integer preference on next write.
+            return def;
+        }
+    }
+
+    private static boolean safeBoolean(SharedPreferences p, String key, boolean def) {
+        try {
+            return p.getBoolean(key, def);
+        } catch (ClassCastException ignored) {
+            // Reset corrupted boolean preference on next write.
+            return def;
+        }
+    }
+
     private static void ensureInit() {
-        if (!initialized) {
+        if (initialized) return;
+        synchronized (LOCK) {
+            if (initialized) return;
             SharedPreferences p = MessagesController.getGlobalMainSettings();
-            cachedBlurStep = MainScreenBackground.clampStep(p.getInt(PREF_CHAT_BLUR, 0));
-            int s = p.getInt(PREF_CHAT_STYLE, MainScreenBackground.STYLE_NORMAL);
-            cachedStyle = Math.max(MainScreenBackground.STYLE_NORMAL, Math.min(MainScreenBackground.STYLE_LIQUID, s));
+            if (p == null) return;
+            cachedBlurStep = MainScreenBackground.clampStep(safeInt(p, PREF_CHAT_BLUR, 0));
+            cachedStyle = clampStyle(safeInt(p, PREF_CHAT_STYLE, MainScreenBackground.STYLE_NORMAL));
             if (p.contains(PREF_CHAT_BUBBLE_TRANSPARENCY_STEP)) {
-                cachedBubbleStep = MainScreenBackground.clampStep(p.getInt(PREF_CHAT_BUBBLE_TRANSPARENCY_STEP, 0));
+                cachedBubbleStep = MainScreenBackground.clampStep(safeInt(p, PREF_CHAT_BUBBLE_TRANSPARENCY_STEP, 0));
             } else {
-                boolean legacy = p.getBoolean(PREF_CHAT_TRANSLUCENT_BUBBLES, false);
-                cachedBubbleStep = legacy ? 3 : 0;
+                cachedBubbleStep = safeBoolean(p, PREF_CHAT_TRANSLUCENT_BUBBLES, false) ? 3 : 0;
             }
             initialized = true;
         }
     }
 
     static void invalidateCache() {
-        initialized = false;
+        synchronized (LOCK) {
+            initialized = false;
+        }
     }
 
     public static int getBlurStep() {
@@ -63,25 +89,39 @@ public class ChatGlassStyle {
 
     public static void setBlurStep(int step) {
         ensureInit();
-        cachedBlurStep = MainScreenBackground.clampStep(step);
-        MessagesController.getGlobalMainSettings().edit().putInt(PREF_CHAT_BLUR, cachedBlurStep).apply();
+        int clamped = MainScreenBackground.clampStep(step);
+        synchronized (LOCK) {
+            cachedBlurStep = clamped;
+        }
+        SharedPreferences p = MessagesController.getGlobalMainSettings();
+        if (p != null) p.edit().putInt(PREF_CHAT_BLUR, clamped).apply();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.chatGlassStyleChangedFork);
     }
 
     public static void setStyle(int style) {
         ensureInit();
-        cachedStyle = Math.max(MainScreenBackground.STYLE_NORMAL, Math.min(MainScreenBackground.STYLE_LIQUID, style));
-        MessagesController.getGlobalMainSettings().edit().putInt(PREF_CHAT_STYLE, cachedStyle).apply();
+        int clamped = clampStyle(style);
+        synchronized (LOCK) {
+            cachedStyle = clamped;
+        }
+        SharedPreferences p = MessagesController.getGlobalMainSettings();
+        if (p != null) p.edit().putInt(PREF_CHAT_STYLE, clamped).apply();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.chatGlassStyleChangedFork);
     }
 
     public static void setBubbleTransparencyStep(int step) {
         ensureInit();
-        cachedBubbleStep = MainScreenBackground.clampStep(step);
-        MessagesController.getGlobalMainSettings().edit()
-                .putInt(PREF_CHAT_BUBBLE_TRANSPARENCY_STEP, cachedBubbleStep)
-                .putBoolean(PREF_CHAT_TRANSLUCENT_BUBBLES, cachedBubbleStep > 0)
-                .apply();
+        int clamped = MainScreenBackground.clampStep(step);
+        synchronized (LOCK) {
+            cachedBubbleStep = clamped;
+        }
+        SharedPreferences p = MessagesController.getGlobalMainSettings();
+        if (p != null) {
+            p.edit()
+                    .putInt(PREF_CHAT_BUBBLE_TRANSPARENCY_STEP, clamped)
+                    .putBoolean(PREF_CHAT_TRANSLUCENT_BUBBLES, clamped > 0)
+                    .apply();
+        }
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.chatGlassStyleChangedFork);
     }
 

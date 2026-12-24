@@ -122,4 +122,23 @@ public class ChatDatePresetsTest {
         assertEquals(0, ChatDatePresets.enteredDate("2038-01-19", last + 1000, utc));
         assertEquals(0, ChatDatePresets.enteredDate("2038-01-19", Long.MAX_VALUE, utc));
     }
+
+    @Test
+    public void nullZoneNonAsciiWhitespaceAndFormatBoundariesAreHandledSafely() {
+        long now = LocalDate.of(2026, 5, 10).atTime(12, 0).atZone(ZoneId.of("UTC")).toInstant().toEpochMilli();
+        assertEquals(0, ChatDatePresets.dates(now, null).length);
+        assertEquals(0, ChatDatePresets.enteredDate("2026-05-09", now, null));
+
+        TimeZone utc = TimeZone.getTimeZone("UTC");
+        assertEquals(ChatDatePresets.enteredDate("2024-02-29", now, utc),
+                ChatDatePresets.enteredDate("\u00a029.02.2024\u00a0", now, utc));
+        assertEquals(0, ChatDatePresets.enteredDate("2024.02.29", now, utc));
+        assertEquals(0, ChatDatePresets.enteredDate("20240229", now, utc));
+        assertEquals(0, ChatDatePresets.enteredDate("20130801", now, utc));
+
+        long twentyNineDaysAfterFirst = ChatDatePresets.FIRST_DATE_MILLIS + 29L * 86_400_000L;
+        assertEquals(0, ChatDatePresets.dates(twentyNineDaysAfterFirst, utc).length);
+        assertEquals(3, ChatDatePresets.dates(twentyNineDaysAfterFirst + 86_400_000L, utc).length);
+        assertEquals(3, ChatDatePresets.dates(Integer.MAX_VALUE * 1000L, utc).length);
+    }
 }

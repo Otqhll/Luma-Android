@@ -86,7 +86,7 @@ public final class LumaVoiceRewind {
                 1, AndroidUtilities.dp(14)));
         button.setFocusable(true);
         button.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        button.setOnClickListener(v -> onClick.run());
+        if (onClick != null) button.setOnClickListener(v -> onClick.run());
         return button;
     }
 }

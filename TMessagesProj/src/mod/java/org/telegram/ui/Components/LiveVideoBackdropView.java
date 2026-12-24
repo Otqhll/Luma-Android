@@ -109,10 +109,11 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
     }
 
     public void applyBlurStep(int blurStep) {
-        if (supportsBlur() && appliedBlurStep != blurStep) {
-            appliedBlurStep = blurStep;
-            if (blurStep > 0) {
-                float r = dp(blurStep * 6.8f);
+        int safeStep = Math.max(0, blurStep);
+        if (supportsBlur() && appliedBlurStep != safeStep) {
+            appliedBlurStep = safeStep;
+            float r = safeStep > 0 ? dp(safeStep * 6.8f) : 0f;
+            if (r > 0f) {
                 setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.MIRROR));
             } else {
                 setRenderEffect(null);
@@ -125,10 +126,14 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
     }
 
     public void setSwipeState(float nx, float ny, float vx, float vy) {
-        float clampedX = Math.max(-1f, Math.min(1f, nx));
-        float clampedY = Math.max(-1f, Math.min(1f, ny));
-        float clampedVx = Math.max(-3f, Math.min(3f, vx));
-        float clampedVy = Math.max(-3f, Math.min(3f, vy));
+        float safeNx = (Float.isNaN(nx) || Float.isInfinite(nx)) ? 0f : nx;
+        float safeNy = (Float.isNaN(ny) || Float.isInfinite(ny)) ? 0f : ny;
+        float safeVx = (Float.isNaN(vx) || Float.isInfinite(vx)) ? 0f : vx;
+        float safeVy = (Float.isNaN(vy) || Float.isInfinite(vy)) ? 0f : vy;
+        float clampedX = Math.max(-1f, Math.min(1f, safeNx));
+        float clampedY = Math.max(-1f, Math.min(1f, safeNy));
+        float clampedVx = Math.max(-3f, Math.min(3f, safeVx));
+        float clampedVy = Math.max(-3f, Math.min(3f, safeVy));
         if (Math.abs(clampedX - parallaxX) > 0.0005f
                 || Math.abs(clampedY - parallaxY) > 0.0005f
                 || Math.abs(clampedVx - velocityX) > 0.005f
@@ -155,7 +160,7 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
                         mediaPlayer.pause();
                     }
                 }
-            } catch (Throwable e) {
+            } catch (IllegalStateException e) {
                 FileLog.e(e);
             }
         }
@@ -164,6 +169,7 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
     private void applyPlaybackSpeed(MediaPlayer player) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
         float speed = CustomUiConfig.getWallpaperAnimSpeedScale();
+        if (Float.isNaN(speed) || Float.isInfinite(speed) || speed <= 0f) return;
         if (Math.abs(speed - appliedPlaybackSpeed) < .001f) return;
         appliedPlaybackSpeed = speed;
         try {
@@ -228,24 +234,33 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
 
     public void releasePlayer() {
         updateVideoFrameReady(false);
+        boolean wasPrepared = playerPrepared;
         playerPrepared = false;
+        videoWidth = 0;
+        videoHeight = 0;
         if (mediaPlayer != null) {
-            try {
-                mediaPlayer.stop();
-            } catch (Throwable ignored) {
-            }
-            try {
-                mediaPlayer.release();
-            } catch (Throwable ignored) {
-            }
+            MediaPlayer mp = mediaPlayer;
             mediaPlayer = null;
+            mp.setOnPreparedListener(null);
+            mp.setOnErrorListener(null);
+            mp.setOnInfoListener(null);
+            mp.setOnVideoSizeChangedListener(null);
+            if (wasPrepared) {
+                try {
+                    mp.stop();
+                } catch (IllegalStateException ignored) {
+                }
+            }
+            try {
+                mp.release();
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+            }
         }
         if (surface != null) {
-            try {
-                surface.release();
-            } catch (Throwable ignored) {
-            }
+            Surface s = surface;
             surface = null;
+            s.release();
         }
     }
 

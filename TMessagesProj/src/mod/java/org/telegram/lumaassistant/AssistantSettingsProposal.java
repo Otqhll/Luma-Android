@@ -11,10 +11,12 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /** One catalog drives both the model instructions and the strict, local response parser. */
 final class AssistantSettingsProposal {
     private static final int MAX_CHARS = 4096;
+    private static final Pattern HEX_COLOR = Pattern.compile("#[a-fA-F0-9]{6}");
     private static final Map<String, Rule> RULES = new LinkedHashMap<>();
     private record Rule(int min, int max, String description) {}
 
@@ -31,17 +33,17 @@ final class AssistantSettingsProposal {
     }
 
     static {
-        switches("lumaMotion compact_unread_badges compact_chat_stickers hide_home_stories hide_home_compose"
-                + " home_downloads_shortcut home_archive_shortcut tap_only_folders music_title_swipe"
-                + " first_message copy_peer_id message_seconds block_double_tap block_next_swipe"
-                + " message_details auto_clean_links quick_access hide_keyboard_scroll keep_chat_awake remove_one_recent_emoji"
-                + " profile_cards fast_notifications channel_wallpaper gift_animations"
+        switches("lumaMotion hide_home_stories hide_home_compose"
+                + " tap_only_folders music_title_swipe"
+                + " first_message copy_peer_id message_seconds"
+                + " message_details auto_clean_links quick_access hide_keyboard_scroll"
+                + " profile_cards channel_wallpaper gift_animations"
                 + " folderCarousel autoHideBars hideDock wallpaperZoom");
         switches("systemAccent tonalCards sheen prismRim hdrCenter hdrHairline dockBounce avatarRing pinnedAccent rowShadow"
                 + " bubbleRim bubGlow popupRim sheetHandle wpSwipe wpRipples wpSpring wpSysFwd"
                 + " wpChatPar wpGyro wpSyncChats wpInvert");
         // The assistant may add safeguards, but only a manual switch can remove them.
-        for (String key : new String[]{"contact_phone_share_unchecked", "no_link_previews",
+        for (String key : new String[]{"contact_phone_share_unchecked",
                 "confirm_calls", "confirm_sticker", "confirm_gif"}) {
             RULES.put(key, new Rule(1, 1, "true"));
         }
@@ -151,7 +153,7 @@ final class AssistantSettingsProposal {
                 if ("accent".equals(name)) {
                     if (in.peek() != JsonToken.STRING) return null;
                     String color = in.nextString();
-                    if (!color.matches("#[a-fA-F0-9]{6}")) return null;
+                    if (!HEX_COLOR.matcher(color).matches()) return null;
                     changes.addProperty(name, 0xff000000 | Integer.parseInt(color.substring(1), 16));
                 } else if ("bool".equals(rule.description) || "true".equals(rule.description)) {
                     if (in.peek() != JsonToken.BOOLEAN) return null;

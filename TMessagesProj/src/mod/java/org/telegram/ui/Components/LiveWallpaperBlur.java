@@ -32,12 +32,14 @@ final class LiveWallpaperBlur {
 
     void draw(Canvas canvas, int w, int h, int source, int blurStep, int style, boolean zoom, float radius,
               LiveWallpaperRenderer renderer, LiveWallpaperScene scene, boolean moving, Runnable onReady) {
-        if (geometry == null || width != w || height != h || step != blurStep || chatRadius != radius || geometry.style != style) {
+        if (w <= 0 || h <= 0) return;
+        float safeRadius = (Float.isNaN(radius) || Float.isInfinite(radius)) ? 0f : radius;
+        if (geometry == null || width != w || height != h || step != blurStep || chatRadius != safeRadius || geometry.style != style) {
             width = w;
             height = h;
             step = blurStep;
-            chatRadius = radius;
-            geometry = new WallpaperBlurGeometry(w, h, step, radius, style);
+            chatRadius = safeRadius;
+            geometry = new WallpaperBlurGeometry(w, h, step, safeRadius, style);
         }
         boolean refraction = GlassMaterial.refracts(style);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated()
@@ -56,7 +58,7 @@ final class LiveWallpaperBlur {
     }
 
     void release() {
-        if (software != null) software.released = true;
+        if (software != null) software.release();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hardware != null) {
             hardware.layer.discardDisplayList();
         }
@@ -180,38 +182,60 @@ final class LiveWallpaperBlur {
             }
         }
 
+        void release() {
+            released = true;
+            onReady = null;
+            front = null;
+            if (!inFlight) {
+                back = null;
+                target = null;
+                scene.release();
+            }
+        }
+
         // The worker exclusively owns the scene and back buffer until publish() on the UI thread.
         @Override
         public void run() {
-            if (released) return;
-            try {
-                scene.prepareOnWorker();
-                if (released) return;
-                int w = rendering.width, h = rendering.height;
-                if (back == null || back.getWidth() != w || back.getHeight() != h) {
-                    back = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            if (!released) {
+                try {
+                    scene.prepareOnWorker();
+                    if (!released) {
+                        int w = rendering.width, h = rendering.height;
+                        if (back == null || back.getWidth() != w || back.getHeight() != h) {
+                            back = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                        }
+                        if (target == null) target = new Canvas();
+                        target.setBitmap(back);
+                        scene.draw(target, w, h);
+                        target.setBitmap(null);
+                        if (rendering.stackRadius > 0) Utilities.stackBlurBitmap(back, rendering.stackRadius);
+                        if (mapped != rendering) {
+                            refraction = GlassMaterial.refracts(rendering.style)
+                                    ? new GlassMaterial.Refraction(w, h, rendering.style) : null;
+                            mapped = rendering;
+                        }
+                        if (refraction != null) refraction.apply(back);
+                    }
+                } catch (RuntimeException e) {
+                    FileLog.e(e);
+                    target = null;
+                    back = null;
                 }
-                if (target == null) target = new Canvas();
-                target.setBitmap(back);
-                scene.draw(target, w, h);
-                target.setBitmap(null);
-                if (rendering.stackRadius > 0) Utilities.stackBlurBitmap(back, rendering.stackRadius);
-                if (mapped != rendering) {
-                    refraction = GlassMaterial.refracts(rendering.style)
-                            ? new GlassMaterial.Refraction(w, h, rendering.style) : null;
-                    mapped = rendering;
-                }
-                if (refraction != null) refraction.apply(back);
-            } catch (RuntimeException e) {
-                FileLog.e(e);
-                target = null;
+            }
+            if (released) {
                 back = null;
+                target = null;
+                scene.release();
             }
             AndroidUtilities.runOnUIThread(publish);
         }
 
         private void publish() {
-            if (released) return;
+            if (released) {
+                inFlight = false;
+                back = null;
+                return;
+            }
             inFlight = false;
             if (back == null) return;
             boolean notify = refresh;

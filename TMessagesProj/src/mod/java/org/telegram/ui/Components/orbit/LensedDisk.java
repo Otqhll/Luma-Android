@@ -12,6 +12,8 @@ final class LensedDisk {
     final short[] indices;
 
     LensedDisk(DataInputStream in, int width, int height) throws IOException {
+        if (in == null) throw new IOException("Null deflection stream");
+        if (width <= 0 || height <= 0) throw new IOException("Invalid texture dimensions");
         if (in.readInt() != 0x4c4e5331) throw new IOException("Unknown deflection map");
         int sectors = in.readUnsignedShort(), rows = in.readUnsignedShort();
         if (sectors < 3 || sectors > 240 || rows < 1 || rows > 64) throw new IOException("Invalid lens size");
@@ -54,7 +56,8 @@ final class LensedDisk {
     }
 
     void project(float tilt, float scale) {
-        tilt = Math.max(0, Math.min(1, tilt));
+        tilt = Float.isNaN(tilt) ? 0f : Math.max(0f, Math.min(1f, tilt));
+        if (!Float.isFinite(scale) || scale < 0f) scale = 0f;
         for (int i = 0; i < xy.length; i++) xy[i] = scale * (low[i] + tilt * delta[i]);
     }
 }

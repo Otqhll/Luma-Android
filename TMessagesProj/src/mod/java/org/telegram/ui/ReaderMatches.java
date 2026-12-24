@@ -16,14 +16,20 @@ final class ReaderMatches {
 
     void find(String message, CharSequence query) {
         count = selected = 0;
+        if (query == null) {
+            tooLong = false;
+            return;
+        }
         int units = query.length();
         tooLong = units > 2 * MAX_QUERY || units > MAX_QUERY && Character.codePointCount(query, 0, units) > MAX_QUERY;
-        if (units == 0 || tooLong) return;
-        query = Normalizer.normalize(query, Normalizer.Form.NFC);
-        units = query.length();
-        if (Character.codePointCount(query, 0, units) > MAX_QUERY) {
-            tooLong = true;
-            return;
+        if (units == 0 || tooLong || message == null || message.isEmpty()) return;
+        if (!Normalizer.isNormalized(query, Normalizer.Form.NFC)) {
+            query = Normalizer.normalize(query, Normalizer.Form.NFC);
+            units = query.length();
+            if (Character.codePointCount(query, 0, units) > MAX_QUERY) {
+                tooLong = true;
+                return;
+            }
         }
         NormalizedMessage normalized = null;
         if (!Normalizer.isNormalized(message, Normalizer.Form.NFC)) {
@@ -83,16 +89,23 @@ final class ReaderMatches {
             for (int from = clusters.first(), to = clusters.next(); to != BreakIterator.DONE;
                     from = to, to = clusters.next()) {
                 int offset = output.length();
-                String cluster = original.substring(from, to);
-                String composed = Normalizer.normalize(cluster, Normalizer.Form.NFC);
-                output.append(composed);
+                boolean unchanged = to - from == 1 && original.charAt(from) < 128;
+                if (unchanged) {
+                    output.append(original.charAt(from));
+                } else {
+                    String cluster = original.substring(from, to);
+                    String composed = Normalizer.isNormalized(cluster, Normalizer.Form.NFC)
+                            ? cluster : Normalizer.normalize(cluster, Normalizer.Form.NFC);
+                    output.append(composed);
+                    unchanged = cluster.equals(composed);
+                }
                 if (output.length() > starts.length) {
                     int capacity = Math.max(output.length(), starts.length * 2);
                     starts = Arrays.copyOf(starts, capacity);
                     ends = Arrays.copyOf(ends, capacity);
                 }
-                if (cluster.equals(composed)) {
-                    for (int i = 0; i < cluster.length(); i++) {
+                if (unchanged) {
+                    for (int i = 0, span = to - from; i < span; i++) {
                         starts[offset + i] = from + i;
                         ends[offset + i] = from + i + 1;
                     }

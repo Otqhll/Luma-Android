@@ -44,7 +44,8 @@ public final class ModSettingsVisibility {
     /** Parent and child choices are independent; restoring a section keeps individually hidden rows hidden. */
     public static boolean isVisible(String sectionId, String itemId) {
         Set<String> hidden = hidden(prefs());
-        return !hidden.contains(sectionId) && !hidden.contains(itemId);
+        return (!valid(sectionId) || !hidden.contains(sectionId))
+                && (!valid(itemId) || !hidden.contains(itemId));
     }
 
     /** Merge this single change into the latest selection, not the snapshot held by an old screen. */

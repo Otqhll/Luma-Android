@@ -94,9 +94,16 @@ public class LiveWallpaperRenderer {
                 || android.animation.ValueAnimator.areAnimatorsEnabled());
     }
 
+    private static float finiteOrZero(float value) {
+        return (Float.isNaN(value) || Float.isInfinite(value)) ? 0f : value;
+    }
+
     private float getSwipeGain() {
-        return CustomUiConfig.isWallpaperSwipeEnabled() && areMotionAnimationsEnabled()
-                ? CustomUiConfig.getWallpaperSwipeScale() : 0f;
+        if (!CustomUiConfig.isWallpaperSwipeEnabled() || !areMotionAnimationsEnabled()) {
+            return 0f;
+        }
+        float scale = finiteOrZero(CustomUiConfig.getWallpaperSwipeScale());
+        return scale > 0f ? scale : 0f;
     }
 
     public void setTargetParallax(float nx, float ny) {
@@ -104,8 +111,8 @@ public class LiveWallpaperRenderer {
         if (gain <= 0.001f) {
             return;
         }
-        this.targetParallaxX = Math.max(-1.25f, Math.min(1.25f, nx * Math.min(1.35f, gain)));
-        this.targetParallaxY = Math.max(-1.25f, Math.min(1.25f, ny * Math.min(1.35f, gain)));
+        this.targetParallaxX = Math.max(-1.25f, Math.min(1.25f, finiteOrZero(nx) * Math.min(1.35f, gain)));
+        this.targetParallaxY = Math.max(-1.25f, Math.min(1.25f, finiteOrZero(ny) * Math.min(1.35f, gain)));
     }
 
     public void setTargetParallaxX(float nx) {
@@ -113,7 +120,7 @@ public class LiveWallpaperRenderer {
         if (gain <= 0.001f) {
             return;
         }
-        this.targetParallaxX = Math.max(-1.25f, Math.min(1.25f, nx * Math.min(1.35f, gain)));
+        this.targetParallaxX = Math.max(-1.25f, Math.min(1.25f, finiteOrZero(nx) * Math.min(1.35f, gain)));
     }
 
     /**
@@ -127,8 +134,8 @@ public class LiveWallpaperRenderer {
             return;
         }
         float gain = Math.min(1.3f, Math.max(0.35f, getSwipeGain()));
-        gyroTargetX = Math.max(-0.55f, Math.min(0.55f, nx * 0.42f * gain));
-        gyroTargetY = Math.max(-0.45f, Math.min(0.45f, ny * 0.34f * gain));
+        gyroTargetX = Math.max(-0.55f, Math.min(0.55f, finiteOrZero(nx) * 0.42f * gain));
+        gyroTargetY = Math.max(-0.45f, Math.min(0.45f, finiteOrZero(ny) * 0.34f * gain));
     }
 
     public void addScrollParallaxY(float deltaNorm) {
@@ -136,7 +143,7 @@ public class LiveWallpaperRenderer {
         if (gain <= 0.001f) {
             return;
         }
-        float scaled = deltaNorm * gain;
+        float scaled = finiteOrZero(deltaNorm) * gain;
         this.targetParallaxY = Math.max(-1.25f, Math.min(1.25f, targetParallaxY + scaled));
         addSwipeImpulse(0f, scaled * 2.8f);
     }
@@ -146,8 +153,8 @@ public class LiveWallpaperRenderer {
         if (gain <= 0.001f) {
             return;
         }
-        float sdx = dxNorm * gain;
-        float sdy = dyNorm * gain;
+        float sdx = finiteOrZero(dxNorm) * gain;
+        float sdy = finiteOrZero(dyNorm) * gain;
         this.targetParallaxX = Math.max(-1.25f, Math.min(1.25f, targetParallaxX + sdx));
         this.targetParallaxY = Math.max(-1.25f, Math.min(1.25f, targetParallaxY + sdy));
         addSwipeImpulse(sdx * 3.1f, sdy * 2.7f);
@@ -162,9 +169,13 @@ public class LiveWallpaperRenderer {
         if (gain <= 0.001f) {
             return;
         }
+        float safeNx = finiteOrZero(normX);
+        float safeNy = finiteOrZero(normY);
+        float safeDx = finiteOrZero(dxNorm);
+        float safeDy = finiteOrZero(dyNorm);
         fingerDown = true;
-        touchNormX = Math.max(0f, Math.min(1f, normX));
-        touchNormY = Math.max(0f, Math.min(1f, normY));
+        touchNormX = Math.max(0f, Math.min(1f, safeNx));
+        touchNormY = Math.max(0f, Math.min(1f, safeNy));
         if (CustomUiConfig.isWallpaperTouchRipplesEnabled()) {
             if (!trackingTrail) {
                 java.util.Arrays.fill(trailX, touchNormX);
@@ -175,15 +186,15 @@ public class LiveWallpaperRenderer {
             trailY[0] = touchNormY;
             trailLife = 1f;
         }
-        addSwipeParallax(dxNorm, dyNorm);
+        addSwipeParallax(safeDx, safeDy);
 
-        float speed = (float) Math.hypot(dxNorm, dyNorm) * gain;
+        float speed = (float) Math.hypot(safeDx, safeDy) * gain;
         swipeEnergy = Math.min(1f, swipeEnergy + speed * 3.2f);
         if (CustomUiConfig.isWallpaperTouchRipplesEnabled() && speed > 0.008f) {
             int fxStyle = CustomUiConfig.getWallpaperTouchEffectStyle();
             int sparkCount = fxStyle == CustomUiConfig.WP_TOUCH_STARDUST_BURST ? 3 : 1;
             for (int k = 0; k < sparkCount; k++) {
-                spawnTrailSpark(touchNormX, touchNormY, -dxNorm * 1.8f, -dyNorm * 1.8f, Math.min(1.5f, 0.55f + speed * 8f));
+                spawnTrailSpark(touchNormX, touchNormY, -safeDx * 1.8f, -safeDy * 1.8f, Math.min(1.5f, 0.55f + speed * 8f));
             }
             if (speed > 0.055f) {
                 spawnTouchRipple(touchNormX, touchNormY, Math.min(1f, 0.35f + speed * 3.5f));
@@ -199,8 +210,8 @@ public class LiveWallpaperRenderer {
         trackingTrail = false;
         float gain = getSwipeGain();
         if (gain > 0.001f) {
-            float vx = Math.max(-4.5f, Math.min(4.5f, velXNormPerSec * gain));
-            float vy = Math.max(-4.5f, Math.min(4.5f, velYNormPerSec * gain));
+            float vx = Math.max(-4.5f, Math.min(4.5f, finiteOrZero(velXNormPerSec) * gain));
+            float vy = Math.max(-4.5f, Math.min(4.5f, finiteOrZero(velYNormPerSec) * gain));
             springX.addVelocity(vx * 0.52f);
             springY.addVelocity(vy * 0.45f);
             addSwipeImpulse(vx * 0.35f, vy * 0.30f);
@@ -225,8 +236,8 @@ public class LiveWallpaperRenderer {
         if (!CustomUiConfig.isWallpaperTouchRipplesEnabled() || !areMotionAnimationsEnabled()) {
             return;
         }
-        touchNormX = Math.max(0f, Math.min(1f, normX));
-        touchNormY = Math.max(0f, Math.min(1f, normY));
+        touchNormX = Math.max(0f, Math.min(1f, finiteOrZero(normX)));
+        touchNormY = Math.max(0f, Math.min(1f, finiteOrZero(normY)));
         spawnTouchRipple(touchNormX, touchNormY, 0.85f);
         if (CustomUiConfig.getWallpaperTouchEffectStyle() == CustomUiConfig.WP_TOUCH_STARDUST_BURST) {
             for (int i = 0; i < 6; i++) {
@@ -247,15 +258,17 @@ public class LiveWallpaperRenderer {
         if (gain <= 0.001f) {
             return;
         }
-        impulseX = Math.max(-3.6f, Math.min(3.6f, impulseX + dx));
-        impulseY = Math.max(-3.6f, Math.min(3.6f, impulseY + dy));
-        float mag = (float) Math.hypot(dx, dy);
+        float safeDx = finiteOrZero(dx);
+        float safeDy = finiteOrZero(dy);
+        impulseX = Math.max(-3.6f, Math.min(3.6f, impulseX + safeDx));
+        impulseY = Math.max(-3.6f, Math.min(3.6f, impulseY + safeDy));
+        float mag = (float) Math.hypot(safeDx, safeDy);
         swipeEnergy = Math.min(1f, swipeEnergy + mag * 0.35f);
         if (mag > 0.22f && meteorProgress <= 0.02f) {
             meteorProgress = 1f;
-            meteorDirX = dx >= 0 ? 1f : -1f;
-            meteorDirY = Math.max(-0.5f, Math.min(0.65f, 0.26f + dy * 0.25f));
-            meteorStartX = dx >= 0 ? 0.10f : 0.90f;
+            meteorDirX = safeDx >= 0 ? 1f : -1f;
+            meteorDirY = Math.max(-0.5f, Math.min(0.65f, 0.26f + safeDy * 0.25f));
+            meteorStartX = safeDx >= 0 ? 0.10f : 0.90f;
             meteorStartY = 0.10f + ((Math.abs(timeSec * 0.43f)) % 0.42f);
         }
     }
@@ -341,7 +354,10 @@ public class LiveWallpaperRenderer {
         lastFrameMs = now;
 
         drifting = CustomUiConfig.isWallpaperSwipeEnabled();
-        timeSec += dt * CustomUiConfig.getWallpaperAnimSpeedScale();
+        float speedScale = finiteOrZero(CustomUiConfig.getWallpaperAnimSpeedScale());
+        if (speedScale > 0f) {
+            timeSec += dt * speedScale;
+        }
         if (drifting) {
             final boolean spring = CustomUiConfig.isWallpaperSpringInertiaEnabled();
             springX.step(targetParallaxX, dt, spring);
@@ -472,7 +488,6 @@ public class LiveWallpaperRenderer {
     }
 
     public void releaseScene() {
-        if (currentSource == MainScreenBackground.SOURCE_NONE) return;
         currentSource = MainScreenBackground.SOURCE_NONE;
         scene.release();
         releaseBlur();
@@ -512,6 +527,10 @@ public class LiveWallpaperRenderer {
 
     // Keep a unit gradient for the active style. Only the transform and opacity vary per frame.
     private void drawGlow(Canvas canvas, int style, int accent, float x, float y, float radius, float opacity) {
+        if (radius <= 0f || Float.isNaN(radius) || Float.isInfinite(radius)
+                || opacity <= 0f || Float.isNaN(opacity) || Float.isInfinite(opacity)) {
+            return;
+        }
         if (orbPaint.getShader() == null || orbStyle != style || orbAccent != accent) {
             orbStyle = style;
             orbAccent = accent;

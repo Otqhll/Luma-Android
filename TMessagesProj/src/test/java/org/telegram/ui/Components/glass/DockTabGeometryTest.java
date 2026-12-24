@@ -85,4 +85,28 @@ public class DockTabGeometryTest {
         DockTabGeometry.fitTouchTargets(new float[]{0, 0, 0}, 3, 320, 48, output);
         assertArrayEquals(new int[]{0, 0, 0}, output);
     }
+
+    @Test
+    public void guardsNonFiniteHugePreferredWidthsAndInvalidMeasureInputs() {
+        DockTabGeometry tab = new DockTabGeometry();
+        tab.measure(Float.NaN, 10f, -5f, 30f, 2f, 4f, -2f);
+        assertEquals(0f, tab.iconSize, 0f);
+        assertEquals(0f, tab.iconCenterY, 0f);
+        assertEquals(0f, tab.labelTop, 0f);
+
+        int[] pixels = new int[4];
+        DockTabGeometry.fitTouchTargets(new float[]{Float.POSITIVE_INFINITY, Float.NaN, Float.MAX_VALUE, 60f},
+                4, 320, 48, pixels);
+        assertEquals(0, pixels[0]);
+        assertEquals(0, pixels[1]);
+        assertEquals(272, pixels[2]);
+        assertEquals(48, pixels[3]);
+
+        DockTabGeometry.fitTouchTargets(new float[]{0.1f, 100f}, 5, 10, -10, pixels);
+        assertEquals(0, pixels[0]);
+        assertEquals(10, pixels[1]);
+
+        DockTabGeometry.fitTouchTargets(null, 2, 100, 48, pixels);
+        DockTabGeometry.fitTouchTargets(new float[]{10f}, 1, 100, 48, null);
+    }
 }

@@ -51,4 +51,48 @@ public class LumaQuickModeTest {
         assertEquals(LumaQuickMode.Mode.RECORDING, LumaQuickMode.Mode.fromId("recording"));
         assertEquals(LumaQuickMode.Mode.NONE, LumaQuickMode.Mode.fromId("unknown"));
     }
+
+    @Test
+    public void snapshotConstructorClampsOutOfRangeValuesAndRejectsMalformedStrings() {
+        LumaQuickMode.Snapshot clamped = new LumaQuickMode.Snapshot(true, false, true, -3, 99, -1, 250, false);
+        assertEquals(0, clamped.rowDensity());
+        assertEquals(5, clamped.transparencyStep());
+        assertEquals(0, clamped.blurStep());
+        assertEquals(100, clamped.cardTransparency());
+        assertEquals(clamped, LumaQuickMode.Snapshot.parse(clamped.serialize()));
+
+        for (String malformed : new String[]{
+                "1,0,1,+1,5,2,80,1",
+                " 1,0,1,1,5,2,80,1",
+                "1, 0,1,1,5,2,80,1",
+                "1,0,1,1,5,2,80,1 ",
+                "1,0,1,999999999999,5,2,80,1",
+                "1,0,1,,5,2,80,1",
+                "1,0,1,1,5,2,80,1,0"
+        }) {
+            assertNull(malformed, LumaQuickMode.Snapshot.parse(malformed));
+        }
+    }
+
+    @Test
+    public void targetForIsIdempotentAndPreservesLowerNightThresholds() {
+        LumaQuickMode.Snapshot lowNight = new LumaQuickMode.Snapshot(false, false, true, 1, 1, 5, 30, true);
+        LumaQuickMode.Snapshot night = LumaQuickMode.targetFor(LumaQuickMode.Mode.NIGHT, lowNight);
+        assertEquals(1, night.transparencyStep());
+        assertEquals(5, night.blurStep());
+        assertEquals(30, night.cardTransparency());
+        assertFalse(night.winterLights());
+
+        for (LumaQuickMode.Mode mode : LumaQuickMode.Mode.values()) {
+            LumaQuickMode.Snapshot once = LumaQuickMode.targetFor(mode, lowNight);
+            LumaQuickMode.Snapshot twice = LumaQuickMode.targetFor(mode, once);
+            assertEquals(once, twice);
+        }
+        assertNull(LumaQuickMode.targetFor(LumaQuickMode.Mode.WORK, null));
+        assertEquals(lowNight, LumaQuickMode.targetFor(null, lowNight));
+        assertEquals(LumaQuickMode.Mode.NONE, LumaQuickMode.Mode.fromId(null));
+        assertEquals(LumaQuickMode.Mode.NONE, LumaQuickMode.Mode.fromId(""));
+        assertEquals(LumaQuickMode.Mode.NONE, LumaQuickMode.Mode.fromId("WORK"));
+        assertEquals(LumaQuickMode.Mode.NONE, LumaQuickMode.Mode.fromId(" work "));
+    }
 }

@@ -108,4 +108,61 @@ public class OrbitalMeshTest {
         mesh[mesh.length - 1] = 3;
         new PlanetMesh(new DataInputStream(new ByteArrayInputStream(mesh)), 10, 10, false);
     }
+
+    @Test(expected = IOException.class)
+    public void rejectZeroTrianglePlanetMesh() throws IOException {
+        byte[] mesh = new byte[8 + 3 * 16];
+        mesh[0] = 'G';
+        mesh[1] = 'L';
+        mesh[2] = 'B';
+        mesh[3] = '1';
+        mesh[5] = 3; // count = 3, indices = 0
+        new PlanetMesh(new DataInputStream(new ByteArrayInputStream(mesh)), 10, 10, false);
+    }
+
+    @Test(expected = IOException.class)
+    public void rejectInvalidTextureDimensionsOnMeshAndDisk() throws IOException {
+        try (DataInputStream data = asset("mars")) {
+            new PlanetMesh(data, 0, 100, false);
+        }
+    }
+
+    @Test(expected = IOException.class)
+    public void rejectInvalidTextureDimensionsOnDisk() throws IOException {
+        try (DataInputStream data = asset("deflection")) {
+            new LensedDisk(data, 100, 0);
+        }
+    }
+
+    @Test
+    public void nonFiniteAndNegativeProjectInputsStayFinite() throws IOException {
+        try (DataInputStream planetData = asset("saturn")) {
+            PlanetMesh saturn = new PlanetMesh(planetData, 1024, 768, false);
+            saturn.project(Float.NaN, Float.POSITIVE_INFINITY, 100f, true);
+            validate(saturn.xy, saturn.uv, saturn.colors, saturn.front, saturn.frontCount);
+
+            saturn.project(0f, 0f, Float.NaN, true);
+            assertEquals(0, saturn.frontCount);
+            for (float v : saturn.xy) assertEquals(0f, v, 0f);
+            for (int c : saturn.colors) assertEquals(0xff000000, c & 0xff000000);
+
+            saturn.project(0.5f, 0.2f, -50f, false);
+            assertEquals(0, saturn.frontCount);
+            for (float v : saturn.xy) assertEquals(0f, v, 0f);
+        }
+        try (DataInputStream diskData = asset("deflection")) {
+            LensedDisk disk = new LensedDisk(diskData, 1024, 512);
+            disk.project(0f, 100f);
+            float[] atZero = disk.xy.clone();
+            disk.project(Float.NaN, 100f);
+            assertArrayEquals(atZero, disk.xy, 0f);
+
+            disk.project(0.5f, Float.NaN);
+            for (float v : disk.xy) assertEquals(0f, v, 0f);
+            disk.project(0.5f, Float.POSITIVE_INFINITY);
+            for (float v : disk.xy) assertEquals(0f, v, 0f);
+            disk.project(0.5f, -10f);
+            for (float v : disk.xy) assertEquals(0f, v, 0f);
+        }
+    }
 }

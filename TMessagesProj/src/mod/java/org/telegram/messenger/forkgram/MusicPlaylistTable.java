@@ -95,12 +95,14 @@ final class MusicPlaylistTable {
     }
 
     static void insert(SQLiteDatabase db, long id, String key) {
+        if (!MusicCatalog.isDigest(key)) throw new IllegalArgumentException();
         db.execSQL("INSERT OR IGNORE INTO playlist_tracks(playlist_id,track_id) VALUES(?,?)",
                 new Object[]{id, key});
     }
 
     /** Verify adjacency again on the storage queue before swapping the two saved positions. */
     static void swapAdjacent(SQLiteDatabase db, long id, String first, String second) {
+        if (first == null || second == null || first.equals(second)) throw new IllegalArgumentException();
         String list = Long.toString(id);
         long a, b;
         // Position IDs are shared across playlists; two neighbors need not have consecutive IDs.

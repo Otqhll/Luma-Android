@@ -1,6 +1,10 @@
 package org.telegram.messenger.forkgram;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.zip.CRC32;
@@ -48,7 +52,17 @@ public final class LumaStyleCode {
     /** Encodes a flat JSON profile into a compact LUMA1 code with CRC32 integrity check. */
     public static String encode(String json) {
         if (json == null || json.isEmpty()) return null;
-        byte[] raw = json.getBytes(StandardCharsets.UTF_8);
+        byte[] raw;
+        try {
+            ByteBuffer encoded = StandardCharsets.UTF_8.newEncoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .encode(CharBuffer.wrap(json));
+            raw = new byte[encoded.remaining()];
+            encoded.get(raw);
+        } catch (CharacterCodingException ignored) {
+            return null;
+        }
         if (raw.length > MAX_DECOMPRESSED_BYTES) return null;
 
         CRC32 crc = new CRC32();
@@ -91,7 +105,16 @@ public final class LumaStyleCode {
         crc.update(inflated);
         if (crc.getValue() != expectedCrc) return null;
 
-        String json = new String(inflated, StandardCharsets.UTF_8);
+        String json;
+        try {
+            json = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(inflated))
+                    .toString();
+        } catch (CharacterCodingException ignored) {
+            return null;
+        }
         return json.length() <= ProfileJsonEnvelope.MAX_CHARS ? json : null;
     }
 
@@ -138,6 +161,7 @@ public final class LumaStyleCode {
     }
 
     static String encodeBase64Url(byte[] data) {
+        if (data == null) return null;
         StringBuilder sb = new StringBuilder((data.length * 4 + 2) / 3);
         int i = 0;
         while (i < data.length) {
@@ -156,6 +180,7 @@ public final class LumaStyleCode {
     }
 
     static byte[] decodeBase64Url(String text) {
+        if (text == null) return null;
         int len = text.length();
         int rem = len % 4;
         if (rem == 1 || len == 0) return null;
@@ -168,6 +193,9 @@ public final class LumaStyleCode {
             int c2 = i < len ? decodeChar(text.charAt(i++)) : -2;
             int c3 = i < len ? decodeChar(text.charAt(i++)) : -2;
             if (c0 < 0 || c1 < 0 || c2 == -1 || c3 == -1) return null;
+            // Reject non-canonical non-zero padding bits so decoding is strictly bijective.
+            if (c2 == -2 && (c1 & 0x0F) != 0) return null;
+            if (c3 == -2 && c2 >= 0 && (c2 & 0x03) != 0) return null;
             int v2 = c2 == -2 ? 0 : c2;
             int v3 = c3 == -2 ? 0 : c3;
             int triple = (c0 << 18) | (c1 << 12) | (v2 << 6) | v3;

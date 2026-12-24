@@ -54,7 +54,7 @@ public final class DockRestoreHandleView extends View {
         setContentDescription(getString(R.string.MainTabsRestore));
         setOnClickListener(v -> {
             CustomUiDrawHelper.performHaptic(this, false);
-            restore.run();
+            if (restore != null) restore.run();
         });
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(AndroidUtilities.dpf2(0.95f));
@@ -65,7 +65,8 @@ public final class DockRestoreHandleView extends View {
     }
 
     public void updatePosition(boolean showHandle, float visibility) {
-        float factor = showHandle ? MathUtils.clamp((.68f - visibility) / .68f, 0f, 1f) : 0f;
+        float factor = showHandle && !Float.isNaN(visibility) && !Float.isInfinite(visibility)
+                ? MathUtils.clamp((.68f - visibility) / .68f, 0f, 1f) : 0f;
         setAlpha(factor);
         setScaleX(lerp(.68f, 1f, factor));
         setScaleY(lerp(.68f, 1f, factor));
@@ -77,8 +78,9 @@ public final class DockRestoreHandleView extends View {
     }
 
     public void setUnreadCount(int count) {
-        if (unreadCount != count) {
-            unreadCount = count;
+        int clamped = Math.max(0, count);
+        if (unreadCount != clamped) {
+            unreadCount = clamped;
             invalidate();
         }
     }
@@ -97,6 +99,7 @@ public final class DockRestoreHandleView extends View {
             return true;
         } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
             triggered = true;
+            animatePress(false);
             return true;
         } else if (action == MotionEvent.ACTION_MOVE) {
             if (triggered) {
@@ -110,7 +113,7 @@ public final class DockRestoreHandleView extends View {
                 performClick();
             } else if (Math.abs(dx) > dp(28) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
                 triggered = true;
-                if (movePage.test(dx < 0 ? 1 : -1)) {
+                if (movePage != null && movePage.test(dx < 0 ? 1 : -1)) {
                     CustomUiDrawHelper.performHaptic(this, false);
                 }
                 animatePress(false);
@@ -130,7 +133,7 @@ public final class DockRestoreHandleView extends View {
     }
 
     private void animatePress(boolean down) {
-        if (!LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
+        if (!isAttachedToWindow() || !LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
             animate().cancel();
             setScaleX(1f);
             setScaleY(1f);
@@ -140,6 +143,12 @@ public final class DockRestoreHandleView extends View {
         float scale = down ? 1.06f : 1f;
         animate().scaleX(scale).scaleY(scale).translationY(0f).setDuration(down ? 95 : 165)
                 .setInterpolator(CubicBezierInterpolator.EASE_OUT).start();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        animate().cancel();
+        super.onDetachedFromWindow();
     }
 
     @Override

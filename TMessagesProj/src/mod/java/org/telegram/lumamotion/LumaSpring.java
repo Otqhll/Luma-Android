@@ -45,9 +45,18 @@ public final class LumaSpring {
 
     /** Advances position & velocity toward target using symplectic sub-steps. Safe on extreme dt spikes. */
     public static void step(State state, float target, float stiffness, float dampingRatio, float dtSeconds) {
-        if (state == null || !Float.isFinite(target) || !Float.isFinite(dtSeconds) || dtSeconds <= 0f) return;
+        if (state == null || !Float.isFinite(target)) return;
+        if (!Float.isFinite(state.position)) {
+            state.position = target;
+            state.velocity = 0f;
+            return;
+        }
+        if (!Float.isFinite(state.velocity)) {
+            state.velocity = 0f;
+        }
+        if (!Float.isFinite(dtSeconds) || dtSeconds <= 0f) return;
         float remaining = Math.min(MAX_DT_SECONDS, dtSeconds);
-        float k = Float.isFinite(stiffness) ? Math.max(1f, stiffness) : 440f;
+        float k = Float.isFinite(stiffness) ? Math.max(1f, Math.min(20000f, stiffness)) : 440f;
         float zeta = Float.isFinite(dampingRatio) ? Math.max(0.1f, Math.min(2f, dampingRatio)) : 0.72f;
         float c = 2f * zeta * (float) Math.sqrt(k);
         while (remaining > 0f) {
@@ -55,12 +64,22 @@ public final class LumaSpring {
             float accel = k * (target - state.position) - c * state.velocity;
             state.velocity += accel * h;
             state.position += state.velocity * h;
+            if (!Float.isFinite(state.position) || !Float.isFinite(state.velocity)) {
+                state.position = target;
+                state.velocity = 0f;
+                return;
+            }
             remaining -= h;
         }
     }
 
     public static boolean isSettled(State state, float target, float posEps, float velEps) {
-        if (state == null) return true;
-        return Math.abs(target - state.position) <= posEps && Math.abs(state.velocity) <= velEps;
+        if (state == null || !Float.isFinite(target)
+                || !Float.isFinite(state.position) || !Float.isFinite(state.velocity)) {
+            return true;
+        }
+        float safePosEps = Float.isNaN(posEps) ? 0f : Math.max(0f, posEps);
+        float safeVelEps = Float.isNaN(velEps) ? 0f : Math.max(0f, velEps);
+        return Math.abs(target - state.position) <= safePosEps && Math.abs(state.velocity) <= safeVelEps;
     }
 }

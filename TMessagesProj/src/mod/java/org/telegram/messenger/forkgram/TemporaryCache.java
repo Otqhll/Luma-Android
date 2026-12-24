@@ -2,6 +2,7 @@ package org.telegram.messenger.forkgram;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -10,18 +11,36 @@ public final class TemporaryCache {
     private final Set<File> folders = new LinkedHashSet<>();
 
     public TemporaryCache(File... candidates) {
+        if (candidates == null) return;
         for (File folder : candidates) {
             if (folder == null || !folder.isAbsolute() || folder.getParentFile() == null) continue;
             try {
                 File root = new File(folder.getParentFile().getCanonicalFile(), folder.getName());
                 if (root.isDirectory() && root.equals(root.getCanonicalFile())) {
                     // Telegram's media cache usually points to one of the Android caches.
-                    folders.add(root);
+                    addUniqueRoot(root);
                 }
             } catch (IOException | SecurityException ignored) {
                 // Storage may have been unmounted.
             }
         }
+    }
+
+    private void addUniqueRoot(File root) {
+        Iterator<File> it = folders.iterator();
+        while (it.hasNext()) {
+            File existing = it.next();
+            if (isSameOrAncestor(existing, root)) return;
+            if (isSameOrAncestor(root, existing)) it.remove();
+        }
+        folders.add(root);
+    }
+
+    private static boolean isSameOrAncestor(File ancestor, File candidate) {
+        String a = ancestor.getPath();
+        String b = candidate.getPath();
+        if (a.equals(b)) return true;
+        return a.endsWith(File.separator) ? b.startsWith(a) : b.startsWith(a + File.separator);
     }
 
     public long size() {

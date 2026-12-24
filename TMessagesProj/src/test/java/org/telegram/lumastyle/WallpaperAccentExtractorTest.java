@@ -54,4 +54,62 @@ public class WallpaperAccentExtractorTest {
             assertTrue(Math.abs((roundTrip & 0xFF) - b) <= 1);
         }
     }
+
+    @Test
+    public void redWraparoundClusterBeatsMinorSecondaryHue() {
+        int crimson = WallpaperAccentExtractor.hslToRgb(355.0, 0.85, 0.55);
+        int coralRed = WallpaperAccentExtractor.hslToRgb(5.0, 0.85, 0.55);
+        int blue = WallpaperAccentExtractor.hslToRgb(220.0, 0.85, 0.55);
+
+        int[] pixels = new int[70];
+        for (int i = 0; i < 20; i++) pixels[i] = crimson;
+        for (int i = 20; i < 40; i++) pixels[i] = coralRed;
+        for (int i = 40; i < 70; i++) pixels[i] = blue;
+
+        int picked = WallpaperAccentExtractor.extractAccent(pixels, 0xFF22D3EE);
+        double[] hsl = new double[3];
+        WallpaperAccentExtractor.rgbToHsl((picked >>> 16) & 0xFF, (picked >>> 8) & 0xFF, picked & 0xFF, hsl);
+        assertTrue("Expected wrapped red hue near 0/360, got " + hsl[0], hsl[0] <= 12.0 || hsl[0] >= 348.0);
+    }
+
+    @Test
+    public void adjacentHueBoundaryAccumulatesCleanly() {
+        int warmA = WallpaperAccentExtractor.hslToRgb(27.0, 0.85, 0.55);
+        int warmB = WallpaperAccentExtractor.hslToRgb(33.0, 0.85, 0.55);
+        int teal = WallpaperAccentExtractor.hslToRgb(180.0, 0.85, 0.55);
+
+        int[] pixels = new int[70];
+        for (int i = 0; i < 20; i++) pixels[i] = warmA;
+        for (int i = 20; i < 40; i++) pixels[i] = warmB;
+        for (int i = 40; i < 70; i++) pixels[i] = teal;
+
+        int picked = WallpaperAccentExtractor.extractAccent(pixels, 0xFF22D3EE);
+        double[] hsl = new double[3];
+        WallpaperAccentExtractor.rgbToHsl((picked >>> 16) & 0xFF, (picked >>> 8) & 0xFF, picked & 0xFF, hsl);
+        assertTrue("Expected warm orange cluster around 30 deg, got " + hsl[0], hsl[0] >= 20.0 && hsl[0] <= 40.0);
+    }
+
+    @Test
+    public void hslConversionsHandleOutOfRangeAndNonFiniteInputs() {
+        assertEquals(
+                WallpaperAccentExtractor.hslToRgb(330.0, 0.8, 0.5),
+                WallpaperAccentExtractor.hslToRgb(-30.0, 0.8, 0.5));
+        assertEquals(
+                WallpaperAccentExtractor.hslToRgb(60.0, 0.8, 0.5),
+                WallpaperAccentExtractor.hslToRgb(420.0, 0.8, 0.5));
+        assertEquals(
+                WallpaperAccentExtractor.hslToRgb(0.0, 0.8, 0.5),
+                WallpaperAccentExtractor.hslToRgb(360.0, 0.8, 0.5));
+
+        int nanHue = WallpaperAccentExtractor.hslToRgb(Double.NaN, 0.5, 0.5);
+        assertEquals(0xFF000000, nanHue & 0xFF000000);
+        assertEquals(0xFFFFFFFF, WallpaperAccentExtractor.hslToRgb(120.0, 2.0, 2.0));
+        assertEquals(0xFF000000, WallpaperAccentExtractor.hslToRgb(120.0, -1.0, -1.0));
+
+        double[] hsl = new double[3];
+        WallpaperAccentExtractor.rgbToHsl(-20, 300, 128, hsl);
+        assertTrue(hsl[0] >= 0.0 && hsl[0] < 360.0);
+        assertTrue(hsl[1] >= 0.0 && hsl[1] <= 1.0);
+        assertTrue(hsl[2] >= 0.0 && hsl[2] <= 1.0);
+    }
 }

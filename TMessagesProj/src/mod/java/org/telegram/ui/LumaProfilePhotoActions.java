@@ -17,10 +17,10 @@ final class LumaProfilePhotoActions {
     private LumaProfilePhotoActions() {}
 
     static int visibleDate(int account, long dialogId, boolean event, List<ImageLocation> photos, int index) {
-        if (dialogId == 0 || event || index < 0 || index >= photos.size()
+        if (dialogId == 0 || event || photos == null || index < 0 || index >= photos.size()
                 || MessagesController.getInstance(account).isPeerNoForwards(dialogId)) return 0;
         ImageLocation location = photos.get(index);
-        return location != null && location.photo != null ? location.photo.date : 0;
+        return location != null && location.photo != null && location.photo.date > 0 ? location.photo.date : 0;
     }
 
     static void copyDate(FrameLayout container, Theme.ResourcesProvider resources, int date) {

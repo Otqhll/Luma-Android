@@ -36,10 +36,20 @@ final class DockSelectionPainter {
                 new float[]{0f, .52f, 1f}, Shader.TileMode.CLAMP));
     }
 
+    private static boolean isPositiveFinite(float value) {
+        return !Float.isNaN(value) && !Float.isInfinite(value) && value > 0f;
+    }
+
+    private static float clamp01(float value) {
+        return Float.isNaN(value) || value <= 0f ? 0f : Math.min(1f, value);
+    }
+
     private void drawHalo(Canvas c, float x, float y, float rx, float ry, float alpha, int color) {
-        if (rx <= 0f || ry <= 0f) return;
+        if (!isPositiveFinite(rx) || !isPositiveFinite(ry)) return;
+        int a = Math.round(255f * clamp01(alpha));
+        if (a <= 0) return;
         updateHalo(color);
-        halo.setAlpha(Math.round(255f * alpha));
+        halo.setAlpha(a);
         c.save();
         c.translate(x, y);
         c.scale(rx, ry);
@@ -49,7 +59,11 @@ final class DockSelectionPainter {
 
     void draw(Canvas c, int style, float width, float height, float progress, float alpha,
               float attachScale, int color, boolean dark) {
-        if (style == CustomUiConfig.TAB_IND_NONE || width <= 0f || height <= 0f) return;
+        if (c == null || style == CustomUiConfig.TAB_IND_NONE
+                || !isPositiveFinite(width) || !isPositiveFinite(height)) return;
+        progress = clamp01(progress);
+        alpha = clamp01(alpha);
+        if (alpha <= 0f) return;
         final float cx = width * .5f;
         if (style == CustomUiConfig.TAB_IND_UNDERLINE) {
             float half = Math.min(width * .20f, dpf2(11f)) * (.68f + .32f * progress);
@@ -72,11 +86,11 @@ final class DockSelectionPainter {
         final float xInset = dpf2(2.5f), yInset = dpf2(2f);
         rect.set(xInset, yInset, width - xInset, height - yInset);
         if (rect.isEmpty()) return;
-        final float r = Math.min(Math.min(rect.width(), rect.height()) / 2f,
-                CustomUiConfig.scaleRadiusPx(CustomUiConfig.getDockCornerRadiusDp()));
+        final float r = Math.max(0f, Math.min(Math.min(rect.width(), rect.height()) / 2f,
+                CustomUiConfig.scaleRadiusPx(CustomUiConfig.getDockCornerRadiusDp())));
         final boolean glow = style == CustomUiConfig.TAB_IND_ACCENT_GLOW;
         final boolean outline = style == CustomUiConfig.TAB_IND_OUTLINED_RING;
-        final float s = (.90f + .10f * progress) * Math.max(0f, Math.min(1f, attachScale));
+        final float s = (.90f + .10f * progress) * clamp01(attachScale);
         c.save();
         c.scale(s, s, rect.centerX(), rect.centerY());
         fill.setColor(Theme.multAlpha(color, alpha * (dark ? .14f : .10f)));
@@ -96,7 +110,8 @@ final class DockSelectionPainter {
 
     /** A small centered winter accent in the selected tab's existing marker area. */
     void drawWinterDetail(Canvas c, int style, float width, float height, float occupiedBottom) {
-        if (style == CustomUiConfig.TAB_IND_NONE || width < dpf2(36) || height < dpf2(36)) return;
+        if (c == null || style == CustomUiConfig.TAB_IND_NONE
+                || !(width >= dpf2(36)) || !(height >= dpf2(36))) return;
         float bandWidth = dpf2(18);
         float bandHeight = dpf2(4);
         float top = height - dpf2(style == CustomUiConfig.TAB_IND_GLOW_DOT ? 11 : 9);
@@ -110,11 +125,12 @@ final class DockSelectionPainter {
 
     /** Focus is a separate cue: keyboard users can distinguish focus from the selected tab. */
     void drawFocus(Canvas c, float width, float height, int color) {
+        if (c == null || !isPositiveFinite(width) || !isPositiveFinite(height)) return;
         float inset = dpf2(1.25f);
         rect.set(inset, inset, width - inset, height - inset);
         if (rect.isEmpty()) return;
-        float radius = Math.min(Math.min(rect.width(), rect.height()) / 2f,
-                CustomUiConfig.scaleRadiusPx(CustomUiConfig.getDockCornerRadiusDp()));
+        float radius = Math.max(0f, Math.min(Math.min(rect.width(), rect.height()) / 2f,
+                CustomUiConfig.scaleRadiusPx(CustomUiConfig.getDockCornerRadiusDp())));
         rim.setStrokeWidth(dpf2(2f));
         rim.setColor(color);
         c.drawRoundRect(rect, radius, radius, rim);

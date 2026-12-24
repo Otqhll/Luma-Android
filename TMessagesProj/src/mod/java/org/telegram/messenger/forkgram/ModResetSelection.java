@@ -30,12 +30,12 @@ public final class ModResetSelection {
     }
 
     public boolean allSettings(EnumSet<ModResetGroup> available, boolean hasDock) {
-        return groups.containsAll(available) && (!hasDock || dock);
+        return (available == null || groups.containsAll(available)) && (!hasDock || dock);
     }
 
     public void selectSettings(EnumSet<ModResetGroup> available, boolean hasDock, boolean selected) {
         groups.clear();
-        if (selected) groups.addAll(available);
+        if (selected && available != null) groups.addAll(available);
         dock = selected && hasDock;
     }
 
@@ -48,10 +48,12 @@ public final class ModResetSelection {
     }
 
     static boolean hasSlot(int index, Predicate<String> contains) {
-        return index >= 0 && index < SLOT_COUNT && (contains.test(SLOT + index) || contains.test(NAME + index));
+        return contains != null && index >= 0 && index < SLOT_COUNT
+                && (contains.test(SLOT + index) || contains.test(NAME + index));
     }
 
     void removeSlots(Consumer<String> remove) {
+        if (remove == null) return;
         for (int i = 0; i < SLOT_COUNT; i++) {
             if (slot(i)) {
                 remove.accept(SLOT + i);

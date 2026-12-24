@@ -26,6 +26,7 @@ final class SettingsSearchAliases {
             R.string.CustomStudioFoldersHeader, R.string.ModSearchCarouselKeywords,
             R.string.CustomStudioUnreadBadgeStyle, R.string.ModSearchBadgeKeywords,
             R.string.CustomStudioPresetsHeader, R.string.LumaAuraSearch,
+            R.string.LumaMotionTitle, R.string.LumaMotionSearch,
             R.string.LumaMotionStyle, R.string.LumaMotionSearch,
             R.string.CustomStudioAccentHeader, R.string.ModSearchAccentKeywords
     };
@@ -35,7 +36,8 @@ final class SettingsSearchAliases {
     static String forTitle(int titleRes) {
         for (int i = 0; i < TITLE_AND_ALIASES.length; i += 2) {
             if (TITLE_AND_ALIASES[i] == titleRes) {
-                return LocaleController.getString(TITLE_AND_ALIASES[i + 1]);
+                String value = LocaleController.getString(TITLE_AND_ALIASES[i + 1]);
+                return value == null ? "" : value;
             }
         }
         return "";

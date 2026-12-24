@@ -242,6 +242,7 @@ public class GlassBlurHelper {
         public boolean onTouchEvent(MotionEvent event) {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN && isEnabled()) {
+                if (pointerId != MotionEvent.INVALID_POINTER_ID) finishTouch(true);
                 pointerId = event.getPointerId(0);
                 downX = event.getX();
                 downY = event.getY();
@@ -303,6 +304,12 @@ public class GlassBlurHelper {
         public void onWindowFocusChanged(boolean hasWindowFocus) {
             super.onWindowFocusChanged(hasWindowFocus);
             if (!hasWindowFocus) finishTouch(true);
+        }
+
+        @Override
+        public void setEnabled(boolean enabled) {
+            super.setEnabled(enabled);
+            if (!enabled) finishTouch(true);
         }
 
         @Override

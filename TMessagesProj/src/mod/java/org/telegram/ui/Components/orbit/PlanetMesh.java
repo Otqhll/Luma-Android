@@ -13,10 +13,12 @@ final class PlanetMesh {
     int frontCount, backCount;
 
     PlanetMesh(DataInputStream in, int width, int height, boolean ring) throws IOException {
+        if (in == null) throw new IOException("Null planet mesh stream");
+        if (width <= 0 || height <= 0) throw new IOException("Invalid texture dimensions");
         if (in.readInt() != 0x474c4231) throw new IOException("Unknown planet mesh");
         int count = in.readUnsignedShort();
         int indices = in.readUnsignedShort();
-        if (count < 3 || count > 32767 || indices % 3 != 0) throw new IOException("Invalid planet mesh size");
+        if (count < 3 || count > 32767 || indices < 3 || indices % 3 != 0) throw new IOException("Invalid planet mesh size");
         positions = new float[count * 3];
         normals = new float[count * 3];
         xy = new float[count * 2];
@@ -41,6 +43,9 @@ final class PlanetMesh {
     /** Orthographic projection followed by back face culling on the convex planet.
      * Saturn's annulus is double-sided. Its halves straddle the globe in draw order. */
     void project(float yaw, float elevation, float radius, boolean saturn) {
+        if (!Float.isFinite(yaw)) yaw = 0f;
+        if (!Float.isFinite(elevation)) elevation = 0f;
+        if (!Float.isFinite(radius) || radius < 0f) radius = 0f;
         float c = (float) Math.cos(yaw), s = (float) Math.sin(yaw);
         float tilt = (float) Math.sin(elevation), up = (float) Math.cos(elevation);
         final boolean rings = back != null;
@@ -95,7 +100,8 @@ final class PlanetMesh {
     }
 
     private static float clamp(float x) {
-        return Math.max(0, Math.min(1, x));
+        if (Float.isNaN(x) || x <= 0f) return 0f;
+        return x >= 1f ? 1f : x;
     }
 
     private static int rgb(float r, float g, float b) {

@@ -12,7 +12,7 @@ final class ChatDatePresets {
     private ChatDatePresets() {}
 
     static int[] dates(long nowMillis, TimeZone zone) {
-        if (nowMillis < FIRST_DATE_MILLIS || nowMillis / 1000 > Integer.MAX_VALUE) return new int[0];
+        if (zone == null || nowMillis < FIRST_DATE_MILLIS || nowMillis / 1000 > Integer.MAX_VALUE) return new int[0];
         Calendar day = new GregorianCalendar(zone, Locale.ROOT);
         int[] daysAgo = {1, 7, 30};
         int[] result = new int[daysAgo.length];
@@ -33,18 +33,18 @@ final class ChatDatePresets {
 
     /** Accept explicit DMY, compact DMY for number pads, or unambiguous ISO; never infer US-style dates. */
     static int enteredDate(CharSequence text, long nowMillis, TimeZone zone) {
-        if (text == null || text.length() > 48 || nowMillis < FIRST_DATE_MILLIS
+        if (text == null || zone == null || text.length() > 48 || nowMillis < FIRST_DATE_MILLIS
                 || nowMillis / 1000 > Integer.MAX_VALUE) return 0;
         int from = 0, to = text.length();
-        while (from < to && Character.isWhitespace(text.charAt(from))) from++;
-        while (to > from && Character.isWhitespace(text.charAt(to - 1))) to--;
+        while (from < to && isTrimSpace(text.charAt(from))) from++;
+        while (to > from && isTrimSpace(text.charAt(to - 1))) to--;
         int size = to - from;
         int d, m, y;
         if (size == 10 && text.charAt(from + 4) == '-' && text.charAt(from + 7) == '-') {
             y = number(text, from, 4);
             m = number(text, from + 5, 2);
             d = number(text, from + 8, 2);
-        } else if (size == 8 || size == 10 && text.charAt(from + 2) == '.' && text.charAt(from + 5) == '.') {
+        } else if (size == 8 || (size == 10 && text.charAt(from + 2) == '.' && text.charAt(from + 5) == '.')) {
             d = number(text, from, 2);
             m = number(text, from + (size == 8 ? 2 : 3), 2);
             y = number(text, to - 4, 4);
@@ -69,6 +69,10 @@ final class ChatDatePresets {
                     || first.get(Calendar.DAY_OF_MONTH) != d) return 0;
         }
         return (int) (start / 1000);
+    }
+
+    private static boolean isTrimSpace(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     private static int number(CharSequence text, int start, int count) {

@@ -16,7 +16,9 @@ public final class ModOptionOverride {
     private final Store store;
     private long revision;
 
-    ModOptionOverride(Store store) { this.store = store; }
+    ModOptionOverride(Store store) {
+        this.store = Objects.requireNonNull(store, "store");
+    }
 
     synchronized void set(boolean value) {
         revision++;

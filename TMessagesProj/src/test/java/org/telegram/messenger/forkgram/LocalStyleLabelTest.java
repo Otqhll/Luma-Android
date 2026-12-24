@@ -38,4 +38,12 @@ public final class LocalStyleLabelTest {
         assertEquals("A  B C  🔭", label);
         assertEquals(label, LocalStyleLabel.clean(label));
     }
+
+    @Test
+    public void trimsOuterUnicodeSpacesWhilePreservingInnerSpacesAndDirectionMarks() {
+        assertEquals("Aura", LocalStyleLabel.clean("\u00A0\u2003Aura\u3000\u00A0"));
+        assertEquals("A\u00A0B", LocalStyleLabel.clean("\u3000A\u00A0B\u2003"));
+        assertEquals("\u2067שלום\u2069", LocalStyleLabel.clean("\u00A0\u2067שלום\u2069\u3000"));
+        assertEquals("", LocalStyleLabel.clean("\u00A0\u2003\u3000"));
+    }
 }

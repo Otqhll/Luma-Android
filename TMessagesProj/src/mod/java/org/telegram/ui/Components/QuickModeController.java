@@ -58,6 +58,7 @@ final class QuickModeController {
     static LumaQuickMode.Mode toggle(LumaQuickMode.Mode requested) {
         SharedPreferences p = prefs();
         LumaQuickMode.Mode current = activeMode();
+        if (requested == null) return current;
         if (requested == current || requested == LumaQuickMode.Mode.NONE) {
             LumaQuickMode.Snapshot saved = LumaQuickMode.Snapshot.parse(p.getString(KEY_BASELINE, null));
             if (saved != null) applySnapshot(saved);

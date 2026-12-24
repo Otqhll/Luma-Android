@@ -14,7 +14,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from package_apk import password_line
+try:
+    from package_apk import password_line
+except ImportError:
+    from Tools.mod.package_apk import password_line
 
 
 def identity(password, repo_id):
@@ -35,28 +38,45 @@ def identity(password, repo_id):
 
 
 def sign(unsigned, signed, password, repo_id):
+    if not unsigned.is_file() or unsigned.suffix.lower() != ".apk":
+        raise ValueError("Expected an unsigned .apk file")
+    if signed.suffix.lower() != ".apk" or signed.exists() or signed.is_symlink():
+        raise ValueError("Choose a new .apk output file")
     with zipfile.ZipFile(unsigned) as apk:
         if 'lib/arm64-v8a/libpersonal_client.so' not in apk.namelist():
             raise ValueError("Missing personal client library")
     key, cert = identity(password, repo_id)
     sdk = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
     env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME") if k in os.environ}
-    with tempfile.TemporaryDirectory() as temp:
+    signed.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=signed.parent) as temp:
         private = Path(temp) / "signing.pk8"
         public = Path(temp) / "certificate.der"
         aligned = Path(temp) / "aligned.apk"
-        private.write_bytes(key.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
-                                              serialization.NoEncryption()))
+        staged_signed = Path(temp) / "signed.apk"
+        fd = os.open(private, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            os.write(fd, key.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
+                                           serialization.NoEncryption()))
+        finally:
+            os.close(fd)
         public.write_bytes(cert.public_bytes(serialization.Encoding.DER))
-        subprocess.run([sdk / "zipalign", "-P", "16", "4", unsigned, aligned], env=env, check=True)
+        subprocess.run([sdk / "zipalign", "-P", "16", "4", unsigned, aligned],
+                       stdin=subprocess.DEVNULL, env=env, check=True)
         subprocess.run([sdk / "apksigner", "sign", "--key", private, "--cert", public,
-                        "--out", signed, aligned], env=env, check=True)
-        subprocess.run([sdk / "apksigner", "verify", signed], env=env, check=True)
-        subprocess.run([sdk / "zipalign", "-c", "-P", "16", "4", signed], env=env, check=True)
+                        "--out", staged_signed, aligned],
+                       stdin=subprocess.DEVNULL, env=env, check=True)
+        subprocess.run([sdk / "apksigner", "verify", staged_signed],
+                       stdin=subprocess.DEVNULL, env=env, check=True)
+        subprocess.run([sdk / "zipalign", "-c", "-P", "16", "4", staged_signed],
+                       stdin=subprocess.DEVNULL, env=env, check=True)
+        os.link(staged_signed, signed)
 
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if len(sys.argv) != 3:
+        sys.exit("Usage: sign_apk.py <unsigned.apk> <signed.apk>")
     try:
         sign(Path(sys.argv[1]), Path(sys.argv[2]), os.environ.pop("APK_PASSWORD", ""),
              os.environ.get("GITHUB_REPOSITORY_ID", ""))

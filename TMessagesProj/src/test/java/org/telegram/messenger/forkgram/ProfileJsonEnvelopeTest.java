@@ -210,4 +210,29 @@ public final class ProfileJsonEnvelopeTest {
         assertFalse(outside.intInRange("preset", 0, 8));
         assertTrue(parse("{\"mode\":1,\"preset\":8}").intInRange("preset", 0, 8));
     }
+
+    @Test
+    public void mismatchedPrimitivesAndNullSchemaNeverThrow() {
+        ProfileJsonEnvelope envelope = new ProfileJsonEnvelope();
+        envelope.put("mode", 1);
+        envelope.put("wpRipples", true);
+        envelope.put(null, 5);
+        envelope.put(null, true);
+
+        assertFalse(envelope.has(null));
+        assertEquals(7, envelope.optInt("wpRipples", 7));
+        assertFalse(envelope.intInRange("wpRipples", 0, 10));
+        assertTrue(envelope.optBoolean("mode", true));
+        assertFalse(envelope.optBoolean("mode", false));
+        assertEquals(9, envelope.optInt(null, 9));
+        assertTrue(envelope.optBoolean(null, true));
+        assertFalse(envelope.intInRange(null, 0, 10));
+
+        assertNull(ProfileJsonEnvelope.read("{\"mode\":1}", null));
+        assertNull(parse("{\"mode\":1,\"preset\":NaN}"));
+        assertNull(parse("{\"mode\":1,\"preset\":Infinity}"));
+        assertNotNull(parse("{\"mode\":1,\"accent\":2147483647}"));
+        assertNotNull(parse("{\"mode\":1,\"accent\":-2147483648}"));
+        assertNull(parse("{\"mode\":1,\"accent\":-2147483649}"));
+    }
 }

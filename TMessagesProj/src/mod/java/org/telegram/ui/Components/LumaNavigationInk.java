@@ -17,12 +17,15 @@ final class LumaNavigationInk {
 
     /** Register only while this opted-in strip is attached, including when first enabled mid-screen. */
     static void listen(View owner, Runnable onStyleChange, Runnable onAttach) {
+        if (owner == null) return;
         final NotificationCenter nc = NotificationCenter.getGlobalInstance();
-        final NotificationCenter.NotificationCenterDelegate observer = (id, account, args) -> onStyleChange.run();
+        final NotificationCenter.NotificationCenterDelegate observer = (id, account, args) -> {
+            if (onStyleChange != null) onStyleChange.run();
+        };
         owner.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) {
                 nc.addObserver(observer, NotificationCenter.customUiStyleChangedFork);
-                onAttach.run();
+                if (onAttach != null) onAttach.run();
             }
 
             @Override public void onViewDetachedFromWindow(View v) {

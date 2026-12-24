@@ -36,10 +36,11 @@ public final class DockDecoration {
 
     private static float radius(int style) {
         float max = style == CustomUiConfig.DOCK_STYLE_EDGE_TO_EDGE ? dp(16) : dp(ModTabs.heightDp() / 2f);
-        return Math.min(max, CustomUiConfig.scaleRadiusPx(CustomUiConfig.getDockCornerRadiusDp()));
+        return Math.max(0f, Math.min(max, CustomUiConfig.scaleRadiusPx(CustomUiConfig.getDockCornerRadiusDp())));
     }
 
     public static void apply(MainTabsLayout view, BlurredBackgroundDrawable background) {
+        if (view == null || background == null) return;
         boolean custom = CustomUiConfig.isCustomMode();
         int style = custom ? CustomUiConfig.getDockStyle() : CustomUiConfig.DOCK_STYLE_GLASS_PILL;
         int maxWidth = !custom ? 328 : style == CustomUiConfig.DOCK_STYLE_MINIMAL_COMPACT ? 286 : 336;
@@ -60,10 +61,10 @@ public final class DockDecoration {
     }
 
     public void draw(Canvas canvas, int width, int height, Theme.ResourcesProvider colors) {
-        if (!CustomUiConfig.isCustomMode()) return;
+        if (canvas == null || !CustomUiConfig.isCustomMode()) return;
         int style = CustomUiConfig.getDockStyle();
         int inset = padding(style);
-        if (width <= 2 * inset || height <= 2 * inset) return;
+        if (width <= 2 * inset + 1 || height <= 2 * inset + 1) return;
         boolean dark = colors != null ? colors.isDark() : Theme.isCurrentThemeDark();
         int accent = CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton, colors));
         boolean glossy = CustomUiConfig.isEffectiveGlassSheen() && style != CustomUiConfig.DOCK_STYLE_MINIMAL_COMPACT;
@@ -100,9 +101,17 @@ public final class DockDecoration {
             if (prism) {
                 reflection.setShader(new LinearGradient(0, rect.bottom - rect.height() * .28f, 0, rect.bottom,
                         0, Theme.multAlpha(accent, dark ? .10f : .06f), Shader.TileMode.CLAMP));
+            } else {
+                reflection.setShader(null);
             }
+        } else {
+            sheen.setShader(null);
+            reflection.setShader(null);
         }
-        if (strength <= 0) return;
+        if (strength <= 0) {
+            rim.setShader(null);
+            return;
+        }
         rim.setStrokeWidth(AndroidUtilities.dpf2(.50f + strength * .18f));
         int secondary = CustomUiDrawHelper.shiftHue(accent, 52f);
         if (style == CustomUiConfig.DOCK_STYLE_CONTOUR_GLASS) {

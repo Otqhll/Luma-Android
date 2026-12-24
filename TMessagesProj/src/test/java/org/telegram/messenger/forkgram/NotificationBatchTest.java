@@ -58,4 +58,21 @@ public class NotificationBatchTest {
         assertEquals(3000, a.schedule(20, true, true));
         assertEquals(-1, b.schedule(20, false, true));
     }
+
+    @Test
+    public void handlesNegativeAndNearOverflowTimestamps() {
+        NotificationBatch overflow = new NotificationBatch();
+        assertEquals(3000, overflow.schedule(Long.MAX_VALUE - 100, true, false));
+        assertTrue(overflow.pending());
+        assertEquals(-1, overflow.schedule(Long.MAX_VALUE - 50, false, true));
+        assertTrue(overflow.clear());
+        assertFalse(overflow.pending());
+
+        NotificationBatch negative = new NotificationBatch();
+        assertEquals(350, negative.schedule(-500, false, true));
+        assertTrue(negative.pending());
+        assertEquals(-1, negative.schedule(-400, false, true));
+        assertTrue(negative.clear());
+        assertFalse(negative.pending());
+    }
 }

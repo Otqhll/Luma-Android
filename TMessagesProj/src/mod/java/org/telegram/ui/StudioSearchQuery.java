@@ -8,8 +8,8 @@ import java.util.regex.Pattern;
 final class StudioSearchQuery {
     // Includes the separator used in our own breadcrumbs. Keep keyboard punctuation
     // such as ',' and '<' intact so existing wrong-layout queries continue to work.
-    private static final Pattern SEPARATORS = Pattern.compile("[\\s\\p{Z}\\p{Pd}\\u2212\\u00b7]+");
-    private static final Pattern DIRECTIONAL_MARKS = Pattern.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]");
+    private static final Pattern SEPARATORS = Pattern.compile("[\\s\\p{Z}\\p{Pd}\\u2212\\u00b7\\u200b]+");
+    private static final Pattern DIRECTIONAL_MARKS = Pattern.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]");
     private static final Pattern LATIN_ACCENTS = Pattern.compile("(?<=[a-z])\\p{M}+");
     private static final Pattern QWERTY = Pattern.compile("(?=.*[a-z])[a-z`\\[\\];',.~{}:\"<>]{3,}");
     private static final Pattern CYRILLIC = Pattern.compile("[а-яё]{3,}");
@@ -85,9 +85,9 @@ final class StudioSearchQuery {
     }
 
     private StudioSearchQuery(CharSequence input, boolean allowPunctuationFallback) {
-        tooLong = input.length() > MAX_QUERY_LENGTH;
+        tooLong = input != null && input.length() > MAX_QUERY_LENGTH;
         // EditText can supply a large pasted span. Reject it before creating an immutable copy.
-        String text = tooLong ? "" : inputText(input.toString());
+        String text = input == null || tooLong ? "" : inputText(input.toString());
         query = fold(text);
         words = text.isEmpty() ? new String[0] : text.split(" ");
         String plain = allowPunctuationFallback ? stripWordEdges(text, words) : null;
@@ -153,6 +153,7 @@ final class StudioSearchQuery {
     }
 
     private static String inputText(String text) {
+        if (text == null || text.isEmpty()) return "";
         // Android can wrap pasted text with invisible BiDi marks. Ignore only those marks
         // in the search copy; joiners and combining marks can be part of an actual word.
         String visible = DIRECTIONAL_MARKS.matcher(text).replaceAll("");

@@ -62,4 +62,28 @@ public class ModOptionOverrideTest {
         ModOptionOverride.Undo undo = opt.saved().reset();mem.value = true;assertFalse(undo.restore());
         assertTrue(mem.value);
     }
+
+    @Test public void invalidateBlocksPendingSavedResetAndConcurrentSecondSavedFails() {
+        Memory mem = new Memory();
+        ModOptionOverride opt = new ModOptionOverride(mem);
+        opt.set(true);
+        ModOptionOverride.Saved pending = opt.saved();
+        opt.invalidate();
+        assertNull(pending.reset());
+        assertEquals(Boolean.TRUE, mem.value);
+
+        ModOptionOverride.Saved first = opt.saved();
+        ModOptionOverride.Saved second = opt.saved();
+        ModOptionOverride.Undo undo = first.reset();
+        assertNotNull(undo);
+        assertNull(second.reset());
+        assertTrue(undo.restore());
+        assertNull(second.reset());
+        assertEquals(Boolean.TRUE, mem.value);
+    }
+
+    @Test(expected = NullPointerException.class)
+    public void nullStoreIsRejectedImmediately() {
+        new ModOptionOverride(null);
+    }
 }

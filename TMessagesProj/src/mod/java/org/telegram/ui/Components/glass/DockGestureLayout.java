@@ -44,31 +44,36 @@ public final class DockGestureLayout extends FrameLayout {
 
     public void updatePosition(View tabsView, int updateLayoutHeight, int navigationBarHeight,
                                boolean visible, float rawFactor) {
+        if (tabsView == null) return;
+        final float factor = Float.isNaN(rawFactor) || Float.isInfinite(rawFactor)
+                ? (rawFactor == Float.POSITIVE_INFINITY ? 1f : 0f)
+                : MathUtils.clamp(rawFactor, 0f, 1f);
+        if (Float.isNaN(offset) || Float.isInfinite(offset)) offset = 0f;
         final int extraLift = dp(ModTabs.liftDp());
         final int normalY = -(updateLayoutHeight + extraLift);
-        final int hiddenY = normalY + dp(88) + Math.min(dp(24), navigationBarHeight / 2);
+        final int hiddenY = normalY + dp(88) + Math.min(dp(24), Math.max(0, navigationBarHeight) / 2);
 
         setEnabled(visible);
         final float dragNorm = MathUtils.clamp(offset / dp(96), 0f, 1f);
-        final float visualFactor = MathUtils.clamp(rawFactor * (1f - dragNorm * 0.85f), 0f, 1f);
+        final float visualFactor = MathUtils.clamp(factor * (1f - dragNorm * 0.85f), 0f, 1f);
 
         final float scale = lerp(0.80f, 1f, visualFactor);
         final float alpha = MathUtils.clamp((visualFactor - 0.06f) / 0.94f, 0f, 1f);
 
-        setTranslationY(lerp(hiddenY, normalY, rawFactor) + offset);
+        setTranslationY(lerp(hiddenY, normalY, factor) + offset);
         if (getWidth() > 0 && getHeight() > 0) {
             setPivotX(getWidth() * 0.5f);
             setPivotY(getHeight());
         }
         setScaleX(scale);
         setScaleY(scale);
-        boolean interactive = visible && rawFactor > .5f && offset < dp(12);
+        boolean interactive = visible && factor > .5f && offset < dp(12);
         tabsView.setClickable(interactive);
         tabsView.setEnabled(interactive);
         int accessibility = interactive ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS;
         if (tabsView.getImportantForAccessibility() != accessibility) tabsView.setImportantForAccessibility(accessibility);
         tabsView.setAlpha(alpha);
-        setVisibility(rawFactor > 0.005f ? VISIBLE : INVISIBLE);
+        setVisibility(factor > 0.005f ? VISIBLE : INVISIBLE);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             float targetBlur = (visualFactor > 0.02f && visualFactor < 0.985f)
@@ -136,8 +141,9 @@ public final class DockGestureLayout extends FrameLayout {
     }
 
     private void updateOffset(float dy) {
+        if (Float.isNaN(dy) || Float.isInfinite(dy)) return;
         offset = Math.min(dp(86), Math.max(0, dy * .85f));
-        onMove.run();
+        if (onMove != null) onMove.run();
     }
 
     @Override
@@ -161,32 +167,35 @@ public final class DockGestureLayout extends FrameLayout {
             long elapsed = Math.max(1, event.getEventTime() - event.getDownTime());
             if (action == MotionEvent.ACTION_UP && (dy > dp(30) || (dy > threshold && dy * 1000 / elapsed > dp(360)))) {
                 CustomUiDrawHelper.performHaptic(this, false);
-                onDismiss.run();
+                if (onDismiss != null) onDismiss.run();
             }
-            if (!LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
+            if (!isAttachedToWindow() || !LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
                 offset = 0;
-                onMove.run();
+                if (onMove != null) onMove.run();
                 return true;
             }
             if (settleSpring != null) settleSpring.cancel();
             FloatValueHolder holder = new FloatValueHolder(offset);
-            settleSpring = new SpringAnimation(holder);
+            final SpringAnimation spring = new SpringAnimation(holder);
+            settleSpring = spring;
             SpringForce force = new SpringForce(0f);
             force.setStiffness(LumaMotion.springStiffness());
             force.setDampingRatio(LumaMotion.springDamping());
-            settleSpring.setSpring(force);
-            settleSpring.setStartVelocity(Math.max(-2400f, Math.min(2400f, vy * 0.85f)));
-            settleSpring.addUpdateListener((anim, value, velocity) -> {
+            spring.setSpring(force);
+            spring.setStartVelocity(Float.isNaN(vy) ? 0f : Math.max(-2400f, Math.min(2400f, vy * 0.85f)));
+            spring.addUpdateListener((anim, value, velocity) -> {
+                if (settleSpring != anim) return;
                 offset = Math.max(-dp(10), Math.min(dp(86), value));
-                onMove.run();
+                if (onMove != null) onMove.run();
             });
-            settleSpring.addEndListener((anim, canceled, value, velocity) -> {
+            spring.addEndListener((anim, canceled, value, velocity) -> {
+                if (settleSpring == anim) settleSpring = null;
                 if (!canceled) {
                     offset = 0f;
-                    onMove.run();
+                    if (onMove != null) onMove.run();
                 }
             });
-            settleSpring.start();
+            spring.start();
         }
         return true;
     }

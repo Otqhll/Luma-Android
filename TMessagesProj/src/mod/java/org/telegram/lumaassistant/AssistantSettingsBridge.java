@@ -1,8 +1,11 @@
 package org.telegram.lumaassistant;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 
+import org.telegram.lumastyle.StyleCatalog;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.forkgram.ChatGlassStyle;
 import org.telegram.messenger.forkgram.CustomUiConfig;
@@ -13,6 +16,7 @@ import org.telegram.ui.SettingsBackdrop;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
 /** UI thread only. Snapshots never enter chat history or the Worker request. */
 final class AssistantSettingsBridge {
@@ -73,20 +77,33 @@ final class AssistantSettingsBridge {
     }
 
     static Receipt apply(Snapshot before, JsonObject changes) {
-        if (!before.current()) return null;
+        if (before == null || changes == null || !before.current()) return null;
         JsonObject local = before.local.deepCopy();
         JsonObject patch = new JsonObject();
         boolean custom = false;
         boolean manual = false;
+        int presetId = -1;
         for (String key : changes.keySet()) {
+            JsonElement raw = changes.get(key);
+            if (raw == null || !raw.isJsonPrimitive()) return null;
+            JsonPrimitive value = raw.getAsJsonPrimitive();
             if (OPTIONS.containsKey(key)) {
-                if (local.has(key) || changes.get(key).getAsBoolean()) local.add(key, changes.get(key));
+                if (!value.isBoolean()) return null;
+                if (local.has(key) || value.getAsBoolean()) local.add(key, value);
             } else if (key.equals("wallpaper")) {
-                local.addProperty(key, WALLPAPERS[changes.get(key).getAsInt()]);
+                if (!value.isNumber()) return null;
+                int index = value.getAsInt();
+                if (index < 0 || index >= WALLPAPERS.length) return null;
+                local.addProperty(key, WALLPAPERS[index]);
             } else if (local.has(key)) {
-                local.add(key, changes.get(key));
+                local.add(key, value);
             } else if (before.profile.has(key)) {
-                patch.add(key, changes.get(key));
+                if ("preset".equals(key)) {
+                    if (!value.isNumber()) return null;
+                    presetId = StyleCatalog.idAt(value.getAsInt());
+                    if (presetId < 0) return null;
+                }
+                patch.add(key, value);
                 if (!key.startsWith("wp") && !"lumaMotion".equals(key) && !"motionStyle".equals(key)
                         && !"uiSpeed".equals(key) && !"mode".equals(key) && !"preset".equals(key)) {
                     custom = true;
@@ -99,7 +116,8 @@ final class AssistantSettingsBridge {
         if (patch.size() > 0) {
             // Presets populate the complete visual profile. Apply individual overrides afterwards.
             if (patch.has("preset")) {
-                CustomUiConfig.applyPreset(patch.remove("preset").getAsInt());
+                patch.remove("preset");
+                CustomUiConfig.applyPreset(presetId);
             }
             if (patch.size() > 0) {
                 if (!patch.has("mode")) patch.addProperty("mode", custom
@@ -117,29 +135,36 @@ final class AssistantSettingsBridge {
 
     private static void writeLocal(Snapshot from, JsonObject to) {
         JsonObject old = from.local;
-        if (!old.get("settingsTransparency").equals(to.get("settingsTransparency"))) {
+        if (to.has("settingsTransparency") && !Objects.equals(old.get("settingsTransparency"), to.get("settingsTransparency"))) {
             SettingsBackdrop.setCardTransparency(to.get("settingsTransparency").getAsInt());
         }
-        if (!old.get("hideDock").equals(to.get("hideDock"))) {
+        if (to.has("hideDock") && !Objects.equals(old.get("hideDock"), to.get("hideDock"))) {
             ModTabs.setHidden(from.account, to.get("hideDock").getAsBoolean());
         }
-        for (String key : new String[]{"wallpaper", "homeBlur", "homeTransparency", "homeGlass",
-                "wallpaperZoom", "folderCarousel", "autoHideBars"}) {
-            if (old.get(key).equals(to.get(key))) continue;
-            // Never replace, delete or commit an imported file or another editor's draft.
-            MainScreenBackground.saveConfig(to.get("wallpaper").getAsInt(), to.get("homeBlur").getAsInt(),
-                    to.get("homeTransparency").getAsInt(), to.get("homeGlass").getAsInt(),
-                    to.get("wallpaperZoom").getAsBoolean(), to.get("folderCarousel").getAsBoolean(),
-                    to.get("autoHideBars").getAsBoolean(), false);
-            break;
+        if (to.has("wallpaper") && to.has("homeBlur") && to.has("homeTransparency") && to.has("homeGlass")
+                && to.has("wallpaperZoom") && to.has("folderCarousel") && to.has("autoHideBars")) {
+            for (String key : new String[]{"wallpaper", "homeBlur", "homeTransparency", "homeGlass",
+                    "wallpaperZoom", "folderCarousel", "autoHideBars"}) {
+                if (Objects.equals(old.get(key), to.get(key))) continue;
+                // Never replace, delete or commit an imported file or another editor's draft.
+                MainScreenBackground.saveConfig(to.get("wallpaper").getAsInt(), to.get("homeBlur").getAsInt(),
+                        to.get("homeTransparency").getAsInt(), to.get("homeGlass").getAsInt(),
+                        to.get("wallpaperZoom").getAsBoolean(), to.get("folderCarousel").getAsBoolean(),
+                        to.get("autoHideBars").getAsBoolean(), false);
+                break;
+            }
         }
-        if (!old.get("chatBlur").equals(to.get("chatBlur"))) ChatGlassStyle.setBlurStep(to.get("chatBlur").getAsInt());
-        if (!old.get("chatGlass").equals(to.get("chatGlass"))) ChatGlassStyle.setStyle(to.get("chatGlass").getAsInt());
-        if (!old.get("chatTransparency").equals(to.get("chatTransparency"))) {
+        if (to.has("chatBlur") && !Objects.equals(old.get("chatBlur"), to.get("chatBlur"))) {
+            ChatGlassStyle.setBlurStep(to.get("chatBlur").getAsInt());
+        }
+        if (to.has("chatGlass") && !Objects.equals(old.get("chatGlass"), to.get("chatGlass"))) {
+            ChatGlassStyle.setStyle(to.get("chatGlass").getAsInt());
+        }
+        if (to.has("chatTransparency") && !Objects.equals(old.get("chatTransparency"), to.get("chatTransparency"))) {
             ChatGlassStyle.setBubbleTransparencyStep(to.get("chatTransparency").getAsInt());
         }
         OPTIONS.forEach((key, option) -> {
-            if (java.util.Objects.equals(old.get(key), to.get(key))) return;
+            if (Objects.equals(old.get(key), to.get(key))) return;
             if (to.has(key)) option.setEnabled(to.get(key).getAsBoolean());
             else {
                 var saved = option.savedOverride();

@@ -60,6 +60,7 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
     private long totalBytes;
     private int totalFiles;
     private boolean scanning = true;
+    private int scanGeneration;
     private Adapter adapter;
     private RecyclerListView listView;
 
@@ -178,6 +179,7 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
     }
 
     private void startScan() {
+        final int generation = ++scanGeneration;
         scanning = true;
         if (adapter != null) adapter.notifyDataSetChanged();
         Utilities.globalQueue.postRunnable(() -> {
@@ -189,7 +191,7 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
             }
             nonEmpty.sort((a, b) -> Long.compare(b.bytes(), a.bytes()));
             AndroidUtilities.runOnUIThread(() -> {
-                if (fragmentView == null || isFinishing()) return;
+                if (generation != scanGeneration || fragmentView == null || isFinishing()) return;
                 allowedRoots.clear();
                 allowedRoots.addAll(roots);
                 categories.clear();
@@ -219,6 +221,7 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
                     Utilities.globalQueue.postRunnable(() -> {
                         long freed = LumaCacheAnalyzer.deleteCategory(summary.category(), snapshotRoots);
                         AndroidUtilities.runOnUIThread(() -> {
+                            if (fragmentView == null || isFinishing()) return;
                             Context act = getParentActivity();
                             if (act != null) {
                                 Toast.makeText(act, LocaleController.formatString(R.string.LumaCacheFreedToast,
@@ -235,6 +238,7 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
         Utilities.globalQueue.postRunnable(() -> {
             boolean ok = LumaCacheAnalyzer.deleteSafely(entry.file(), snapshotRoots);
             AndroidUtilities.runOnUIThread(() -> {
+                if (fragmentView == null || isFinishing()) return;
                 Context act = getParentActivity();
                 if (act != null) {
                     Toast.makeText(act, ok
@@ -244,6 +248,15 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
                 startScan();
             });
         });
+    }
+
+    private static void updateBarWidth(View barFill, int hostWidth, float ratio) {
+        ViewGroup.LayoutParams lp = barFill.getLayoutParams();
+        int w = Math.max(dp(6), Math.round(hostWidth * ratio));
+        if (lp.width != w) {
+            lp.width = w;
+            barFill.setLayoutParams(lp);
+        }
     }
 
     private static String categoryName(LumaCacheAnalyzer.Category c) {
@@ -408,14 +421,15 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
                 fill.setColor(accent);
                 barFill.setBackground(fill);
                 float ratio = totalBytes > 0L ? Math.max(0.03f, Math.min(1f, cs.bytes() / (float) totalBytes)) : 0f;
-                barHost.post(() -> {
-                    ViewGroup.LayoutParams lp = barFill.getLayoutParams();
-                    int w = Math.max(dp(6), Math.round(barHost.getWidth() * ratio));
-                    if (lp.width != w) {
-                        lp.width = w;
-                        barFill.setLayoutParams(lp);
-                    }
-                });
+                int hostWidth = barHost.getWidth();
+                if (hostWidth > 0) {
+                    updateBarWidth(barFill, hostWidth, ratio);
+                } else {
+                    barHost.post(() -> {
+                        int measured = barHost.getWidth();
+                        if (measured > 0) updateBarWidth(barFill, measured, ratio);
+                    });
+                }
             } else {
                 LumaCacheAnalyzer.FileEntry fe = largestFiles.get(fileIndexForPosition(position));
                 v.setBackground(cardBackground(surface));

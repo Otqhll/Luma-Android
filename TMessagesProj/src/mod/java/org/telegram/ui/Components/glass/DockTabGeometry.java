@@ -8,13 +8,21 @@ public final class DockTabGeometry {
 
     public void measure(float width, float height, float requestedIcon, float labelHeight,
                         float labelVisibility, float markerHeight, float gap) {
-        float usable = Math.max(0, height - markerHeight);
-        float maxIcon = Math.max(0, Math.min(width, usable) - 2 * gap);
-        float solo = Math.min(requestedIcon, maxIcon);
-        float withLabel = Math.min(solo, Math.max(0, usable - labelHeight - 3 * gap));
-        iconSize = solo + (withLabel - solo) * labelVisibility;
-        iconCenterY = (usable - (labelHeight + gap) * labelVisibility) * 0.5f;
-        labelTop = iconCenterY + iconSize * 0.5f + gap;
+        float w = Float.isFinite(width) ? Math.max(0f, width) : 0f;
+        float h = Float.isFinite(height) ? Math.max(0f, height) : 0f;
+        float req = Float.isFinite(requestedIcon) ? Math.max(0f, requestedIcon) : 0f;
+        float lbl = Float.isFinite(labelHeight) ? Math.max(0f, labelHeight) : 0f;
+        float vis = Float.isFinite(labelVisibility) ? Math.max(0f, Math.min(1f, labelVisibility)) : 0f;
+        float marker = Float.isFinite(markerHeight) ? Math.max(0f, markerHeight) : 0f;
+        float g = Float.isFinite(gap) ? Math.max(0f, gap) : 0f;
+
+        float usable = Math.max(0f, h - marker);
+        float maxIcon = Math.max(0f, Math.min(w, usable) - 2f * g);
+        float solo = Math.min(req, maxIcon);
+        float withLabel = Math.min(solo, Math.max(0f, usable - lbl - 3f * g));
+        iconSize = solo + (withLabel - solo) * vis;
+        iconCenterY = Math.max(0f, (usable - (lbl + g) * vis) * 0.5f);
+        labelTop = iconCenterY + iconSize * 0.5f + g;
     }
 
     /**
@@ -23,28 +31,33 @@ public final class DockTabGeometry {
      * even after rounding or when six tabs cannot physically fit six full size targets.
      */
     public static void fitTouchTargets(float[] preferred, int size, int maxWidth, int minTouch, int[] pixels) {
+        if (preferred == null || pixels == null || size <= 0) return;
+        int n = Math.min(size, Math.min(preferred.length, pixels.length));
         double total = 0;
         int visible = 0;
-        for (int i = 0; i < size; i++) {
+        for (int i = 0; i < n; i++) {
             pixels[i] = 0;
-            if (preferred[i] > 0) {
-                total += preferred[i];
+            float w = preferred[i];
+            if (Float.isFinite(w) && w > 0f) {
+                total += w;
                 visible++;
             }
         }
         if (visible == 0 || maxWidth <= 0) return;
-        int floor = Math.min(minTouch, maxWidth / visible);
-        int target = Math.min(maxWidth, Math.max((int) Math.round(total), visible * floor));
+        int floor = Math.min(Math.max(0, minTouch), maxWidth / visible);
+        int target = (int) Math.min(maxWidth, Math.max(Math.round(total), (long) visible * floor));
         int extra = target - visible * floor;
         double weights = 0;
-        for (int i = 0; i < size; i++) {
-            if (preferred[i] > floor) weights += preferred[i] - floor;
+        for (int i = 0; i < n; i++) {
+            float w = preferred[i];
+            if (Float.isFinite(w) && w > floor) weights += w - floor;
         }
         double cursor = 0;
         int previous = 0;
-        for (int i = 0; i < size; i++) {
-            if (preferred[i] <= 0) continue;
-            cursor += weights > 0 ? extra * (Math.max(0, preferred[i] - floor) / weights)
+        for (int i = 0; i < n; i++) {
+            float w = preferred[i];
+            if (!Float.isFinite(w) || w <= 0f) continue;
+            cursor += weights > 0 ? extra * (Math.max(0d, w - floor) / weights)
                     : extra / (double) visible;
             int edge = (int) Math.round(cursor);
             pixels[i] = floor + edge - previous;

@@ -38,6 +38,7 @@ final class ChatShortcuts {
     private ChatShortcuts() {}
 
     private static boolean active(ChatActivity host) {
+        if (host == null) return false;
         Activity activity = host.getParentActivity();
         return activity != null && !activity.isFinishing() && !activity.isDestroyed()
                 && !host.isFinished && !host.isRemovingFromStack() && !host.isPaused() && host.canNavigateHistory();
@@ -98,7 +99,7 @@ final class ChatShortcuts {
         DialogCapturePolicy.inherit(menu, session.activity());
         if (host.showDialog(menu) == null) return;
         title.afterShow(menu);
-        if (hasQuickDates && menu.getButton(DialogInterface.BUTTON_NEUTRAL) instanceof TextView action) {
+        if (hasQuickDates && menu.getWindow() != null && menu.getButton(DialogInterface.BUTTON_NEUTRAL) instanceof TextView action) {
             String full = getString(R.string.ModQuickDates);
             String compact = getString(R.string.ModQuickDatesShort);
             action.setContentDescription(full);
@@ -242,6 +243,7 @@ final class ChatShortcuts {
         if (host.showDialog(dialog) == null) return;
         title.afterShow(dialog);
         View go = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+        if (go == null) return;
         go.setEnabled(false);
         if (date) {
             TextView heading = title.label();

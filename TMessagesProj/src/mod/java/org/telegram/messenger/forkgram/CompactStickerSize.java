@@ -5,7 +5,7 @@ public final class CompactStickerSize {
     private CompactStickerSize() {}
 
     public static int bound(int stockBound, int minimum, boolean compact) {
-        if (!compact || stockBound <= minimum) return stockBound;
-        return Math.max(minimum, Math.round(stockBound * (2f / 3f)));
+        if (!compact || stockBound <= 0 || stockBound <= minimum) return stockBound;
+        return (int) Math.max(Math.max(0, minimum), Math.round(stockBound * (2.0 / 3.0)));
     }
 }

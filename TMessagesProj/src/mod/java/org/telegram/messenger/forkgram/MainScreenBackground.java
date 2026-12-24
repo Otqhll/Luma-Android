@@ -105,8 +105,10 @@ public class MainScreenBackground {
     }
 
     public static void setClientTitle(String title) {
+        SharedPreferences p = prefs();
+        if (p == null) return;
         String trimmed = LocalStyleLabel.clean(title);
-        SharedPreferences.Editor ed = prefs().edit();
+        SharedPreferences.Editor ed = p.edit();
         if (TextUtils.isEmpty(trimmed)) {
             ed.remove(PREF_CLIENT_TITLE);
         } else {
@@ -124,7 +126,8 @@ public class MainScreenBackground {
         try {
             WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
             return wm != null && wm.isCrossWindowBlurEnabled();
-        } catch (Throwable ignored) {
+        } catch (RuntimeException e) {
+            FileLog.e(e);
             return false;
         }
     }
@@ -156,7 +159,8 @@ public class MainScreenBackground {
                 try {
                     int radius = (blurStep > 0 && isCrossWindowBlurSupported(activity)) ? AndroidUtilities.dp(blurStep * 8f) : 0;
                     window.setBackgroundBlurRadius(radius);
-                } catch (Throwable ignored) {
+                } catch (RuntimeException e) {
+                    FileLog.e(e);
                 }
             }
         } else {
@@ -169,7 +173,8 @@ public class MainScreenBackground {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     try {
                         window.setBackgroundBlurRadius(0);
-                    } catch (Throwable ignored) {
+                    } catch (RuntimeException e) {
+                        FileLog.e(e);
                     }
                 }
                 if (window.getDecorView() != null) {
@@ -189,11 +194,19 @@ public class MainScreenBackground {
     private static final BackdropCache chat = new BackdropCache();
     private static final BackdropCache settings = new BackdropCache();
     private static final Paint drawPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-    private static final Rect srcRect = new Rect();
-    private static final RectF dstRect = new RectF();
+    private static final class DrawScratch {
+        final Rect src = new Rect();
+        final RectF dst = new RectF();
+    }
+    private static final ThreadLocal<DrawScratch> DRAW_SCRATCH = new ThreadLocal<DrawScratch>() {
+        @Override
+        protected DrawScratch initialValue() {
+            return new DrawScratch();
+        }
+    };
 
     private static SharedPreferences prefs() {
-        return MessagesController.getGlobalMainSettings();
+        return ApplicationLoader.applicationContext == null ? null : MessagesController.getGlobalMainSettings();
     }
 
     public static int clampStep(int step) {
@@ -310,9 +323,10 @@ public class MainScreenBackground {
 
     public static boolean isEnabledOnScope(int scope) {
         final String key = scopePrefKey(scope);
-        if (key == null) return true;
+        SharedPreferences p = prefs();
+        if (key == null || p == null) return true;
         try {
-            return prefs().getBoolean(key, true);
+            return p.getBoolean(key, true);
         } catch (ClassCastException ignored) {
             return true;
         }
@@ -320,8 +334,9 @@ public class MainScreenBackground {
 
     public static void setEnabledOnScope(int scope, boolean enabled) {
         final String key = scopePrefKey(scope);
-        if (key == null) return;
-        prefs().edit().putBoolean(key, enabled).apply();
+        SharedPreferences p = prefs();
+        if (key == null || p == null) return;
+        p.edit().putBoolean(key, enabled).apply();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
     }
 
@@ -347,20 +362,26 @@ public class MainScreenBackground {
     }
 
     private static int optionalHomeInt(String key, int fallback) {
-        try { return prefs().getInt(key, fallback); }
+        SharedPreferences p = prefs();
+        if (p == null) return fallback;
+        try { return p.getInt(key, fallback); }
         catch (ClassCastException oldType) { return fallback; }
     }
 
     private static String optionalHomeString(String key) {
+        SharedPreferences p = prefs();
+        if (p == null) return "";
         try {
-            String result = prefs().getString(key, "");
+            String result = p.getString(key, "");
             return result == null ? "" : result;
         } catch (ClassCastException oldType) { return ""; }
     }
 
     private static boolean optionalHomeSwitch(String key) {
+        SharedPreferences p = prefs();
+        if (p == null) return false;
         try {
-            return prefs().getBoolean(key, false);
+            return p.getBoolean(key, false);
         } catch (ClassCastException oldOrMalformedValue) {
             return false;
         }
@@ -371,7 +392,9 @@ public class MainScreenBackground {
     }
 
     public static void setFolderCarouselEnabled(boolean enabled) {
-        prefs().edit().putBoolean(PREF_FOLDER_CAROUSEL, enabled).apply();
+        SharedPreferences p = prefs();
+        if (p == null) return;
+        p.edit().putBoolean(PREF_FOLDER_CAROUSEL, enabled).apply();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
     }
 
@@ -380,14 +403,18 @@ public class MainScreenBackground {
     }
 
     public static void setAutoHideBarsEnabled(boolean enabled) {
-        prefs().edit().putBoolean(PREF_AUTO_HIDE_BARS, enabled).apply();
+        SharedPreferences p = prefs();
+        if (p == null) return;
+        p.edit().putBoolean(PREF_AUTO_HIDE_BARS, enabled).apply();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
     }
 
     public static void setTransparencyStep(int step) {
+        SharedPreferences p = prefs();
+        if (p == null) return;
         int clamped = clampStep(step);
         if (clamped == getTransparencyStep() && isActive()) return;
-        SharedPreferences.Editor ed = prefs().edit().putInt(PREF_TRANSPARENCY, clamped);
+        SharedPreferences.Editor ed = p.edit().putInt(PREF_TRANSPARENCY, clamped);
         if (getSource() == SOURCE_NONE) {
             ed.putInt(PREF_SOURCE, SOURCE_PRESET_MOUNTAINS);
         }
@@ -396,9 +423,11 @@ public class MainScreenBackground {
     }
 
     public static void setBlurStep(int step) {
+        SharedPreferences p = prefs();
+        if (p == null) return;
         int clamped = clampStep(step);
         if (clamped == getBlurStep() && isActive()) return;
-        SharedPreferences.Editor ed = prefs().edit().putInt(PREF_BLUR, clamped);
+        SharedPreferences.Editor ed = p.edit().putInt(PREF_BLUR, clamped);
         if (getSource() == SOURCE_NONE) {
             ed.putInt(PREF_SOURCE, SOURCE_PRESET_MOUNTAINS);
         }
@@ -408,16 +437,20 @@ public class MainScreenBackground {
 
     // Quick adjustments in the studio must leave the editor's draft media alone.
     public static void setPreset(int source) {
+        SharedPreferences p = prefs();
+        if (p == null) return;
         if ((!isOrbitalScene(source) && !isStaticPreset(source)) || source == getSource()) return;
-        prefs().edit().putInt(PREF_SOURCE, source).putLong(PREF_VERSION, System.currentTimeMillis()).apply();
+        p.edit().putInt(PREF_SOURCE, source).putLong(PREF_VERSION, System.currentTimeMillis()).apply();
         invalidateCache();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
     }
 
     public static void setStyle(int style) {
+        SharedPreferences p = prefs();
+        if (p == null) return;
         style = Math.max(STYLE_NORMAL, Math.min(STYLE_LIQUID, style));
         if (style == getStyle()) return;
-        prefs().edit().putInt(PREF_STYLE, style).apply();
+        p.edit().putInt(PREF_STYLE, style).apply();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.mainScreenBgChangedFork);
     }
 
@@ -452,7 +485,9 @@ public class MainScreenBackground {
     }
 
     public static long getVersion() {
-        try { return prefs().getLong(PREF_VERSION, 0L); }
+        SharedPreferences p = prefs();
+        if (p == null) return 0L;
+        try { return p.getLong(PREF_VERSION, 0L); }
         catch (ClassCastException oldType) { return 0L; }
     }
 
@@ -505,8 +540,10 @@ public class MainScreenBackground {
         }
         // A settings-only save can be made from a different editor. Its
         // close handler cleans up only the files belonging to that editor.
+        SharedPreferences p = prefs();
+        if (p == null) return false;
         long newVersion = System.currentTimeMillis();
-        prefs().edit()
+        p.edit()
                 .putInt(PREF_SOURCE, resolveSource(source))
                 .putInt(PREF_BLUR, clampStep(blurStep))
                 .putInt(PREF_TRANSPARENCY, clampStep(transparencyStep))
@@ -558,15 +595,21 @@ public class MainScreenBackground {
             try {
                 loaded = ImageLoader.loadBitmap(null, uri, 1440, 1440, true);
                 if (loaded != null) {
-                    part = File.createTempFile("lw_photo_", ".jpg", draft.getParentFile());
+                    File parent = draft.getParentFile();
+                    if (parent != null && !parent.exists()) parent.mkdirs();
+                    part = File.createTempFile("lw_photo_", ".jpg", parent);
                     try (FileOutputStream out = new FileOutputStream(part)) {
                         // A failed encoder may have produced partial bytes.
-                        if (!loaded.compress(Bitmap.CompressFormat.JPEG, 92, out)) loaded = null;
+                        if (!loaded.compress(Bitmap.CompressFormat.JPEG, 92, out)) {
+                            if (!loaded.isRecycled()) loaded.recycle();
+                            loaded = null;
+                        }
                         out.flush();
                     }
                 }
-            } catch (Throwable e) {
+            } catch (IOException | RuntimeException e) {
                 FileLog.e(e);
+                if (loaded != null && !loaded.isRecycled()) loaded.recycle();
                 loaded = null;
             }
             deliverDraftImport(part, draft, loaded, owner, onLoaded);
@@ -599,7 +642,8 @@ public class MainScreenBackground {
                     return mime.startsWith("video/");
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (SecurityException | IllegalArgumentException e) {
+            FileLog.e(e);
         }
         String path = uri.toString().toLowerCase();
         return path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mov") || path.endsWith(".mkv") || path.endsWith(".m4v");
@@ -658,7 +702,8 @@ public class MainScreenBackground {
         } finally {
             try {
                 retriever.release();
-            } catch (Throwable ignored) {
+            } catch (IOException | RuntimeException e) {
+                FileLog.e(e);
             }
         }
     }
@@ -674,12 +719,20 @@ public class MainScreenBackground {
 
     /** Keep a fixed crop while a swipe settles, with enough space to pan in either direction. */
     public static void positionBackground(Rect source, RectF target, int width, int height, float px, float py) {
-        float gain = Math.min(1.8f, Math.max(0f, CustomUiConfig.getWallpaperSwipeScale()));
+        if (source == null || target == null || source.width() <= 0 || source.height() <= 0
+                || width <= 0 || height <= 0) {
+            if (target != null) target.setEmpty();
+            return;
+        }
+        float rawGain = CustomUiConfig.getWallpaperSwipeScale();
+        float gain = Float.isNaN(rawGain) ? 0f : Math.min(1.8f, Math.max(0f, rawGain));
         float extra = gain * .045f;
         float fill = Math.max(width / (float) source.width(), height / (float) source.height()) * (1f + 2f * extra);
         float w = source.width() * fill, h = source.height() * fill;
-        float x = (width - w) * .5f - width * extra * Math.max(-1f, Math.min(1f, px));
-        float y = (height - h) * .5f - height * extra * Math.max(-1f, Math.min(1f, py));
+        float safePx = Float.isNaN(px) ? 0f : Math.max(-1f, Math.min(1f, px));
+        float safePy = Float.isNaN(py) ? 0f : Math.max(-1f, Math.min(1f, py));
+        float x = (width - w) * .5f - width * extra * safePx;
+        float y = (height - h) * .5f - height * extra * safePy;
         target.set(x, y, x + w, y + h);
     }
 
@@ -709,7 +762,7 @@ public class MainScreenBackground {
 
     private static void drawPhoto(Canvas canvas, int width, int height, int source, float parallaxX, float parallaxY,
                                   Runnable invalidateCallback, int style, int blur, BackdropCache cache) {
-        if (width <= 0 || height <= 0 || source == SOURCE_NONE) return;
+        if (canvas == null || width <= 0 || height <= 0 || source == SOURCE_NONE) return;
         boolean zoom = isZoom();
         long version = getVersion();
 
@@ -746,7 +799,7 @@ public class MainScreenBackground {
                 }
                 if (invalidateCallback != null) {
                     if (cache.pendingCallbacks == null) cache.pendingCallbacks = new java.util.ArrayList<>();
-                    if (!cache.pendingCallbacks.contains(invalidateCallback)) {
+                    if (cache.pendingCallbacks.size() < 32 && !cache.pendingCallbacks.contains(invalidateCallback)) {
                         cache.pendingCallbacks.add(invalidateCallback);
                     }
                 }
@@ -796,9 +849,10 @@ public class MainScreenBackground {
         }
 
         if (bmpToDraw != null && !bmpToDraw.isRecycled()) {
-            srcRect.set(0, 0, bmpToDraw.getWidth(), bmpToDraw.getHeight());
-            positionBackground(srcRect, dstRect, width, height, parallaxX, parallaxY);
-            canvas.drawBitmap(bmpToDraw, srcRect, dstRect, drawPaint);
+            DrawScratch scratch = DRAW_SCRATCH.get();
+            scratch.src.set(0, 0, bmpToDraw.getWidth(), bmpToDraw.getHeight());
+            positionBackground(scratch.src, scratch.dst, width, height, parallaxX, parallaxY);
+            canvas.drawBitmap(bmpToDraw, scratch.src, scratch.dst, drawPaint);
         } else if (cache != settings) {
             // Settings already drew a theme-colored fallback below this layer.
             canvas.drawColor(0xFF10131C);
@@ -841,36 +895,44 @@ public class MainScreenBackground {
     }
 
     public static Bitmap createNeutralStyleSampleBitmap(int w, int h) {
-        Bitmap bmp = Bitmap.createBitmap(Math.max(8, w), Math.max(8, h), Bitmap.Config.ARGB_8888);
+        int safeW = Math.max(8, w);
+        int safeH = Math.max(8, h);
+        Bitmap bmp = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         boolean dark = Theme.isCurrentThemeDark();
-        p.setShader(new LinearGradient(0, 0, w, h,
+        p.setShader(new LinearGradient(0, 0, safeW, safeH,
                 dark ? new int[]{0xFF1F2B3E, 0xFF2E4360, 0xFF1A2332}
                         : new int[]{0xFFD6E4F5, 0xFFB8D0EE, 0xFFE3ECF8},
                 new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, w, h, p);
-        p.setShader(new RadialGradient(w * 0.7f, h * 0.3f, Math.max(w, h) * 0.65f,
+        c.drawRect(0, 0, safeW, safeH, p);
+        p.setShader(new RadialGradient(safeW * 0.7f, safeH * 0.3f, Math.max(safeW, safeH) * 0.65f,
                 dark ? new int[]{0x4464A8FF, 0x00000000} : new int[]{0x55FFFFFF, 0x00FFFFFF},
                 new float[]{0f, 1f}, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, w, h, p);
+        c.drawRect(0, 0, safeW, safeH, p);
         return bmp;
     }
 
     /** Render or decode only the requested preset. Call on the background queue. */
     public static Bitmap createPresetBitmap(int source, int w, int h) {
-        if (isOrbitalScene(source)) return OrbitalScene.still(source, w, h);
+        int safeW = Math.max(1, w);
+        int safeH = Math.max(1, h);
+        if (isOrbitalScene(source)) return OrbitalScene.still(source, safeW, safeH);
         if (isWinterPreset(source)) {
-            return WinterWallpaperArt.createBitmap(source == SOURCE_PRESET_WINTER_AURORA, w, h);
+            return WinterWallpaperArt.createBitmap(source == SOURCE_PRESET_WINTER_AURORA, safeW, safeH);
+        }
+        if (ApplicationLoader.applicationContext == null) {
+            return createNeutralStyleSampleBitmap(safeW, safeH);
         }
         try (InputStream input = ApplicationLoader.applicationContext.getAssets().open("wallpapers/matterhorn.webp")) {
             BitmapRegionDecoder decoder = BitmapRegionDecoder.newInstance(input, false);
             if (decoder == null) throw new IOException("Unable to decode Matterhorn");
             try {
                 int width = decoder.getWidth(), height = decoder.getHeight();
-                float scale = Math.min(width / (float) w, height / (float) h);
-                int cropW = Math.min(width, Math.max(1, Math.round(w * scale)));
-                int cropH = Math.min(height, Math.max(1, Math.round(h * scale)));
+                if (width <= 0 || height <= 0) throw new IOException("Invalid wallpaper bounds");
+                float scale = Math.min(width / (float) safeW, height / (float) safeH);
+                int cropW = Math.min(width, Math.max(1, Math.round(safeW * scale)));
+                int cropH = Math.min(height, Math.max(1, Math.round(safeH * scale)));
                 int left = (width - cropW) / 2;
                 // Keep the summit above the center, including in the wide gallery tile.
                 int top = Math.round((height - cropH) * .34f);
@@ -878,7 +940,7 @@ public class MainScreenBackground {
                 options.inSampleSize = Math.max(1, Integer.highestOneBit((int) scale));
                 Bitmap region = decoder.decodeRegion(new Rect(left, top, left + cropW, top + cropH), options);
                 if (region == null) throw new IOException("Unable to decode wallpaper region");
-                Bitmap output = Bitmap.createScaledBitmap(region, w, h, true);
+                Bitmap output = Bitmap.createScaledBitmap(region, safeW, safeH, true);
                 if (output != region) region.recycle();
                 return output;
             } finally {
@@ -886,7 +948,7 @@ public class MainScreenBackground {
             }
         } catch (IOException e) {
             FileLog.e(e);
-            return createNeutralStyleSampleBitmap(w, h);
+            return createNeutralStyleSampleBitmap(safeW, safeH);
         }
     }
 
@@ -898,7 +960,8 @@ public class MainScreenBackground {
     }
 
     public static Bitmap renderWallpaperBase(Bitmap sourceBitmap, int outW, int outH, int blurStep, int style, boolean zoom) {
-        if (sourceBitmap == null || sourceBitmap.isRecycled() || outW <= 1 || outH <= 1) {
+        if (sourceBitmap == null || sourceBitmap.isRecycled() || sourceBitmap.getWidth() <= 0
+                || sourceBitmap.getHeight() <= 0 || outW <= 1 || outH <= 1) {
             return null;
         }
         Bitmap out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
@@ -948,6 +1011,7 @@ public class MainScreenBackground {
     public static void drawWallpaperFinish(Canvas canvas, Context context, int width, int height,
                                            int surface, boolean dark, int transparency, int blur,
                                            int source, int style, float px, float py) {
+        if (canvas == null || width <= 0 || height <= 0) return;
         int alpha = getAdaptiveScrimAlpha(context, dark, transparency, blur, isSystemLiveWallpaper(source));
         canvas.drawColor((surface & 0x00ffffff) | (alpha << 24));
         // The live scene already includes camera motion. Only photos are cropped after refraction.
@@ -956,13 +1020,14 @@ public class MainScreenBackground {
     }
 
     public static void positionGlass(Canvas canvas, int width, int height, int style, float px, float py) {
-        if (style == STYLE_NORMAL || width <= 0 || height <= 0) return;
-        srcRect.set(0, 0, width, height);
-        positionBackground(srcRect, dstRect, width, height, px, py);
+        if (canvas == null || style == STYLE_NORMAL || width <= 0 || height <= 0) return;
+        DrawScratch scratch = DRAW_SCRATCH.get();
+        scratch.src.set(0, 0, width, height);
+        positionBackground(scratch.src, scratch.dst, width, height, px, py);
         int save = canvas.save();
         canvas.clipRect(0, 0, width, height);
-        canvas.translate(dstRect.left, dstRect.top);
-        drawGlassMaterialOverlay(canvas, Math.round(dstRect.width()), Math.round(dstRect.height()), style);
+        canvas.translate(scratch.dst.left, scratch.dst.top);
+        drawGlassMaterialOverlay(canvas, Math.round(scratch.dst.width()), Math.round(scratch.dst.height()), style);
         canvas.restoreToCount(save);
     }
 

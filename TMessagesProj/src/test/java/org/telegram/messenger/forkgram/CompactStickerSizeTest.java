@@ -24,4 +24,12 @@ public class CompactStickerSizeTest {
             }
         }
     }
+
+    @Test public void handlesNonPositiveBoundsNegativeFloorAndLargeWidthsWithoutPrecisionLoss() {
+        assertEquals(0, CompactStickerSize.bound(0, -10, true));
+        assertEquals(-20, CompactStickerSize.bound(-20, -50, true));
+        assertEquals(120, CompactStickerSize.bound(180, -10, true));
+        assertEquals(20, CompactStickerSize.bound(30, -10, true));
+        assertEquals(1431655765, CompactStickerSize.bound(Integer.MAX_VALUE, 96, true));
+    }
 }

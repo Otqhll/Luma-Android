@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 
@@ -49,16 +50,25 @@ public final class LumaCacheAnalyzer {
         return Category.OTHER;
     }
 
-    /** Rejects database, auth and account metadata filenames regardless of location. */
+    /** Rejects database, auth, lock, and account/Luma metadata filenames regardless of location. */
     public static boolean isProtectedFileName(String name) {
         if (name == null || name.isEmpty()) return true;
+        String trimmed = name.trim();
+        if (trimmed.isEmpty() || ".".equals(trimmed) || "..".equals(trimmed)) return true;
         String lower = name.toLowerCase(Locale.ROOT);
         return lower.equals(".nomedia")
+                || lower.startsWith(".luma")
+                || lower.endsWith(".lock")
+                || lower.endsWith(".lck")
                 || lower.endsWith(".db")
                 || lower.endsWith(".db-journal")
                 || lower.endsWith(".db-wal")
                 || lower.endsWith(".db-shm")
                 || lower.endsWith(".sqlite")
+                || lower.endsWith(".sqlite3")
+                || lower.endsWith(".sqlite-journal")
+                || lower.endsWith(".sqlite-wal")
+                || lower.endsWith(".sqlite-shm")
                 || lower.startsWith("tgnet")
                 || lower.startsWith("userconf")
                 || lower.startsWith("cache4")
@@ -73,16 +83,8 @@ public final class LumaCacheAnalyzer {
         long totalBytes = 0L;
         int totalFiles = 0;
 
-        if (roots != null) {
-            for (File root : roots) {
-                if (root == null || !root.isDirectory()) continue;
-                try {
-                    String rootCanonical = root.getCanonicalPath();
-                    walk(root, rootCanonical, 0, bytes, counts, top, visited);
-                } catch (IOException ignored) {
-                    // Skip unreadable directories cleanly.
-                }
-            }
+        for (CanonicalRoot root : canonicalizeRoots(roots)) {
+            walk(root.file, root.canonical, 0, bytes, counts, top, visited);
         }
         EnumMap<Category, CategorySummary> map = new EnumMap<>(Category.class);
         for (Category c : Category.values()) {
@@ -109,11 +111,11 @@ public final class LumaCacheAnalyzer {
                 if (Files.isSymbolicLink(child.toPath())) continue;
                 String canonical = child.getCanonicalPath();
                 if (!isInside(canonical, rootCanonical)) continue;
-            } catch (IOException ignored) {
+            } catch (IOException | SecurityException ignored) {
                 continue;
             }
             if (child.isDirectory()) {
-                if (child.getName().toLowerCase(Locale.ROOT).startsWith("account")) continue;
+                if (isAccountDirectoryName(child.getName())) continue;
                 walk(child, rootCanonical, depth + 1, bytes, counts, top, visited);
             } else if (child.isFile()) {
                 if (isProtectedFileName(child.getName())) continue;
@@ -148,19 +150,17 @@ public final class LumaCacheAnalyzer {
     /** Deletes a single file only if it resolves strictly inside one of the allowed cache roots. */
     public static boolean deleteSafely(File target, Collection<File> allowedRoots) {
         if (target == null || !target.isFile() || isProtectedFileName(target.getName())) return false;
-        if (allowedRoots == null || allowedRoots.isEmpty()) return false;
+        List<CanonicalRoot> roots = canonicalizeRoots(allowedRoots);
+        if (roots.isEmpty()) return false;
         try {
             if (Files.isSymbolicLink(target.toPath())) return false;
             String canonicalTarget = target.getCanonicalPath();
-            boolean allowed = false;
-            for (File root : allowedRoots) {
-                if (root == null) continue;
-                if (isInside(canonicalTarget, root.getCanonicalPath())) {
-                    allowed = true;
-                    break;
+            for (CanonicalRoot root : roots) {
+                if (isAllowedTarget(target, canonicalTarget, root)) {
+                    return target.delete();
                 }
             }
-            return allowed && target.delete();
+            return false;
         } catch (IOException | SecurityException ignored) {
             return false;
         }
@@ -168,22 +168,19 @@ public final class LumaCacheAnalyzer {
 
     /** Deletes all non-protected files belonging to a category inside allowed cache roots, returning freed bytes. */
     public static long deleteCategory(Category category, Collection<File> allowedRoots) {
-        if (category == null || allowedRoots == null) return 0L;
+        if (category == null) return 0L;
+        List<CanonicalRoot> roots = canonicalizeRoots(allowedRoots);
+        if (roots.isEmpty()) return 0L;
         long freed = 0L;
         int[] visited = {0};
-        for (File root : allowedRoots) {
-            if (root == null || !root.isDirectory()) continue;
-            try {
-                freed += deleteCategoryWalk(root, root.getCanonicalPath(), 0, category, allowedRoots, visited);
-            } catch (IOException ignored) {
-                // Skip unreadable roots.
-            }
+        for (CanonicalRoot root : roots) {
+            freed += deleteCategoryWalk(root.file, root.canonical, 0, category, visited);
         }
         return freed;
     }
 
-    private static long deleteCategoryWalk(File dir, String rootCanonical, int depth, Category targetCategory,
-                                           Collection<File> allowedRoots, int[] visited) {
+    private static long deleteCategoryWalk(File dir, String rootCanonical, int depth,
+                                           Category targetCategory, int[] visited) {
         if (depth > MAX_DEPTH || visited[0] >= MAX_FILES) return 0L;
         File[] children = dir.listFiles();
         if (children == null) return 0L;
@@ -194,21 +191,84 @@ public final class LumaCacheAnalyzer {
             try {
                 if (Files.isSymbolicLink(child.toPath())) continue;
                 if (!isInside(child.getCanonicalPath(), rootCanonical)) continue;
-            } catch (IOException ignored) {
+            } catch (IOException | SecurityException ignored) {
                 continue;
             }
             if (child.isDirectory()) {
-                if (child.getName().toLowerCase(Locale.ROOT).startsWith("account")) continue;
-                freed += deleteCategoryWalk(child, rootCanonical, depth + 1, targetCategory, allowedRoots, visited);
+                if (isAccountDirectoryName(child.getName())) continue;
+                freed += deleteCategoryWalk(child, rootCanonical, depth + 1, targetCategory, visited);
             } else if (child.isFile() && !isProtectedFileName(child.getName())) {
+                long len = Math.max(0L, child.length());
+                if (len == 0L) continue;
                 visited[0]++;
-                if (classifyFile(child.getName(), dirName) == targetCategory) {
-                    long len = Math.max(0L, child.length());
-                    if (deleteSafely(child, allowedRoots)) freed += len;
+                if (classifyFile(child.getName(), dirName) == targetCategory && child.delete()) {
+                    freed += len;
                 }
             }
         }
         return freed;
+    }
+
+    private record CanonicalRoot(File file, String canonical) {}
+
+    private static List<CanonicalRoot> canonicalizeRoots(Collection<File> roots) {
+        if (roots == null || roots.isEmpty()) return List.of();
+        ArrayList<CanonicalRoot> candidates = new ArrayList<>();
+        HashSet<String> seen = new HashSet<>();
+        for (File root : roots) {
+            if (root == null) continue;
+            try {
+                if (!root.isDirectory() || Files.isSymbolicLink(root.toPath())) continue;
+                if (isAccountDirectoryName(root.getName())) continue;
+                String canonical = root.getCanonicalPath();
+                if (seen.add(canonical)) {
+                    candidates.add(new CanonicalRoot(root, canonical));
+                }
+            } catch (IOException | SecurityException ignored) {
+                // Skip unreadable or restricted roots cleanly.
+            }
+        }
+        if (candidates.size() <= 1) return candidates;
+        ArrayList<CanonicalRoot> deduped = new ArrayList<>(candidates.size());
+        for (int i = 0; i < candidates.size(); i++) {
+            CanonicalRoot candidate = candidates.get(i);
+            boolean nested = false;
+            for (int j = 0; j < candidates.size(); j++) {
+                if (i != j && isInside(candidate.canonical, candidates.get(j).canonical)) {
+                    nested = true;
+                    break;
+                }
+            }
+            if (!nested) deduped.add(candidate);
+        }
+        return deduped;
+    }
+
+    private static boolean isAllowedTarget(File target, String canonicalTarget, CanonicalRoot root)
+            throws IOException {
+        String prefix = canonicalPrefix(root.canonical);
+        if (!canonicalTarget.startsWith(prefix)) return false;
+        String relative = canonicalTarget.substring(prefix.length());
+        int start = 0;
+        int sep;
+        while ((sep = relative.indexOf(File.separatorChar, start)) >= 0) {
+            if (isAccountDirectoryName(relative.substring(start, sep))) {
+                return false;
+            }
+            start = sep + 1;
+        }
+        File parent = target.getParentFile();
+        while (parent != null) {
+            String parentCanonical = parent.getCanonicalPath();
+            if (!isInside(parentCanonical, root.canonical)) break;
+            if (Files.isSymbolicLink(parent.toPath())) return false;
+            parent = parent.getParentFile();
+        }
+        return true;
+    }
+
+    private static boolean isAccountDirectoryName(String name) {
+        return name != null && name.toLowerCase(Locale.ROOT).startsWith("account");
     }
 
     public static String formatBytes(long bytes) {
@@ -222,8 +282,11 @@ public final class LumaCacheAnalyzer {
     }
 
     private static boolean isInside(String childCanonical, String rootCanonical) {
-        String prefix = rootCanonical.endsWith(File.separator) ? rootCanonical : rootCanonical + File.separator;
-        return childCanonical.startsWith(prefix);
+        return childCanonical.startsWith(canonicalPrefix(rootCanonical));
+    }
+
+    private static String canonicalPrefix(String rootCanonical) {
+        return rootCanonical.endsWith(File.separator) ? rootCanonical : rootCanonical + File.separator;
     }
 
     private static boolean endsWithAny(String name, String... suffixes) {

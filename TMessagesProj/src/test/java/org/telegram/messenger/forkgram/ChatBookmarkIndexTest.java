@@ -2,6 +2,7 @@ package org.telegram.messenger.forkgram;
 
 import static org.junit.Assert.*;
 
+import java.util.HashSet;
 import java.util.Set;
 
 import org.junit.Test;
@@ -34,5 +35,40 @@ public class ChatBookmarkIndexTest {
         assertTrue(index.put(1, 99));
         assertEquals(ChatBookmarkIndex.LIMIT, index.entries().size());
         assertEquals(99, index.get(1));
+
+        assertTrue(index.remove(1, 99));
+        assertEquals(0, index.get(1));
+        assertTrue(index.put(ChatBookmarkIndex.LIMIT + 1, 1));
+        assertEquals(1, index.get(ChatBookmarkIndex.LIMIT + 1));
+    }
+
+    @Test public void rejectsOversizedLongCorruptAndMultiDuplicateEntries() {
+        Set<String> corrupt = new HashSet<>();
+        corrupt.add(null);
+        corrupt.add(":5");
+        corrupt.add("5:");
+        corrupt.add("1:2:3");
+        corrupt.add("10:1");
+        corrupt.add("10:2");
+        corrupt.add("10:3");
+        corrupt.add("123456789012345678901:12345678901");
+        corrupt.add(Long.MIN_VALUE + ":" + Integer.MAX_VALUE);
+
+        ChatBookmarkIndex index = new ChatBookmarkIndex(corrupt);
+        assertEquals(0, index.get(10));
+        assertEquals(Integer.MAX_VALUE, index.get(Long.MIN_VALUE));
+        assertEquals(Set.of(Long.MIN_VALUE + ":" + Integer.MAX_VALUE), index.entries());
+
+        Set<String> returned = index.entries();
+        returned.clear();
+        assertEquals(Integer.MAX_VALUE, index.get(Long.MIN_VALUE));
+
+        Set<String> oversized = new HashSet<>();
+        for (int id = 1; id <= ChatBookmarkIndex.LIMIT + 1; id++) oversized.add(id + ":10");
+        assertTrue(new ChatBookmarkIndex(oversized).entries().isEmpty());
+
+        assertFalse(index.remove(0, 1));
+        assertFalse(index.remove(Long.MIN_VALUE, 0));
+        assertFalse(index.remove(999, 1));
     }
 }

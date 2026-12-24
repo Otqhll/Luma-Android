@@ -69,4 +69,31 @@ public class WallpaperBlurGeometryTest {
             assertEquals(radii[step - 1] * .71f, normal.effectRadius, .001f);
         }
     }
+
+    @Test public void clampsOutOfBoundsStepsDimensionsAndNonFiniteChatRadius() {
+        WallpaperBlurGeometry zeroStepStandard = new WallpaperBlurGeometry(1080, 2400, 0, 24f, 0);
+        assertEquals(640, zeroStepStandard.height);
+        assertEquals(288, zeroStepStandard.width);
+        assertEquals(0, zeroStepStandard.stackRadius);
+        assertTrue(Float.isFinite(zeroStepStandard.effectRadius) && zeroStepStandard.effectRadius > 0.5f);
+
+        WallpaperBlurGeometry negativeStep = new WallpaperBlurGeometry(1080, 2400, -3, 0f, 0);
+        assertEquals(0, negativeStep.stackRadius);
+        assertEquals(0f, negativeStep.effectRadius, 0f);
+
+        WallpaperBlurGeometry overMaxStep = new WallpaperBlurGeometry(1080, 2400, 99, 0f, 0);
+        WallpaperBlurGeometry maxStep = new WallpaperBlurGeometry(1080, 2400, 5, 0f, 0);
+        assertEquals(maxStep.width, overMaxStep.width);
+        assertEquals(maxStep.height, overMaxStep.height);
+        assertEquals(maxStep.stackRadius, overMaxStep.stackRadius);
+
+        WallpaperBlurGeometry invalidViewport = new WallpaperBlurGeometry(0, -100, 3, Float.POSITIVE_INFINITY, 0);
+        assertEquals(1, invalidViewport.width);
+        assertEquals(1, invalidViewport.height);
+        assertTrue(Float.isFinite(invalidViewport.effectRadius) && invalidViewport.effectRadius > 0f);
+
+        WallpaperBlurGeometry nanChatRadius = new WallpaperBlurGeometry(1080, 2400, 2, Float.NaN, 0);
+        assertTrue(Float.isFinite(nanChatRadius.effectRadius));
+        assertEquals(nanChatRadius.stackRadius * .71f, nanChatRadius.effectRadius, .001f);
+    }
 }

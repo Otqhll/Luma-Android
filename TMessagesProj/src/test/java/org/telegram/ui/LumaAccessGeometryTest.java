@@ -48,5 +48,10 @@ public class LumaAccessGeometryTest {
         assertEquals(28f, LumaAccessGeometry.sectionLetterDp(102f, 3f), 0);
         assertEquals(12f, LumaAccessGeometry.sectionLetterDp(16f, 2f), 0);
         assertEquals(17f, LumaAccessGeometry.sectionLetterDp(Float.NaN, 2f), 0);
+        assertEquals(17f, LumaAccessGeometry.sectionLetterDp(34f, Float.NaN), 0);
+        assertEquals(17f, LumaAccessGeometry.sectionLetterDp(34f, Float.POSITIVE_INFINITY), 0);
+        assertEquals(17f, LumaAccessGeometry.sectionLetterDp(34f, 0f), 0);
+        assertEquals(17f, LumaAccessGeometry.sectionLetterDp(34f, -2f), 0);
+        assertTrue(LumaAccessGeometry.stackPreview(Integer.MIN_VALUE, 52, 10, 100));
     }
 }

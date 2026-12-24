@@ -32,7 +32,7 @@ final class StudioEditHistory {
     }
 
     boolean move(boolean redo, Restore restore) {
-        if (restoring || !(redo ? canRedo() : canUndo())) return false;
+        if (restore == null || restoring || !(redo ? canRedo() : canUndo())) return false;
         int target = cursor + (redo ? 1 : -1);
         // Import posts synchronous style notifications. They must not become new edits.
         restoring = true;

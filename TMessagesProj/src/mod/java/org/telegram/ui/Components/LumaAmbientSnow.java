@@ -42,13 +42,13 @@ public final class LumaAmbientSnow {
     }
 
     public void draw(Canvas canvas, View host, int width, int height, boolean active) {
-        if (!active || !LumaWinterLights.isEnabled() || host == null || width <= 0 || height <= 0
+        if (canvas == null || !active || !LumaWinterLights.isEnabled() || host == null || width <= 0 || height <= 0
                 || !host.isAttachedToWindow() || !host.isShown() || host.getWindowVisibility() != View.VISIBLE) {
             return;
         }
         boolean animated = LiveWallpaperRenderer.areMotionAnimationsEnabled();
         long now = SystemClock.uptimeMillis();
-        if (startTimeMs < 0L) startTimeMs = now;
+        if (startTimeMs < 0L || now < startTimeMs) startTimeMs = now;
         float t = animated ? (now - startTimeMs) * 0.001f : 0f;
 
         boolean icy = LumaWinterLights.isIcy();

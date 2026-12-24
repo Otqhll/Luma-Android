@@ -1,5 +1,6 @@
 package org.telegram.lumaassistant;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,21 +32,23 @@ final class AssistantViewport {
             pending = null;
             identity = user;
         }
+        List<WorkerAssistantClient.Message> snapshot = next == null ? Collections.emptyList() : new ArrayList<>(next);
         // IDs are positive and monotonically allocated independently by the chat and setup stores.
         long key = setup ? -id : id;
         boolean switched = key != active;
-        if (!switched && next.equals(messages) && Objects.equals(nextPending, pending)) {
+        if (!switched && snapshot.equals(messages) && Objects.equals(nextPending, pending)) {
             return new Change(false, null);
         }
+        // Read before inserting so switching back to the oldest cached chat promotes it before eviction.
+        Integer restore = switched ? offsets.get(key) : null;
         if (switched && active != Long.MIN_VALUE) {
             offsets.put(active, Math.max(0, previousY));
             if (offsets.size() > AssistantConversations.MAX_CONVERSATIONS + 1) {
                 offsets.remove(offsets.keySet().iterator().next());
             }
         }
-        Integer restore = switched ? offsets.get(key) : null;
         active = key;
-        messages = next;
+        messages = snapshot;
         pending = nextPending;
         return new Change(true, restore);
     }

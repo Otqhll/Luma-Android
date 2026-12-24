@@ -138,6 +138,8 @@ public class FolderCarouselView extends View {
         int counterFill, preferredInk, counterInk;
         LinearGradient glassRamp;
         int rampSurface, rampTop;
+        PorterDuffColorFilter iconFilter;
+        int iconFilterColor;
         int detailBase, detailTheme, readableDetail;
         final ArrayList<ImageReceiver> avatars = new ArrayList<>(3);
         final RectF touchBounds = new RectF();
@@ -208,6 +210,8 @@ public class FolderCarouselView extends View {
     private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint cardFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix glassRampMatrix = new Matrix();
+    private final Matrix sheenMatrix = new Matrix();
+    private LinearGradient sheenGradient;
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -627,30 +631,32 @@ public class FolderCarouselView extends View {
         int unread = 0;
         int total = 0;
         ArrayList<TLRPC.Dialog> dialogs = mc.getAllDialogs();
-        for (int i = 0; i < dialogs.size(); i++) {
-            TLRPC.Dialog d = dialogs.get(i);
-            if (d == null || DialogObject.isFolderDialogId(d.id)) {
-                continue;
-            }
-            long checkId = d.id;
-            if (DialogObject.isEncryptedDialog(checkId)) {
-                TLRPC.EncryptedChat ec = mc.getEncryptedChat(DialogObject.getEncryptedChatId(checkId));
-                if (ec != null) {
-                    checkId = ec.user_id;
+        if (dialogs != null) {
+            for (int i = 0; i < dialogs.size(); i++) {
+                TLRPC.Dialog d = dialogs.get(i);
+                if (d == null || DialogObject.isFolderDialogId(d.id)) {
+                    continue;
                 }
-            }
-            if (!filter.includesDialog(acc, checkId, d)) {
-                continue;
-            }
-            total++;
-            int dc = mc.getDialogUnreadCount(d);
-            if (dc > 0) {
-                unread += dc;
-            } else if (d.unread_mark) {
-                unread += 1;
-            }
-            if (card.avatars.size() < 3) {
-                addDialogAvatar(mc, d.id, card);
+                long checkId = d.id;
+                if (DialogObject.isEncryptedDialog(checkId)) {
+                    TLRPC.EncryptedChat ec = mc.getEncryptedChat(DialogObject.getEncryptedChatId(checkId));
+                    if (ec != null) {
+                        checkId = ec.user_id;
+                    }
+                }
+                if (!filter.includesDialog(acc, checkId, d)) {
+                    continue;
+                }
+                total++;
+                int dc = mc.getDialogUnreadCount(d);
+                if (dc > 0) {
+                    unread += dc;
+                } else if (d.unread_mark) {
+                    unread += 1;
+                }
+                if (card.avatars.size() < 3) {
+                    addDialogAvatar(mc, d.id, card);
+                }
             }
         }
         card.unreadCount = unread;
@@ -661,20 +667,22 @@ public class FolderCarouselView extends View {
         int unread = 0;
         int total = 0;
         ArrayList<TLRPC.Dialog> dialogs = mc.getDialogs(0);
-        for (int i = 0; i < dialogs.size(); i++) {
-            TLRPC.Dialog d = dialogs.get(i);
-            if (d == null || DialogObject.isFolderDialogId(d.id) || d.folder_id != 0) {
-                continue;
-            }
-            total++;
-            int dc = mc.getDialogUnreadCount(d);
-            if (dc > 0 && !mc.isDialogMuted(d.id, 0)) {
-                unread += dc;
-            } else if (d.unread_mark && !mc.isDialogMuted(d.id, 0)) {
-                unread += 1;
-            }
-            if (card.avatars.size() < 3) {
-                addDialogAvatar(mc, d.id, card);
+        if (dialogs != null) {
+            for (int i = 0; i < dialogs.size(); i++) {
+                TLRPC.Dialog d = dialogs.get(i);
+                if (d == null || DialogObject.isFolderDialogId(d.id) || d.folder_id != 0) {
+                    continue;
+                }
+                total++;
+                int dc = mc.getDialogUnreadCount(d);
+                if (dc > 0 && !mc.isDialogMuted(d.id, 0)) {
+                    unread += dc;
+                } else if (d.unread_mark && !mc.isDialogMuted(d.id, 0)) {
+                    unread += 1;
+                }
+                if (card.avatars.size() < 3) {
+                    addDialogAvatar(mc, d.id, card);
+                }
             }
         }
         card.unreadCount = unread;
@@ -1112,7 +1120,7 @@ public class FolderCarouselView extends View {
                 }
             }
             if (dragAxis == 1) {
-                float stepPx = LumaHomeLayout.pitch(getWidth(), dpf2(1f), morphProgress);
+                float stepPx = Math.max(1f, LumaHomeLayout.pitch(getWidth(), dpf2(1f), morphProgress));
                 float delta = (lastTouchX - x) * direction / stepPx;
                 // Elastic rubber-band resistance past ends
                 float next = scrollPosition + delta;
@@ -1126,7 +1134,7 @@ public class FolderCarouselView extends View {
                 lastTouchX = x;
                 invalidate();
             } else if (dragAxis == 2) {
-                float dragDelta = -dy / dp(64);
+                float dragDelta = -dy / Math.max(1f, dp(64));
                 morphProgress = Math.max(0f, Math.min(1f, dragStartMorph + dragDelta));
                 lastTouchY = y;
                 requestLayout();
@@ -1542,15 +1550,16 @@ public class FolderCarouselView extends View {
 
         // Delicate top edge highlight across the frosted glass surface
         if (CustomUiConfig.isCustomMode() && CustomUiConfig.isGlassSpecularSheen()) {
+            if (sheenGradient == null) {
+                sheenGradient = new LinearGradient(0f, 0f, 1f, 1f,
+                        new int[]{Color.WHITE, 0x00FFFFFF}, new float[]{0f, 1f}, Shader.TileMode.CLAMP);
+                sheenPaint.setShader(sheenGradient);
+            }
             float sweepShift = -diff * cardW * 0.28f;
-            sheenPaint.setShader(new LinearGradient(
-                    left + sweepShift, top,
-                    left + cardW * 0.55f + sweepShift, top + cardH * 0.55f,
-                    new int[]{
-                            ColorUtils.setAlphaComponent(Color.WHITE, Math.round((dark ? 14 : 24) * alphaFactor)),
-                            0x00FFFFFF
-                    },
-                    new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+            sheenMatrix.setScale(Math.max(1f, cardW * 0.55f), Math.max(1f, cardH * 0.55f));
+            sheenMatrix.postTranslate(left + sweepShift, top);
+            sheenGradient.setLocalMatrix(sheenMatrix);
+            sheenPaint.setAlpha(Math.round((dark ? 14 : 24) * alphaFactor));
             canvas.drawRect(cardRect, sheenPaint);
         }
 
@@ -1662,8 +1671,7 @@ public class FolderCarouselView extends View {
 
             if (item.cachedIcon != null) {
                 int tint = ColorUtils.blendARGB(iconTint, Theme.getColor(Theme.key_windowBackgroundWhiteBlackText), dark ? 0.55f : 0.36f);
-                item.cachedIcon.setColorFilter(new PorterDuffColorFilter(
-                        ColorUtils.setAlphaComponent(tint, Math.round(255 * alpha)), PorterDuff.Mode.MULTIPLY));
+                applyIconFilter(item, ColorUtils.setAlphaComponent(tint, Math.round(255 * alpha)));
                 int half = (int) Math.min(dp(8.5f), iconR * 0.67f);
                 item.cachedIcon.setBounds((int) (iconCx - half), (int) (iconCy - half), (int) (iconCx + half), (int) (iconCy + half));
                 item.cachedIcon.draw(canvas);
@@ -1756,8 +1764,7 @@ public class FolderCarouselView extends View {
         float minLabel = Math.min(item.titleWidth, 3.5f * titlePaint.getTextSize());
         if (item.cachedIcon != null && end - start >= dp(22) + minLabel) {
             int tint = dark ? ColorUtils.blendARGB(glowColor, Color.WHITE, 0.55f) : ColorUtils.blendARGB(glowColor, 0xFF0F172A, 0.45f);
-            item.cachedIcon.setColorFilter(new PorterDuffColorFilter(
-                    ColorUtils.setAlphaComponent(tint, Math.round(255 * alpha)), PorterDuff.Mode.MULTIPLY));
+            applyIconFilter(item, ColorUtils.setAlphaComponent(tint, Math.round(255 * alpha)));
             int sz = dp(15);
             float cursorX = rtl ? end - sz : start;
             item.cachedIcon.setBounds((int) cursorX, (int) (cy - sz * 0.5f), (int) (cursorX + sz), (int) (cy + sz * 0.5f));
@@ -1768,5 +1775,13 @@ public class FolderCarouselView extends View {
 
         titlePaint.setColor(ColorUtils.setAlphaComponent(primaryText, Math.round(255 * alpha)));
         item.compactTitle.draw(canvas, title, start, end, cy - (titlePaint.ascent() + titlePaint.descent()) * 0.5f, titlePaint);
+    }
+
+    private static void applyIconFilter(CardItem item, int color) {
+        if (item.iconFilter == null || item.iconFilterColor != color) {
+            item.iconFilterColor = color;
+            item.iconFilter = new PorterDuffColorFilter(color, PorterDuff.Mode.MULTIPLY);
+        }
+        item.cachedIcon.setColorFilter(item.iconFilter);
     }
 }

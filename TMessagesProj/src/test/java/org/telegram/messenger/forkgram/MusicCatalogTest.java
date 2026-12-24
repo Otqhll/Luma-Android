@@ -284,4 +284,54 @@ public class MusicCatalogTest {
         assertThrows(IOException.class, () -> MusicCatalog.copy(endless, java.io.OutputStream.nullOutputStream(),
                 MusicCatalog.MAX_LIBRARY));
     }
+
+    @Test public void nullTrackFieldsDoNotLeakLiteralNullOrBreakSorting() {
+        Track noTitle = new Track("k1", null, "Artist", 1000, Shelf.FILES, 0);
+        Track noArtist = new Track("k2", "Title", null, 2000, Shelf.FILES, 0);
+        Track empty = new Track("k3", null, null, 0, Shelf.FILES, 0);
+        assertEquals("", noTitle.title);
+        assertEquals("", noArtist.artist);
+        List<Track> list = new java.util.ArrayList<>(List.of(noTitle, noArtist, empty));
+        assertTrue(MusicCatalog.filter(list, Set.of(), Shelf.ALL, "null").isEmpty());
+        assertEquals(List.of(noTitle), MusicCatalog.filter(list, Set.of(), Shelf.ALL, "artist"));
+        assertEquals(List.of(noArtist), MusicCatalog.filter(list, Set.of(), Shelf.ALL, "title"));
+
+        MusicCatalog.sort(list, MusicCatalog.Sort.TITLE);
+        assertSame(noArtist, list.get(0));
+        MusicCatalog.sort(list, MusicCatalog.Sort.ARTIST);
+        assertSame(noTitle, list.get(0));
+    }
+
+    @Test public void nullInputsAndOutOfBoundsRestoreAreHandledCleanly() {
+        assertEquals(tracks, MusicCatalog.filter(tracks, Set.of(), Shelf.ALL, null));
+        assertTrue(MusicCatalog.filter(null, null, Shelf.ALL, "rain").isEmpty());
+        assertTrue(MusicCatalog.filter(tracks, null, Shelf.LIKED, "").isEmpty());
+        assertEquals(List.of(0, 1, 2), MusicCatalog.queuePositions(tracks, null));
+        assertTrue(MusicCatalog.queuePositions(null, "rain").isEmpty());
+
+        MusicCatalog.LocalResults nullQuery = MusicCatalog.searchLocal(tracks, Set.of(), Shelf.ALL, null);
+        assertEquals(MusicCatalog.Match.DIRECT, nullQuery.match());
+        assertEquals(tracks, nullQuery.tracks());
+        assertTrue(MusicCatalog.searchLocal(null, Set.of(), Shelf.ALL, "rain").tracks().isEmpty());
+
+        assertEquals(1, MusicCatalog.restoreQueuePosition(List.of(file), List.of(0, 5), "missing", 1));
+        assertFalse(MusicCatalog.matchesQueue(List.of(new Track(null, "A", "B", 10, Shelf.FILES, 0)), 1, i -> null));
+    }
+
+    @Test public void leadingAndTrailingSeparatorsDoNotBreakMatching() {
+        assertEquals(List.of(file), MusicCatalog.filter(tracks, Set.of(), Shelf.ALL, " — зима — "));
+        assertEquals(List.of(0, 1), MusicCatalog.queuePositions(tracks, " - город - "));
+        Track cafe = new Track("1", "Café", "", 100, Shelf.FILES, 0);
+        MusicCatalog.LocalResults hits = MusicCatalog.searchLocal(List.of(cafe), Set.of(), Shelf.ALL, " - cafe - ");
+        assertEquals(MusicCatalog.Match.ACCENTS, hits.match());
+        assertEquals(List.of(cafe), hits.tracks());
+    }
+
+    @Test public void cleanRespectsUtf16LimitAtSurrogateBoundariesAndDropsInvalidSurrogates() {
+        String mixed = MusicCatalog.clean("a" + "🎵".repeat(60));
+        assertEquals(119, mixed.length());
+        assertEquals("a" + "🎵".repeat(59), mixed);
+        assertEquals("x".repeat(120), MusicCatalog.clean("   " + "x".repeat(120)));
+        assertEquals("abcdef", MusicCatalog.clean("ab\ud800cd\udfffef"));
+    }
 }

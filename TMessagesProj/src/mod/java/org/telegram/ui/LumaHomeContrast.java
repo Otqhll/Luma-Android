@@ -14,7 +14,8 @@ final class LumaHomeContrast {
     private boolean dark;
 
     static int laneAlpha(float fraction) {
-        return Math.round(32f + 84f * Math.min(1f, Math.max(0f, fraction)));
+        float clamped = Float.isNaN(fraction) || fraction <= 0f ? 0f : Math.min(1f, fraction);
+        return Math.round(32f + 84f * clamped);
     }
 
     int ink(int color, int surface, int scrim, int lane, boolean dark) {
@@ -41,14 +42,19 @@ final class LumaHomeContrast {
     private static int tune(int rawInk, int back, boolean dark) {
         // Preserve the actual appearance of a translucent theme role before tuning it.
         final int nativeInk = mix(back, rawInk, rawInk >>> 24);
-        final int extreme = dark ? 0xFFFFFFFF : 0xFF000000;
+        int extreme = dark ? 0xFFFFFFFF : 0xFF000000;
+        boolean lightOnDark = dark;
         final double lBack = luminance(back);
-        if (usable(nativeInk, lBack, dark)) return nativeInk;
-        if (!usable(extreme, lBack, dark)) return extreme;
+        if (!usable(extreme, lBack, lightOnDark)) {
+            extreme = dark ? 0xFF000000 : 0xFFFFFFFF;
+            lightOnDark = !lightOnDark;
+        }
+        if (usable(nativeInk, lBack, lightOnDark)) return nativeInk;
+        if (!usable(extreme, lBack, lightOnDark)) return extreme;
         int low = 0, high = 255;
         while (low < high) {
             int amount = (low + high) >>> 1;
-            if (usable(mix(nativeInk, extreme, amount), lBack, dark)) high = amount;
+            if (usable(mix(nativeInk, extreme, amount), lBack, lightOnDark)) high = amount;
             else low = amount + 1;
         }
         return mix(nativeInk, extreme, high);

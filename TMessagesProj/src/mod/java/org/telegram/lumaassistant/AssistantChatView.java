@@ -58,6 +58,10 @@ final class AssistantChatView extends LinearLayout {
     private final EditText prompt;
     private final ArrayList<Runnable> colors = new ArrayList<>();
     private final AssistantViewport viewport = new AssistantViewport();
+    private final Runnable catchUpTask = () -> {
+        catchUpQueued = false;
+        updateCatchUp();
+    };
     private boolean settings, busy, compact, shortLabels, catchUpQueued, hasHistory;
     private int page, ink, muted, accent, panel, edge, floatingInk, floatingMuted, floatingAccent;
     private boolean wallpaperVisible;
@@ -492,10 +496,7 @@ final class AssistantChatView extends LinearLayout {
         if (isInLayout()) {
             if (!catchUpQueued) {
                 catchUpQueued = true;
-                postOnAnimation(() -> {
-                    catchUpQueued = false;
-                    updateCatchUp();
-                });
+                postOnAnimation(catchUpTask);
             }
             return;
         }
@@ -504,6 +505,12 @@ final class AssistantChatView extends LinearLayout {
         boolean roomy = readingPane.getHeight() >= Math.max(dp(150), catchUp.getMeasuredHeight() * 2 + dp(36));
         int visibility = roomy && belowVisiblePane(lastReply) ? VISIBLE : GONE;
         if (catchUp.getVisibility() != visibility) catchUp.setVisibility(visibility);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        removeCallbacks(catchUpTask);
+        catchUpQueued = false;
+        super.onDetachedFromWindow();
     }
 
     private void jumpToReply() {

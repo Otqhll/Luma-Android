@@ -43,4 +43,21 @@ public class LumaHomeContrastTest {
         assertNotEquals(original, updated);
         assertEquals(updated, new LumaHomeContrast().ink(raw, 0xFF191919, 114, 116, true));
     }
+
+    @Test public void clampsNonFiniteLaneAlphaAndRecoversContrastOnInvertedBackdrops() {
+        assertEquals(32, LumaHomeContrast.laneAlpha(Float.NaN));
+        assertEquals(32, LumaHomeContrast.laneAlpha(-5f));
+        assertEquals(116, LumaHomeContrast.laneAlpha(Float.POSITIVE_INFINITY));
+
+        LumaHomeContrast helper = new LumaHomeContrast();
+        int inkOnBrightBackdrop = helper.ink(0xFFEEEEEE, 0xFFFFFFFF, 0, 0, true);
+        double cBright = (LumaHomeContrast.luminance(0xFFFFFFFF) + 0.05)
+                / (LumaHomeContrast.luminance(inkOnBrightBackdrop) + 0.05);
+        assertTrue(cBright >= 4.5);
+
+        int inkOnDarkBackdrop = helper.ink(0xFF111111, 0xFF000000, 0, 0, false);
+        double cDark = (LumaHomeContrast.luminance(inkOnDarkBackdrop) + 0.05)
+                / (LumaHomeContrast.luminance(0xFF000000) + 0.05);
+        assertTrue(cDark >= 4.5);
+    }
 }

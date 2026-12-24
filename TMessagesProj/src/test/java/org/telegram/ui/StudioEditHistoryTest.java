@@ -60,4 +60,24 @@ public class StudioEditHistoryTest {
         assertFalse(history.canUndo());
         assertTrue(history.move(true, "style31"::equals));
     }
+
+    @Test
+    public void nullRestoreOrReentrantMoveNeverCorruptsHistoryState() {
+        assertFalse(history.record(null));
+        assertFalse(history.record("1234"));
+        assertTrue(history.record("first"));
+        assertTrue(history.record("second"));
+        assertFalse(history.move(false, null));
+        assertTrue(history.canUndo());
+        assertFalse(history.canRedo());
+
+        assertTrue(history.move(false, profile -> {
+            assertFalse(history.move(true, p -> true));
+            assertFalse(history.move(false, p -> true));
+            return "first".equals(profile);
+        }));
+        assertFalse(history.canUndo());
+        assertTrue(history.canRedo());
+        assertTrue(history.move(true, "second"::equals));
+    }
 }

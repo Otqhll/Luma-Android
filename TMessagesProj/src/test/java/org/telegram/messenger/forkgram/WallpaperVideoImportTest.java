@@ -160,4 +160,37 @@ public class WallpaperVideoImportTest {
         assertEquals(3, temp.getRoot().list().length);
         assertDraft(ORIGINAL);
     }
+
+    @Test
+    public void nullInputsMissingCrcAndZeroByteReadsFailWithoutCorruptingDraft() throws IOException {
+        assertNull(WallpaperVideoImport.select(null));
+        assertNull(WallpaperVideoImport.select(Collections.enumeration(Collections.singletonList(null))));
+
+        try (ZipFile zip = new ZipFile(archive)) {
+            ZipEntry entry = zip.getEntry(NAME);
+            assertThrows(IOException.class, () -> WallpaperVideoImport.extract(null, entry, draft));
+            assertThrows(IOException.class, () -> WallpaperVideoImport.extract(zip, null, draft));
+            assertThrows(IOException.class, () -> WallpaperVideoImport.extract(zip, entry, null));
+
+            ZipEntry missingCrc = new ZipEntry(NAME);
+            missingCrc.setSize(video.length);
+            assertThrows(IOException.class, () -> WallpaperVideoImport.extract(zip, missingCrc, draft));
+        }
+
+        try (ZipFile zeroReadZip = new ZipFile(archive) {
+            @Override
+            public InputStream getInputStream(ZipEntry entry) throws IOException {
+                return new FilterInputStream(super.getInputStream(entry)) {
+                    @Override
+                    public int read(byte[] buffer, int offset, int length) {
+                        return 0;
+                    }
+                };
+            }
+        }) {
+            assertThrows(IOException.class,
+                    () -> WallpaperVideoImport.extract(zeroReadZip, zeroReadZip.getEntry(NAME), draft));
+        }
+        assertDraft(ORIGINAL);
+    }
 }

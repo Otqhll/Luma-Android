@@ -26,7 +26,16 @@ final class LocalStyleLabel {
             i = next;
         }
         if (!visible) return "";
-        return (line == null ? value : line.toString()).trim();
+        String cleaned = line == null ? value : line.toString();
+        int start = 0;
+        int end = cleaned.length();
+        while (start < end && isEdgeSpace(cleaned.charAt(start))) start++;
+        while (end > start && isEdgeSpace(cleaned.charAt(end - 1))) end--;
+        return cleaned.substring(start, end);
+    }
+
+    private static boolean isEdgeSpace(char c) {
+        return c <= ' ' || Character.isSpaceChar(c);
     }
 
     private static boolean isFiller(int cp) {

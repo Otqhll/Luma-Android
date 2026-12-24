@@ -55,7 +55,8 @@ public final class GlassStylePicker extends HorizontalScrollView {
     private int selected;
 
     public static String styleName(int style) {
-        return LocaleController.getString(LABELS[style]);
+        int safe = style >= 0 && style < LABELS.length ? style : 0;
+        return LocaleController.getString(LABELS[safe]);
     }
 
     public GlassStylePicker(Context context, int initial, int accent, int surface, Utilities.Callback<Integer> onSelect) {
@@ -143,7 +144,7 @@ public final class GlassStylePicker extends HorizontalScrollView {
                 if (selected == index) return;
                 setSelectedStyle(index, SharedConfig.animationsEnabled());
                 CustomUiDrawHelper.performHaptic(v, false);
-                onSelect.run(index);
+                if (onSelect != null) onSelect.run(index);
             });
             row.addView(tile, LocaleController.isRTL ? 0 : row.getChildCount(),
                     LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
@@ -237,24 +238,42 @@ public final class GlassStylePicker extends HorizontalScrollView {
         else scrollTo(x, 0);
     }
 
+    @Override
+    protected void onDetachedFromWindow() {
+        generation.incrementAndGet();
+        super.onDetachedFromWindow();
+    }
+
     public void renderSamples(Bitmap wallpaper) {
         int token = generation.incrementAndGet();
         Utilities.globalQueue.postRunnable(() -> {
             boolean neutral = wallpaper == null || wallpaper.isRecycled();
             Bitmap sample = neutral ? MainScreenBackground.createNeutralStyleSampleBitmap(136, 136) : wallpaper;
             Bitmap[] results = new Bitmap[LABELS.length];
+            boolean completed = false;
             try {
                 for (int i = 0; i < results.length; i++) {
                     if (generation.get() != token) return;
                     results[i] = MainScreenBackground.renderStyleSample(sample, i);
                 }
+                completed = true;
             } finally {
                 if (neutral) sample.recycle();
+                if (!completed) recycleBitmaps(results);
             }
             AndroidUtilities.runOnUIThread(() -> {
-                if (generation.get() != token) return;
+                if (generation.get() != token) {
+                    recycleBitmaps(results);
+                    return;
+                }
                 for (int i = 0; i < results.length; i++) thumbnails[i].setImageBitmap(results[i]);
             });
         });
+    }
+
+    private static void recycleBitmaps(Bitmap[] bitmaps) {
+        for (Bitmap bitmap : bitmaps) {
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+        }
     }
 }
