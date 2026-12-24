@@ -97,7 +97,7 @@ final class OwnerCredentialStore {
         }
     }
 
-    private static SecretKey getKey(long userId, boolean create) throws Exception {
+    private static SecretKey getKey(long userId, boolean create) throws GeneralSecurityException, IOException {
         KeyStore store = KeyStore.getInstance(PROVIDER);
         store.load(null);
         String alias = ALIAS_PREFIX + userId;
@@ -118,7 +118,7 @@ final class OwnerCredentialStore {
         return (ALIAS_PREFIX + userId).getBytes(StandardCharsets.US_ASCII);
     }
 
-    private static String read(long userId, String stored) throws Exception {
+    private static String read(long userId, String stored) throws GeneralSecurityException, IOException {
         byte[] blob = Base64.decode(stored, FLAGS);
         if (blob.length != IV_BYTES + TOKEN_BYTES + 16) return null;
         SecretKey localKey = getKey(userId, false);
@@ -134,7 +134,7 @@ final class OwnerCredentialStore {
         }
     }
 
-    static String fingerprint(String token) throws Exception {
+    static String fingerprint(String token) throws GeneralSecurityException {
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
         char[] result = new char[digest.length * 2];
         String hex = "0123456789abcdef";
