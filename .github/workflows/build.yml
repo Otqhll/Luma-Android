@@ -37,13 +37,40 @@ jobs:
       - name: Prepare isolated packaging tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends 7zip
+          sudo apt-get install -y --no-install-recommends 7zip ccache
           python3 -m venv "$RUNNER_TEMP/packaging"
           "$RUNNER_TEMP/packaging/bin/pip" install --only-binary=:all: cryptography==46.0.5
           echo "$RUNNER_TEMP/packaging/bin" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
       - name: Prepare Android SDK and pinned native sources
         run: bash Tools/mod/build_android.sh prepare
+      - name: Cache Gradle dependencies and wrapper
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            ~/.gradle/wrapper
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/jars-9
+            ~/.gradle/caches/*/transforms
+            !~/.gradle/caches/**/*.lock
+          key: gradle-deps-${{ runner.os }}-${{ hashFiles('**/*.gradle', '**/*.gradle.kts', '**/gradle-wrapper.properties', '**/libs.versions.toml') }}
+          restore-keys: |
+            gradle-deps-${{ runner.os }}-
+      - name: Cache Gradle build cache
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: gradle-bcache-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            gradle-bcache-${{ runner.os }}-
+      - name: Cache native compilation (ccache)
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ~/.cache/ccache
+          key: ccache-arm64-${{ runner.os }}-${{ hashFiles('TMessagesProj/jni/**/CMakeLists.txt', 'TMessagesProj/jni/**/*.cmake', 'TMessagesProj/build.gradle') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-arm64-${{ runner.os }}-${{ hashFiles('TMessagesProj/jni/**/CMakeLists.txt', 'TMessagesProj/jni/**/*.cmake', 'TMessagesProj/build.gradle') }}-
+            ccache-arm64-${{ runner.os }}-
       - name: Check packaging using synthetic inputs
         run: python3 -B -m unittest discover -s Tools/mod
       - name: Compile the personal login library
@@ -54,7 +81,17 @@ jobs:
       - name: Build ARM64 release
         run: |
           sed -i "s/RELEASE_BUILD = 0;/RELEASE_BUILD = ${{ github.run_number }};/" TMessagesProj/src/mod/java/org/telegram/messenger/forkgram/LumaBuildInfo.java
+          export CCACHE_DIR="$HOME/.cache/ccache"
+          export CCACHE_BASEDIR="$GITHUB_WORKSPACE"
+          export CCACHE_NOHASHDIR=true
+          export CCACHE_COMPILERCHECK=content
+          export CCACHE_COMPRESS=true
+          export CCACHE_MAXSIZE=1G
+          export CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime
+          mkdir -p "$CCACHE_DIR"
+          ccache -z || true
           bash Tools/mod/build_android.sh assemble
+          ccache -s || true
       - name: Sign and verify APK
         env:
           APK_PASSWORD: ${{ secrets.APK_PASSWORD }}

@@ -27,8 +27,15 @@ check_native_archives() {
 
 prepare() {
     local sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-    "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;36.0.0' \
-        'platform-tools' "ndk;$NDK_VERSION" 'cmake;3.22.1'
+    local missing=()
+    [[ -f "$ANDROID_HOME/platforms/android-36/android.jar" ]] || missing+=('platforms;android-36')
+    [[ -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" ]] || missing+=('build-tools;36.0.0')
+    [[ -x "$ANDROID_HOME/platform-tools/adb" ]] || missing+=('platform-tools')
+    [[ -x "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang++" ]] || missing+=("ndk;$NDK_VERSION")
+    [[ -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake" ]] || missing+=('cmake;3.22.1')
+    if (( ${#missing[@]} )); then
+        "$sdkmanager" --sdk_root="$ANDROID_HOME" "${missing[@]}"
+    fi
 
     git submodule sync --recursive
     git submodule update --init --recursive --depth=1 --jobs=4 ||
@@ -87,7 +94,10 @@ allprojects { proj ->
     }
 }
 EOF
-    ./gradlew --no-daemon --no-build-cache --no-configuration-cache --no-parallel \
+    if [[ -z "${LUMA_CCACHE_BIN:-}" && -n "${CCACHE_DIR:-}" ]] && command -v ccache >/dev/null 2>&1; then
+        export LUMA_CCACHE_BIN="$(command -v ccache)"
+    fi
+    ./gradlew --no-daemon --build-cache --no-configuration-cache --no-parallel \
         --init-script "$init_script" \
         --max-workers=2 -PpersonalBuild=true :TMessagesProj_App:assembleAfatRelease
 

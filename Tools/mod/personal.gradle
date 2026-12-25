@@ -9,6 +9,11 @@ android {
     if (project.plugins.hasPlugin('com.android.library')) {
         sourceSets.main.jniLibs.srcDir 'build/personal/jniLibs'
         defaultConfig.consumerProguardFiles 'src/mod/consumer-rules.pro'
+        def ccacheBin = System.getenv('LUMA_CCACHE_BIN')
+        if (ccacheBin) {
+            defaultConfig.externalNativeBuild.cmake.arguments.add("-DCMAKE_C_COMPILER_LAUNCHER=${ccacheBin}")
+            defaultConfig.externalNativeBuild.cmake.arguments.add("-DCMAKE_CXX_COMPILER_LAUNCHER=${ccacheBin}")
+        }
     }
     if (project.plugins.hasPlugin('com.android.application')) {
         defaultConfig.applicationId = 'org.telegram.messenger.personalmod'
