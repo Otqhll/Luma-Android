@@ -34,6 +34,7 @@ public final class DockDecoration {
 
     private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint edgeBaseRim = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint innerLip = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint lowerCaustic = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -46,22 +47,32 @@ public final class DockDecoration {
     private final RectF shadowMidRect = new RectF();
     private final RectF shadowNearRect = new RectF();
     private final RectF shadowAccentRect = new RectF();
+    private final RectF arcRect = new RectF();
     private final Path clipPath = new Path();
+    private final Path edgeCrownPath = new Path();
+    private final Path edgeLipPath = new Path();
+    private final Path edgeBasePath = new Path();
 
     private final int[] sheenColors = new int[4];
     private final int[] reflColors = new int[3];
     private final int[] lipColors = new int[3];
     private final int[] causticColors = new int[3];
     private final int[] rimColors = new int[4];
+    private final int[] edgeCrownColors = new int[7];
+    private final float[] edgeCrownStops = new float[7];
+    private final int[] edgeLipColors = new int[7];
+    private final float[] edgeLipStops = new float[7];
+    private final int[] edgeBaseColors = new int[7];
 
     private int width, height, style, accent, strength, inset;
     private float cornerRadius, rimRadius, lipRadius;
     private float shadowWideR, shadowMidR, shadowNearR;
     private int shadowWideCol, shadowMidCol, shadowNearCol, shadowAccentCol;
-    private boolean dark, glossy, prism, hasInnerLip, hasLowerCaustic;
+    private boolean dark, glossy, prism, hasInnerLip, hasLowerCaustic, edgeTaperedRim;
 
     public DockDecoration() {
         rim.setStyle(Paint.Style.STROKE);
+        edgeBaseRim.setStyle(Paint.Style.STROKE);
         innerLip.setStyle(Paint.Style.STROKE);
         lowerCaustic.setStyle(Paint.Style.STROKE);
     }
@@ -157,11 +168,66 @@ public final class DockDecoration {
             canvas.drawRoundRect(rect, cornerRadius, cornerRadius, sheen);
             if (prism) canvas.drawRoundRect(rect, cornerRadius, cornerRadius, reflection);
             if (hasInnerLip) {
-                canvas.drawRoundRect(innerLipRect, lipRadius, lipRadius, innerLip);
-                if (hasLowerCaustic) canvas.drawRoundRect(innerLipRect, lipRadius, lipRadius, lowerCaustic);
+                if (edgeTaperedRim) {
+                    canvas.drawPath(edgeLipPath, innerLip);
+                } else {
+                    canvas.drawRoundRect(innerLipRect, lipRadius, lipRadius, innerLip);
+                    if (hasLowerCaustic) canvas.drawRoundRect(innerLipRect, lipRadius, lipRadius, lowerCaustic);
+                }
             }
         }
-        if (strength > 0) canvas.drawRoundRect(rimRect, rimRadius, rimRadius, rim);
+        if (strength > 0) {
+            if (edgeTaperedRim) {
+                canvas.drawPath(edgeBasePath, edgeBaseRim);
+                canvas.drawPath(edgeCrownPath, rim);
+            } else {
+                canvas.drawRoundRect(rimRect, rimRadius, rimRadius, rim);
+            }
+        }
+    }
+
+    private void buildCrownPath(Path out, RectF r, float radius) {
+        out.rewind();
+        float rad = Math.max(0f, Math.min(radius, Math.min(r.width(), r.height()) * 0.5f));
+        if (rad <= 0.5f) {
+            out.moveTo(r.left, r.top);
+            out.lineTo(r.right, r.top);
+            return;
+        }
+        out.moveTo(r.left, r.top + rad);
+        arcRect.set(r.left, r.top, r.left + rad * 2f, r.top + rad * 2f);
+        out.arcTo(arcRect, 180f, 90f, false);
+        out.lineTo(r.right - rad, r.top);
+        arcRect.set(r.right - rad * 2f, r.top, r.right, r.top + rad * 2f);
+        out.arcTo(arcRect, 270f, 90f, false);
+    }
+
+    private void buildBasePath(Path out, RectF r, float radius) {
+        out.rewind();
+        float rad = Math.max(0f, Math.min(radius, Math.min(r.width(), r.height()) * 0.5f));
+        if (rad <= 0.5f) {
+            out.moveTo(r.left, r.bottom);
+            out.lineTo(r.right, r.bottom);
+            return;
+        }
+        out.moveTo(r.right, r.bottom - rad);
+        arcRect.set(r.right - rad * 2f, r.bottom - rad * 2f, r.right, r.bottom);
+        out.arcTo(arcRect, 0f, 90f, false);
+        out.lineTo(r.left + rad, r.bottom);
+        arcRect.set(r.left, r.bottom - rad * 2f, r.left + rad * 2f, r.bottom);
+        out.arcTo(arcRect, 90f, 90f, false);
+    }
+
+    private static void fillEdgeTaperStops(float[] stops, RectF r, float radius) {
+        float w = Math.max(1f, r.width());
+        float taper = Math.min(0.32f, Math.max(0.08f, (radius * 1.45f + AndroidUtilities.dpf2(10f)) / w));
+        stops[0] = 0f;
+        stops[1] = taper * 0.44f;
+        stops[2] = taper;
+        stops[3] = 0.5f;
+        stops[4] = 1f - taper;
+        stops[5] = 1f - taper * 0.44f;
+        stops[6] = 1f;
     }
 
     private void updateShaders() {
@@ -171,6 +237,7 @@ public final class DockDecoration {
         final boolean edge = style == CustomUiConfig.DOCK_STYLE_EDGE_TO_EDGE;
         final boolean minimal = style == CustomUiConfig.DOCK_STYLE_MINIMAL_COMPACT;
         final int secondary = ColorUtils.setAlphaComponent(CustomUiDrawHelper.shiftHue(opaqueAccent, 48f), 255);
+        edgeTaperedRim = edge;
 
         clipPath.rewind();
         clipPath.addRoundRect(rect, cornerRadius, cornerRadius, Path.Direction.CW);
@@ -268,31 +335,47 @@ public final class DockDecoration {
             lipRadius = Math.max(0f, cornerRadius - lipInset);
             hasInnerLip = innerLipRect.width() > 2f && innerLipRect.height() > 2f;
             if (hasInnerLip) {
-                int lipTop = dark ? (crystal ? 0x46 : contour ? 0x38 : edge ? 0x26 : 0x32)
-                        : (crystal ? 0x90 : contour ? 0x78 : edge ? 0x52 : 0x6E);
-                lipColors[0] = (lipTop << 24) | 0x00FFFFFF;
-                lipColors[1] = (Math.round(lipTop * .24f) << 24) | 0x00FFFFFF;
-                lipColors[2] = 0x00FFFFFF;
-                innerLip.setShader(new LinearGradient(0f, innerLipRect.top,
-                        0f, innerLipRect.top + innerLipRect.height() * .42f,
-                        lipColors, LIP_STOPS, Shader.TileMode.CLAMP));
-
-                // Micro-caustic lower inner rim reflection completing the optical bevel on crystal & contour docks.
-                hasLowerCaustic = crystal || contour;
-                if (hasLowerCaustic) {
-                    int causticHue = contour
-                            ? ColorUtils.blendARGB(secondary, COLOR_WHITE, dark ? .46f : .54f)
-                            : ColorUtils.blendARGB(opaqueAccent, COLOR_WHITE, dark ? .58f : .74f);
-                    int causticPeak = contour ? (dark ? 0x4C : 0x74) : (dark ? 0x40 : 0x7C);
-                    int causticMid = Math.max(8, Math.round(causticPeak * .30f));
-                    causticColors[0] = causticHue & 0x00FFFFFF;
-                    causticColors[1] = ColorUtils.setAlphaComponent(causticHue, causticMid);
-                    causticColors[2] = ColorUtils.setAlphaComponent(causticHue, causticPeak);
-                    lowerCaustic.setStrokeWidth(lipStroke);
-                    lowerCaustic.setShader(new LinearGradient(0f, innerLipRect.bottom - innerLipRect.height() * .34f,
-                            0f, innerLipRect.bottom, causticColors, CAUSTIC_STOPS, Shader.TileMode.CLAMP));
-                } else {
+                int lipTop = dark ? (crystal ? 0x46 : contour ? 0x38 : edge ? 0x2C : 0x32)
+                        : (crystal ? 0x90 : contour ? 0x78 : edge ? 0x62 : 0x6E);
+                if (edge) {
+                    buildCrownPath(edgeLipPath, innerLipRect, lipRadius);
+                    fillEdgeTaperStops(edgeLipStops, innerLipRect, lipRadius);
+                    edgeLipColors[0] = 0x00FFFFFF;
+                    edgeLipColors[1] = (Math.round(lipTop * .28f) << 24) | 0x00FFFFFF;
+                    edgeLipColors[2] = (Math.round(lipTop * .88f) << 24) | 0x00FFFFFF;
+                    edgeLipColors[3] = (lipTop << 24) | 0x00FFFFFF;
+                    edgeLipColors[4] = edgeLipColors[2];
+                    edgeLipColors[5] = edgeLipColors[1];
+                    edgeLipColors[6] = 0x00FFFFFF;
+                    innerLip.setShader(new LinearGradient(innerLipRect.left, 0f, innerLipRect.right, 0f,
+                            edgeLipColors, edgeLipStops, Shader.TileMode.CLAMP));
                     lowerCaustic.setShader(null);
+                    hasLowerCaustic = false;
+                } else {
+                    lipColors[0] = (lipTop << 24) | 0x00FFFFFF;
+                    lipColors[1] = (Math.round(lipTop * .24f) << 24) | 0x00FFFFFF;
+                    lipColors[2] = 0x00FFFFFF;
+                    innerLip.setShader(new LinearGradient(0f, innerLipRect.top,
+                            0f, innerLipRect.top + innerLipRect.height() * .42f,
+                            lipColors, LIP_STOPS, Shader.TileMode.CLAMP));
+
+                    // Micro-caustic lower inner rim reflection completing the optical bevel on crystal & contour docks.
+                    hasLowerCaustic = crystal || contour;
+                    if (hasLowerCaustic) {
+                        int causticHue = contour
+                                ? ColorUtils.blendARGB(secondary, COLOR_WHITE, dark ? .46f : .54f)
+                                : ColorUtils.blendARGB(opaqueAccent, COLOR_WHITE, dark ? .58f : .74f);
+                        int causticPeak = contour ? (dark ? 0x4C : 0x74) : (dark ? 0x40 : 0x7C);
+                        int causticMid = Math.max(8, Math.round(causticPeak * .30f));
+                        causticColors[0] = causticHue & 0x00FFFFFF;
+                        causticColors[1] = ColorUtils.setAlphaComponent(causticHue, causticMid);
+                        causticColors[2] = ColorUtils.setAlphaComponent(causticHue, causticPeak);
+                        lowerCaustic.setStrokeWidth(lipStroke);
+                        lowerCaustic.setShader(new LinearGradient(0f, innerLipRect.bottom - innerLipRect.height() * .34f,
+                                0f, innerLipRect.bottom, causticColors, CAUSTIC_STOPS, Shader.TileMode.CLAMP));
+                    } else {
+                        lowerCaustic.setShader(null);
+                    }
                 }
             } else {
                 innerLip.setShader(null);
@@ -308,9 +391,61 @@ public final class DockDecoration {
             hasLowerCaustic = false;
         }
 
-        if (strength <= 0) return;
+        if (strength <= 0) {
+            edgeBaseRim.setShader(null);
+            return;
+        }
 
-        if (contour) {
+        if (edge) {
+            // Flush bezel taper: keep top crown crisp while easing vertical side strokes cleanly to zero.
+            buildCrownPath(edgeCrownPath, rimRect, rimRadius);
+            buildBasePath(edgeBasePath, rimRect, rimRadius);
+            fillEdgeTaperStops(edgeCrownStops, rimRect, rimRadius);
+            int crownAlpha = Math.min(206, (dark ? (prism ? 74 : 62) : (prism ? 114 : 98)) + strength * 18);
+            int shoulderAlpha = Math.round(crownAlpha * 0.28f);
+            int nearCrownAlpha = Math.round(crownAlpha * 0.90f);
+            if (prism) {
+                int leftTint = ColorUtils.blendARGB(COLOR_WHITE, opaqueAccent, dark ? 0.24f : 0.18f);
+                int centerTint = ColorUtils.blendARGB(COLOR_WHITE, opaqueAccent, dark ? 0.34f : 0.26f);
+                int rightTint = ColorUtils.blendARGB(COLOR_WHITE, secondary, dark ? 0.30f : 0.24f);
+                edgeCrownColors[0] = leftTint & 0x00FFFFFF;
+                edgeCrownColors[1] = ColorUtils.setAlphaComponent(leftTint, shoulderAlpha);
+                edgeCrownColors[2] = ColorUtils.setAlphaComponent(leftTint, nearCrownAlpha);
+                edgeCrownColors[3] = ColorUtils.setAlphaComponent(centerTint, crownAlpha);
+                edgeCrownColors[4] = ColorUtils.setAlphaComponent(rightTint, nearCrownAlpha);
+                edgeCrownColors[5] = ColorUtils.setAlphaComponent(rightTint, shoulderAlpha);
+                edgeCrownColors[6] = rightTint & 0x00FFFFFF;
+            } else {
+                edgeCrownColors[0] = 0x00FFFFFF;
+                edgeCrownColors[1] = (shoulderAlpha << 24) | 0x00FFFFFF;
+                edgeCrownColors[2] = (nearCrownAlpha << 24) | 0x00FFFFFF;
+                edgeCrownColors[3] = (crownAlpha << 24) | 0x00FFFFFF;
+                edgeCrownColors[4] = edgeCrownColors[2];
+                edgeCrownColors[5] = edgeCrownColors[1];
+                edgeCrownColors[6] = 0x00FFFFFF;
+            }
+            rim.setShader(new LinearGradient(rimRect.left, 0f, rimRect.right, 0f,
+                    edgeCrownColors, edgeCrownStops, Shader.TileMode.CLAMP));
+
+            int baseTint = prism
+                    ? (dark ? opaqueAccent : ColorUtils.blendARGB(opaqueAccent, COLOR_BLACK, 0.35f))
+                    : (dark ? COLOR_WHITE : COLOR_BLACK);
+            int baseAlpha = prism
+                    ? Math.min(64, (dark ? 22 : 24) + strength * 6)
+                    : Math.min(54, (dark ? 14 : 18) + strength * 5);
+            int baseShoulder = Math.round(baseAlpha * 0.28f);
+            edgeBaseRim.setStrokeWidth(rimStroke);
+            edgeBaseColors[0] = baseTint & 0x00FFFFFF;
+            edgeBaseColors[1] = ColorUtils.setAlphaComponent(baseTint, baseShoulder);
+            edgeBaseColors[2] = ColorUtils.setAlphaComponent(baseTint, Math.round(baseAlpha * 0.88f));
+            edgeBaseColors[3] = ColorUtils.setAlphaComponent(baseTint, baseAlpha);
+            edgeBaseColors[4] = edgeBaseColors[2];
+            edgeBaseColors[5] = edgeBaseColors[1];
+            edgeBaseColors[6] = baseTint & 0x00FFFFFF;
+            edgeBaseRim.setShader(new LinearGradient(rimRect.left, 0f, rimRect.right, 0f,
+                    edgeBaseColors, edgeCrownStops, Shader.TileMode.CLAMP));
+        } else if (contour) {
+            edgeBaseRim.setShader(null);
             int crown = ColorUtils.blendARGB(opaqueAccent, COLOR_WHITE, dark ? .46f : .60f);
             rimColors[0] = ColorUtils.setAlphaComponent(crown, Math.min(220, (dark ? 116 : 156) + strength * 14));
             rimColors[1] = ColorUtils.setAlphaComponent(opaqueAccent, Math.min(190, (dark ? 96 : 122) + strength * 14));
@@ -319,6 +454,7 @@ public final class DockDecoration {
             rim.setShader(new LinearGradient(rimRect.left, rimRect.top, rimRect.right, rimRect.bottom,
                     rimColors, RIM_STOPS, Shader.TileMode.CLAMP));
         } else if (prism) {
+            edgeBaseRim.setShader(null);
             rimColors[0] = ColorUtils.setAlphaComponent(COLOR_WHITE, Math.min(196, (dark ? 68 : 108) + strength * 18));
             rimColors[1] = ColorUtils.setAlphaComponent(opaqueAccent, Math.min(132, (dark ? 38 : 48) + strength * 15));
             rimColors[2] = ColorUtils.setAlphaComponent(secondary, Math.min(108, (dark ? 28 : 34) + strength * 12));
@@ -329,9 +465,10 @@ public final class DockDecoration {
                     rimRect.right - rimRect.width() * .12f, rimRect.bottom,
                     rimColors, RIM_STOPS, Shader.TileMode.CLAMP));
         } else {
+            edgeBaseRim.setShader(null);
             int topBase = dark
-                    ? (crystal ? 74 : edge ? 50 : minimal ? 28 : 58)
-                    : (crystal ? 118 : edge ? 86 : minimal ? 44 : 96);
+                    ? (crystal ? 74 : minimal ? 28 : 58)
+                    : (crystal ? 118 : minimal ? 44 : 96);
             int topAlpha = Math.min(minimal ? 104 : 206, topBase + strength * (minimal ? 10 : 18));
             int anchor = dark ? COLOR_WHITE : COLOR_BLACK;
             rimColors[0] = ColorUtils.setAlphaComponent(COLOR_WHITE, topAlpha);

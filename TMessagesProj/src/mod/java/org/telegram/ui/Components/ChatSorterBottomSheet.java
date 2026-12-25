@@ -5,6 +5,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
@@ -18,6 +19,7 @@ import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -318,14 +320,9 @@ public class ChatSorterBottomSheet extends BottomSheet {
         listScroll.scrollTo(0, 0);
 
         if (candidates.isEmpty()) {
-            subtitleView.setText(LocaleController.getString(R.string.ChatSorterEmptySub));
-            TextView empty = new TextView(context);
-            empty.setText(LocaleController.getString(R.string.ChatSorterEmptyText));
-            empty.setTextColor(CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray3), cardSurface));
-            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-            empty.setGravity(Gravity.CENTER);
-            empty.setPadding(dp(16), dp(28), dp(16), dp(28));
-            listContainer.addView(empty, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            subtitleView.setText(LocaleController.formatString(R.string.ChatSorterFoundSub, 0));
+            listContainer.addView(createEmptyStateCard(context),
+                    LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 2, 4, 2, 4));
         } else {
             subtitleView.setText(LocaleController.formatString(R.string.ChatSorterFoundSub, candidates.size()));
             clearSelectionButton = createClearSelection(context, candidates);
@@ -371,6 +368,54 @@ public class ChatSorterBottomSheet extends BottomSheet {
                 && parentFragment.getCurrentAccount() == currentAccount
                 && owner != null && owner == AndroidUtilities.findActivity(getContext())
                 && !owner.isFinishing() && !owner.isDestroyed();
+    }
+
+    private View createEmptyStateCard(Context context) {
+        int accent = accentColor();
+        int innerFill = ColorUtils.blendARGB(cardSurface, darkTheme ? Color.WHITE : accent, darkTheme ? 0.032f : 0.028f);
+
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(dp(20), dp(22), dp(20), dp(22));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setCornerRadius(dp(14));
+        cardBg.setColor(innerFill);
+        cardBg.setStroke(Math.max(1, dp(0.75f)),
+                ColorUtils.setAlphaComponent(accent, darkTheme ? 48 : 34));
+        card.setBackground(cardBg);
+
+        ImageView badge = new ImageView(context);
+        badge.setImageResource(R.drawable.msg_folders_read);
+        badge.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        badge.setPadding(dp(11), dp(11), dp(11), dp(11));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int badgeFill = ColorUtils.blendARGB(innerFill, accent, darkTheme ? 0.16f : 0.11f);
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setCornerRadius(dp(15));
+        badgeBg.setColor(badgeFill);
+        badgeBg.setStroke(Math.max(1, dp(0.75f)),
+                ColorUtils.setAlphaComponent(accent, darkTheme ? 74 : 50));
+        badge.setBackground(badgeBg);
+        badge.setColorFilter(CustomUiDrawHelper.readableText(accent, badgeFill), PorterDuff.Mode.SRC_IN);
+        card.addView(badge, LayoutHelper.createLinear(48, 48, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 12));
+
+        TextView emptyTitle = new TextView(context);
+        emptyTitle.setText(LocaleController.getString(R.string.ChatSorterEmptySub));
+        emptyTitle.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+        emptyTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        emptyTitle.setTypeface(AndroidUtilities.bold());
+        emptyTitle.setGravity(Gravity.CENTER);
+        card.addView(emptyTitle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 4));
+
+        TextView emptyBody = new TextView(context);
+        emptyBody.setText(LocaleController.getString(R.string.ChatSorterEmptyText));
+        emptyBody.setTextColor(CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray3), innerFill));
+        emptyBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        emptyBody.setLineSpacing(dp(2), 1f);
+        emptyBody.setGravity(Gravity.CENTER);
+        card.addView(emptyBody, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        return card;
     }
 
     private TextView createClearSelection(Context context, ArrayList<SmartChatSorter.Candidate> bound) {

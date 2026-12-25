@@ -13,6 +13,19 @@ import static org.telegram.messenger.forkgram.MainScreenBackground.*;
 
 /** The UI and bitmap workers each own their shader matrices. */
 public final class GlassMaterial {
+    private static final float[] LIGHT_RADIAL_STOPS = {0f, .22f, .48f, .76f, 1f};
+    private static final int[] LIGHT_RADIAL_COLORS_SAMPLE = {0x75FFF5E0, 0x42F4EBDD, 0x229ECBFF, 0x0C74ADFF, 0x0074ADFF};
+    private static final int[] LIGHT_RADIAL_COLORS = {0x52FFF5E0, 0x30F0E9DC, 0x189ECBFF, 0x0774ADFF, 0x0074ADFF};
+    private static final float[] LIGHT_SHEEN_STOPS = {0f, .26f, .55f, 1f};
+    private static final int[] LIGHT_SHEEN_COLORS_SAMPLE = {0x30FFFFFF, 0x0EFFFFFF, 0x00FFFFFF, 0x18000000};
+    private static final int[] LIGHT_SHEEN_COLORS = {0x1EFFFFFF, 0x08FFFFFF, 0x00FFFFFF, 0x10000000};
+    private static final float[] LIQUID_SHEEN_STOPS = {0f, .24f, .50f, .72f, .86f, 1f};
+    private static final int[] LIQUID_SHEEN_COLORS_SAMPLE = {0x0AFFFFFF, 0x2CFFFFFF, 0x00FFFFFF, 0x1EFFFFFF, 0x00000000, 0x16000000};
+    private static final int[] LIQUID_SHEEN_COLORS = {0x08FFFFFF, 0x1EFFFFFF, 0x00FFFFFF, 0x14FFFFFF, 0x00000000, 0x10000000};
+    private static final float[] MATERIAL_SHEEN_STOPS = {0f, .28f, .58f, 1f};
+    private static final int[] MATERIAL_SHEEN_COLORS_SAMPLE = {0x26FFFFFF, 0x08FFFFFF, 0x00FFFFFF, 0x18000000};
+    private static final int[] MATERIAL_SHEEN_COLORS = {0x16FFFFFF, 0x05FFFFFF, 0x00FFFFFF, 0x0E000000};
+
     private static final ThreadLocal<GlassMaterial> LOCAL = new ThreadLocal<>();
     private static volatile Bitmap sharedGrainBitmap;
 
@@ -70,7 +83,7 @@ public final class GlassMaterial {
         if (material.sheenPaint.getShader() != null) {
             canvas.drawRect(0, 0, w, h, material.sheenPaint);
         }
-        if (style == STYLE_LIGHT) {
+        if (style == STYLE_LIGHT || style == STYLE_LIQUID) {
             material.drawGrain(canvas, w, h);
         }
     }
@@ -120,34 +133,26 @@ public final class GlassMaterial {
     }
 
     private static Shader createLightRadialShader(int w, int h, boolean sample) {
-        int[] colors = sample
-                ? new int[]{0x75FFF5E0, 0x42F4EBDD, 0x229ECBFF, 0x0C74ADFF, 0x0074ADFF}
-                : new int[]{0x52FFF5E0, 0x30F0E9DC, 0x189ECBFF, 0x0774ADFF, 0x0074ADFF};
         return new RadialGradient(w * .72f, h * .24f, Math.max(w, h) * .78f,
-                colors, new float[]{0f, .22f, .48f, .76f, 1f}, Shader.TileMode.CLAMP);
+                sample ? LIGHT_RADIAL_COLORS_SAMPLE : LIGHT_RADIAL_COLORS,
+                LIGHT_RADIAL_STOPS, Shader.TileMode.CLAMP);
     }
 
     private static Shader createLightSheenShader(int w, int h, boolean sample) {
-        int[] colors = sample
-                ? new int[]{0x30FFFFFF, 0x0EFFFFFF, 0x00FFFFFF, 0x18000000}
-                : new int[]{0x1EFFFFFF, 0x08FFFFFF, 0x00FFFFFF, 0x10000000};
         return new LinearGradient(0, 0, w, h,
-                colors, new float[]{0f, .26f, .55f, 1f}, Shader.TileMode.CLAMP);
+                sample ? LIGHT_SHEEN_COLORS_SAMPLE : LIGHT_SHEEN_COLORS,
+                LIGHT_SHEEN_STOPS, Shader.TileMode.CLAMP);
     }
 
     private static Shader createMaterialSheenShader(int w, int h, int style, boolean sample) {
         if (style == STYLE_LIQUID) {
-            int[] colors = sample
-                    ? new int[]{0x0AFFFFFF, 0x2CFFFFFF, 0x00FFFFFF, 0x1EFFFFFF, 0x16000000}
-                    : new int[]{0x08FFFFFF, 0x1EFFFFFF, 0x00FFFFFF, 0x14FFFFFF, 0x10000000};
             return new LinearGradient(0, h * .1f, w, h * .92f,
-                    colors, new float[]{0f, .24f, .50f, .74f, 1f}, Shader.TileMode.CLAMP);
+                    sample ? LIQUID_SHEEN_COLORS_SAMPLE : LIQUID_SHEEN_COLORS,
+                    LIQUID_SHEEN_STOPS, Shader.TileMode.CLAMP);
         }
-        int[] colors = sample
-                ? new int[]{0x26FFFFFF, 0x08FFFFFF, 0x00FFFFFF, 0x18000000}
-                : new int[]{0x16FFFFFF, 0x05FFFFFF, 0x00FFFFFF, 0x0E000000};
         return new LinearGradient(0, 0, w, h,
-                colors, new float[]{0f, .28f, .58f, 1f}, Shader.TileMode.CLAMP);
+                sample ? MATERIAL_SHEEN_COLORS_SAMPLE : MATERIAL_SHEEN_COLORS,
+                MATERIAL_SHEEN_STOPS, Shader.TileMode.CLAMP);
     }
 
     // The picker shows a sharp, untinted sample of each material, independent of slider values.
@@ -230,11 +235,24 @@ public final class GlassMaterial {
                 int height = Math.min(rows, h - top);
                 int i = 0;
                 for (int y = top; y < top + height; y++) {
-                    for (int x = 0; x < w; x++) {
-                        int sx = Math.max(0, Math.min(w - 1, x + (liquid ? dy[y] + (dx[x] >> 1) : dx[x])));
-                        int sy = Math.max(0, Math.min(h - 1, y + (liquid ? dx[x] : dy[y])));
-                        int pixel = src[sy * w + sx];
-                        band[i++] = sample ? compositeShade(pixel, pattern.sampleShade(x, y, dx[x], dy[y])) : pixel;
+                    int dyY = dy[y];
+                    if (liquid) {
+                        for (int x = 0; x < w; x++) {
+                            int dxX = dx[x];
+                            int sx = Math.max(0, Math.min(w - 1, x + dyY + (dxX >> 1)));
+                            int sy = Math.max(0, Math.min(h - 1, y + dxX));
+                            int pixel = src[sy * w + sx];
+                            band[i++] = sample ? compositeShade(pixel, pattern.sampleShade(x, y, dxX, dyY)) : pixel;
+                        }
+                    } else {
+                        int sy = Math.max(0, Math.min(h - 1, y + dyY));
+                        int srcRow = sy * w;
+                        for (int x = 0; x < w; x++) {
+                            int dxX = dx[x];
+                            int sx = Math.max(0, Math.min(w - 1, x + dxX));
+                            int pixel = src[srcRow + sx];
+                            band[i++] = sample ? compositeShade(pixel, pattern.sampleShade(x, y, dxX, dyY)) : pixel;
+                        }
                     }
                 }
                 bitmap.setPixels(band, 0, w, 0, top, w, height);

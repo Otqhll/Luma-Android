@@ -101,7 +101,7 @@ public class ChatStyleBottomSheet extends BottomSheet {
         // Live mini chat-bubble preview strip
         previewView = new BubblePreviewView(context, dark, rawAccent, cardSurface);
         previewView.updateState(ChatGlassStyle.getBlurStep(), ChatGlassStyle.getBubbleTransparencyStep(), ChatGlassStyle.getStyle());
-        root.addView(previewView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 108, 0, 0, 0, 12));
+        root.addView(previewView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 116, 0, 0, 0, 12));
 
         // Sliders card
         LinearLayout slidersCard = card(context, cardSurface, dark);
@@ -296,6 +296,8 @@ public class ChatStyleBottomSheet extends BottomSheet {
         private final int inTimeColor;
         private final int outTimeColor;
         private final int outCheckColor;
+        private final int rxDotBaseColor;
+        private final int rxBarColor;
         private final int borderColor;
 
         private final AtomicInteger renderToken = new AtomicInteger();
@@ -309,17 +311,27 @@ public class ChatStyleBottomSheet extends BottomSheet {
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint tickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rxHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rxDotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint cardStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         private final Rect srcRect = new Rect();
         private final RectF dstRect = new RectF();
         private final RectF inRect = new RectF();
         private final RectF outRect = new RectF();
+        private final RectF rxRect = new RectF();
+        private final RectF rxRimRect = new RectF();
         private final RectF tmpRect = new RectF();
         private final Path inPath = new Path();
         private final Path outPath = new Path();
+        private final Path inRimPath = new Path();
+        private final Path outRimPath = new Path();
         private final float[] inRadii = new float[8];
         private final float[] outRadii = new float[8];
+        private final float[] tmpRimRadii = new float[8];
+        private float inRimStroke;
+        private float outRimStroke;
+        private float rxRimStroke;
         private final Matrix shaderMatrix = new Matrix();
         private final LinearGradient sheenShader = new LinearGradient(
                 0f, 0f, 0f, 0.62f,
@@ -370,6 +382,11 @@ public class ChatStyleBottomSheet extends BottomSheet {
             this.outTimeColor = ColorUtils.setAlphaComponent(outTime == 0 ? outLineColor : (outTime | 0xFF000000), dark ? 168 : 148);
             int outCheck = Theme.getColor(Theme.key_chat_outSentCheck);
             this.outCheckColor = outCheck == 0 ? outLineColor : (outCheck | 0xFF000000);
+            int rxSurface = dark
+                    ? ColorUtils.blendARGB(inBaseColor, Color.WHITE, 0.08f)
+                    : ColorUtils.blendARGB(Color.WHITE, inBaseColor, 0.30f);
+            this.rxDotBaseColor = CustomUiDrawHelper.ensureContrast(this.accent, rxSurface, 2.8);
+            this.rxBarColor = ColorUtils.setAlphaComponent(inLineColor, dark ? 168 : 148);
 
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             GradientDrawable outline = new GradientDrawable();
@@ -427,8 +444,8 @@ public class ChatStyleBottomSheet extends BottomSheet {
             boolean rtl = LocaleController.isRTL;
             float inLeft = rtl ? (w - padH - inW) : padH;
             float outLeft = rtl ? padH : (w - padH - outW);
-            float inTop = dp(13);
-            float outTop = h - dp(13) - bubbleH;
+            float inTop = dp(12);
+            float outTop = h - dp(12) - bubbleH;
             inRect.set(inLeft, inTop, inLeft + inW, inTop + bubbleH);
             outRect.set(outLeft, outTop, outLeft + outW, outTop + bubbleH);
 
@@ -439,10 +456,21 @@ public class ChatStyleBottomSheet extends BottomSheet {
             float tailR = Math.min(r * 0.42f, AndroidUtilities.dpf2(5f));
             setBubbleRadii(inRadii, r, tailR, rtl ? 2 : 3);
             setBubbleRadii(outRadii, r, tailR, rtl ? 3 : 2);
-            inPath.rewind();
-            inPath.addRoundRect(inRect, inRadii, Path.Direction.CW);
-            outPath.rewind();
-            outPath.addRoundRect(outRect, outRadii, Path.Direction.CW);
+            inRimStroke = Math.max(1f, AndroidUtilities.dpf2(0.75f));
+            outRimStroke = Math.max(1f, AndroidUtilities.dpf2(0.9f));
+            setBubblePath(inPath, inRect, inRadii, 0f);
+            setBubblePath(inRimPath, inRect, inRadii, inRimStroke * 0.5f);
+            setBubblePath(outPath, outRect, outRadii, 0f);
+            setBubblePath(outRimPath, outRect, outRadii, outRimStroke * 0.5f);
+
+            float rxW = dp(34);
+            float rxH = dp(16);
+            float rxLeft = rtl ? (inRect.right - dp(12) - rxW) : (inRect.left + dp(12));
+            float rxTop = inRect.bottom - AndroidUtilities.dpf2(5.5f);
+            rxRect.set(rxLeft, rxTop, rxLeft + rxW, rxTop + rxH);
+            rxRimStroke = Math.max(1f, AndroidUtilities.dpf2(0.75f));
+            float rxHalf = rxRimStroke * 0.5f;
+            rxRimRect.set(rxRect.left + rxHalf, rxRect.top + rxHalf, rxRect.right - rxHalf, rxRect.bottom - rxHalf);
 
             float scale = Math.min(1f, 300f / Math.max(1, w));
             renderW = Math.max(96, Math.round(w * scale));
@@ -458,6 +486,21 @@ public class ChatStyleBottomSheet extends BottomSheet {
                 radii[c * 2] = cr;
                 radii[c * 2 + 1] = cr;
             }
+        }
+
+        private void setBubblePath(Path dst, RectF rect, float[] baseRadii, float inset) {
+            if (inset <= 0f) {
+                dst.rewind();
+                dst.addRoundRect(rect, baseRadii, Path.Direction.CW);
+                return;
+            }
+            tmpRect.set(rect);
+            tmpRect.inset(inset, inset);
+            for (int i = 0; i < 8; i++) {
+                tmpRimRadii[i] = Math.max(0f, baseRadii[i] - inset);
+            }
+            dst.rewind();
+            dst.addRoundRect(tmpRect, tmpRimRadii, Path.Direction.CW);
         }
 
         @Override
@@ -587,10 +630,11 @@ public class ChatStyleBottomSheet extends BottomSheet {
             int styleTint = style == MainScreenBackground.STYLE_LIGHT ? 0xFFFFF3DC
                     : (style == MainScreenBackground.STYLE_LIQUID ? ColorUtils.blendARGB(Color.WHITE, accent, 0.35f) : Color.WHITE);
 
-            drawGlassBubble(canvas, inRect, inPath,
+            drawGlassBubble(canvas, inRect, inPath, inRimPath, inRimStroke,
                     ColorUtils.blendARGB(inBaseColor, styleTint, frostMist * 0.85f),
                     inAlpha, false, blurFrac);
-            drawGlassBubble(canvas, outRect, outPath,
+            drawReactionPill(canvas, inAlpha, styleTint, blurFrac);
+            drawGlassBubble(canvas, outRect, outPath, outRimPath, outRimStroke,
                     ColorUtils.blendARGB(outBaseColor, styleTint, frostMist),
                     outAlpha, true, blurFrac);
 
@@ -609,8 +653,8 @@ public class ChatStyleBottomSheet extends BottomSheet {
             return Math.max(0.32f, Math.min(1f, base * (customPct / 100f)));
         }
 
-        private void drawGlassBubble(Canvas canvas, RectF rect, Path path, int fillColor,
-                                     float alphaFactor, boolean isOut, float blurFrac) {
+        private void drawGlassBubble(Canvas canvas, RectF rect, Path path, Path rimPath, float rimStroke,
+                                     int fillColor, float alphaFactor, boolean isOut, float blurFrac) {
             int save = canvas.save();
             canvas.translate(0f, AndroidUtilities.dpf2(1.25f));
             canvas.drawPath(path, shadowPaint);
@@ -629,14 +673,13 @@ public class ChatStyleBottomSheet extends BottomSheet {
             sheenPaint.setAlpha(Math.min(220, sheenAlpha));
             canvas.drawPath(path, sheenPaint);
 
-            float rimStroke = Math.max(1f, AndroidUtilities.dpf2(isOut ? 0.9f : 0.75f));
             rimPaint.setStrokeWidth(rimStroke);
             boolean accentedRim = isOut && (CustomUiConfig.isBubbleGlassRim() || style == MainScreenBackground.STYLE_LIQUID);
             int rimBase = accentedRim ? ColorUtils.blendARGB(Color.WHITE, accent, 0.40f) : Color.WHITE;
             int rimAlpha = Math.round((dark ? 68f : 92f) + blurFrac * 34f
                     + (style != MainScreenBackground.STYLE_NORMAL ? 24f : 0f));
             rimPaint.setColor(ColorUtils.setAlphaComponent(rimBase, Math.min(168, rimAlpha)));
-            canvas.drawPath(path, rimPaint);
+            canvas.drawPath(rimPath, rimPaint);
 
             // Language-neutral skeleton message bars + timestamp/checks
             boolean rtl = LocaleController.isRTL;
@@ -644,8 +687,8 @@ public class ChatStyleBottomSheet extends BottomSheet {
             float barR = barH * 0.5f;
             float padX = dp(12);
             float startX = rtl ? rect.right - padX : rect.left + padX;
-            float topBarY = rect.top + dp(11);
-            float botBarY = topBarY + dp(9);
+            float topBarY = rect.top + AndroidUtilities.dpf2(10.5f);
+            float botBarY = topBarY + AndroidUtilities.dpf2(8.5f);
             float w1 = rect.width() * (isOut ? 0.62f : 0.70f);
             float w2 = rect.width() * (isOut ? 0.36f : 0.44f);
             linePaint.setColor(ColorUtils.setAlphaComponent(isOut ? outLineColor : inLineColor, dark ? 156 : 138));
@@ -669,6 +712,56 @@ public class ChatStyleBottomSheet extends BottomSheet {
                 drawCheckMark(canvas, cx, cy);
                 drawCheckMark(canvas, cx + dp(3.8f), cy);
             }
+        }
+
+        private void drawReactionPill(Canvas canvas, float inAlpha, int styleTint, float blurFrac) {
+            if (rxRect.width() <= 0f || rxRect.height() <= 0f) return;
+            float rxR = rxRect.height() * 0.5f;
+            float shadowDy = AndroidUtilities.dpf2(1.0f);
+            tmpRect.set(rxRect.left, rxRect.top + shadowDy, rxRect.right, rxRect.bottom + shadowDy);
+            canvas.drawRoundRect(tmpRect, rxR, rxR, shadowPaint);
+
+            int baseFill = dark
+                    ? ColorUtils.blendARGB(inBaseColor, Color.WHITE, 0.08f)
+                    : ColorUtils.blendARGB(Color.WHITE, inBaseColor, 0.30f);
+            float mist = Math.min(0.45f, blurFrac * (dark ? 0.14f : 0.18f)
+                    + (style == MainScreenBackground.STYLE_LIQUID ? 0.08f : 0f));
+            int frostedFill = ColorUtils.blendARGB(baseFill, styleTint, mist);
+            float pillAlpha = Math.min(0.96f, inAlpha * 0.72f + 0.28f);
+            bubblePaint.setColor(ColorUtils.setAlphaComponent(frostedFill, Math.round(255f * pillAlpha)));
+            canvas.drawRoundRect(rxRect, rxR, rxR, bubblePaint);
+
+            shaderMatrix.setScale(rxRect.width(), rxRect.height());
+            shaderMatrix.postTranslate(rxRect.left, rxRect.top);
+            sheenShader.setLocalMatrix(shaderMatrix);
+            sheenPaint.setShader(sheenShader);
+            sheenPaint.setColor(Color.WHITE);
+            sheenPaint.setAlpha(Math.min(210, Math.round((dark ? 110f : 142f) + blurFrac * 36f)));
+            canvas.drawRoundRect(rxRect, rxR, rxR, sheenPaint);
+
+            boolean accented = CustomUiConfig.isBubbleGlassRim() || style == MainScreenBackground.STYLE_LIQUID;
+            int rimBase = accented ? ColorUtils.blendARGB(Color.WHITE, accent, 0.38f) : Color.WHITE;
+            int rimAlpha = Math.min(185, Math.round((dark ? 82f : 108f) + blurFrac * 32f
+                    + (style != MainScreenBackground.STYLE_NORMAL ? 22f : 0f)));
+            rimPaint.setStrokeWidth(rxRimStroke);
+            rimPaint.setColor(ColorUtils.setAlphaComponent(rimBase, rimAlpha));
+            float innerR = Math.max(0f, rxR - rxRimStroke * 0.5f);
+            canvas.drawRoundRect(rxRimRect, innerR, innerR, rimPaint);
+
+            boolean rtl = LocaleController.isRTL;
+            float cy = rxRect.centerY();
+            float dotCx = rtl ? rxRect.right - dp(10) : rxRect.left + dp(10);
+            rxHaloPaint.setColor(ColorUtils.setAlphaComponent(rxDotBaseColor, dark ? 72 : 52));
+            canvas.drawCircle(dotCx, cy, AndroidUtilities.dpf2(4.9f), rxHaloPaint);
+            rxDotPaint.setColor(rxDotBaseColor);
+            canvas.drawCircle(dotCx, cy, AndroidUtilities.dpf2(2.9f), rxDotPaint);
+
+            float barW = AndroidUtilities.dpf2(10.5f);
+            float barH = AndroidUtilities.dpf2(3.2f);
+            float barAnchor = rtl ? rxRect.right - AndroidUtilities.dpf2(16.2f) : rxRect.left + AndroidUtilities.dpf2(16.2f);
+            linePaint.setColor(rxBarColor);
+            setDirectionalRect(tmpRect, barAnchor, cy - barH * 0.5f, barW, barH, rtl);
+            canvas.drawRoundRect(tmpRect, barH * 0.5f, barH * 0.5f, linePaint);
         }
 
         private static void setDirectionalRect(RectF out, float anchorX, float top, float width, float height, boolean fromRight) {

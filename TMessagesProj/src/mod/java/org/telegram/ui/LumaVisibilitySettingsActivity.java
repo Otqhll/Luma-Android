@@ -242,7 +242,8 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
                                 () -> openFound(g, item.label));
                     }
                 }
-                results = new StudioSearchList(root.getContext(), getThemedColor(Theme.key_featuredStickers_addButton), index);
+                int accent = CustomUiConfig.getEffectiveAccent(getThemedColor(Theme.key_featuredStickers_addButton));
+                results = new StudioSearchList(root.getContext(), accent, index, getResourceProvider());
                 results.bindInput(field, findShortcut);
                 scroll.setVisibility(View.GONE);
                 root.addView(results, LayoutHelper.createFrame(-1, -1));

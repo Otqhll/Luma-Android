@@ -16,7 +16,7 @@ import org.telegram.ui.Components.orbit.OrbitalScene;
 final class LiveWallpaperScene {
     int source;
     boolean zoom;
-    float timeSec, parallaxX, parallaxY, swipeEnergy;
+    float timeSec, parallaxX, parallaxY, swipeEnergy, chromaShift;
     float meteorProgress, meteorStartX, meteorStartY, meteorDirX, meteorDirY;
     int tintPct, tintColor;
 
@@ -25,6 +25,7 @@ final class LiveWallpaperScene {
     private int tintWidth, tintHeight, lastTintPct, lastTintColor;
 
     private final Paint vignettePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint chromaticPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint specularPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint meteorGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint meteorCorePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -35,6 +36,7 @@ final class LiveWallpaperScene {
     private Shader meteorCoreShader;
     private Shader meteorHeadShader;
     private Shader vignetteShader;
+    private Shader chromaticShader;
     private Shader specularShader;
     private int lastSpecColor;
 
@@ -51,6 +53,12 @@ final class LiveWallpaperScene {
                     new int[]{0x00000000, 0x00000000, 0x1c02040a, 0x4202040a},
                     new float[]{0f, 0.50f, 0.80f, 1f}, Shader.TileMode.CLAMP);
             vignettePaint.setShader(vignetteShader);
+        }
+        if (chromaticShader == null) {
+            chromaticShader = new LinearGradient(-1f, 0f, 1f, 0f,
+                    new int[]{0x2278c8ff, 0x0d64b4ff, 0x00000000, 0x0dffcb8c, 0x24ffce96},
+                    new float[]{0f, 0.23f, 0.50f, 0.77f, 1f}, Shader.TileMode.CLAMP);
+            chromaticPaint.setShader(chromaticShader);
         }
         if (meteorGlowShader == null) {
             meteorGlowShader = new LinearGradient(0f, 0f, 1f, 0f,
@@ -131,6 +139,21 @@ final class LiveWallpaperScene {
             canvas.restore();
         }
 
+        // Delicate warm/cool edge chromatic parallax during sustained horizontal swipe (zero overdraw at rest).
+        float chroma = (Float.isNaN(chromaShift) || Float.isInfinite(chromaShift))
+                ? 0f : Math.max(-1f, Math.min(1f, chromaShift));
+        float chromaMag = Math.abs(chroma);
+        if (chromaMag > 0.01f) {
+            float curve = chromaMag * chromaMag * (3f - 2f * chromaMag);
+            if (tintPct > 0) curve *= Math.max(0.42f, 1f - tintPct * 0.006f);
+            chromaticPaint.setAlpha(Math.max(0, Math.min(255, Math.round(255f * curve))));
+            canvas.save();
+            canvas.translate(width * 0.5f, 0f);
+            canvas.scale(chroma >= 0f ? width * 0.5f : -width * 0.5f, 1f);
+            canvas.drawRect(-1f, 0f, 1f, height, chromaticPaint);
+            canvas.restore();
+        }
+
         if (tintPct > 0) {
             if (tintWidth != width || tintHeight != height || lastTintPct != tintPct || lastTintColor != tintColor) {
                 tintWidth = width;
@@ -154,7 +177,7 @@ final class LiveWallpaperScene {
     }
 
     private void drawMeteor(Canvas canvas, int w, int h) {
-        if (meteorProgress <= 0.005f) return;
+        if (Float.isNaN(meteorProgress) || Float.isInfinite(meteorProgress) || meteorProgress <= 0.005f) return;
         float density = Math.max(1f, w / 360f);
         float p = 1f - meteorProgress;
         float headX = w * meteorStartX + meteorDirX * p * w * 0.72f;

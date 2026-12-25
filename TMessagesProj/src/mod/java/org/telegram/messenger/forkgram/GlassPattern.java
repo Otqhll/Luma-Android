@@ -40,6 +40,7 @@ enum GlassPattern {
             for (int x = 0; x < GRAIN_SIZE; x++) {
                 int h = (x * 374761393 + y * 668265263) ^ 0x5bf03635;
                 h = (h ^ (h >>> 13)) * 1274126177;
+                h ^= h >>> 16;
                 float micro = ((h >>> 24) / 255f) - .5f;
                 float level = (float) bayerDither(x, y) * 2.4f + micro * 1.4f;
                 int alpha = Math.max(0, Math.min(3, Math.round(Math.abs(level))));
@@ -53,6 +54,22 @@ enum GlassPattern {
     int[] tile(int size) {
         if (size <= 0) return new int[0];
         int[] pixels = new int[size * size];
+        if (this == NARROW || this == WIDE) {
+            boolean narrow = this == NARROW;
+            double[] rowShade = new double[size];
+            for (int x = 0; x < size; x++) {
+                rowShade[x] = fluteShade((x + .5) / size, narrow);
+            }
+            for (int y = 0; y < size; y++) {
+                int row = y * size;
+                for (int x = 0; x < size; x++) {
+                    int quantized = (int) Math.round(rowShade[x] + bayerDither(x, y));
+                    int alpha = Math.max(0, Math.min(255, Math.abs(quantized)));
+                    pixels[row + x] = (alpha << 24) | (quantized >= 0 ? 0x00ffffff : 0);
+                }
+            }
+            return pixels;
+        }
         for (int y = 0; y < size; y++) {
             double v = (y + .5) / size;
             int row = y * size;
@@ -98,7 +115,7 @@ enum GlassPattern {
         double rim = bx + by - .42 * (bx > 0 && by > 0 ? Math.min(bx, by) : bx < 0 && by < 0 ? Math.max(bx, by) : 0.0);
         double corner = 12.0 * smoothFalloff(u, .18) * smoothFalloff(v, .18);
         double diag = 1.0 - (u + v) * .5;
-        double sheen = 10.0 * (diag - .5) + 9.0 * Math.max(0.0, 1.0 - Math.abs(u + v - .58) * 3.0);
+        double sheen = 10.0 * (diag - .5) + 9.0 * smoothFalloff(Math.abs(u + v - .58), 1.0 / 3.0);
         // Subtle outer groove separates adjacent molded glass panes cleanly.
         double seam = -10.0 * Math.max(edgeProximity(u, .035), edgeProximity(v, .035));
         return Math.max(-44.0, Math.min(58.0, rim + corner + sheen + seam));
@@ -118,11 +135,10 @@ enum GlassPattern {
         double peak = Math.max(0.0, 1.0 - Math.abs(u - .11) / .11);
         double peak2 = peak * peak;
         double specular = 48.0 * peak2 * peak;
-        double graze = 16.0 * Math.max(0.0, 1.0 - Math.abs(u - .065) / .045);
+        double graze = 16.0 * smoothFalloff(Math.abs(u - .065), .045);
         double dome = 16.0 * Math.cos(TAU * (u - .25)) - 3.0;
         // Faint internal Fresnel reflection near the trailing edge of wide glass slats.
-        double fresnel = Math.max(0.0, 1.0 - Math.abs(u - .82) / .09);
-        double backRim = 11.0 * fresnel * fresnel;
+        double backRim = 11.0 * smoothFalloff(Math.abs(u - .82), .09);
         double groove = -22.0 * smoothstep(.88, 1.0, u);
         return lead * (specular + graze + dome) + backRim + groove;
     }
@@ -154,16 +170,18 @@ enum GlassPattern {
         if (count <= 0) return new int[0];
         int[] result = new int[count];
         if (!horizontal && (this == NARROW || this == WIDE)) return result;
-        if ((Float.isNaN(period) || Float.isInfinite(period)) || period <= 0f) period = 1f;
-        if ((Float.isNaN(pixelCenter) || Float.isInfinite(pixelCenter))) pixelCenter = .5f;
+        if (Float.isNaN(period) || Float.isInfinite(period) || period <= 0f) period = 1f;
+        if (Float.isNaN(pixelCenter) || Float.isInfinite(pixelCenter)) pixelCenter = .5f;
+        double liquidFreq = TAU / (horizontal ? .42 : .28);
+        double fluteScale = this == GRID ? .48 : .82;
         for (int i = 0; i < count; i++) {
             double phase = (i + pixelCenter) / period;
             double offset;
             if (this == LIQUID) {
-                double angle = TAU * phase / (horizontal ? .42 : .28);
+                double angle = liquidFreq * phase;
                 offset = horizontal ? .03125 * Math.cos(angle) : .036 * Math.sin(angle);
             } else {
-                offset = (phase - Math.floor(phase) - .5) * (this == GRID ? .48 : .82);
+                offset = (phase - Math.floor(phase) - .5) * fluteScale;
             }
             result[i] = (int) Math.round(offset * period);
         }

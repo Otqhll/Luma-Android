@@ -98,8 +98,8 @@ public class OptionSelector extends HorizontalScrollView {
 
     public OptionSelector(Context context, Utilities.Callback<Integer> onSelect, int... titles) {
         super(context);
-        setClipChildren(false);
-        setClipToPadding(false);
+        setClipChildren(true);
+        setClipToPadding(true);
         setHorizontalScrollBarEnabled(true);
         setScrollbarFadingEnabled(true);
         setScrollBarSize(dp(2));
@@ -132,8 +132,11 @@ public class OptionSelector extends HorizontalScrollView {
                     snapIndicatorToSelection();
                 } else if (selectedIndex >= 0 && selectedIndex < choices.length) {
                     View target = choices[selectedIndex];
-                    indicatorTargetLeft = target.getLeft();
-                    indicatorTargetRight = target.getRight();
+                    if (target.getWidth() > 0) {
+                        indicatorTargetLeft = target.getLeft();
+                        indicatorTargetRight = target.getRight();
+                        clampIndicatorSprings();
+                    }
                 }
             }
 
@@ -260,8 +263,8 @@ public class OptionSelector extends HorizontalScrollView {
             return;
         }
         float radius = dpf2(PILL_RADIUS_DP);
-        pillRect.set(drawLeft, 0f, drawRight, row.getHeight());
-        float shadowDy = dpf2(1.1f);
+        float shadowDy = dpf2(1.0f);
+        pillRect.set(drawLeft, 0f, drawRight, Math.max(dpf2(4f), row.getHeight() - shadowDy));
         canvas.drawRoundRect(pillRect.left, pillRect.top + shadowDy, pillRect.right, pillRect.bottom + shadowDy,
                 radius, radius, pillShadowPaint);
         canvas.drawRoundRect(pillRect, radius, radius, pillFillPaint);
@@ -455,9 +458,7 @@ public class OptionSelector extends HorizontalScrollView {
 
         LumaSpring.step(leftSpring, indicatorTargetLeft, movingRight ? trailK : leadK, zeta, dt);
         LumaSpring.step(rightSpring, indicatorTargetRight, movingRight ? leadK : trailK, zeta, dt);
-
-        indicatorLeft = leftSpring.position;
-        indicatorRight = rightSpring.position;
+        clampIndicatorSprings();
         updateChoiceTextColors();
         row.invalidate();
         if (row.getWidth() > getWidth() - getPaddingLeft() - getPaddingRight()) {
@@ -474,6 +475,7 @@ public class OptionSelector extends HorizontalScrollView {
             rightSpring.velocity = 0f;
             indicatorLeft = indicatorTargetLeft;
             indicatorRight = indicatorTargetRight;
+            clampIndicatorSprings();
             updateChoiceTextColors();
             row.invalidate();
             if (row.getWidth() > getWidth() - getPaddingLeft() - getPaddingRight()) {
@@ -482,6 +484,44 @@ public class OptionSelector extends HorizontalScrollView {
             return;
         }
         Choreographer.getInstance().postFrameCallback(springFrameCallback);
+    }
+
+    /** Keeps dual-spring edges inside [0, rowWidth] and prevents inversion/collapse on rapid reversals. */
+    private void clampIndicatorSprings() {
+        float rowW = row.getWidth();
+        if (rowW <= 0f) return;
+        float targetW = Math.max(0f, indicatorTargetRight - indicatorTargetLeft);
+        float minW = Math.min(rowW, Math.min(dpf2(20f), Math.max(dpf2(4f), targetW)));
+
+        if (leftSpring.position < 0f) {
+            leftSpring.position = 0f;
+            if (leftSpring.velocity < 0f) leftSpring.velocity = 0f;
+        } else if (leftSpring.position > rowW) {
+            leftSpring.position = rowW;
+            if (leftSpring.velocity > 0f) leftSpring.velocity = 0f;
+        }
+        if (rightSpring.position < 0f) {
+            rightSpring.position = 0f;
+            if (rightSpring.velocity < 0f) rightSpring.velocity = 0f;
+        } else if (rightSpring.position > rowW) {
+            rightSpring.position = rowW;
+            if (rightSpring.velocity > 0f) rightSpring.velocity = 0f;
+        }
+
+        if (rightSpring.position - leftSpring.position < minW) {
+            float halfMin = minW * 0.5f;
+            float mid = (leftSpring.position + rightSpring.position) * 0.5f;
+            mid = Math.max(halfMin, Math.min(rowW - halfMin, mid));
+            leftSpring.position = mid - halfMin;
+            rightSpring.position = mid + halfMin;
+            if (leftSpring.velocity > rightSpring.velocity) {
+                float avgV = (leftSpring.velocity + rightSpring.velocity) * 0.5f;
+                leftSpring.velocity = avgV;
+                rightSpring.velocity = avgV;
+            }
+        }
+        indicatorLeft = leftSpring.position;
+        indicatorRight = rightSpring.position;
     }
 
     private void cancelIndicatorAnim() {

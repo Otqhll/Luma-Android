@@ -14,6 +14,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
 import android.text.Layout;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -53,12 +54,17 @@ import org.telegram.ui.ProxyListActivity;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.Objects;
 
 /**
  * Native Telegram Quick Control Center BottomSheet with theme-consistent toggles,
  * live main-screen transparency preview slider, and a shortcut to Telegram storage management.
  */
 public class QuickControlCenterSheet extends BottomSheet {
+
+    private static int lastLoadedSlot = -1;
+    private static CustomUiConfig.SavedStyle lastLoadedSaved;
+    private static String lastLoadedProfileJson;
 
     private final BaseFragment parentFragment;
     private final Switch proxySwitch;
@@ -82,6 +88,7 @@ public class QuickControlCenterSheet extends BottomSheet {
     private GlassBlurHelper.GlassSteppedSlider transparencySlider;
     private TextView transparencyValue;
     private boolean preferSlotReadout;
+    private int activeSlotIndex = -1;
     private CharSequence appliedSlotName;
     private int appliedSlotColor;
     private int lastSwatchColor;
@@ -101,7 +108,7 @@ public class QuickControlCenterSheet extends BottomSheet {
         root.setPadding(dp(16), dp(2), dp(16), dp(18));
 
         grabber = createGrabber(context, darkTheme);
-        LinearLayout.LayoutParams grabberLp = LayoutHelper.createLinear(36, 4, Gravity.CENTER_HORIZONTAL, 0, 4, 0, 6);
+        LinearLayout.LayoutParams grabberLp = LayoutHelper.createLinear(36, 4, Gravity.CENTER_HORIZONTAL, 0, 4, 0, 8);
         root.addView(grabber, grabberLp);
 
         LinearLayout header = horizontal(context);
@@ -135,7 +142,7 @@ public class QuickControlCenterSheet extends BottomSheet {
         close.setForeground(focusOutline(secondary));
         close.setOnClickListener(v -> dismiss());
         header.addView(close, LayoutHelper.createLinear(48, 48));
-        root.addView(header, fullWidth(0, 8));
+        root.addView(header, fullWidth(0, 10));
 
         LinearLayout switches = section(context);
         privacySwitch = new Switch(context);
@@ -183,7 +190,7 @@ public class QuickControlCenterSheet extends BottomSheet {
                     prefs.edit().putBoolean("EnableInAppSounds", !prefs.getBoolean("EnableInAppSounds", true)).apply();
                     refreshStates(true);
                 }), fullWidth(0, 0));
-        root.addView(switches, fullWidth(0, 14));
+        root.addView(switches, fullWidth(0, 12));
 
         LinearLayout appearance = section(context);
         addQuickModes(appearance);
@@ -191,6 +198,7 @@ public class QuickControlCenterSheet extends BottomSheet {
         InterfaceModeSelector modes = new InterfaceModeSelector(context, mode -> {
             if (!canUseControls()) return;
             CustomUiConfig.setInterfaceMode(mode);
+            clearLoadedSlot();
             preferSlotReadout = false;
             updateAppearance();
             popSwatchDot();
@@ -207,36 +215,24 @@ public class QuickControlCenterSheet extends BottomSheet {
                         parentFragment.presentFragment(new MainScreenStyleActivity())), fullWidth(0, 0));
         addDivider(appearance, true);
         addTransparencyControl(appearance);
-        root.addView(appearance, fullWidth(0, 14));
+        root.addView(appearance, fullWidth(0, 12));
 
-        LinearLayout actions = horizontal(context, 8, 1.3f);
-        TextView storage = button(context, R.string.ControlCenterStorage, 14);
-        storage.setMinHeight(dp(52));
+        root.addView(createAnalyzerActionRow(context), fullWidth(0, 10));
+
+        TextView storage = button(context, R.string.ControlCenterStorage, 14.5f);
+        storage.setMinHeight(dp(50));
         storage.setOnClickListener(v -> {
             if (!canUseControls()) return;
             dismiss();
             parentFragment.presentFragment(new CacheControlActivity());
         });
-        actions.addView(storage, weighted());
-        TextView analyzer = button(context, R.string.LumaCacheAnalyzerTitle, 14);
-        analyzer.setMinHeight(dp(52));
-        analyzer.setOnClickListener(v -> {
-            if (!canUseControls()) return;
-            dismiss();
-            parentFragment.presentFragment(new LumaCacheAnalyzerActivity());
-        });
-        actions.addView(analyzer, weighted());
         ButtonChrome storageChrome = new ButtonChrome(storage);
-        ButtonChrome analyzerChrome = new ButtonChrome(analyzer);
         accentBindings.add(accent -> {
             int fill = CustomUiDrawHelper.actionColor(accent, surface);
             int primaryRim = ColorUtils.setAlphaComponent(Color.WHITE, darkTheme ? 64 : 78);
             storageChrome.apply(fill, contrastText(fill), primaryRim);
-            int subtleFill = ColorUtils.blendARGB(surface, accent, darkTheme ? 0.16f : 0.12f);
-            int subtleRim = ColorUtils.setAlphaComponent(accent, darkTheme ? 68 : 48);
-            analyzerChrome.apply(subtleFill, readableText(accent, subtleFill), subtleRim);
         });
-        root.addView(actions, fullWidth(0, 0));
+        root.addView(storage, fullWidth(0, 0));
 
         NestedScrollView scroll = new NestedScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
@@ -267,10 +263,17 @@ public class QuickControlCenterSheet extends BottomSheet {
             @Override
             public void onViewAdded(View child) {
                 super.onViewAdded(child);
-                if (gapDp == 0 || !(child instanceof TextView text)) return;
-                // Measure the stable label, not later cache sizes or temporary loading text.
-                float width = Layout.getDesiredWidth(text.getText(), text.getPaint())
-                        + text.getPaddingLeft() + text.getPaddingRight();
+                if (gapDp == 0) return;
+                float width;
+                if (child instanceof TextView text) {
+                    // Measure the stable label, not later cache sizes or temporary loading text.
+                    width = Layout.getDesiredWidth(text.getText(), text.getPaint())
+                            + text.getPaddingLeft() + text.getPaddingRight();
+                } else if (child instanceof SlotChipView chip) {
+                    width = chip.desiredWidth();
+                } else {
+                    return;
+                }
                 int index = getChildCount() - 1;
                 unitWidth = Math.max(unitWidth, Math.max(dp(48), width) / (index == 0 ? firstWeight : 1f));
                 if (index > 0) {
@@ -395,13 +398,115 @@ public class QuickControlCenterSheet extends BottomSheet {
     }
 
     private static StateListDrawable focusOutline(int color) {
+        return focusOutline(color, 11);
+    }
+
+    private static StateListDrawable focusOutline(int color, int radiusDp) {
         GradientDrawable ring = new GradientDrawable();
-        ring.setCornerRadius(dp(11));
+        ring.setCornerRadius(dp(radiusDp));
         ring.setStroke(dp(2), color);
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_enabled, android.R.attr.state_focused},
                 new InsetDrawable(ring, dp(2)));
         return states;
+    }
+
+    private View createAnalyzerActionRow(Context context) {
+        boolean rtl = LocaleController.isRTL;
+        ImageView badge = new ImageView(context);
+        LinearLayout card = new LinearLayout(context) {
+            @Override
+            public void setPressed(boolean pressed) {
+                super.setPressed(pressed);
+                if (isEnabled()) CustomUiDrawHelper.applyPressBounce(badge, pressed);
+            }
+
+            @Override
+            public CharSequence getAccessibilityClassName() {
+                return Button.class.getName();
+            }
+
+            @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                super.onLayout(changed, left, top, right, bottom);
+                if (LocaleController.isRTL != (getLayoutDirection() == LAYOUT_DIRECTION_RTL)) {
+                    for (int i = 0; i < getChildCount(); i++) {
+                        View child = getChildAt(i);
+                        child.offsetLeftAndRight(getWidth() - child.getLeft() - child.getRight());
+                    }
+                }
+            }
+        };
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setMinimumHeight(dp(60));
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setFocusable(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) card.setDefaultFocusHighlightEnabled(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) card.setScreenReaderFocusable(true);
+        card.setForeground(focusOutline(secondary, 18));
+        card.setClipToOutline(true);
+
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setCornerRadius(dp(20));
+        cardBg.setColor(surface);
+        cardBg.setStroke(Math.max(1, dp(0.75f)),
+                ColorUtils.setAlphaComponent(darkTheme ? Color.WHITE : Color.BLACK, darkTheme ? 34 : 20));
+        card.setBackground(new LayerDrawable(new Drawable[]{
+                cardBg,
+                Theme.getRoundRectSelectorDrawable(dp(20), Theme.getColor(Theme.key_listSelector))
+        }));
+
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setCornerRadius(dp(11));
+        badge.setImageResource(R.drawable.msg_filled_storageusage);
+        badge.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        badge.setPadding(dp(7), dp(7), dp(7), dp(7));
+        badge.setBackground(badgeBg);
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        card.addView(badge, LayoutHelper.createLinear(36, 36, Gravity.CENTER_VERTICAL));
+
+        LinearLayout copy = new LinearLayout(context);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        TextView title = label(context, R.string.LumaCacheAnalyzerTitle, 15.5f, primary);
+        title.setTypeface(AndroidUtilities.bold());
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        copy.addView(title, fullWidth(0, 0));
+
+        TextView hint = label(context, R.string.LumaCacheAnalyzerHint, 12.5f, secondary);
+        hint.setMaxLines(2);
+        hint.setEllipsize(TextUtils.TruncateAt.END);
+        copy.addView(hint, fullWidth(1, 0));
+
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f);
+        copyLp.setMarginStart(dp(12));
+        copyLp.setMarginEnd(dp(10));
+        card.addView(copy, copyLp);
+
+        ImageView chevron = new ImageView(context);
+        chevron.setImageResource(R.drawable.msg_arrowright);
+        chevron.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        if (rtl) chevron.setScaleX(-1f);
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        card.addView(chevron, LayoutHelper.createLinear(20, 20, Gravity.CENTER_VERTICAL));
+
+        card.setOnClickListener(v -> {
+            if (!canUseControls()) return;
+            dismiss();
+            parentFragment.presentFragment(new LumaCacheAnalyzerActivity());
+        });
+
+        accentBindings.add(accent -> {
+            int badgeFill = ColorUtils.blendARGB(surface, accent, darkTheme ? 0.18f : 0.12f);
+            badgeBg.setColor(badgeFill);
+            badgeBg.setStroke(Math.max(1, dp(0.75f)),
+                    ColorUtils.setAlphaComponent(accent, darkTheme ? 72 : 48));
+            badge.setColorFilter(readableText(accent, badgeFill), PorterDuff.Mode.SRC_IN);
+            int chevronColor = ColorUtils.setAlphaComponent(readableText(accent, surface), darkTheme ? 208 : 188);
+            chevron.setColorFilter(chevronColor, PorterDuff.Mode.SRC_IN);
+        });
+        return card;
     }
 
     private static final class ButtonChrome {
@@ -478,6 +583,142 @@ public class QuickControlCenterSheet extends BottomSheet {
         }
     }
 
+    private static final class SlotChipView extends LinearLayout {
+        private final View dot;
+        private final GradientDrawable dotBg = new GradientDrawable();
+        private final TextView label;
+        private final GradientDrawable glow = new GradientDrawable();
+        private final GradientDrawable body = new GradientDrawable();
+        private final int bodyRadius = dp(12.5f);
+        private final int glowInset = dp(2);
+        private Drawable ripple;
+        private LayerDrawable layered;
+        private int lastTextColor;
+        private boolean hasTextColor;
+
+        SlotChipView(Context context, CharSequence text) {
+            super(context);
+            setId(View.generateViewId());
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER);
+            setFocusable(true);
+            setMinimumHeight(dp(48));
+            setPadding(dp(10), dp(6), dp(10), dp(6));
+            glow.setCornerRadius(dp(14.5f));
+            body.setCornerRadius(bodyRadius);
+            dotBg.setShape(GradientDrawable.OVAL);
+
+            dot = new View(context);
+            dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            dot.setBackground(dotBg);
+            LinearLayout.LayoutParams dotLp = LayoutHelper.createLinear(11, 11, Gravity.CENTER_VERTICAL);
+            dotLp.setMarginEnd(dp(6));
+            addView(dot, dotLp);
+
+            label = new TextView(context);
+            label.setText(text);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            label.setTypeface(AndroidUtilities.bold());
+            label.setMaxLines(2);
+            label.setEllipsize(TextUtils.TruncateAt.END);
+            label.setGravity(Gravity.CENTER);
+            addView(label, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
+        }
+
+        CharSequence getLabel() {
+            return label.getText();
+        }
+
+        float desiredWidth() {
+            return Layout.getDesiredWidth(label.getText(), label.getPaint())
+                    + dp(11 + 6) + getPaddingLeft() + getPaddingRight();
+        }
+
+        void apply(int tint, int surface, boolean selected, boolean dark) {
+            setSelected(selected);
+            int fill = ColorUtils.blendARGB(surface, tint,
+                    selected ? (dark ? 0.28f : 0.19f) : (dark ? 0.12f : 0.08f));
+            int textColor = readableText(tint, fill);
+            int bodyBorder = selected
+                    ? ColorUtils.setAlphaComponent(textColor, dark ? 232 : 210)
+                    : ColorUtils.setAlphaComponent(tint, dark ? 58 : 42);
+            body.setColor(fill);
+            body.setStroke(Math.max(1, dp(selected ? 1.5f : 0.75f)), bodyBorder);
+            if (selected) {
+                glow.setColor(ColorUtils.setAlphaComponent(tint, dark ? 44 : 30));
+                glow.setStroke(Math.max(1, dp(1.5f)), ColorUtils.setAlphaComponent(tint, dark ? 118 : 88));
+            } else {
+                glow.setColor(Color.TRANSPARENT);
+                glow.setStroke(0, Color.TRANSPARENT);
+            }
+            int dotCore = CustomUiDrawHelper.ensureContrast(tint, fill, 2.6);
+            dotBg.setColor(dotCore);
+            if (selected) {
+                dotBg.setStroke(Math.max(2, dp(2f)), ColorUtils.setAlphaComponent(dotCore, dark ? 132 : 96));
+                dot.setScaleX(1f);
+                dot.setScaleY(1f);
+            } else {
+                dotBg.setStroke(Math.max(1, dp(0.75f)),
+                        ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 64 : 44));
+                dot.setScaleX(0.78f);
+                dot.setScaleY(0.78f);
+            }
+            label.setTextColor(textColor);
+            if (!hasTextColor || lastTextColor != textColor) {
+                hasTextColor = true;
+                lastTextColor = textColor;
+                setForeground(focusOutline(textColor));
+                ripple = Theme.getRoundRectSelectorDrawable(bodyRadius, ColorUtils.setAlphaComponent(textColor, 44));
+                layered = new LayerDrawable(new Drawable[]{glow, body, ripple});
+                layered.setLayerInset(1, glowInset, glowInset, glowInset, glowInset);
+                layered.setLayerInset(2, glowInset, glowInset, glowInset, glowInset);
+                setBackground(layered);
+            } else if (getBackground() != layered) {
+                setBackground(layered);
+            }
+        }
+
+        @Override
+        public void setPressed(boolean pressed) {
+            super.setPressed(pressed);
+            if (isEnabled()) CustomUiDrawHelper.applyPressBounce(this, pressed);
+        }
+
+        @Override
+        public CharSequence getAccessibilityClassName() {
+            return Button.class.getName();
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            super.onLayout(changed, left, top, right, bottom);
+            if (LocaleController.isRTL != (getLayoutDirection() == LAYOUT_DIRECTION_RTL)) {
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    child.offsetLeftAndRight(getWidth() - child.getLeft() - child.getRight());
+                }
+            }
+        }
+    }
+
+    private static void clearLoadedSlot() {
+        lastLoadedSlot = -1;
+        lastLoadedSaved = null;
+        lastLoadedProfileJson = null;
+    }
+
+    private static int resolveActiveSlot() {
+        if (lastLoadedSlot < 0 || lastLoadedSlot >= CustomUiConfig.USER_SLOT_COUNT || lastLoadedSaved == null) {
+            return -1;
+        }
+        if (!CustomUiConfig.isCurrentSavedStyle(lastLoadedSlot, lastLoadedSaved)
+                || !Objects.equals(lastLoadedProfileJson, CustomUiConfig.exportProfileJson())) {
+            clearLoadedSlot();
+            return -1;
+        }
+        return lastLoadedSlot;
+    }
+
     private static int quickModeSwatchColor(LumaQuickMode.Mode mode, int accent) {
         if (mode == LumaQuickMode.Mode.WORK) return 0xFF3E8EF7;
         if (mode == LumaQuickMode.Mode.NIGHT) return 0xFF7B6EF6;
@@ -529,6 +770,7 @@ public class QuickControlCenterSheet extends BottomSheet {
 
     private void updateAppearance() {
         updateGrabber();
+        activeSlotIndex = resolveActiveSlot();
         int accent = ColorUtils.setAlphaComponent(CustomUiConfig.getEffectiveAccent(
                 Theme.getColor(Theme.key_featuredStickers_addButton)), 255);
         for (Utilities.Callback<Integer> binding : accentBindings) binding.run(accent);
@@ -599,7 +841,7 @@ public class QuickControlCenterSheet extends BottomSheet {
         };
         headerRow.setBaselineAligned(false);
         headerRow.setGravity(Gravity.CENTER_VERTICAL);
-        headerRow.setPadding(dp(14), dp(11), dp(14), dp(6));
+        headerRow.setPadding(dp(14), dp(12), dp(14), dp(6));
         headerRow.addView(caption, weighted());
         headerRow.addView(readoutPill, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
         parent.addView(headerRow, fullWidth(0, 0));
@@ -607,7 +849,7 @@ public class QuickControlCenterSheet extends BottomSheet {
         LinearLayout row = horizontal(context, 6, 1f);
         row.setClipChildren(false);
         row.setClipToPadding(false);
-        row.setPadding(dp(10), dp(1), dp(10), dp(10));
+        row.setPadding(dp(10), dp(2), dp(10), dp(10));
         LumaQuickMode.Mode[] options = {
                 LumaQuickMode.Mode.WORK,
                 LumaQuickMode.Mode.NIGHT,
@@ -677,6 +919,7 @@ public class QuickControlCenterSheet extends BottomSheet {
             pill.setOnClickListener(v -> {
                 if (!canUseControls()) return;
                 CustomUiDrawHelper.performHaptic(v, false);
+                clearLoadedSlot();
                 preferSlotReadout = false;
                 LumaQuickMode.Mode next = QuickModeController.toggle(mode);
                 updateAppearance();
@@ -696,23 +939,27 @@ public class QuickControlCenterSheet extends BottomSheet {
     private void addProfiles(LinearLayout parent) {
         Context context = parent.getContext();
         LinearLayout slots = horizontal(context, 6, 1f);
-        slots.setPadding(dp(12), 0, dp(12), 0);
+        slots.setClipChildren(false);
+        slots.setClipToPadding(false);
+        slots.setPadding(dp(10), 0, dp(10), 0);
+        int initialActive = resolveActiveSlot();
         for (int i = 0; i < CustomUiConfig.USER_SLOT_COUNT; i++) {
             CustomUiConfig.SavedStyle saved = CustomUiConfig.getSavedStyle(i);
             if (saved == null) continue;
             final int slot = i;
-            TextView choice = button(context, R.string.CustomStudioSlotLabel, 13);
-            choice.setText(saved.name.isEmpty() ? LocaleController.formatString(R.string.CustomStudioSlotLabel, slot + 1) : saved.name);
-            choice.setMaxLines(2);
-            choice.setEllipsize(TextUtils.TruncateAt.END);
-            ButtonChrome chrome = new ButtonChrome(choice);
+            CharSequence slotName = saved.name.isEmpty()
+                    ? LocaleController.formatString(R.string.CustomStudioSlotLabel, slot + 1) : saved.name;
+            SlotChipView chip = new SlotChipView(context, slotName);
+            if (slot == initialActive && QuickModeController.activeMode() == LumaQuickMode.Mode.NONE) {
+                preferSlotReadout = true;
+                appliedSlotName = slotName;
+                appliedSlotColor = saved.accent == 0 ? Theme.getColor(Theme.key_featuredStickers_addButton) : saved.accent;
+            }
             accentBindings.add(accent -> {
                 int tint = saved.accent == 0 ? Theme.getColor(Theme.key_featuredStickers_addButton) : saved.accent;
-                int fill = ColorUtils.blendARGB(surface, tint, darkTheme ? 0.16f : 0.12f);
-                int border = ColorUtils.setAlphaComponent(tint, darkTheme ? 68 : 48);
-                chrome.apply(fill, readableText(tint, fill), border);
+                chip.apply(tint, surface, activeSlotIndex == slot, darkTheme);
             });
-            choice.setOnClickListener(v -> {
+            chip.setOnClickListener(v -> {
                 if (!canUseControls()) return;
                 if (!CustomUiConfig.isCurrentSavedStyle(slot, saved)) {
                     dismiss();
@@ -721,8 +968,11 @@ public class QuickControlCenterSheet extends BottomSheet {
                 }
                 CustomUiDrawHelper.performHaptic(v, false);
                 if (CustomUiConfig.loadUserSlot(slot)) {
+                    lastLoadedSlot = slot;
+                    lastLoadedSaved = saved;
+                    lastLoadedProfileJson = CustomUiConfig.exportProfileJson();
                     preferSlotReadout = true;
-                    appliedSlotName = choice.getText();
+                    appliedSlotName = chip.getLabel();
                     appliedSlotColor = saved.accent == 0 ? Theme.getColor(Theme.key_featuredStickers_addButton) : saved.accent;
                     updateAppearance();
                     popSwatchDot();
@@ -731,9 +981,9 @@ public class QuickControlCenterSheet extends BottomSheet {
                     Toast.makeText(context, LocaleController.getString(R.string.CustomStudioSlotError), Toast.LENGTH_SHORT).show();
                 }
             });
-            slots.addView(choice, weighted());
+            slots.addView(chip, weighted());
         }
-        if (slots.getChildCount() > 0) parent.addView(slots, fullWidth(0, 10));
+        if (slots.getChildCount() > 0) parent.addView(slots, fullWidth(0, 12));
     }
 
     private static String percent(int step) {
@@ -786,7 +1036,7 @@ public class QuickControlCenterSheet extends BottomSheet {
                 containerView.animate().alpha(dragging ? 0.82f : 1f).setDuration(120).start();
             }
         });
-        parent.addView(slider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 10, 0, 10, 10));
+        parent.addView(slider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 10, 0, 10, 12));
     }
 
     private boolean canUseControls() {

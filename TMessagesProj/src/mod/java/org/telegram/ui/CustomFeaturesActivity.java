@@ -6,26 +6,34 @@ import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Dialog;
 import android.content.Context;
+import android.content.DialogInterface;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -203,30 +211,27 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 }
                 int current = LumaBuildInfo.RELEASE_BUILD;
                 boolean newer = LumaReleaseChecker.isNewerBuild(current, release);
+                boolean upToDate = !newer && current > 0 && release.buildNumber == current;
                 String title;
                 if (newer) {
                     title = LocaleController.formatString(R.string.LumaUpdateAvailableTitle, release.title);
-                } else if (current > 0 && release.buildNumber == current) {
+                } else if (upToDate) {
                     title = getString(R.string.LumaUpToDateTitle);
                 } else {
                     title = release.title;
                 }
-                StringBuilder message = new StringBuilder();
-                if (!release.publishedAt.isEmpty()) {
-                    message.append(release.publishedAt);
-                }
+                Theme.ResourcesProvider provider = getResourceProvider();
+                int dialogBg = resolveOpaqueDialogBg(provider);
+                boolean dark = ColorUtils.calculateLuminance(dialogBg | 0xFF000000) < 0.45;
+                int rawAccent = accentColor();
+                int statusAccent = upToDate ? (dark ? 0xFF39C082 : 0xFF1F9D68) : rawAccent;
+                String versionLabel = formatUpdateVersionPill(current, release, newer);
                 String size = LumaReleaseChecker.formatSizeMb(release.apkSizeBytes);
-                if (!size.isEmpty()) {
-                    if (message.length() > 0) message.append(" · ");
-                    message.append(size);
-                }
-                if (!release.notes.isEmpty()) {
-                    if (message.length() > 0) message.append("\n\n");
-                    message.append(release.notes);
-                }
-                AlertDialog.Builder builder = new AlertDialog.Builder(act, getResourceProvider())
-                        .setTitle(title)
-                        .setMessage(message.toString())
+                View cardContent = buildUpdateDialogView(act, provider, dialogBg, dark, statusAccent,
+                        title, versionLabel, release.publishedAt, size, release.notes, upToDate);
+
+                AlertDialog.Builder builder = new AlertDialog.Builder(act, provider)
+                        .setView(cardContent)
                         .setNegativeButton(getString(R.string.Close), null);
                 if (LumaReleaseChecker.isAllowedUrl(release.downloadUrl)) {
                     builder.setPositiveButton(getString(R.string.LumaDownloadApk),
@@ -237,9 +242,264 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                     builder.setPositiveButton(getString(R.string.LumaOpenReleases),
                             (d, w) -> Browser.openUrl(act, release.htmlUrl));
                 }
-                showDialog(builder.create());
+                AlertDialog dialog = builder.create();
+                if (showDialog(dialog) != null) {
+                    styleUpdateDialogButtons(dialog, provider, dialogBg, dark, rawAccent);
+                }
             });
         });
+    }
+
+    private static int resolveOpaqueDialogBg(Theme.ResourcesProvider provider) {
+        int bg = Theme.getColor(Theme.key_dialogBackground, provider);
+        if (Color.alpha(bg) == 255) return bg;
+        int fallback = Theme.getColor(Theme.key_windowBackgroundWhite, provider) | 0xFF000000;
+        return Color.alpha(bg) > 0 ? ColorUtils.compositeColors(bg, fallback) : fallback;
+    }
+
+    private static String formatUpdateVersionPill(int current, LumaReleaseChecker.ReleaseInfo release, boolean newer) {
+        String arrow = LocaleController.isRTL ? " \u2190 " : " \u2192 ";
+        if (newer && current > 0 && release.buildNumber > 0) {
+            return "#" + current + arrow + "#" + release.buildNumber;
+        }
+        if (release.buildNumber > 0) {
+            return "#" + release.buildNumber;
+        }
+        return release.tagName == null ? "" : release.tagName.trim();
+    }
+
+    private static View buildUpdateDialogView(Context context, Theme.ResourcesProvider provider, int dialogBg,
+                                              boolean dark, int statusAccent, String title, String versionLabel,
+                                              String publishedAt, String size, String notes, boolean upToDate) {
+        boolean rtl = LocaleController.isRTL;
+        int primary = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextBlack, provider), dialogBg);
+        int secondary = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray, provider), dialogBg);
+        float cardRadius = Math.min(dp(18), Math.max(dp(10), CustomUiConfig.scaleRadiusPx(14f)));
+
+        LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        root.setPadding(dp(20), dp(10), dp(20), dp(10));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !TextUtils.isEmpty(title)) {
+            root.setAccessibilityPaneTitle(title);
+        }
+
+        // Soft circular accent halo + frosted badge.
+        FrameLayout halo = new FrameLayout(context);
+        GradientDrawable haloBg = new GradientDrawable();
+        haloBg.setShape(GradientDrawable.OVAL);
+        haloBg.setColor(ColorUtils.setAlphaComponent(statusAccent, dark ? 32 : 20));
+        halo.setBackground(haloBg);
+
+        FrameLayout badge = new FrameLayout(context);
+        int badgeTop = ColorUtils.blendARGB(dialogBg, statusAccent, dark ? 0.30f : 0.16f);
+        int badgeBot = ColorUtils.blendARGB(dialogBg, statusAccent, dark ? 0.16f : 0.08f);
+        int badgeInk = CustomUiDrawHelper.readableText(statusAccent, badgeBot);
+        GradientDrawable badgeBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{badgeTop, badgeBot});
+        badgeBg.setShape(GradientDrawable.OVAL);
+        badgeBg.setStroke(Math.max(1, dp(0.9f)),
+                ColorUtils.setAlphaComponent(badgeInk, dark ? 116 : 82));
+        badge.setBackground(badgeBg);
+
+        ImageView icon = new ImageView(context);
+        icon.setImageResource(upToDate ? R.drawable.msg_check_s : R.drawable.msg_download);
+        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        icon.setColorFilter(badgeInk, PorterDuff.Mode.SRC_IN);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        badge.addView(icon, LayoutHelper.createFrame(26, 26, Gravity.CENTER));
+        halo.addView(badge, LayoutHelper.createFrame(52, 52, Gravity.CENTER));
+        root.addView(halo, LayoutHelper.createLinear(68, 68, Gravity.CENTER_HORIZONTAL, 0, 2, 0, 12));
+
+        TextView heading = new TextView(context);
+        heading.setText(title);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
+        heading.setTypeface(AndroidUtilities.bold());
+        heading.setTextColor(primary);
+        heading.setGravity(Gravity.CENTER_HORIZONTAL);
+        heading.setLineSpacing(dpf2(2f), 1f);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            heading.setAccessibilityHeading(true);
+        }
+        root.addView(heading, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        if (!TextUtils.isEmpty(versionLabel)) {
+            TextView pill = new TextView(context);
+            pill.setText(versionLabel);
+            pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            pill.setTypeface(AndroidUtilities.bold());
+            pill.setLetterSpacing(0.02f);
+            pill.setSingleLine(true);
+            pill.setEllipsize(TextUtils.TruncateAt.END);
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding(dp(12), dp(5), dp(12), dp(5));
+            int pillFill = ColorUtils.setAlphaComponent(statusAccent, dark ? 44 : 24);
+            int pillBacking = ColorUtils.compositeColors(pillFill, dialogBg);
+            int pillInk = CustomUiDrawHelper.readableText(statusAccent, pillBacking);
+            pill.setTextColor(pillInk);
+            GradientDrawable pillBg = new GradientDrawable();
+            pillBg.setCornerRadius(dp(99));
+            pillBg.setColor(pillFill);
+            pillBg.setStroke(Math.max(1, dp(0.75f)),
+                    ColorUtils.setAlphaComponent(pillInk, dark ? 116 : 84));
+            pill.setBackground(pillBg);
+            root.addView(pill, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,
+                    Gravity.CENTER_HORIZONTAL, 0, 10, 0, 0));
+        }
+
+        boolean hasDate = !TextUtils.isEmpty(publishedAt);
+        boolean hasSize = !TextUtils.isEmpty(size);
+        if (hasDate || hasSize) {
+            LinearLayout meta = new LinearLayout(context);
+            meta.setOrientation(LinearLayout.HORIZONTAL);
+            meta.setGravity(Gravity.CENTER);
+            meta.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            if (hasDate) {
+                meta.addView(createMetaChip(context, publishedAt, dialogBg, secondary, dark),
+                        LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+            }
+            if (hasSize) {
+                LinearLayout.LayoutParams lp = LayoutHelper.createLinear(
+                        LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT);
+                if (hasDate) {
+                    if (rtl) lp.rightMargin = dp(6);
+                    else lp.leftMargin = dp(6);
+                }
+                meta.addView(createMetaChip(context, size, dialogBg, secondary, dark), lp);
+            }
+            root.addView(meta, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,
+                    Gravity.CENTER_HORIZONTAL, 0, 8, 0, 0));
+        }
+
+        if (!TextUtils.isEmpty(notes)) {
+            LinearLayout notesCard = new LinearLayout(context);
+            notesCard.setOrientation(LinearLayout.VERTICAL);
+            int topFill = ColorUtils.blendARGB(dialogBg, dark ? Color.WHITE : statusAccent, dark ? 0.068f : 0.028f);
+            int botFill = ColorUtils.blendARGB(dialogBg, dark ? Color.WHITE : Color.BLACK, dark ? 0.036f : 0.022f);
+            GradientDrawable cardBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{topFill, botFill});
+            cardBg.setCornerRadius(cardRadius);
+            cardBg.setStroke(Math.max(1, dp(0.75f)),
+                    ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 30 : 18));
+            notesCard.setBackground(cardBg);
+            notesCard.setClipToOutline(true);
+
+            final int maxScrollPx = Math.min(dp(240), Math.max(dp(110),
+                    Math.round(AndroidUtilities.displaySize.y * 0.34f)));
+            ScrollView notesScroll = new ScrollView(context) {
+                @Override
+                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                    int cap = maxScrollPx;
+                    if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                        cap = Math.min(cap, MeasureSpec.getSize(heightMeasureSpec));
+                    }
+                    super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+                }
+
+                @Override
+                public boolean dispatchTouchEvent(MotionEvent ev) {
+                    if (getParent() != null && (canScrollVertically(1) || canScrollVertically(-1))) {
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    return super.dispatchTouchEvent(ev);
+                }
+            };
+            notesScroll.setVerticalScrollBarEnabled(true);
+            notesScroll.setScrollbarFadingEnabled(true);
+            notesScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+            AndroidUtilities.setScrollViewEdgeEffectColor(notesScroll,
+                    Theme.getColor(Theme.key_dialogScrollGlow, provider));
+
+            TextView body = new TextView(context);
+            body.setText(notes);
+            body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            body.setLineSpacing(dpf2(3f), 1f);
+            body.setTextColor(CustomUiDrawHelper.readableText(primary, botFill));
+            body.setGravity(rtl ? Gravity.RIGHT : Gravity.LEFT);
+            body.setTextAlignment(View.TEXT_ALIGNMENT_GRAVITY);
+            body.setPadding(dp(14), dp(12), dp(14), dp(12));
+            notesScroll.addView(body, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            notesCard.addView(notesScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            root.addView(notesCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
+                    0, 14, 0, 2));
+        }
+        return root;
+    }
+
+    private static TextView createMetaChip(Context context, String text, int dialogBg, int secondary, boolean dark) {
+        TextView chip = new TextView(context);
+        chip.setText(text);
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        chip.setSingleLine(true);
+        chip.setEllipsize(TextUtils.TruncateAt.END);
+        chip.setPadding(dp(9), dp(3), dp(9), dp(3));
+        int fill = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 20 : 11);
+        int backing = ColorUtils.compositeColors(fill, dialogBg);
+        chip.setTextColor(CustomUiDrawHelper.readableText(secondary, backing));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(99));
+        bg.setColor(fill);
+        bg.setStroke(Math.max(1, dp(0.7f)),
+                ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 28 : 16));
+        chip.setBackground(bg);
+        return chip;
+    }
+
+    private static void styleUpdateDialogButtons(AlertDialog dialog, Theme.ResourcesProvider provider,
+                                                 int dialogBg, boolean dark, int rawAccent) {
+        View posView = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+        if (posView instanceof TextView button) {
+            boolean forcedWhite = CustomUiConfig.isCustomMode()
+                    && CustomUiConfig.getAlertBtnStyle() == CustomUiConfig.ALERT_BTN_FILLED_PILL;
+            int fill = CustomUiDrawHelper.badgeFill(rawAccent);
+            if (forcedWhite && ColorUtils.calculateContrast(Color.WHITE, fill) < 4.5) {
+                float low = 0f;
+                float high = 0.65f;
+                for (int i = 0; i < 8; i++) {
+                    float mid = (low + high) * 0.5f;
+                    int candidate = ColorUtils.blendARGB(fill, Color.BLACK, mid);
+                    if (ColorUtils.calculateContrast(Color.WHITE, candidate) >= 4.5) high = mid;
+                    else low = mid;
+                }
+                fill = ColorUtils.blendARGB(fill, Color.BLACK, high);
+            }
+            int ink = forcedWhite ? Color.WHITE : CustomUiDrawHelper.contrastText(fill);
+            int stroke = ColorUtils.setAlphaComponent(Color.WHITE, dark ? 52 : 70);
+            int ripple = ColorUtils.setAlphaComponent(ink, 48);
+            // Set textColor first so AlertDialog's custom button subclass does not overwrite the pill background.
+            button.setTextColor(ink);
+            button.setBackground(createPillRipple(fill, stroke, Math.max(1, dp(0.75f)), ripple));
+            button.setPadding(dp(16), 0, dp(16), 0);
+        }
+        styleUpdateSecondaryPill(dialog, DialogInterface.BUTTON_NEGATIVE, provider, dialogBg, dark);
+        styleUpdateSecondaryPill(dialog, DialogInterface.BUTTON_NEUTRAL, provider, dialogBg, dark);
+    }
+
+    private static void styleUpdateSecondaryPill(AlertDialog dialog, int which, Theme.ResourcesProvider provider,
+                                                 int dialogBg, boolean dark) {
+        View view = dialog.getButton(which);
+        if (!(view instanceof TextView button)) return;
+        int fill = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 18 : 11);
+        int stroke = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 32 : 20);
+        int backing = ColorUtils.compositeColors(fill, dialogBg);
+        int ink = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextBlack, provider), backing);
+        int selector = Theme.getColor(Theme.key_listSelector, provider);
+        if (Color.alpha(selector) == 0) selector = dark ? 0x1EFFFFFF : 0x16000000;
+        button.setTextColor(ink);
+        button.setBackground(createPillRipple(fill, stroke, Math.max(1, dp(0.7f)), selector));
+        button.setPadding(dp(14), 0, dp(14), 0);
+    }
+
+    private static Drawable createPillRipple(int fill, int stroke, int strokePx, int ripple) {
+        GradientDrawable body = new GradientDrawable();
+        body.setCornerRadius(dp(99));
+        body.setColor(fill);
+        body.setStroke(strokePx, stroke);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(dp(99));
+        mask.setColor(Color.WHITE);
+        return new RippleDrawable(ColorStateList.valueOf(ripple), body, mask);
     }
 
     @Override

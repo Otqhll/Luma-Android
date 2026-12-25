@@ -947,10 +947,27 @@ public class MainScreenBackground {
                 int top = Math.round((height - cropH) * .34f);
                 BitmapFactory.Options options = new BitmapFactory.Options();
                 options.inSampleSize = Math.max(1, Integer.highestOneBit((int) scale));
+                options.inPreferredConfig = Bitmap.Config.ARGB_8888;
                 Bitmap region = decoder.decodeRegion(new Rect(left, top, left + cropW, top + cropH), options);
                 if (region == null) throw new IOException("Unable to decode wallpaper region");
-                Bitmap output = Bitmap.createScaledBitmap(region, safeW, safeH, true);
-                if (output != region) region.recycle();
+                Bitmap output;
+                try {
+                    output = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888);
+                    Canvas canvas = new Canvas(output);
+                    DrawScratch scratch = DRAW_SCRATCH.get();
+                    scratch.src.set(0, 0, region.getWidth(), region.getHeight());
+                    scratch.dstRect.set(0, 0, safeW, safeH);
+                    canvas.drawBitmap(region, scratch.src, scratch.dstRect, drawPaint);
+                    // Whisper-light zenith/base depth framing + ordered dither keep the twilight sky banding-free.
+                    Paint glaze = new Paint(Paint.DITHER_FLAG);
+                    glaze.setShader(new LinearGradient(0f, 0f, 0f, safeH,
+                            new int[]{0x16050B16, 0x00050B16, 0x00000000, 0x12050A14},
+                            new float[]{0f, 0.24f, 0.74f, 1f}, Shader.TileMode.CLAMP));
+                    canvas.drawRect(0f, 0f, safeW, safeH, glaze);
+                    GlassMaterial.drawDitherGrain(canvas, safeW, safeH);
+                } finally {
+                    if (!region.isRecycled()) region.recycle();
+                }
                 return output;
             } finally {
                 decoder.recycle();

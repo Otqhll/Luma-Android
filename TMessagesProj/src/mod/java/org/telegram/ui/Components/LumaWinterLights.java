@@ -205,9 +205,11 @@ public final class LumaWinterLights {
             paint.setColor(icy ? CORD_ICY : CORD_WARM);
             canvas.drawPath(wire, paint);
             if (!compact) {
-                paint.setStrokeWidth(Math.max(0.45f, wireStroke * 0.38f));
+                wire.offset(0f, -wireStroke * 0.24f);
+                paint.setStrokeWidth(Math.max(0.45f, wireStroke * 0.36f));
                 paint.setColor(CORD_SPECULAR);
                 canvas.drawPath(wire, paint);
+                wire.offset(0f, wireStroke * 0.24f);
             }
 
             boolean animated = timeSec > 0f && !Float.isInfinite(timeSec);
@@ -263,7 +265,7 @@ public final class LumaWinterLights {
                 }
 
                 // Smooth radial outer bloom halo (zero per-frame shader allocations).
-                float haloR = radius * (compact ? 2.15f : 2.95f + 0.55f * (twinkle - 0.62f));
+                float haloR = radius * (compact ? 2.15f : 2.90f + 0.92f * (twinkle - 0.62f));
                 paint.setShader(halos[idx]);
                 paint.setAlpha(Math.max(0, Math.min(255, Math.round((compact ? 175f : 196f) * twinkle))));
                 int haloSave = canvas.save();
@@ -321,21 +323,40 @@ public final class LumaWinterLights {
                 paint.setColor(ColorUtils.setAlphaComponent(coreColor, Math.max(0, Math.min(255, Math.round(170 + 85 * twinkle)))));
                 canvas.drawCircle(cx, bulbY + radius * 0.08f, Math.max(0.42f, radius * (0.42f + 0.10f * twinkle)), paint);
 
-                // Subtle peak sparkle cross-glint on animated non-compact garlands
-                if (animated && !compact && twinkle > 0.88f) {
-                    float glint = Math.min(1f, (twinkle - 0.88f) / 0.12f);
-                    float arm = radius * (1.25f + 0.90f * glint);
+                // Peak diffraction sparkle glint on animated non-compact garlands
+                if (animated && !compact && twinkle > 0.83f) {
+                    float glint = Math.min(1f, (twinkle - 0.83f) / 0.17f);
+                    float smoothGlint = glint * glint * (3f - 2f * glint);
+                    float arm = radius * (1.30f + 1.05f * smoothGlint);
+                    float glintAngle = i * 0.43f + timeSec * 0.22f * ((i & 1) == 0 ? 1f : -1f);
+                    float ca = (float) Math.cos(glintAngle);
+                    float sa = (float) Math.sin(glintAngle);
+                    float ax = ca * arm;
+                    float ay = sa * arm;
                     paint.setStyle(Paint.Style.STROKE);
                     paint.setStrokeWidth(Math.max(0.6f, radius * 0.20f));
-                    paint.setColor(ColorUtils.setAlphaComponent(coreColor, Math.round(160f * glint)));
-                    canvas.drawLine(cx - arm, bulbY, cx + arm, bulbY, paint);
-                    canvas.drawLine(cx, bulbY - arm, cx, bulbY + arm, paint);
+                    paint.setColor(ColorUtils.setAlphaComponent(coreColor, Math.round(176f * smoothGlint)));
+                    canvas.drawLine(cx - ax, bulbY - ay, cx + ax, bulbY + ay, paint);
+                    canvas.drawLine(cx + ay, bulbY - ax, cx - ay, bulbY + ax, paint);
+                    if (smoothGlint > 0.42f) {
+                        float diag = arm * 0.46f;
+                        float dx = (ca - sa) * 0.7071f * diag;
+                        float dy = (sa + ca) * 0.7071f * diag;
+                        paint.setStrokeWidth(Math.max(0.5f, radius * 0.13f));
+                        paint.setColor(ColorUtils.setAlphaComponent(color, Math.round(126f * smoothGlint)));
+                        canvas.drawLine(cx - dx, bulbY - dy, cx + dx, bulbY + dy, paint);
+                        canvas.drawLine(cx + dy, bulbY - dx, cx - dy, bulbY + dx, paint);
+                    }
                     paint.setStyle(Paint.Style.FILL);
                 }
 
-                // Crisp top-left glass specular highlight dot
+                // Crisp top-left glass specular highlight dot (+ subtle lower-right caustic bounce on full garlands)
                 paint.setColor(ColorUtils.setAlphaComponent(0xffffffff, Math.max(0, Math.min(255, Math.round(170 + 80 * twinkle)))));
                 canvas.drawCircle(cx - radius * 0.28f, bulbY - radius * 0.28f, Math.max(0.38f, radius * 0.26f), paint);
+                if (!compact) {
+                    paint.setColor(ColorUtils.setAlphaComponent(0xffffffff, Math.max(0, Math.min(255, Math.round(58 + 38 * twinkle)))));
+                    canvas.drawCircle(cx + radius * 0.46f, bulbY + radius * 0.42f, Math.max(0.32f, radius * 0.17f), paint);
+                }
             }
         } finally {
             canvas.restoreToCount(clip);

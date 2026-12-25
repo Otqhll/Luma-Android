@@ -109,6 +109,14 @@ final class DockSelectionPainter {
         return Float.isNaN(value) || value <= 0f ? 0f : Math.min(1f, value);
     }
 
+    private static float indicatorRadius(float width, float height, float inset) {
+        float base = CustomUiConfig.scaleRadiusPx(CustomUiConfig.getDockCornerRadiusDp());
+        if (CustomUiConfig.getDockStyle() == CustomUiConfig.DOCK_STYLE_EDGE_TO_EDGE) {
+            base = Math.min(base, dpf2(16f));
+        }
+        return Math.max(0f, Math.min(Math.min(width, height) * 0.5f, Math.max(0f, base - inset)));
+    }
+
     private void drawHalo(Canvas c, float x, float y, float rx, float ry, float alpha, int color) {
         if (!isPositiveFinite(rx) || !isPositiveFinite(ry)) return;
         int a = Math.round(255f * clamp01(alpha));
@@ -128,40 +136,42 @@ final class DockSelectionPainter {
                 || !isPositiveFinite(width) || !isPositiveFinite(height)) return;
         progress = clamp01(progress);
         alpha = clamp01(alpha);
-        if (alpha <= 0f) return;
+        final float attach = clamp01(attachScale);
+        if (alpha <= 0f || attach <= 0f) return;
         final float cx = width * .5f;
         if (style == CustomUiConfig.TAB_IND_UNDERLINE) {
-            float half = Math.min(width * .20f, dpf2(11f)) * (.68f + .32f * progress);
+            float half = Math.min(width * .20f, dpf2(11f)) * (.68f + .32f * progress) * attach;
             float h = dpf2(2.6f);
             float top = height - dpf2(4.2f);
             float cy = top + h * 0.5f;
+            float effAlpha = alpha * attach;
             // Wide soft outer feather paired with a focused inner glow and crisp top glint.
-            drawHalo(c, cx, cy, half * 1.72f, h * 2.15f, (dark ? .15f : .10f) * alpha, color);
-            drawHalo(c, cx, cy, half * 1.24f, h * 1.48f, (dark ? .26f : .18f) * alpha, color);
-            fill.setColor(Theme.multAlpha(color, alpha));
+            drawHalo(c, cx, cy, half * 1.72f, h * 2.15f, (dark ? .15f : .10f) * effAlpha, color);
+            drawHalo(c, cx, cy, half * 1.24f, h * 1.48f, (dark ? .26f : .18f) * effAlpha, color);
+            fill.setColor(Theme.multAlpha(color, effAlpha));
             c.drawRoundRect(cx - half, top, cx + half, top + h, h / 2f, h / 2f, fill);
-            drawGlint(c, cx, top + h * .28f, half * .74f, h * .20f, (dark ? .52f : .38f) * alpha);
+            drawGlint(c, cx, top + h * .28f, half * .74f, h * .20f, (dark ? .52f : .38f) * effAlpha);
             return;
         }
         if (style == CustomUiConfig.TAB_IND_GLOW_DOT) {
-            float radius = dpf2(2.1f) * (.65f + .35f * progress);
+            float radius = dpf2(2.1f) * (.65f + .35f * progress) * attach;
             float cy = height - dpf2(3.2f);
-            drawHalo(c, cx, cy, radius * 3.0f, radius * 1.75f, (dark ? .38f : .30f) * alpha, color);
-            fill.setColor(Theme.multAlpha(color, alpha));
+            float effAlpha = alpha * attach;
+            drawHalo(c, cx, cy, radius * 3.0f, radius * 1.75f, (dark ? .38f : .30f) * effAlpha, color);
+            fill.setColor(Theme.multAlpha(color, effAlpha));
             c.drawCircle(cx, cy, radius, fill);
             // Overhead luminous core lift matching the dock's specular lighting direction.
-            drawGlint(c, cx, cy - radius * .24f, radius * .64f, radius * .54f, (dark ? .60f : .46f) * alpha);
+            drawGlint(c, cx, cy - radius * .24f, radius * .64f, radius * .54f, (dark ? .60f : .46f) * effAlpha);
             return;
         }
 
         final float xInset = dpf2(2.5f), yInset = dpf2(2f);
         rect.set(xInset, yInset, width - xInset, height - yInset);
         if (rect.isEmpty()) return;
-        final float r = Math.max(0f, Math.min(Math.min(rect.width(), rect.height()) / 2f,
-                CustomUiConfig.scaleRadiusPx(CustomUiConfig.getDockCornerRadiusDp())));
+        final float r = indicatorRadius(rect.width(), rect.height(), yInset);
         final boolean glow = style == CustomUiConfig.TAB_IND_ACCENT_GLOW;
         final boolean outline = style == CustomUiConfig.TAB_IND_OUTLINED_RING;
-        final float s = (.90f + .10f * progress) * clamp01(attachScale);
+        final float s = (.90f + .10f * progress) * attach;
         c.save();
         c.scale(s, s, rect.centerX(), rect.centerY());
         float fillAlpha = glow ? (dark ? GLOW_FILL_DARK : GLOW_FILL_LIGHT) : (dark ? SOFT_FILL_DARK : SOFT_FILL_LIGHT);
@@ -190,7 +200,7 @@ final class DockSelectionPainter {
                     rect.right - inset, rect.bottom - inset,
                     Math.max(0f, r - inset), Math.max(0f, r - inset), rim);
         }
-        if (!outline && sheenEnabled) {
+        if (sheenEnabled) {
             float sheenStroke = dpf2(.70f);
             float sheenInset = drawRim
                     ? rimStroke + sheenStroke * .5f + dpf2(.25f)
@@ -203,7 +213,7 @@ final class DockSelectionPainter {
                 float sR = Math.max(0f, r - sheenInset);
                 sheenRim.setStrokeWidth(sheenStroke);
                 updateSheen(sTop, sh, dark, glow);
-                sheenRim.setAlpha(Math.round(255f * alpha));
+                sheenRim.setAlpha(Math.round(255f * alpha * (outline ? .62f : 1f)));
                 c.drawRoundRect(sLeft, sTop, sLeft + sw, sTop + sh, sR, sR, sheenRim);
             }
         }
@@ -231,8 +241,7 @@ final class DockSelectionPainter {
         float inset = dpf2(1.25f);
         rect.set(inset, inset, width - inset, height - inset);
         if (rect.isEmpty()) return;
-        float radius = Math.max(0f, Math.min(Math.min(rect.width(), rect.height()) / 2f,
-                CustomUiConfig.scaleRadiusPx(CustomUiConfig.getDockCornerRadiusDp())));
+        float radius = indicatorRadius(rect.width(), rect.height(), inset);
         rim.setStrokeWidth(dpf2(2f));
         rim.setColor(color);
         c.drawRoundRect(rect, radius, radius, rim);

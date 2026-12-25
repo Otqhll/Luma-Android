@@ -34,6 +34,7 @@ public class LiveWallpaperRenderer {
     private float impulseY = 0f;
     private float swirlPhaseX = 0f;
     private float swipeEnergy = 0f;
+    private float chromaShift = 0f;
 
     // Interactive finger spotlight (tracks active touch smoothly)
     private float touchNormX = 0.5f;
@@ -336,7 +337,8 @@ public class LiveWallpaperRenderer {
     }
 
     public boolean hasActiveEffects() {
-        if (trailLife > .01f || touchGlowAlpha > 0.01f || swipeEnergy > 0.01f || meteorProgress > 0f) {
+        if (trailLife > .01f || touchGlowAlpha > 0.01f || swipeEnergy > 0.01f
+                || Math.abs(chromaShift) > 0.01f || meteorProgress > 0f) {
             return true;
         }
         for (int i = 0; i < MAX_RIPPLES; i++) {
@@ -389,6 +391,15 @@ public class LiveWallpaperRenderer {
         if (swipeEnergy < 0.004f) {
             swipeEnergy = 0f;
         }
+        float rawHoriz = CustomUiConfig.isWallpaperParallaxInvert() ? -springX.position() : springX.position();
+        float horizTarget = (drifting && swipeEnergy > 0.04f)
+                ? Math.max(-1f, Math.min(1f, rawHoriz * 1.15f))
+                : 0f;
+        float chromaFollow = 1f - (float) Math.exp(-dt * (Math.abs(horizTarget) > Math.abs(chromaShift) ? 6.5f : 3.2f));
+        chromaShift += (horizTarget - chromaShift) * chromaFollow;
+        if (Math.abs(chromaShift) < 0.004f) {
+            chromaShift = 0f;
+        }
 
         // Touch spotlight smoothing
         float glowTarget = (fingerDown && CustomUiConfig.isWallpaperTouchRipplesEnabled()) ? 1f : 0f;
@@ -407,7 +418,8 @@ public class LiveWallpaperRenderer {
         }
 
         // Update pooled touch ripples
-        boolean activeEffects = trailLife > 0 || touchGlowAlpha > 0.004f || swipeEnergy > 0.004f;
+        boolean activeEffects = trailLife > 0 || touchGlowAlpha > 0.004f || swipeEnergy > 0.004f
+                || Math.abs(chromaShift) > 0.004f;
         for (int i = 0; i < MAX_RIPPLES; i++) {
             if (rippleProgress[i] > 0f) {
                 rippleProgress[i] += dt * 1.45f;
@@ -465,7 +477,7 @@ public class LiveWallpaperRenderer {
         gyroX = gyroY = gyroTargetX = gyroTargetY = 0f;
         impulseX = impulseY = 0f;
         fingerDown = trackingTrail = false;
-        swipeEnergy = touchGlowAlpha = trailLife = meteorProgress = 0f;
+        swipeEnergy = chromaShift = touchGlowAlpha = trailLife = meteorProgress = 0f;
         java.util.Arrays.fill(rippleProgress, 0f);
         java.util.Arrays.fill(sparkLife, 0f);
     }
@@ -480,6 +492,7 @@ public class LiveWallpaperRenderer {
         target.parallaxX = cameraX();
         target.parallaxY = cameraY();
         target.swipeEnergy = swipeEnergy;
+        target.chromaShift = chromaShift;
         target.meteorProgress = meteorProgress;
         target.meteorStartX = meteorStartX;
         target.meteorStartY = meteorStartY;
@@ -813,15 +826,21 @@ public class LiveWallpaperRenderer {
                 if (glintRamp > 0.02f) {
                     int ga = Math.round(a * glintRamp);
                     float arm = sr * (2.6f + 0.5f * glintRamp);
+                    float angle = i * 0.7854f + life * 1.35f * ((i & 1) == 0 ? 1f : -1f);
+                    float ca = (float) Math.cos(angle);
+                    float sa = (float) Math.sin(angle);
+                    float ax = ca * arm;
+                    float ay = sa * arm;
                     sparkPaint.setColor(ColorUtils.setAlphaComponent(tint, Math.round(ga * 0.76f)));
                     sparkPaint.setStrokeWidth(Math.max(1f, sr * 0.52f));
-                    canvas.drawLine(sx - arm, sy, sx + arm, sy, sparkPaint);
-                    canvas.drawLine(sx, sy - arm, sx, sy + arm, sparkPaint);
-                    float coreArm = arm * 0.58f;
+                    canvas.drawLine(sx - ax, sy - ay, sx + ax, sy + ay, sparkPaint);
+                    canvas.drawLine(sx + ay, sy - ax, sx - ay, sy + ax, sparkPaint);
+                    float coreX = ax * 0.58f;
+                    float coreY = ay * 0.58f;
                     sparkPaint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, ga));
                     sparkPaint.setStrokeWidth(Math.max(0.8f, sr * 0.28f));
-                    canvas.drawLine(sx - coreArm, sy, sx + coreArm, sy, sparkPaint);
-                    canvas.drawLine(sx, sy - coreArm, sx, sy + coreArm, sparkPaint);
+                    canvas.drawLine(sx - coreX, sy - coreY, sx + coreX, sy + coreY, sparkPaint);
+                    canvas.drawLine(sx + coreY, sy - coreX, sx - coreY, sy + coreX, sparkPaint);
                 }
             }
         }

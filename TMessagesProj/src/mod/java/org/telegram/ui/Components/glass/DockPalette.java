@@ -57,8 +57,8 @@ public final class DockPalette {
         // so inactive items recede behind the active accent while preserving curated muted themes.
         int secSolid = ColorUtils.compositeColors(secondary, base);
         boolean starkSecondary = ColorUtils.calculateContrast(secSolid, base) > 7.5;
-        int mutedBaseIcon = starkSecondary ? ColorUtils.blendARGB(base, secSolid, dark ? .56f : .60f) : secSolid;
-        int mutedBaseText = starkSecondary ? ColorUtils.blendARGB(base, secSolid, dark ? .64f : .66f) : secSolid;
+        int mutedBaseIcon = starkSecondary ? ColorUtils.blendARGB(base, secSolid, dark ? .48f : .52f) : secSolid;
+        int mutedBaseText = starkSecondary ? ColorUtils.blendARGB(base, secSolid, dark ? .55f : .58f) : secSolid;
         mutedIcon = CustomUiDrawHelper.ensureContrast(mutedBaseIcon, base, 3.0);
         mutedText = CustomUiDrawHelper.readableText(mutedBaseText, base);
         restoreInk = CustomUiDrawHelper.ensureContrast(primary, base, 4.5);

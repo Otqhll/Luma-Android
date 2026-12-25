@@ -2,6 +2,7 @@ package org.telegram.lumastyle;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
@@ -16,12 +17,16 @@ import org.telegram.ui.Components.CustomUiDrawHelper;
 /** Studio thumbnail using the same palette and surface tints as the preset. */
 public final class AuraPreviewView extends View {
     private static final float[] AURA_STOPS = {0f, 0.45f, 1f};
+    private static final float[] SPEC_STOPS = {0f, 0.5f, 1f};
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix auraMatrix = new Matrix();
     private final int[] auraColors = new int[3];
+    private final int[] specColors = new int[3];
     private RadialGradient auraShader;
+    private LinearGradient specShader;
     private int cachedAuraAccent;
+    private int cachedSpecColor;
 
     public AuraPreviewView(Context context) {
         super(context);
@@ -62,13 +67,8 @@ public final class AuraPreviewView extends View {
         canvas.scale(scale, scale);
         pill(canvas, 7, 6, 93, 19, 7, selected);
         stroke(canvas, 7, 6, 93, 19, 7, .7f, rim);
-        // Delicate top specular glint across the header capsule.
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(.55f);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, dark ? 54 : 112));
-        canvas.drawLine(14f, 7.05f, 86f, 7.05f, paint);
-        paint.setStyle(Paint.Style.FILL);
+        // Soft horizontal-faded top specular glint across the header capsule.
+        drawSpecularLine(canvas, 14f, 86f, 7.05f, .55f, 0xFFFFFFFF, dark ? 64 : 124);
 
         pill(canvas, 13, 11, 48, 14, 2, accent);
         paint.setColor(accent);
@@ -92,16 +92,13 @@ public final class AuraPreviewView extends View {
         // Soft tinted shadow lift under FAB.
         pill(canvas, 72.5f, 47.8f, 89.5f, 64.2f, 5.5f, ColorUtils.setAlphaComponent(accent, dark ? 64 : 44));
         pill(canvas, 73, 47, 89, 63, 5, accent);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(.5f);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setColor(ColorUtils.setAlphaComponent(ColorUtils.blendARGB(accent, 0xFFFFFFFF, dark ? .35f : .45f), dark ? 96 : 112));
-        canvas.drawLine(78f, 48f, 84f, 48f, paint);
-        paint.setStyle(Paint.Style.FILL);
+        drawSpecularLine(canvas, 77.5f, 84.5f, 48f, .5f,
+                ColorUtils.blendARGB(accent, 0xFFFFFFFF, dark ? .35f : .45f), dark ? 112 : 128);
         int plus = CustomUiDrawHelper.contrastText(accent);
         pill(canvas, 77, 54, 85, 56, 1, plus);
         pill(canvas, 80, 51, 82, 59, 1, plus);
         pill(canvas, 10, 70, 32, 80, 5, selected);
+        stroke(canvas, 10, 70, 32, 80, 5, .55f, ColorUtils.setAlphaComponent(accent, dark ? 92 : 66));
         int inactiveDot = ColorUtils.setAlphaComponent(ink, 96);
         for (int i = 0; i < 3; i++) {
             paint.setColor(i == 0 ? accent : inactiveDot);
@@ -133,6 +130,30 @@ public final class AuraPreviewView extends View {
         canvas.drawOval(cx - rx, cy - ry, cx + rx, cy + ry, paint);
         paint.setShader(null);
         paint.setAlpha(255);
+    }
+
+    private void drawSpecularLine(Canvas canvas, float left, float right, float y, float width, int color, int alpha) {
+        int solid = color | 0xFF000000;
+        if (specShader == null || cachedSpecColor != solid) {
+            cachedSpecColor = solid;
+            specColors[0] = solid & 0x00FFFFFF;
+            specColors[1] = solid;
+            specColors[2] = solid & 0x00FFFFFF;
+            specShader = new LinearGradient(0f, 0f, 1f, 0f, specColors, SPEC_STOPS, Shader.TileMode.CLAMP);
+        }
+        auraMatrix.setScale(right - left, 1f);
+        auraMatrix.postTranslate(left, y);
+        specShader.setLocalMatrix(auraMatrix);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(width);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setColor(0xFFFFFFFF);
+        paint.setAlpha(alpha);
+        paint.setShader(specShader);
+        canvas.drawLine(left, y, right, y, paint);
+        paint.setShader(null);
+        paint.setAlpha(255);
+        paint.setStyle(Paint.Style.FILL);
     }
 
     private void pill(Canvas canvas, float left, float top, float right, float bottom, float r, int color) {

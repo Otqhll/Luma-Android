@@ -16,6 +16,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.TextUtils;
 import android.text.style.ReplacementSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -47,6 +48,7 @@ import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.LayoutHelper;
 
 import java.util.ArrayList;
+import java.util.Locale;
 
 /** Shared by the appearance studio and mod settings. Choosing a result only navigates. */
 final class StudioSearchList extends FrameLayout {
@@ -417,11 +419,16 @@ final class StudioSearchList extends FrameLayout {
             }
             if (index.size() > 0) list.setSelection(0);
         } else if (queryChanged) {
+            adapter.refreshSections(query);
             int firstVisible = list.getFirstVisiblePosition();
             for (int i = 0; i < list.getChildCount(); i++) {
                 if (list.getChildAt(i) instanceof Row row) {
-                    boolean topMatch = !query.isEmpty() && (firstVisible + i) == 0 && row.boundResult.suggestion == null;
-                    row.updateQueryAndHighlight(query, topMatch, adapter.palette);
+                    int position = firstVisible + i;
+                    boolean topMatch = !query.isEmpty() && position == 0 && row.boundResult.suggestion == null;
+                    int headerKind = adapter.headerKindFor(position);
+                    int headerCount = adapter.headerCountFor(headerKind);
+                    boolean groupBreak = headerKind == Row.HEADER_SETTINGS && position > 0;
+                    row.updateQueryAndHighlight(query, topMatch, groupBreak, headerKind, headerCount, adapter.palette);
                 }
             }
         }
@@ -468,8 +475,12 @@ final class StudioSearchList extends FrameLayout {
         int noteFill, noteStroke, noteText;
         int hintFill, hintStroke, hintText;
         int matchFill, matchText;
+        int recentHeaderFill, recentHeaderStroke, recentHeaderText, recentDotColor;
+        int sectionHeaderFill, sectionHeaderStroke, sectionHeaderText;
+        int countChipFill, countChipText;
 
         void update(LumaScreenPalette p, boolean dark) {
+            int page = p.page();
             int surface = p.surface();
             int accent = p.rawAccent();
             cardTop = ColorUtils.blendARGB(surface, dark ? Color.WHITE : accent, dark ? 0.055f : 0.015f);
@@ -501,13 +512,32 @@ final class StudioSearchList extends FrameLayout {
             matchFill = ColorUtils.setAlphaComponent(accent, dark ? 76 : 44);
             int matchBacking = ColorUtils.compositeColors(matchFill, surface);
             matchText = CustomUiDrawHelper.readableText(accent, matchBacking);
+
+            recentHeaderFill = ColorUtils.setAlphaComponent(accent, dark ? 42 : 24);
+            int recentBacking = ColorUtils.compositeColors(recentHeaderFill, page);
+            recentHeaderText = CustomUiDrawHelper.readableText(accent, recentBacking);
+            recentHeaderStroke = ColorUtils.setAlphaComponent(recentHeaderText, dark ? 96 : 68);
+            recentDotColor = recentHeaderText;
+
+            sectionHeaderFill = ColorUtils.blendARGB(page, dark ? Color.WHITE : Color.BLACK, dark ? 0.085f : 0.055f);
+            sectionHeaderStroke = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 30 : 18);
+            sectionHeaderText = CustomUiDrawHelper.readableText(p.surfaceSecondary(), sectionHeaderFill);
+
+            countChipFill = ColorUtils.blendARGB(page, dark ? Color.WHITE : Color.BLACK, dark ? 0.12f : 0.07f);
+            countChipText = CustomUiDrawHelper.readableText(p.surfaceSecondary(), countChipFill);
         }
+    }
+
+    private static Locale currentLocale() {
+        Locale locale = LocaleController.getInstance().getCurrentLocale();
+        return locale != null ? locale : Locale.getDefault();
     }
 
     private static final class Results extends BaseAdapter {
         private final ArrayList<SettingsSearchIndex.Result> rows = new ArrayList<>();
         private final SearchPalette palette = new SearchPalette();
         private String query = "";
+        private int recentCount;
 
         boolean hasSameRows(SettingsSearchIndex index) {
             if (rows.size() != index.size()) return false;
@@ -520,6 +550,36 @@ final class StudioSearchList extends FrameLayout {
         void setRows(SettingsSearchIndex index) {
             rows.clear();
             for (int i = 0; i < index.size(); i++) rows.add(index.get(i));
+            refreshSections(query);
+        }
+
+        void refreshSections(String currentQuery) {
+            query = currentQuery == null ? "" : currentQuery;
+            recentCount = 0;
+            if (!query.isEmpty()) return;
+            String recentLabel = LocaleController.getString(R.string.ModSettingsRecent);
+            if (TextUtils.isEmpty(recentLabel)) return;
+            for (int i = 0; i < rows.size(); i++) {
+                if (recentLabel.equals(rows.get(i).displayNote)) recentCount++;
+                else break;
+            }
+        }
+
+        int headerKindFor(int position) {
+            if (!query.isEmpty()) return position == 0 ? Row.HEADER_RESULTS : Row.HEADER_NONE;
+            if (recentCount > 0) {
+                if (position == 0) return Row.HEADER_RECENT;
+                if (position == recentCount) return Row.HEADER_SETTINGS;
+                return Row.HEADER_NONE;
+            }
+            return position == 0 ? Row.HEADER_SETTINGS : Row.HEADER_NONE;
+        }
+
+        int headerCountFor(int headerKind) {
+            if (headerKind == Row.HEADER_RECENT) return recentCount;
+            if (headerKind == Row.HEADER_SETTINGS) return Math.max(0, rows.size() - recentCount);
+            if (headerKind == Row.HEADER_RESULTS) return rows.size();
+            return 0;
         }
 
         @Override public int getCount() { return rows.size(); }
@@ -531,16 +591,29 @@ final class StudioSearchList extends FrameLayout {
         public View getView(int position, View recycled, ViewGroup parent) {
             Row row = recycled instanceof Row ? (Row) recycled : new Row(parent.getContext());
             SettingsSearchIndex.Result item = getItem(position);
-            boolean groupBreak = query.isEmpty() && position > 0
-                    && !rows.get(position - 1).displayNote.isEmpty()
-                    && item.displayNote.isEmpty();
+            int headerKind = headerKindFor(position);
+            int headerCount = headerCountFor(headerKind);
+            boolean groupBreak = headerKind == Row.HEADER_SETTINGS && position > 0;
             boolean topMatch = !query.isEmpty() && position == 0 && item.suggestion == null;
-            row.bind(item, query, palette, groupBreak, topMatch);
+            row.bind(item, query, palette, groupBreak, topMatch, headerKind, headerCount);
             return row;
         }
     }
 
     private static final class Row extends FrameLayout {
+        static final int HEADER_NONE = 0;
+        static final int HEADER_RECENT = 1;
+        static final int HEADER_SETTINGS = 2;
+        static final int HEADER_RESULTS = 3;
+
+        private final LinearLayout container;
+        private final LinearLayout headerRow;
+        private final TextView sectionChip;
+        private final GradientDrawable sectionChipBg = new GradientDrawable();
+        private final View recentDot;
+        private final GradientDrawable recentDotBg = new GradientDrawable();
+        private final TextView countChip;
+        private final GradientDrawable countChipBg = new GradientDrawable();
         private final LinearLayout card;
         private final int[] cardGradColors = new int[2];
         private final GradientDrawable cardBody = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, cardGradColors);
@@ -556,6 +629,7 @@ final class StudioSearchList extends FrameLayout {
         private SettingsSearchIndex.Result boundResult;
         private boolean groupBreak;
         private boolean topMatch;
+        private int headerKind;
         private int lastSelectorColor;
         private boolean hasSelectorColor;
         private SearchPalette boundPalette;
@@ -564,9 +638,77 @@ final class StudioSearchList extends FrameLayout {
             super(context);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setScreenReaderFocusable(true);
             setWillNotDraw(false);
+            boolean rtl = LocaleController.isRTL;
             dividerPaint.setStrokeWidth(Math.max(1f, AndroidUtilities.dpf2(0.75f)));
             focusPaint.setStyle(Paint.Style.STROKE);
             focusPaint.setStrokeWidth(dp(2));
+
+            container = new LinearLayout(context);
+            container.setOrientation(LinearLayout.VERTICAL);
+            container.setLayoutDirection(rtl ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+
+            headerRow = new LinearLayout(context) {
+                @Override
+                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                    int mode = MeasureSpec.getMode(widthMeasureSpec);
+                    int maxW = mode == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE
+                            : Math.max(0, MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight());
+                    measureChildWithMargins(countChip, widthMeasureSpec, 0, heightMeasureSpec, 0);
+                    int countSpace = countChip.getVisibility() == VISIBLE
+                            ? countChip.getMeasuredWidth() + dp(6) : 0;
+                    int chipChrome = dp(16) + (recentDot.getVisibility() == VISIBLE ? dp(10) : 0);
+                    int chipMax = Math.max(0, maxW - countSpace - chipChrome);
+                    sectionChip.setMaxWidth(chipMax);
+                    super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                }
+            };
+            headerRow.setOrientation(LinearLayout.HORIZONTAL);
+            headerRow.setGravity(Gravity.CENTER_VERTICAL);
+            headerRow.setLayoutDirection(rtl ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+            headerRow.setPadding(dp(2), 0, dp(2), 0);
+            headerRow.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            headerRow.setVisibility(GONE);
+
+            LinearLayout chipGroup = new LinearLayout(context);
+            chipGroup.setOrientation(LinearLayout.HORIZONTAL);
+            chipGroup.setGravity(Gravity.CENTER_VERTICAL);
+            chipGroup.setLayoutDirection(rtl ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+            sectionChipBg.setCornerRadius(dp(99));
+            chipGroup.setBackground(sectionChipBg);
+            chipGroup.setPadding(dp(8), dp(3), dp(8), dp(3));
+
+            recentDotBg.setShape(GradientDrawable.OVAL);
+            recentDot = new View(context);
+            recentDot.setBackground(recentDotBg);
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(5), dp(5));
+            if (rtl) dotLp.leftMargin = dp(5);
+            else dotLp.rightMargin = dp(5);
+            chipGroup.addView(recentDot, dotLp);
+
+            sectionChip = new TextView(context);
+            sectionChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            sectionChip.setTypeface(AndroidUtilities.bold());
+            sectionChip.setLetterSpacing(0.08f);
+            sectionChip.setSingleLine(true);
+            sectionChip.setEllipsize(TextUtils.TruncateAt.END);
+            chipGroup.addView(sectionChip, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+            headerRow.addView(chipGroup, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+
+            countChipBg.setCornerRadius(dp(99));
+            countChip = new TextView(context);
+            countChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            countChip.setTypeface(AndroidUtilities.bold());
+            countChip.setSingleLine(true);
+            countChip.setPadding(dp(7), dp(2), dp(7), dp(2));
+            countChip.setBackground(countChipBg);
+            LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            if (rtl) countLp.rightMargin = dp(6);
+            else countLp.leftMargin = dp(6);
+            headerRow.addView(countChip, countLp);
+
+            LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            headerLp.bottomMargin = dp(6);
+            container.addView(headerRow, headerLp);
 
             cardBody.setCornerRadius(radius);
             cardMask.setCornerRadius(radius);
@@ -576,12 +718,12 @@ final class StudioSearchList extends FrameLayout {
             card = new LinearLayout(context);
             card.setOrientation(LinearLayout.HORIZONTAL);
             card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+            card.setLayoutDirection(rtl ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
             card.setDuplicateParentStateEnabled(true);
             card.setBackground(cardRipple);
             card.setMinimumHeight(dp(60));
-            card.setPadding(LocaleController.isRTL ? dp(12) : dp(15), dp(11),
-                    LocaleController.isRTL ? dp(15) : dp(12), dp(11));
+            card.setPadding(rtl ? dp(12) : dp(15), dp(11),
+                    rtl ? dp(15) : dp(12), dp(11));
 
             LinearLayout content = new LinearLayout(context);
             content.setOrientation(LinearLayout.VERTICAL);
@@ -609,29 +751,52 @@ final class StudioSearchList extends FrameLayout {
             chevron = new ImageView(context);
             chevron.setImageResource(R.drawable.msg_arrowright);
             chevron.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            if (LocaleController.isRTL) chevron.setScaleX(-1f);
+            if (rtl) chevron.setScaleX(-1f);
             chevron.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             card.addView(chevron, new LinearLayout.LayoutParams(dp(18), dp(18)));
 
-            addView(card, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            container.addView(card, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            addView(container, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         }
 
         void bind(SettingsSearchIndex.Result result, String query, SearchPalette palette,
-                  boolean groupBreak, boolean topMatch) {
+                  boolean groupBreak, boolean topMatch, int headerKind, int headerCount) {
             boundResult = result;
             this.groupBreak = groupBreak;
             this.topMatch = topMatch;
-            setPadding(0, groupBreak ? dp(12) : 0, 0, 0);
+            updateHeader(headerKind, headerCount, groupBreak);
             title.setText(buildHighlightedTitle(result.title, query == null ? "" : query, palette));
             buildMetaChips(result, palette);
             applyColors(palette);
         }
 
-        void updateQueryAndHighlight(String query, boolean topMatch, SearchPalette palette) {
-            boolean emphasisChanged = this.topMatch != topMatch;
+        void updateQueryAndHighlight(String query, boolean topMatch, boolean groupBreak,
+                                     int headerKind, int headerCount, SearchPalette palette) {
+            boolean emphasisChanged = this.topMatch != topMatch
+                    || this.headerKind != headerKind
+                    || this.groupBreak != groupBreak;
             this.topMatch = topMatch;
+            this.groupBreak = groupBreak;
+            updateHeader(headerKind, headerCount, groupBreak);
             title.setText(buildHighlightedTitle(boundResult.title, query == null ? "" : query, palette));
             if (emphasisChanged) applyColors(palette);
+        }
+
+        private void updateHeader(int kind, int count, boolean hasDivider) {
+            headerKind = kind;
+            if (kind == HEADER_NONE) {
+                headerRow.setVisibility(GONE);
+                setPadding(0, 0, 0, 0);
+                return;
+            }
+            int labelRes = kind == HEADER_RECENT ? R.string.ModSettingsRecent
+                    : kind == HEADER_RESULTS ? R.string.CustomStudioSearchResults : R.string.Settings;
+            sectionChip.setText(LocaleController.getString(labelRes).toUpperCase(currentLocale()));
+            recentDot.setVisibility(kind == HEADER_RECENT ? VISIBLE : GONE);
+            countChip.setText(String.valueOf(count));
+            countChip.setVisibility(count > 0 ? VISIBLE : GONE);
+            headerRow.setVisibility(VISIBLE);
+            setPadding(0, hasDivider ? dp(12) : dp(2), 0, 0);
         }
 
         private void buildMetaChips(SettingsSearchIndex.Result result, SearchPalette palette) {
@@ -684,6 +849,16 @@ final class StudioSearchList extends FrameLayout {
                 lastSelectorColor = palette.selector;
                 cardRipple.setColor(ColorStateList.valueOf(palette.selector));
             }
+            if (headerKind != HEADER_NONE) {
+                boolean isRecent = headerKind == HEADER_RECENT;
+                int strokePx = Math.max(1, dp(0.75f));
+                sectionChipBg.setColor(isRecent ? palette.recentHeaderFill : palette.sectionHeaderFill);
+                sectionChipBg.setStroke(strokePx, isRecent ? palette.recentHeaderStroke : palette.sectionHeaderStroke);
+                sectionChip.setTextColor(isRecent ? palette.recentHeaderText : palette.sectionHeaderText);
+                recentDotBg.setColor(palette.recentDotColor);
+                countChipBg.setColor(palette.countChipFill);
+                countChip.setTextColor(palette.countChipText);
+            }
             title.invalidate();
             path.invalidate();
             card.invalidate();
@@ -719,8 +894,11 @@ final class StudioSearchList extends FrameLayout {
                     && (isFocused() || (isSelected() && getParent() instanceof ListView lv && lv.isFocused()))
                     && card.getWidth() > dp(6) && card.getHeight() > dp(6)) {
                 float inset = focusPaint.getStrokeWidth() * 0.5f;
-                focusRect.set(card.getLeft() + inset, card.getTop() + inset,
-                        card.getRight() - inset, card.getBottom() - inset);
+                float left = container.getLeft() + card.getLeft() + inset;
+                float top = container.getTop() + card.getTop() + inset;
+                float right = container.getLeft() + card.getRight() - inset;
+                float bottom = container.getTop() + card.getBottom() - inset;
+                focusRect.set(left, top, right, bottom);
                 float r = Math.max(0f, radius - inset);
                 canvas.drawRoundRect(focusRect, r, r, focusPaint);
             }

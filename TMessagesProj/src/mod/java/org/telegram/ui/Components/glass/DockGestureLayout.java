@@ -30,7 +30,9 @@ public final class DockGestureLayout extends FrameLayout {
     private final Runnable onMove;
     private final Runnable onDismiss;
     private float downX, downY, offset;
-    private boolean tracking, dragging;
+    private boolean tracking, dragging, settleRunning;
+    private FloatValueHolder settleHolder;
+    private SpringForce settleForce;
     private SpringAnimation settleSpring;
     private VelocityTracker velocityTracker;
     private float lastTabsBlurRadius;
@@ -142,7 +144,9 @@ public final class DockGestureLayout extends FrameLayout {
 
     private void updateOffset(float dy) {
         if (Float.isNaN(dy) || Float.isInfinite(dy)) return;
-        offset = Math.min(dp(86), Math.max(0, dy * .85f));
+        float next = Math.min(dp(86), Math.max(0f, (dy - threshold) * .85f));
+        if (Float.compare(next, offset) == 0) return;
+        offset = next;
         if (onMove != null) onMove.run();
     }
 
@@ -164,49 +168,59 @@ public final class DockGestureLayout extends FrameLayout {
                 velocityTracker.recycle();
                 velocityTracker = null;
             }
+            boolean finiteDy = !Float.isNaN(dy) && !Float.isInfinite(dy);
+            boolean finiteVy = !Float.isNaN(vy) && !Float.isInfinite(vy);
+            float safeVy = finiteVy ? vy : 0f;
             long elapsed = Math.max(1, event.getEventTime() - event.getDownTime());
-            if (action == MotionEvent.ACTION_UP && (dy > dp(30) || (dy > threshold && dy * 1000 / elapsed > dp(360)))) {
+            boolean flickDown = finiteDy && dy > threshold && (dy * 1000f / elapsed > dp(360) || safeVy > dp(380));
+            boolean pullDismiss = finiteDy && dy > dp(30);
+            if (action == MotionEvent.ACTION_UP && safeVy >= -dp(320) && (pullDismiss || flickDown)) {
                 CustomUiDrawHelper.performHaptic(this, false);
                 if (onDismiss != null) onDismiss.run();
             }
             if (!isAttachedToWindow() || !LiveWallpaperRenderer.areMotionAnimationsEnabled()
-                    || (Math.abs(offset) < 0.5f && (Float.isNaN(vy) || Math.abs(vy) < 40f))) {
+                    || (Math.abs(offset) < 0.5f && Math.abs(safeVy) < 40f)) {
                 boolean changed = offset != 0f;
                 offset = 0f;
                 if (changed && onMove != null) onMove.run();
                 return true;
             }
-            if (settleSpring != null) settleSpring.cancel();
-            FloatValueHolder holder = new FloatValueHolder(offset);
-            final SpringAnimation spring = new SpringAnimation(holder);
-            settleSpring = spring;
-            SpringForce force = new SpringForce(0f);
-            force.setStiffness(LumaMotion.springStiffness());
-            force.setDampingRatio(LumaMotion.springDamping());
-            spring.setSpring(force);
-            spring.setStartVelocity(Float.isNaN(vy) ? 0f : Math.max(-2400f, Math.min(2400f, vy * 0.85f)));
-            spring.addUpdateListener((anim, value, velocity) -> {
-                if (settleSpring != anim) return;
-                offset = Math.max(-dp(10), Math.min(dp(86), value));
-                if (onMove != null) onMove.run();
-            });
-            spring.addEndListener((anim, canceled, value, velocity) -> {
-                if (settleSpring == anim) settleSpring = null;
-                if (!canceled) {
-                    offset = 0f;
+            if (settleSpring == null) {
+                settleHolder = new FloatValueHolder(offset);
+                settleForce = new SpringForce(0f);
+                settleSpring = new SpringAnimation(settleHolder);
+                settleSpring.setSpring(settleForce);
+                settleSpring.addUpdateListener((anim, value, velocity) -> {
+                    if (!settleRunning) return;
+                    offset = Math.max(-dp(10), Math.min(dp(86), value));
                     if (onMove != null) onMove.run();
-                }
-            });
-            spring.start();
+                });
+                settleSpring.addEndListener((anim, canceled, value, velocity) -> {
+                    settleRunning = false;
+                    if (!canceled) {
+                        offset = 0f;
+                        if (onMove != null) onMove.run();
+                    }
+                });
+            } else if (settleRunning) {
+                settleSpring.cancel();
+            }
+            settleForce.setStiffness(LumaMotion.springStiffness());
+            settleForce.setDampingRatio(LumaMotion.springDamping());
+            settleHolder.setValue(offset);
+            settleSpring.setStartValue(offset);
+            settleSpring.setStartVelocity(Math.max(-2400f, Math.min(2400f, safeVy * 0.85f)));
+            settleRunning = true;
+            settleSpring.start();
         }
         return true;
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        if (settleSpring != null) {
+        if (settleSpring != null && settleRunning) {
+            settleRunning = false;
             settleSpring.cancel();
-            settleSpring = null;
         }
         if (velocityTracker != null) {
             velocityTracker.recycle();

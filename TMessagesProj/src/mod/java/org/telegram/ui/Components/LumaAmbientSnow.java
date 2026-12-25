@@ -155,14 +155,31 @@ public final class LumaAmbientSnow {
                 canvas.drawCircle(x, y, r * 2.15f, paint);
                 paint.setColor(ColorUtils.setAlphaComponent(coreColor, coreAlpha));
                 canvas.drawCircle(x, y, r, paint);
-                if (i % 4 == 0 && twinkle > 0.82f) {
-                    float glint = Math.min(1f, (twinkle - 0.82f) / 0.18f);
-                    float arm = r * (1.5f + 0.75f * glint);
+                if (i % 4 == 0 && twinkle > 0.78f) {
+                    float glint = Math.min(1f, (twinkle - 0.78f) / 0.22f);
+                    float smoothGlint = glint * glint * (3f - 2f * glint);
+                    float arm = r * (1.55f + 0.90f * smoothGlint);
+                    float spinDir = (i & 4) == 0 ? 1f : -1f;
+                    float angle = phase[i] * 0.5f
+                            + (animated ? t * (0.34f + 0.58f * d) * spinDir + gust * (6.5f + 4.5f * d) : 0f);
+                    float ca = (float) Math.cos(angle);
+                    float sa = (float) Math.sin(angle);
+                    float ax = ca * arm;
+                    float ay = sa * arm;
                     paint.setStyle(Paint.Style.STROKE);
-                    paint.setStrokeWidth(Math.max(0.6f, r * 0.32f));
-                    paint.setColor(ColorUtils.setAlphaComponent(coreColor, Math.round(coreAlpha * 0.62f * glint)));
-                    canvas.drawLine(x - arm, y, x + arm, y, paint);
-                    canvas.drawLine(x, y - arm, x, y + arm, paint);
+                    paint.setStrokeWidth(Math.max(0.6f, r * 0.30f));
+                    paint.setColor(ColorUtils.setAlphaComponent(coreColor, Math.round(coreAlpha * 0.72f * smoothGlint)));
+                    canvas.drawLine(x - ax, y - ay, x + ax, y + ay, paint);
+                    canvas.drawLine(x + ay, y - ax, x - ay, y + ax, paint);
+                    if (smoothGlint > 0.38f) {
+                        float diag = arm * 0.44f;
+                        float dx = (ca - sa) * 0.7071f * diag;
+                        float dy = (sa + ca) * 0.7071f * diag;
+                        paint.setStrokeWidth(Math.max(0.5f, r * 0.18f));
+                        paint.setColor(ColorUtils.setAlphaComponent(haloColor, Math.round(coreAlpha * 0.45f * smoothGlint)));
+                        canvas.drawLine(x - dx, y - dy, x + dx, y + dy, paint);
+                        canvas.drawLine(x + dy, y - dx, x - dy, y + dx, paint);
+                    }
                     paint.setStyle(Paint.Style.FILL);
                 }
             } else {

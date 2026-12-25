@@ -2,6 +2,9 @@ package org.telegram.ui.Components;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -22,6 +25,7 @@ import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.TextView;
 
+import org.telegram.lumamotion.LumaMotion;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
@@ -51,6 +55,7 @@ public final class GlassStylePicker extends HorizontalScrollView {
     private final GradientDrawable[] sampleFills = new GradientDrawable[LABELS.length];
     private final GradientDrawable[] markFills = new GradientDrawable[LABELS.length];
     private final GradientDrawable[] focusRings = new GradientDrawable[LABELS.length];
+    private ValueAnimator sampleFadeAnim;
     private int ring, active, idle, focus, placeholder;
     private boolean colored;
     private int selected;
@@ -69,6 +74,7 @@ public final class GlassStylePicker extends HorizontalScrollView {
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
         row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_HORIZONTAL);
+        row.setClipChildren(false);
         addView(row);
         selected = Math.max(0, Math.min(initial, LABELS.length - 1));
         for (int i = 0; i < LABELS.length; i++) {
@@ -109,6 +115,14 @@ public final class GlassStylePicker extends HorizontalScrollView {
                     super.onInitializeAccessibilityNodeInfo(info);
                     info.setCheckable(true);
                     info.setChecked(isSelected());
+                }
+
+                @Override
+                public void setPressed(boolean pressed) {
+                    super.setPressed(pressed);
+                    if (isEnabled() || !pressed) {
+                        CustomUiDrawHelper.applyPressBounce(this, pressed);
+                    }
                 }
 
                 @Override
@@ -243,9 +257,22 @@ public final class GlassStylePicker extends HorizontalScrollView {
         else scrollTo(x, 0);
     }
 
+    private void cancelSampleFade(boolean resetAlpha) {
+        if (sampleFadeAnim != null) {
+            sampleFadeAnim.cancel();
+            sampleFadeAnim = null;
+        }
+        if (resetAlpha) {
+            for (int i = 0; i < thumbnails.length; i++) {
+                thumbnails[i].setImageAlpha(255);
+            }
+        }
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         generation.incrementAndGet();
+        cancelSampleFade(true);
         super.onDetachedFromWindow();
     }
 
@@ -271,7 +298,35 @@ public final class GlassStylePicker extends HorizontalScrollView {
                     recycleBitmaps(results);
                     return;
                 }
-                for (int i = 0; i < results.length; i++) thumbnails[i].setImageBitmap(results[i]);
+                cancelSampleFade(false);
+                boolean hadSamples = thumbnails[0].getDrawable() != null;
+                boolean animate = SharedConfig.animationsEnabled() && LumaMotion.canAnimateInteraction();
+                int startAlpha = hadSamples ? 115 : 0;
+                for (int i = 0; i < results.length; i++) {
+                    thumbnails[i].setImageBitmap(results[i]);
+                    thumbnails[i].setImageAlpha(animate ? startAlpha : 255);
+                }
+                if (animate) {
+                    ValueAnimator anim = ValueAnimator.ofInt(startAlpha, 255);
+                    anim.setDuration(180);
+                    anim.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+                    anim.addUpdateListener(a -> {
+                        int alpha = (int) a.getAnimatedValue();
+                        for (int i = 0; i < thumbnails.length; i++) {
+                            thumbnails[i].setImageAlpha(alpha);
+                        }
+                    });
+                    anim.addListener(new AnimatorListenerAdapter() {
+                        @Override
+                        public void onAnimationEnd(Animator animation) {
+                            if (sampleFadeAnim == anim) {
+                                sampleFadeAnim = null;
+                            }
+                        }
+                    });
+                    sampleFadeAnim = anim;
+                    anim.start();
+                }
             });
         });
     }

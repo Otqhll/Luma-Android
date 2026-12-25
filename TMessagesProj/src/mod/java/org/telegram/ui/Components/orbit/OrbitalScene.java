@@ -8,6 +8,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
@@ -173,6 +174,7 @@ public final class OrbitalScene {
 
     private static final class Frame {
         private static final int HERO_STARS = 44;
+        private static final int BAND_STARS = 72;
         private static final int[] STAR_COLORS = {
                 0xffdceaff, // blue-white
                 0xffffffff, // pure white
@@ -183,6 +185,8 @@ public final class OrbitalScene {
 
         final Bitmap stars;
         final Paint backdrop = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint galacticBand = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint galacticCore = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint sky = new Paint(Paint.FILTER_BITMAP_FLAG);
         final Paint starPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint surface = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -193,9 +197,19 @@ public final class OrbitalScene {
         final RectF skyRect = new RectF();
         final Matrix rotation = new Matrix();
         final boolean saturn;
+        final float bandAngle;
         final PlanetMesh planet, ring;
         final LensedDisk lens;
         final int textureWidth;
+
+        // Deterministic dense star cluster aligned along the diagonal galactic plane.
+        final float[] bandAlong = new float[BAND_STARS];
+        final float[] bandAcross = new float[BAND_STARS];
+        final float[] bandStarSize = new float[BAND_STARS];
+        final float[] bandStarSpeed = new float[BAND_STARS];
+        final float[] bandStarPhase = new float[BAND_STARS];
+        final int[] bandStarAlpha = new int[BAND_STARS];
+        final int[] bandStarColor = new int[BAND_STARS];
 
         // Deterministic foreground parallax star layer with staggered twinkle phases.
         final float[] starX = new float[HERO_STARS];
@@ -210,9 +224,35 @@ public final class OrbitalScene {
             sky.setAlpha(196);
             starPaint.setStrokeCap(Paint.Cap.ROUND);
             saturn = source == SOURCE_LIVE_SUPER_SATURN;
+            bandAngle = source == SOURCE_LIVE_BLACK_HOLE ? 34f : saturn ? 36f : -32f;
 
             int seed = source == SOURCE_LIVE_BLACK_HOLE ? 0x19C4A3
                     : saturn ? 0x42B781 : 0x7E3D59;
+            int bandSeed = seed ^ 0x5A3C91;
+            for (int i = 0; i < BAND_STARS; i++) {
+                bandSeed = bandSeed * 1103515245 + 12345;
+                bandAlong[i] = (((bandSeed >>> 16) & 0x7FFF) / 32767f) * 2f - 1f;
+                // Sum of 3 uniforms yields a natural bell-curve scatter concentrated along the galactic plane.
+                bandSeed = bandSeed * 1103515245 + 12345;
+                float g1 = ((bandSeed >>> 16) & 0x7FFF) / 32767f;
+                bandSeed = bandSeed * 1103515245 + 12345;
+                float g2 = ((bandSeed >>> 16) & 0x7FFF) / 32767f;
+                bandSeed = bandSeed * 1103515245 + 12345;
+                float g3 = ((bandSeed >>> 16) & 0x7FFF) / 32767f;
+                float across = (g1 + g2 + g3 - 1.5f) * 0.62f;
+                // Part stars slightly away from the central dust-rift spine so the twin ridges read clearly.
+                if (Math.abs(across) < 0.08f) {
+                    across += (i % 2 == 0 ? 0.11f : -0.11f);
+                }
+                bandAcross[i] = across;
+                bandSeed = bandSeed * 1103515245 + 12345;
+                float us = ((bandSeed >>> 16) & 0x7FFF) / 32767f;
+                bandStarSize[i] = 0.36f + us * 0.48f;
+                bandStarSpeed[i] = 0.50f + us * 0.90f;
+                bandStarPhase[i] = i * 1.9371f;
+                bandStarAlpha[i] = 74 + Math.round(us * 96f);
+                bandStarColor[i] = STAR_COLORS[(i + (source == SOURCE_LIVE_BLACK_HOLE ? 2 : 0)) % STAR_COLORS.length];
+            }
             for (int i = 0; i < HERO_STARS; i++) {
                 seed = seed * 1103515245 + 12345;
                 starX[i] = ((seed >>> 16) & 0x7FFF) / 32767f;
@@ -239,6 +279,12 @@ public final class OrbitalScene {
                 backdrop.setShader(new RadialGradient(0f, 0f, 1f,
                         new int[]{0xff1c1011, 0xff110b13, 0xff06060b},
                         new float[]{0f, 0.56f, 1f}, Shader.TileMode.CLAMP));
+                galacticBand.setShader(new LinearGradient(-1f, 0f, 1f, 0f,
+                        new int[]{0x00160b10, 0x164a282c, 0x328a4f42, 0x1426141a, 0x24623c42, 0x10281924, 0x00100810},
+                        new float[]{0f, 0.22f, 0.39f, 0.50f, 0.62f, 0.80f, 1f}, Shader.TileMode.CLAMP));
+                galacticCore.setShader(new RadialGradient(0f, 0f, 1f,
+                        new int[]{0x28b87852, 0x12663c38, 0x00000000},
+                        new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
                 halo.setShader(new RadialGradient(0, 0, 10.5f,
                         new int[]{
                                 0xff000002,
@@ -267,6 +313,14 @@ public final class OrbitalScene {
                         saturn ? new int[]{0xff15264c, 0xff0b152c, 0xff050914}
                                 : new int[]{0xff28131d, 0xff150b16, 0xff08050b},
                         new float[]{0f, 0.58f, 1f}, Shader.TileMode.CLAMP));
+                galacticBand.setShader(new LinearGradient(-1f, 0f, 1f, 0f,
+                        saturn ? new int[]{0x000c1830, 0x16294a84, 0x345282c8, 0x141b3058, 0x28406ca8, 0x1226406d, 0x000a1428}
+                                : new int[]{0x00140a12, 0x154c243a, 0x30864258, 0x13281420, 0x24623650, 0x1026182c, 0x000e0812},
+                        new float[]{0f, 0.22f, 0.39f, 0.50f, 0.62f, 0.80f, 1f}, Shader.TileMode.CLAMP));
+                galacticCore.setShader(new RadialGradient(0f, 0f, 1f,
+                        saturn ? new int[]{0x2c8bb8f0, 0x144e78b8, 0x00000000}
+                                : new int[]{0x26ad5e62, 0x125a2f44, 0x00000000},
+                        new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
                 halo.setShader(new RadialGradient(0, 0, 1.72f,
                         saturn ? new int[]{0x00243766, 0x5e7c9cd8, 0x705671aa, 0x2e2e4472, 0x001c2b4f}
                                 : new int[]{0x007c3c1e, 0xd8ffbb7e, 0x6cd45d31, 0x2e8e2e1d, 0x00521a12},
@@ -308,6 +362,8 @@ public final class OrbitalScene {
 
             skyRect.set(dx, dy, dx + span, dy + span);
             canvas.drawBitmap(stars, null, skyRect, sky);
+            // Layered above opaque stars.webp (alpha 196) and behind foreground hero stars for crisp 3D depth.
+            drawGalacticBand(canvas, w, h, side, maxDim, time, px, py);
             drawHeroStars(canvas, w, h, side, time, px, py);
 
             float drift = (float) Math.sin(time * .21f);
@@ -362,6 +418,45 @@ public final class OrbitalScene {
                 if (saturn) drawMesh(canvas, ring, rings, ring.front, ring.frontCount);
             }
             canvas.restore();
+        }
+
+        private void drawGalacticBand(Canvas canvas, int w, int h, float side, float maxDim,
+                                      float time, float px, float py) {
+            float rotDeg = bandAngle + px * 1.6f;
+            canvas.save();
+            canvas.translate(w * (0.5f - px * 0.014f), h * (0.48f - py * 0.014f));
+            canvas.rotate(rotDeg);
+            canvas.save();
+            canvas.scale(side * 0.56f, maxDim * 0.88f);
+            canvas.drawRect(-1f, -1f, 1f, 1f, galacticBand);
+            canvas.restore();
+            canvas.save();
+            canvas.translate(0f, -maxDim * (lens != null ? 0.24f : saturn ? 0.26f : 0.25f));
+            canvas.scale(side * 0.54f, maxDim * 0.42f);
+            canvas.drawCircle(0f, 0f, 1f, galacticCore);
+            canvas.restore();
+            canvas.restore();
+
+            // Project fine band stars in screen space so they remain crisp circles along the band on any aspect ratio.
+            float bandRad = (float) Math.toRadians(rotDeg);
+            float cosB = (float) Math.cos(bandRad);
+            float sinB = (float) Math.sin(bandRad);
+            float cx = w * (0.5f - px * 0.020f);
+            float cy = h * (0.48f - py * 0.020f);
+            float alongSpan = maxDim * 0.66f;
+            float acrossSpan = side * 0.42f;
+            float unit = Math.max(1f, side / 360f);
+            for (int i = 0; i < BAND_STARS; i++) {
+                float lx = bandAcross[i] * acrossSpan;
+                float ly = bandAlong[i] * alongSpan;
+                float sx = cx + lx * cosB - ly * sinB;
+                float sy = cy + lx * sinB + ly * cosB;
+                if (sx < -4f || sx > w + 4f || sy < -4f || sy > h + 4f) continue;
+                float shimmer = 0.72f + 0.28f * (float) Math.sin(time * bandStarSpeed[i] + bandStarPhase[i]);
+                int alpha = Math.max(0, Math.min(255, Math.round(bandStarAlpha[i] * shimmer)));
+                starPaint.setColor((alpha << 24) | (bandStarColor[i] & 0x00ffffff));
+                canvas.drawCircle(sx, sy, bandStarSize[i] * unit, starPaint);
+            }
         }
 
         private void drawHeroStars(Canvas canvas, int w, int h, float side, float time, float px, float py) {

@@ -41,6 +41,7 @@ final class WinterWallpaperArt {
 
     private static final int[] AURORA_STAR_PALETTE = {0xffd2ebff, 0xfff2faff, 0xffffefd6, 0xffe4d8ff};
     private static final int[] CABIN_STAR_PALETTE = {0xffffeed6, 0xffffe2d4, 0xffe8e8ff, 0xfffff6e8};
+    private static final int[] ICE_GLINT_PALETTE = {0xffeefaff, 0xffc6fff2, 0xffcceaff, 0xfff8fdff};
 
     private WinterWallpaperArt() { }
 
@@ -169,7 +170,7 @@ final class WinterWallpaperArt {
         polygon(canvas, paint, path, 0xff091a28, 368, 454, 304, 444, 240, 474, 368, 488);
 
         // Frozen glacial lake reflecting emerald, cyan, and violet aurora curtains
-        drawFrozenLake(canvas, paint, path);
+        drawFrozenLake(canvas, paint, path, sx, sy);
 
         // Framing snowdrifts opening a wide glacial lake basin with cool nocturnal tones
         terrain(canvas, paint, path, 518, 532, 574, 532, 0xff294d62, 0xff0d1f2e, 0x2c6ec4d8);
@@ -188,10 +189,9 @@ final class WinterWallpaperArt {
     }
 
     private static void drawCabin(Canvas canvas, Paint paint, float aspectScale) {
-        float safeAspect = !Float.isNaN(aspectScale) && !Float.isInfinite(aspectScale) && aspectScale > 0f
-                ? aspectScale : 1f;
-        float sx = Math.min(1f, safeAspect);
-        float sy = Math.min(1f, 1f / safeAspect);
+        float safe = safeAspect(aspectScale);
+        float sx = Math.min(1f, safe);
+        float sy = Math.min(1f, 1f / safe);
         Path path = new Path();
         Path helper = new Path();
         RectF rect = new RectF();
@@ -218,25 +218,47 @@ final class WinterWallpaperArt {
         drawCrescentMoon(canvas, paint, path, helper, moonCx, moonCy, moonRx, moonRy);
 
         // Far misty mountain ridge with warm rose-peach alpenglow faces
+        inverseSquareGlow(canvas, paint, glowColors, 268f, 294f, 118f, 58f, 0xffe89e82, 0.22f, 4.0f);
+        inverseSquareGlow(canvas, paint, glowColors, 168f, 336f, 96f, 44f, 0xffdc9886, 0.14f, 4.2f);
         polygon(canvas, paint, path, 0xff4c3c5c, -6, 404, 58, 316, 114, 368, 166, 318, 210, 358,
                 268, 270, 308, 342, 338, 326, 366, 386, 366, 520, -6, 520);
-        polygon(canvas, paint, path, 0xffd19b90, 236, 324, 268, 270, 294, 318, 278, 310, 266, 318, 256, 302);
-        polygon(canvas, paint, path, 0xffbd8a8c, 36, 342, 58, 316, 78, 340, 64, 336, 52, 344);
-        polygon(canvas, paint, path, 0xffb6878e, 146, 340, 166, 318, 184, 340, 172, 336, 162, 342);
+        gradientPolygon(canvas, paint, path, 270f, 324f, 0xffe6ac96, 0xffb47c86,
+                236, 324, 268, 270, 294, 318, 278, 310, 266, 318, 256, 302);
+        gradientPolygon(canvas, paint, path, 316f, 344f, 0xffcf9590, 0xff9b6e7c,
+                36, 342, 58, 316, 78, 340, 64, 336, 52, 344);
+        gradientPolygon(canvas, paint, path, 318f, 342f, 0xffc89290, 0xff956c7c,
+                146, 340, 166, 318, 184, 340, 172, 336, 162, 342);
+        gradientPolygon(canvas, paint, path, 326f, 350f, 0xffc6908c, 0xff8e6878,
+                320, 344, 338, 326, 354, 350, 342, 344, 332, 348);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth(0.85f);
+        paint.setColor(0x58ffd2b0);
+        canvas.drawLine(236f, 324f, 268f, 270f, paint);
+        paint.setColor(0x40ffc8a8);
+        canvas.drawLine(146f, 340f, 166f, 318f, paint);
+        paint.setColor(0x44ffc8a8);
+        canvas.drawLine(36f, 342f, 58f, 316f, paint);
+        paint.setColor(0x38ffc4a4);
+        canvas.drawLine(320f, 344f, 338f, 326f, paint);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setStrokeCap(Paint.Cap.BUTT);
 
         mistBand(canvas, paint, 340f, 448f, 0x00dca690, 0x42dca292, 0x004e3954);
 
         // Midground ridge softening depth into the valley treeline
         polygon(canvas, paint, path, 0xff3b2c48, -6, 424, 42, 362, 92, 412, 148, 378, 198, 416,
                 252, 372, 312, 408, 366, 368, 366, 528, -6, 528);
-        polygon(canvas, paint, path, 0xff9a7482, 24, 384, 42, 362, 60, 382, 48, 379, 38, 385);
-        polygon(canvas, paint, path, 0xff96707e, 232, 392, 252, 372, 272, 394, 258, 389, 248, 395);
+        gradientPolygon(canvas, paint, path, 362f, 385f, 0xffaa7e88, 0xff78596c,
+                24, 384, 42, 362, 60, 382, 48, 379, 38, 385);
+        gradientPolygon(canvas, paint, path, 372f, 395f, 0xffa67a84, 0xff74566a,
+                232, 392, 252, 372, 272, 394, 258, 389, 248, 395);
 
         mistBand(canvas, paint, 388f, 474f, 0x00cfa098, 0x36c29292, 0x003c2c46);
 
         // Distant snowy rolling hill + far pine ridge (cool twilight lavender snow for warm-key contrast)
         terrain(canvas, paint, path, 448, 388, 426, 446, 0xff6f5c78, 0xff3b2d48, 0x26d8b4bc);
-        float pineWidth = Math.max(0.95f, Math.min(1.26f, safeAspect));
+        float pineWidth = Math.max(0.95f, Math.min(1.26f, safe));
         pine(canvas, paint, path, 96f, 446f, 34f, 0xff46364e, 0xff35283e, 0xff8c768e, 0, pineWidth * 0.92f, 13);
         pine(canvas, paint, path, 114f, 450f, 26f, 0xff4d3b56, 0xff3a2c44, 0xff947e96, 0, pineWidth * 0.92f, 19);
         pine(canvas, paint, path, 132f, 454f, 22f, 0xff52405c, 0xff3e2f48, 0xff9a849c, 0, pineWidth * 0.90f, 23);
@@ -400,7 +422,7 @@ final class WinterWallpaperArt {
                 + slope;
     }
 
-    private static void drawFrozenLake(Canvas canvas, Paint paint, Path path) {
+    private static void drawFrozenLake(Canvas canvas, Paint paint, Path path, float sx, float sy) {
         float lakeTop = 468f;
         float lakeBot = 588f;
         // Mirror ice base
@@ -437,15 +459,31 @@ final class WinterWallpaperArt {
         }
         paint.setShader(null);
 
-        // Crisp frost rim tracing the far lake shoreline
+        // Layered frost shelf highlight tracing the far lake shoreline
         path.rewind();
         path.moveTo(0f, 472f);
         path.cubicTo(90f, 466f, 130f, 478f, 182f, 475f);
         path.cubicTo(234f, 472f, 286f, 466f, 360f, 472f);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(1.5f);
-        paint.setColor(0x588cc8d8);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth(4.0f);
+        paint.setShader(new LinearGradient(0f, 472f, LOGICAL_WIDTH, 472f,
+                new int[]{0x0044e4d6, 0x3684ffe8, 0x2c64d8ff, 0x0044c0e0},
+                new float[]{0f, 0.34f, 0.66f, 1f}, Shader.TileMode.CLAMP));
+        canvas.save();
+        canvas.translate(0f, 1.4f);
         canvas.drawPath(path, paint);
+        canvas.restore();
+        paint.setShader(null);
+        paint.setStrokeWidth(1.5f);
+        paint.setColor(0x6896d6e6);
+        canvas.drawPath(path, paint);
+        paint.setStrokeWidth(0.72f);
+        paint.setColor(0x90d8f8ff);
+        canvas.save();
+        canvas.translate(0f, -0.55f);
+        canvas.drawPath(path, paint);
+        canvas.restore();
 
         // Subtle wind-scoured foreground ice cracks catching aurora glint
         paint.setStrokeWidth(0.75f);
@@ -456,12 +494,46 @@ final class WinterWallpaperArt {
         path.lineTo(178f, 512f);
         path.lineTo(206f, 498f);
         canvas.drawPath(path, paint);
+        paint.setStrokeWidth(0.45f);
+        paint.setColor(0x46d8f8ff);
+        canvas.save();
+        canvas.translate(0f, -0.35f);
+        canvas.drawPath(path, paint);
+        canvas.restore();
+        paint.setStrokeWidth(0.75f);
+        paint.setColor(0x2ca4e4f2);
         path.rewind();
         path.moveTo(188f, 530f);
         path.lineTo(222f, 521f);
         path.lineTo(248f, 531f);
         canvas.drawPath(path, paint);
         paint.setStyle(Paint.Style.FILL);
+        paint.setStrokeCap(Paint.Cap.BUTT);
+
+        // Crisp ice-crystal starlight micro-glints across the open frozen basin
+        for (int i = 0; i < 30; i++) {
+            int h = ((i + 41) * 7919) ^ (i * 1597334677);
+            float u = (h & 0xffff) / 65535f;
+            float v = ((h >>> 16) & 0xffff) / 65535f;
+            float gx = 78f + u * 208f;
+            float gy = 480f + v * 52f;
+            float persp = 0.72f + v * 0.42f;
+            float r = (i % 7 == 0 ? 0.88f : i % 3 == 0 ? 0.62f : 0.44f) * persp;
+            float rx = r * sx;
+            float ry = r * sy;
+            int alpha = 58 + ((h >>> 24) & 0x67);
+            int rgb = ICE_GLINT_PALETTE[i & (ICE_GLINT_PALETTE.length - 1)] & 0x00ffffff;
+            paint.setColor((alpha << 24) | rgb);
+            canvas.drawOval(gx - rx, gy - ry, gx + rx, gy + ry, paint);
+        }
+
+        // Delicate diamond starlight glints along the aurora reflection corridor & frost shelf
+        iceGlint(canvas, paint, path, 122f, 479f, 1.85f, 0xffd2fff4, sx, sy);
+        iceGlint(canvas, paint, path, 142f, 496f, 2.25f, 0xffeefaff, sx, sy);
+        iceGlint(canvas, paint, path, 186f, 486f, 1.65f, 0xffd8eaff, sx, sy);
+        iceGlint(canvas, paint, path, 218f, 513f, 2.15f, 0xffc8fff0, sx, sy);
+        iceGlint(canvas, paint, path, 248f, 479f, 1.75f, 0xffe4f6ff, sx, sy);
+        iceGlint(canvas, paint, path, 162f, 524f, 1.90f, 0xfff2fcff, sx, sy);
     }
 
     private static void drawCrescentMoon(Canvas canvas, Paint paint, Path outer, Path shadow,
@@ -518,16 +590,28 @@ final class WinterWallpaperArt {
         canvas.drawOval(174f, 579f, 180f, 582.5f, paint);
         canvas.drawOval(164f, 593f, 170.5f, 596.5f, paint);
 
-        // Stone chimney with subtle masonry courses and plump snow cap
+        // Stone chimney with subtle masonry courses and plump warm-bounced snow cap
         paint.setColor(0xff422e42);
         canvas.drawRect(228f, 454f, 240f, 484f, paint);
+        paint.setColor(0x28ffbe78);
+        canvas.drawRect(228.5f, 456.5f, 239.5f, 458.5f, paint);
         paint.setColor(0x22f0d4dc);
         canvas.drawRect(229f, 461f, 234f, 463.5f, paint);
         canvas.drawRect(234f, 467f, 239f, 469.5f, paint);
         canvas.drawRect(229f, 473f, 234f, 475.5f, paint);
-        paint.setColor(0xfff0d8dc);
+        paint.setShader(new LinearGradient(0f, 452f, 0f, 456.5f,
+                0xfff5e0e4, 0xffffd6a8, Shader.TileMode.CLAMP));
         rect.set(226.5f, 452f, 241.5f, 456.5f);
         canvas.drawRoundRect(rect, 2f, 2f, paint);
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth(0.85f);
+        paint.setColor(0x82ffc884);
+        canvas.drawLine(228.5f, 456.2f, 239.5f, 456.2f, paint);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setStrokeCap(Paint.Cap.BUTT);
+        inverseSquareGlow(canvas, paint, glowColors, 234f, 451f, 22f * sx, 13f * sy, 0xffffa858, 0.28f, 6.2f);
 
         // Cozy curling chimney smoke wisps fading into the crisp twilight sky
         drawSmokeWisps(canvas, paint);
@@ -569,6 +653,22 @@ final class WinterWallpaperArt {
                 new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
         canvas.drawPath(path, paint);
         paint.setShader(null);
+        // Warm snow-cap rim bounce clipped cleanly onto the upper roof slope beside the chimney
+        canvas.save();
+        canvas.clipPath(path);
+        inverseSquareGlow(canvas, paint, glowColors, 234f, 466f, 26f * sx, 16f * sy, 0xffffb468, 0.26f, 5.8f);
+        canvas.restore();
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth(0.95f);
+        paint.setColor(0x52ffd8a0);
+        path.rewind();
+        path.moveTo(194f, 458.4f);
+        path.lineTo(229.5f, 458.4f);
+        path.lineTo(244f, 472f);
+        canvas.drawPath(path, paint);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setStrokeCap(Paint.Cap.BUTT);
 
         // Delicate glistening icicles under the right eaves catching amber glow
         polygon(canvas, paint, path, 0x98ffe8d8, 241, 501, 243.4f, 501, 242.2f, 509);
@@ -844,6 +944,35 @@ final class WinterWallpaperArt {
         }
     }
 
+    private static void iceGlint(Canvas canvas, Paint paint, Path sparkle,
+                                 float x, float y, float r, int color, float sx, float sy) {
+        float rx = r * sx;
+        float ry = r * sy;
+        canvas.save();
+        canvas.translate(x, y);
+        canvas.scale(rx * 3.1f, ry * 3.1f);
+        paint.setShader(new RadialGradient(0f, 0f, 1f,
+                (color & 0x00ffffff) | 0x34000000, 0x00000000, Shader.TileMode.CLAMP));
+        canvas.drawCircle(0f, 0f, 1f, paint);
+        canvas.restore();
+        paint.setShader(null);
+
+        float wx = rx * 0.14f;
+        float wy = ry * 0.14f;
+        sparkle.rewind();
+        sparkle.moveTo(x, y - ry * 1.9f);
+        sparkle.quadTo(x + wx * 0.34f, y - wy * 0.34f, x + rx * 1.9f, y);
+        sparkle.quadTo(x + wx * 0.34f, y + wy * 0.34f, x, y + ry * 1.9f);
+        sparkle.quadTo(x - wx * 0.34f, y + wy * 0.34f, x - rx * 1.9f, y);
+        sparkle.quadTo(x - wx * 0.34f, y - wy * 0.34f, x, y - ry * 1.9f);
+        sparkle.close();
+        paint.setColor((color & 0x00ffffff) | 0xba000000);
+        canvas.drawPath(sparkle, paint);
+
+        paint.setColor(0xebffffff);
+        canvas.drawOval(x - rx * 0.22f, y - ry * 0.22f, x + rx * 0.22f, y + ry * 0.22f, paint);
+    }
+
     private static void polygon(Canvas canvas, Paint paint, Path path, int color, float... xy) {
         path.rewind();
         path.moveTo(xy[0], xy[1]);
@@ -853,11 +982,27 @@ final class WinterWallpaperArt {
         canvas.drawPath(path, paint);
     }
 
+    private static void gradientPolygon(Canvas canvas, Paint paint, Path path,
+                                        float topY, float bottomY, int topColor, int bottomColor,
+                                        float... xy) {
+        path.rewind();
+        path.moveTo(xy[0], xy[1]);
+        for (int i = 2; i < xy.length; i += 2) path.lineTo(xy[i], xy[i + 1]);
+        path.close();
+        paint.setShader(new LinearGradient(0f, topY, 0f, bottomY,
+                topColor, bottomColor, Shader.TileMode.CLAMP));
+        canvas.drawPath(path, paint);
+        paint.setShader(null);
+    }
+
     private static float safeAspect(Canvas canvas) {
         int w = canvas.getWidth();
         int h = canvas.getHeight();
         if (w <= 0 || h <= 0) return 1f;
-        float value = (h / LOGICAL_HEIGHT) / (w / LOGICAL_WIDTH);
+        return safeAspect((h / LOGICAL_HEIGHT) / (w / LOGICAL_WIDTH));
+    }
+
+    private static float safeAspect(float value) {
         return !Float.isNaN(value) && !Float.isInfinite(value) && value > 0f ? value : 1f;
     }
 

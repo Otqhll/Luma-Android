@@ -15,6 +15,7 @@ import android.graphics.Region;
 import android.graphics.Shader;
 import android.os.Build;
 import android.os.SystemClock;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -43,6 +44,10 @@ public final class DockRestoreHandleView extends View {
     private static final float[] LIP_STOPS = {0f, .42f, 1f};
     private static final float[] RIM_STOPS = {0f, .28f, .68f, 1f};
     private static final float[] HALO_STOPS = {0f, .52f, 1f};
+    private static final float RESTORE_DETENT_DP = 14f;
+    private static final float RESTORE_RELEASE_DP = 10.5f;
+    private static final float RESTORE_COMMIT_DP = 34f;
+    private static final float DETENT_PULSE_DECAY_PER_SEC = 4.5f;
 
     private final IntPredicate movePage;
     private final Theme.ResourcesProvider resourcesProvider;
@@ -52,7 +57,9 @@ public final class DockRestoreHandleView extends View {
     private final Paint pressPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint innerLipPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint detentRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint chevEmbossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint chevGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint chevPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -75,16 +82,21 @@ public final class DockRestoreHandleView extends View {
     private float cachedR, cachedRimR, cachedLipR, cachedShadowWideR, cachedShadowMidR, cachedShadowNearR;
     private int cachedBgCol, cachedDividerCol, cachedShadowWide, cachedShadowMid, cachedShadowNear;
     private int cachedCutoutCol, cachedHaloAccent;
-    private boolean cachedDark, cachedCustom, hasShaderCache, hasHaloCache;
+    private boolean cachedDark, hasShaderCache, hasHaloCache;
 
     private float downX;
     private float downY;
     private boolean triggered;
     private boolean pressed;
     private boolean handleVisible;
+    private boolean detentCrossed;
+    private boolean detentEverCrossed;
+    private boolean suppressNextClickHaptic;
     private float pressVisual;
     private float pullProgress;
     private float pullVisual;
+    private float detentVisual;
+    private float detentPulse;
     private long lastFrameTimeMs;
     private int unreadCount;
 
@@ -96,17 +108,27 @@ public final class DockRestoreHandleView extends View {
         setFocusable(true);
         setContentDescription(getString(R.string.MainTabsRestore));
         setOnClickListener(v -> {
-            CustomUiDrawHelper.performHaptic(this, false);
+            if (suppressNextClickHaptic) {
+                suppressNextClickHaptic = false;
+            } else {
+                CustomUiDrawHelper.performHaptic(this, false);
+            }
             if (restore != null) restore.run();
         });
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(AndroidUtilities.dpf2(0.75f));
+        detentRimPaint.setStyle(Paint.Style.STROKE);
+        detentRimPaint.setStrokeWidth(AndroidUtilities.dpf2(1.05f));
         innerLipPaint.setStyle(Paint.Style.STROKE);
         innerLipPaint.setStrokeWidth(AndroidUtilities.dpf2(0.70f));
         chevEmbossPaint.setStyle(Paint.Style.STROKE);
         chevEmbossPaint.setStrokeCap(Paint.Cap.ROUND);
         chevEmbossPaint.setStrokeJoin(Paint.Join.ROUND);
         chevEmbossPaint.setStrokeWidth(AndroidUtilities.dpf2(1.6f));
+        chevGlowPaint.setStyle(Paint.Style.STROKE);
+        chevGlowPaint.setStrokeCap(Paint.Cap.ROUND);
+        chevGlowPaint.setStrokeJoin(Paint.Join.ROUND);
+        chevGlowPaint.setStrokeWidth(AndroidUtilities.dpf2(3.4f));
         chevPaint.setStyle(Paint.Style.STROKE);
         chevPaint.setStrokeCap(Paint.Cap.ROUND);
         chevPaint.setStrokeJoin(Paint.Join.ROUND);
@@ -129,9 +151,14 @@ public final class DockRestoreHandleView extends View {
         if (!nowVisible) {
             animate().cancel();
             pressed = false;
+            detentCrossed = false;
+            detentEverCrossed = false;
+            suppressNextClickHaptic = false;
             pressVisual = 0f;
             pullProgress = 0f;
             pullVisual = 0f;
+            detentVisual = 0f;
+            detentPulse = 0f;
             lastFrameTimeMs = 0L;
         }
         setVisibility(nowVisible ? VISIBLE : GONE);
@@ -155,6 +182,16 @@ public final class DockRestoreHandleView extends View {
                 && LiveWallpaperRenderer.areMotionAnimationsEnabled();
     }
 
+    private void fireDetentHaptic() {
+        if (CustomUiConfig.getHapticLevel() <= 0) {
+            return;
+        }
+        try {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        } catch (Throwable ignored) {
+        }
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (getVisibility() != VISIBLE || getAlpha() < 0.1f) {
@@ -165,15 +202,22 @@ public final class DockRestoreHandleView extends View {
             downX = event.getRawX();
             downY = event.getRawY();
             triggered = false;
+            detentCrossed = false;
+            detentEverCrossed = false;
+            suppressNextClickHaptic = false;
             pressed = true;
             pullProgress = 0f;
             pullVisual = 0f;
+            detentVisual = 0f;
+            detentPulse = 0f;
             animatePress(true);
             invalidate();
             return true;
         } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
             triggered = true;
             pressed = false;
+            detentCrossed = false;
+            suppressNextClickHaptic = false;
             pullProgress = 0f;
             animatePress(false);
             invalidate();
@@ -184,12 +228,10 @@ public final class DockRestoreHandleView extends View {
             }
             float dx = event.getRawX() - downX;
             float dy = downY - event.getRawY();
-            if (dy > dp(14) && dy > Math.abs(dx)) {
-                triggered = true;
-                pullProgress = 0f;
-                setTranslationY(0f);
-                performClick();
-            } else if (Math.abs(dx) > dp(28) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+            if (Float.isNaN(dx) || Float.isInfinite(dx) || Float.isNaN(dy) || Float.isInfinite(dy)) {
+                return true;
+            }
+            if (!detentCrossed && Math.abs(dx) > dp(28) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
                 triggered = true;
                 pressed = false;
                 pullProgress = 0f;
@@ -198,24 +240,73 @@ public final class DockRestoreHandleView extends View {
                 }
                 animatePress(false);
                 invalidate();
-            } else {
-                setTranslationY(dy > 0 ? -Math.min(dp(10), dy * 0.65f) : 0f);
-                float nextPull = (dy > 0f && dy > Math.abs(dx))
-                        ? MathUtils.clamp(dy / dp(14f), 0f, 1f) : 0f;
-                if (Float.compare(nextPull, pullProgress) != 0) {
-                    pullProgress = nextPull;
-                    pullVisual = nextPull;
-                    invalidate();
+                return true;
+            }
+            float triggerDist = dp(RESTORE_DETENT_DP);
+            float releaseDist = dp(RESTORE_RELEASE_DP);
+            float commitDist = dp(RESTORE_COMMIT_DP);
+            boolean upwardDominant = dy > 0f && dy > Math.abs(dx);
+            if (!detentCrossed && upwardDominant && dy >= triggerDist) {
+                detentCrossed = true;
+                detentEverCrossed = true;
+                if (LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
+                    detentPulse = 1f;
+                    lastFrameTimeMs = SystemClock.uptimeMillis();
+                } else {
+                    detentPulse = 0f;
                 }
+                fireDetentHaptic();
+                pullProgress = 1f;
+                pullVisual = 1f;
+                invalidate();
+            } else if (detentCrossed && (!upwardDominant || dy < releaseDist)) {
+                detentCrossed = false;
+                invalidate();
+            }
+            if (detentCrossed && upwardDominant && dy >= commitDist) {
+                triggered = true;
+                pressed = false;
+                detentCrossed = false;
+                pullProgress = 0f;
+                setTranslationY(0f);
+                suppressNextClickHaptic = true;
+                performClick();
+                suppressNextClickHaptic = false;
+                return true;
+            }
+            float latchTy = triggerDist * 0.65f;
+            float targetTy = 0f;
+            if (detentCrossed && upwardDominant) {
+                targetTy = -Math.min(dp(13), latchTy + (dy - triggerDist) * 0.16f);
+            } else if (dy > 0f) {
+                targetTy = -Math.min(latchTy, dy * 0.65f);
+            }
+            setTranslationY(targetTy);
+            float nextPull = detentCrossed ? 1f
+                    : (upwardDominant ? MathUtils.clamp(dy / triggerDist, 0f, 1f) : 0f);
+            if (Float.compare(nextPull, pullProgress) != 0) {
+                pullProgress = nextPull;
+                // Follow thumb immediately on upward drag; let pullback settle smoothly in onDraw.
+                if (nextPull > pullVisual) {
+                    pullVisual = nextPull;
+                }
+                invalidate();
             }
             return true;
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            boolean commitDetent = !triggered && action == MotionEvent.ACTION_UP && detentCrossed;
+            boolean isTap = !triggered && action == MotionEvent.ACTION_UP && !detentEverCrossed
+                    && Math.abs(event.getRawX() - downX) < dp(16) && Math.abs(event.getRawY() - downY) < dp(16);
             pressed = false;
+            detentCrossed = false;
             pullProgress = 0f;
             animatePress(false);
             invalidate();
-            if (!triggered && action == MotionEvent.ACTION_UP
-                    && Math.abs(event.getRawX() - downX) < dp(16) && Math.abs(event.getRawY() - downY) < dp(16)) {
+            if (commitDetent) {
+                suppressNextClickHaptic = true;
+                performClick();
+                suppressNextClickHaptic = false;
+            } else if (isTap) {
                 performClick();
             }
             return true;
@@ -224,17 +315,25 @@ public final class DockRestoreHandleView extends View {
     }
 
     private void animatePress(boolean down) {
+        animate().cancel();
         if (!isAttachedToWindow() || !LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
-            animate().cancel();
             setScaleX(1f);
             setScaleY(1f);
-            setTranslationY(0f);
+            if (!down) {
+                setTranslationY(0f);
+            }
             pressVisual = down ? 1f : 0f;
             return;
         }
         float scale = down ? 1.06f : 1f;
-        animate().scaleX(scale).scaleY(scale).translationY(0f).setDuration(down ? 95 : 165)
-                .setInterpolator(CubicBezierInterpolator.EASE_OUT).start();
+        if (down) {
+            // Leave translationY under direct touch tracking so fast upward drags never fight the animator.
+            animate().scaleX(scale).scaleY(scale).setDuration(95)
+                    .setInterpolator(CubicBezierInterpolator.EASE_OUT).start();
+        } else {
+            animate().scaleX(scale).scaleY(scale).translationY(0f).setDuration(165)
+                    .setInterpolator(CubicBezierInterpolator.EASE_OUT).start();
+        }
     }
 
     @Override
@@ -248,9 +347,14 @@ public final class DockRestoreHandleView extends View {
     protected void onDetachedFromWindow() {
         animate().cancel();
         pressed = false;
+        detentCrossed = false;
+        detentEverCrossed = false;
+        suppressNextClickHaptic = false;
         pressVisual = 0f;
         pullProgress = 0f;
         pullVisual = 0f;
+        detentVisual = 0f;
+        detentPulse = 0f;
         lastFrameTimeMs = 0L;
         super.onDetachedFromWindow();
     }
@@ -297,10 +401,9 @@ public final class DockRestoreHandleView extends View {
     }
 
     private void updateShaders(float left, float top, float pw, float ph, int bgCol, int dividerCol,
-                               boolean dark, boolean custom) {
+                               boolean dark) {
         if (hasShaderCache && cachedLeft == left && cachedTop == top && cachedPw == pw && cachedPh == ph
-                && cachedBgCol == bgCol && cachedDividerCol == dividerCol
-                && cachedDark == dark && cachedCustom == custom) {
+                && cachedBgCol == bgCol && cachedDividerCol == dividerCol && cachedDark == dark) {
             return;
         }
         hasShaderCache = true;
@@ -311,7 +414,6 @@ public final class DockRestoreHandleView extends View {
         cachedBgCol = bgCol;
         cachedDividerCol = dividerCol;
         cachedDark = dark;
-        cachedCustom = custom;
 
         pillRect.set(left, top, left + pw, top + ph);
         cachedR = ph * 0.5f;
@@ -398,11 +500,15 @@ public final class DockRestoreHandleView extends View {
         boolean breathing = shouldBreathe();
         long now = SystemClock.uptimeMillis();
         float targetPress = pressed ? 1f : 0f;
+        float targetDetent = detentCrossed ? 1f : 0f;
         boolean pressAnimating = false;
         boolean pullAnimating = false;
+        boolean detentAnimating = false;
         if (!animate) {
             pressVisual = targetPress;
             pullVisual = pullProgress;
+            detentVisual = targetDetent;
+            detentPulse = 0f;
             lastFrameTimeMs = now;
         } else {
             float dt = lastFrameTimeMs > 0L ? Math.min(0.05f, Math.max(0.001f, (now - lastFrameTimeMs) * 0.001f)) : 0.016f;
@@ -414,14 +520,26 @@ public final class DockRestoreHandleView extends View {
                 pressAnimating = pressVisual != targetPress;
             }
             if (pullVisual != pullProgress) {
-                float pullSpeed = pullProgress > pullVisual ? 14f : 9f;
+                float pullSpeed = pullProgress > pullVisual ? 14f : 8.5f;
                 pullVisual = pullProgress > pullVisual
                         ? Math.min(pullProgress, pullVisual + dt * pullSpeed)
                         : Math.max(pullProgress, pullVisual - dt * pullSpeed);
                 pullAnimating = pullVisual != pullProgress;
             }
+            if (detentVisual != targetDetent) {
+                float detentSpeed = targetDetent > detentVisual ? 15f : 7.5f;
+                detentVisual = targetDetent > detentVisual
+                        ? Math.min(targetDetent, detentVisual + dt * detentSpeed)
+                        : Math.max(targetDetent, detentVisual - dt * detentSpeed);
+                detentAnimating = detentVisual != targetDetent;
+            }
+            if (detentPulse > 0f) {
+                detentPulse = Math.max(0f, detentPulse - dt * DETENT_PULSE_DECAY_PER_SEC);
+                if (detentPulse > 0f) detentAnimating = true;
+            }
             lastFrameTimeMs = now;
         }
+        float pulseGlow = detentPulse * detentPulse;
 
         float breath = 0f;
         if (breathing) {
@@ -450,7 +568,7 @@ public final class DockRestoreHandleView extends View {
         int iconCol = custom ? palette.restoreInk
                 : Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
 
-        updateShaders(left, top, pw, ph, bgCol, dividerCol, dark, custom);
+        updateShaders(left, top, pw, ph, bgCol, dividerCol, dark);
 
         canvas.save();
         float breathScale = 1f + breath * 0.018f;
@@ -458,11 +576,11 @@ public final class DockRestoreHandleView extends View {
             canvas.scale(breathScale, breathScale, w * 0.5f, cy);
         }
 
-        // Elastic horizontal pill elongation during upward pull without rebuilding cached shaders.
-        float pullScaleX = 1f + 0.095f * pullVisual;
-        float pullScaleY = 1f - 0.03f * pullVisual;
+        // Elastic pill elongation and brief detent pop without rebuilding cached shaders.
+        float pullScaleX = 1f + 0.095f * pullVisual + 0.025f * pulseGlow;
+        float pullScaleY = 1f - 0.03f * pullVisual + 0.018f * pulseGlow;
         canvas.save();
-        if (pullVisual > 0.001f) {
+        if (pullVisual > 0.001f || pulseGlow > 0.001f) {
             canvas.scale(pullScaleX, pullScaleY, w * 0.5f, cy);
         }
 
@@ -491,45 +609,69 @@ public final class DockRestoreHandleView extends View {
             canvas.drawRoundRect(pillRect, cachedR, cachedR, pressPaint);
         }
 
-        // Inner top specular lip & outer crisp rim with headroom across breath, press, and pull.
-        int lipAlpha = Math.min(255, Math.round(188 + 22 * breath + 20 * pressVisual + 25 * pullVisual));
+        // Inner top specular lip & outer crisp rim with headroom across breath, press, pull, and detent pulse.
+        int lipAlpha = Math.min(255, Math.round(188 + 22 * breath + 20 * pressVisual + 20 * pullVisual + 25 * pulseGlow));
         innerLipPaint.setAlpha(lipAlpha);
         canvas.drawRoundRect(lipRect, cachedLipR, cachedLipR, innerLipPaint);
 
-        int rimAlpha = Math.min(255, Math.round(200 + 18 * breath + 17 * pressVisual + 20 * pullVisual));
+        int rimAlpha = Math.min(255, Math.round(200 + 18 * breath + 17 * pressVisual + 16 * pullVisual + 24 * pulseGlow));
         strokePaint.setAlpha(rimAlpha);
         canvas.drawRoundRect(rimRect, cachedRimR, cachedRimR, strokePaint);
+
+        if (detentVisual > 0.005f || pulseGlow > 0.005f) {
+            int rimFlashCol = dark
+                    ? ColorUtils.blendARGB(COLOR_WHITE, accent, 0.24f)
+                    : ColorUtils.blendARGB(accent, COLOR_WHITE, 0.22f);
+            int rimFlashAlpha = Math.min(255, Math.round((dark ? 168f : 176f) * pulseGlow
+                    + (dark ? 54f : 62f) * detentVisual));
+            detentRimPaint.setColor(ColorUtils.setAlphaComponent(rimFlashCol, rimFlashAlpha));
+            canvas.drawRoundRect(rimRect, cachedRimR, cachedRimR, detentRimPaint);
+        }
         canvas.restore();
 
-        // Dual-tone engraved upward chevron lifting, perking, and brightening with pull progress.
+        // Dual-tone engraved upward chevron lifting, perking, and flashing brightly on detent crossing.
         float chevNudge = -AndroidUtilities.dpf2(0.42f) * breath
                 - AndroidUtilities.dpf2(0.55f) * pressVisual
-                - AndroidUtilities.dpf2(2.1f) * pullVisual;
+                - AndroidUtilities.dpf2(2.1f) * pullVisual
+                - AndroidUtilities.dpf2(0.65f) * detentVisual
+                - AndroidUtilities.dpf2(0.50f) * pulseGlow;
         float chevHalfW = dp(4.5f) + AndroidUtilities.dpf2(0.55f) * pullVisual;
         float chevBottom = AndroidUtilities.dpf2(1.65f) - AndroidUtilities.dpf2(0.25f) * pullVisual;
         float chevTop = AndroidUtilities.dpf2(2.15f) + AndroidUtilities.dpf2(0.30f) * pullVisual;
         float embossOffset = AndroidUtilities.dpf2(0.65f);
         float cx = w * 0.5f - (hasUnread ? dp(5.5f) + AndroidUtilities.dpf2(1.0f) * pullVisual : 0f);
         float chevY = cy + chevNudge;
-        chevEmbossPaint.setColor(dark ? 0x48000000 : 0x7AFFFFFF);
-        chevPath.rewind();
-        chevPath.moveTo(cx - chevHalfW, chevY + chevBottom + embossOffset);
-        chevPath.lineTo(cx, chevY - chevTop + embossOffset);
-        chevPath.lineTo(cx + chevHalfW, chevY + chevBottom + embossOffset);
-        canvas.drawPath(chevPath, chevEmbossPaint);
-
-        int chevAlpha = custom ? 255 : Math.min(255, Math.round(224 + 31 * pullVisual));
-        int chevColor = ColorUtils.setAlphaComponent(iconCol, chevAlpha);
-        if (pullVisual > 0.005f) {
-            int pullTargetCol = dark ? COLOR_WHITE : accent;
-            chevColor = ColorUtils.setAlphaComponent(
-                    ColorUtils.blendARGB(chevColor, pullTargetCol, (dark ? 0.36f : 0.42f) * pullVisual), chevAlpha);
-        }
-        chevPaint.setColor(chevColor);
         chevPath.rewind();
         chevPath.moveTo(cx - chevHalfW, chevY + chevBottom);
         chevPath.lineTo(cx, chevY - chevTop);
         chevPath.lineTo(cx + chevHalfW, chevY + chevBottom);
+
+        chevEmbossPaint.setColor(dark ? 0x48000000 : 0x7AFFFFFF);
+        canvas.save();
+        canvas.translate(0f, embossOffset);
+        canvas.drawPath(chevPath, chevEmbossPaint);
+        canvas.restore();
+
+        if (pulseGlow > 0.005f) {
+            int glowCol = dark
+                    ? ColorUtils.blendARGB(COLOR_WHITE, accent, 0.28f)
+                    : accent;
+            chevGlowPaint.setColor(ColorUtils.setAlphaComponent(glowCol,
+                    Math.min(255, Math.round((dark ? 112f : 86f) * pulseGlow))));
+            canvas.drawPath(chevPath, chevGlowPaint);
+        }
+
+        int chevAlpha = custom ? 255 : Math.min(255, Math.round(224 + 31 * Math.max(pullVisual, pulseGlow)));
+        int chevColor = ColorUtils.setAlphaComponent(iconCol, chevAlpha);
+        float chevBoost = Math.min(1f, (dark ? 0.36f : 0.42f) * pullVisual
+                + (dark ? 0.56f : 0.50f) * pulseGlow + 0.16f * detentVisual);
+        if (chevBoost > 0.005f) {
+            int pullTargetCol = dark ? COLOR_WHITE : accent;
+            chevColor = ColorUtils.setAlphaComponent(
+                    ColorUtils.blendARGB(chevColor, pullTargetCol, chevBoost), chevAlpha);
+        }
+        chevPaint.setStrokeWidth(AndroidUtilities.dpf2(1.6f + 0.24f * pulseGlow));
+        chevPaint.setColor(chevColor);
         canvas.drawPath(chevPath, chevPaint);
 
         // Illuminated 3-layer jewel unread dot with soft breathing radial aura.
@@ -537,9 +679,10 @@ public final class DockRestoreHandleView extends View {
             float dotX = w * 0.5f + dp(11.5f) + AndroidUtilities.dpf2(2.0f) * pullVisual;
             updateHaloShader(accent);
             float haloR = AndroidUtilities.dpf2(6.2f)
-                    * (0.94f + 0.16f * breath + 0.10f * pressVisual + 0.08f * pullVisual);
+                    * (0.94f + 0.16f * breath + 0.10f * pressVisual + 0.08f * pullVisual + 0.14f * pulseGlow);
             haloPaint.setAlpha(Math.min(255,
-                    Math.round((dark ? 110 : 88) + 42 * breath + 28 * pressVisual + 24 * pullVisual)));
+                    Math.round((dark ? 110 : 88) + 42 * breath + 28 * pressVisual
+                            + 24 * pullVisual + 44 * pulseGlow)));
             canvas.save();
             canvas.translate(dotX, cy);
             canvas.scale(haloR, haloR);
@@ -557,7 +700,7 @@ public final class DockRestoreHandleView extends View {
 
         canvas.restore();
 
-        if (breathing || pressAnimating || pullAnimating) {
+        if (breathing || pressAnimating || pullAnimating || detentAnimating) {
             postInvalidateOnAnimation();
         }
     }

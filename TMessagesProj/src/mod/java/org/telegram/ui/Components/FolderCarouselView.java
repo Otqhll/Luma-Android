@@ -223,6 +223,13 @@ public class FolderCarouselView extends View {
     private final Paint iconBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint iconRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint badgeBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint badgeLipPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final LinearGradient badgeLipGradient;
+    private final Paint innerGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint innerHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private RadialGradient innerGlowGradient;
+    private int innerGlowAccent;
+    private boolean innerGlowValid;
     private final Paint avatarRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint indicatorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private boolean markPaletteValid, lowMarkContrast;
@@ -253,6 +260,14 @@ public class FolderCarouselView extends View {
         keyboardRing.setStyle(Paint.Style.STROKE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) setDefaultFocusHighlightEnabled(false);
         borderPaint.setStyle(Paint.Style.STROKE);
+        badgeLipPaint.setStyle(Paint.Style.STROKE);
+        badgeLipPaint.setColor(Color.WHITE);
+        badgeLipGradient = new LinearGradient(0f, 0f, 0f, 0.50f,
+                new int[]{0xFFFFFFFF, 0x4CFFFFFF, 0x00FFFFFF},
+                new float[]{0f, 0.44f, 1f}, Shader.TileMode.CLAMP);
+        badgeLipPaint.setShader(badgeLipGradient);
+        innerGlowPaint.setStyle(Paint.Style.FILL);
+        innerHaloPaint.setStyle(Paint.Style.STROKE);
         iconRingPaint.setStyle(Paint.Style.STROKE);
         iconRingPaint.setStrokeWidth(dpf2(0.85f));
 
@@ -1552,6 +1567,49 @@ public class FolderCarouselView extends View {
             canvas.drawRect(cardRect, glowPaint);
         }
 
+        // Subtle accent-tinted inner glow halo on the active selected card, smoothly scaled by focus.
+        if (selected && focus > 0.25f) {
+            float haloFocus = (focus - 0.25f) / 0.75f;
+            haloFocus = haloFocus * haloFocus * (3f - 2f * haloFocus);
+            int opaqueAccent = ColorUtils.setAlphaComponent(railAccent, 255);
+            if (!innerGlowValid || innerGlowAccent != opaqueAccent) {
+                innerGlowValid = true;
+                innerGlowAccent = opaqueAccent;
+                innerGlowGradient = new RadialGradient(0f, 0f, 1f,
+                        new int[]{
+                                opaqueAccent,
+                                ColorUtils.setAlphaComponent(opaqueAccent, 92),
+                                ColorUtils.setAlphaComponent(opaqueAccent, 0)
+                        },
+                        new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP);
+                innerGlowPaint.setShader(innerGlowGradient);
+            }
+            float folded = isCenterSlot ? morph : 0f;
+            float rx = Math.max(1f, cardW * lerp(0.68f, 0.52f, folded));
+            float ry = Math.max(1f, cardH * lerp(0.88f, 1.1f, folded));
+            float glowCy = top + cardH * lerp(0.14f, 0.18f, folded);
+            glowMatrix.setScale(rx, ry);
+            glowMatrix.postTranslate(cx, glowCy);
+            innerGlowGradient.setLocalMatrix(glowMatrix);
+            int bloomAlpha = Math.round((dark ? 38f : 26f) * haloFocus * alphaFactor);
+            if (bloomAlpha > 0) {
+                innerGlowPaint.setAlpha(bloomAlpha);
+                canvas.drawRect(cardRect, innerGlowPaint);
+            }
+            int wideHaloAlpha = Math.round((dark ? 16f : 11f) * haloFocus * alphaFactor);
+            if (wideHaloAlpha > 0) {
+                innerHaloPaint.setColor(ColorUtils.setAlphaComponent(opaqueAccent, wideHaloAlpha));
+                innerHaloPaint.setStrokeWidth(lerp(dpf2(7.5f), dpf2(4.5f), folded));
+                canvas.drawRoundRect(cardRect, radius, radius, innerHaloPaint);
+            }
+            int tightHaloAlpha = Math.round((dark ? 28f : 19f) * haloFocus * alphaFactor);
+            if (tightHaloAlpha > 0) {
+                innerHaloPaint.setColor(ColorUtils.setAlphaComponent(opaqueAccent, tightHaloAlpha));
+                innerHaloPaint.setStrokeWidth(lerp(dpf2(2.6f), dpf2(1.8f), folded));
+                canvas.drawRoundRect(cardRect, radius, radius, innerHaloPaint);
+            }
+        }
+
         // Top-crown glass wash + tilt-reactive overhead studio softbox glint
         if (CustomUiConfig.isCustomMode() && CustomUiConfig.isGlassSpecularSheen()) {
             if (sheenCrownGradient == null) {
@@ -1687,14 +1745,29 @@ public class FolderCarouselView extends View {
                              boolean compact, int fill, float alpha) {
         float height = Math.max(dp(compact ? 17 : 18.5f),
                 badgeTextPaint.descent() - badgeTextPaint.ascent() + dp(3));
-        badgeRect.set(x, centerY - height * 0.5f, x + width, centerY + height * 0.5f);
+        float r = height * 0.5f;
+        badgeRect.set(x, centerY - r, x + width, centerY + r);
         badgeBgPaint.setColor(ColorUtils.setAlphaComponent(fill, Math.round(255 * alpha)));
-        canvas.drawRoundRect(badgeRect, height * 0.5f, height * 0.5f, badgeBgPaint);
+        canvas.drawRoundRect(badgeRect, r, r, badgeBgPaint);
         int preferred = Theme.getColor(Theme.key_chats_unreadCounterText);
         if (item.counterInk == 0 || item.counterFill != fill || item.preferredInk != preferred) {
             item.counterFill = fill;
             item.preferredInk = preferred;
             item.counterInk = CustomUiDrawHelper.readableText(preferred, fill);
+        }
+        int lipAlpha = Math.round((item.counterInk == Color.WHITE ? 96f : 122f) * alpha);
+        if (lipAlpha > 0) {
+            float lipStroke = Math.max(1f, dpf2(compact ? 0.65f : 0.75f));
+            float lipInset = lipStroke * 0.5f;
+            float lipRadius = Math.max(0f, r - lipInset);
+            bevelMatrix.setScale(1f, Math.max(1f, height - lipStroke));
+            bevelMatrix.postTranslate(0f, badgeRect.top + lipInset);
+            badgeLipGradient.setLocalMatrix(bevelMatrix);
+            badgeLipPaint.setStrokeWidth(lipStroke);
+            badgeLipPaint.setAlpha(lipAlpha);
+            canvas.drawRoundRect(badgeRect.left + lipInset, badgeRect.top + lipInset,
+                    badgeRect.right - lipInset, badgeRect.bottom - lipInset,
+                    lipRadius, lipRadius, badgeLipPaint);
         }
         badgeTextPaint.setColor(ColorUtils.setAlphaComponent(item.counterInk, Math.round(255 * alpha)));
         float baseline = centerY - (badgeTextPaint.ascent() + badgeTextPaint.descent()) * 0.5f;
