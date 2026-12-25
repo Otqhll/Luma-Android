@@ -50,6 +50,7 @@ public class ChatSorterBottomSheet extends BottomSheet {
     private final NestedScrollView listScroll;
     private final LinearLayout listContainer;
     private final ArrayList<CheckBox2> candidateChecks = new ArrayList<>();
+    private final ArrayList<GradientDrawable> candidateRowFills = new ArrayList<>();
     private TextView clearSelectionButton;
     private final TextView sortActionButton;
     private final GradientDrawable sortButtonBg = new GradientDrawable();
@@ -80,7 +81,7 @@ public class ChatSorterBottomSheet extends BottomSheet {
                 ? ColorUtils.blendARGB(surface, Color.WHITE, 0.048f)
                 : ColorUtils.blendARGB(surface, Theme.getColor(Theme.key_windowBackgroundGray), 0.68f);
         int textSecondary = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray3), surface);
-        int rawAccent = Theme.getColor(Theme.key_featuredStickers_addButton);
+        int rawAccent = accentColor();
         int actionFill = CustomUiDrawHelper.actionColor(rawAccent, surface);
         int actionInk = CustomUiDrawHelper.contrastText(actionFill);
         int dividerColor = ColorUtils.setAlphaComponent(darkTheme ? Color.WHITE : Color.BLACK, darkTheme ? 20 : 16);
@@ -139,6 +140,7 @@ public class ChatSorterBottomSheet extends BottomSheet {
             }
         };
         listScroll.setVerticalScrollBarEnabled(false);
+        listScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         GradientDrawable listBg = cardDrawable(cardSurface, darkTheme);
         listScroll.setBackground(listBg);
         listScroll.setClipToOutline(true);
@@ -265,13 +267,27 @@ public class ChatSorterBottomSheet extends BottomSheet {
         return button;
     }
 
+    private int accentColor() {
+        return CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton));
+    }
+
+    private void applyCandidateRowTint(GradientDrawable fill, boolean selected, int accent) {
+        if (selected) {
+            fill.setColor(ColorUtils.setAlphaComponent(accent, darkTheme ? 28 : 18));
+            fill.setStroke(Math.max(1, dp(0.65f)), ColorUtils.setAlphaComponent(accent, darkTheme ? 58 : 38));
+        } else {
+            fill.setColor(Color.TRANSPARENT);
+            fill.setStroke(0, Color.TRANSPARENT);
+        }
+    }
+
     private AppearanceRow createSwitchRow(Context context, int icon, int title, Switch sw, Runnable onToggle) {
         AppearanceRow row = new AppearanceRow(context, icon, title, sw, () -> {
             if (!canEditSelection(sw, candidates)) return;
             sortActionButton.cancelPendingInputEvents();
             onToggle.run();
         });
-        row.refresh(Theme.getColor(Theme.key_featuredStickers_addButton), cardSurface,
+        row.refresh(accentColor(), cardSurface,
                 Theme.getColor(Theme.key_dialogTextBlack),
                 CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray3), cardSurface));
         return row;
@@ -285,7 +301,7 @@ public class ChatSorterBottomSheet extends BottomSheet {
     }
 
     private void updateModeButtons() {
-        modes.refresh(currentMode, Theme.getColor(Theme.key_featuredStickers_addButton), Theme.getColor(Theme.key_dialogBackground));
+        modes.refresh(currentMode, accentColor(), Theme.getColor(Theme.key_dialogBackground));
     }
 
     private void rescanAndBind(Context context) {
@@ -297,6 +313,7 @@ public class ChatSorterBottomSheet extends BottomSheet {
             clearSelectionButton = null;
         }
         candidateChecks.clear();
+        candidateRowFills.clear();
         listContainer.removeAllViews();
         listScroll.scrollTo(0, 0);
 
@@ -313,10 +330,15 @@ public class ChatSorterBottomSheet extends BottomSheet {
             subtitleView.setText(LocaleController.formatString(R.string.ChatSorterFoundSub, candidates.size()));
             clearSelectionButton = createClearSelection(context, candidates);
             listContainer.addView(clearSelectionButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            View headerDiv = new View(context);
+            headerDiv.setBackgroundColor(ColorUtils.setAlphaComponent(darkTheme ? Color.WHITE : Color.BLACK, darkTheme ? 20 : 14));
+            headerDiv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            listContainer.addView(headerDiv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 10, 2, 10, 4));
             for (int i = 0; i < candidates.size(); i++) {
                 SmartChatSorter.Candidate c = candidates.get(i);
+                int bottom = i < candidates.size() - 1 ? 2 : 0;
                 listContainer.addView(createCandidateRow(context, c),
-                        LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+                        LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, bottom));
             }
         }
         updateSortButton();
@@ -352,7 +374,7 @@ public class ChatSorterBottomSheet extends BottomSheet {
     }
 
     private TextView createClearSelection(Context context, ArrayList<SmartChatSorter.Candidate> bound) {
-        int ink = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_featuredStickers_addButton), cardSurface);
+        int ink = CustomUiDrawHelper.readableText(accentColor(), cardSurface);
         TextView button = actionButton(context, 14, ink);
         button.setText(LocaleController.getString(R.string.ChatSorterClearSelection));
         button.setBackground(Theme.getRoundRectSelectorDrawable(dp(12), Theme.getColor(Theme.key_listSelector)));
@@ -360,14 +382,26 @@ public class ChatSorterBottomSheet extends BottomSheet {
             // Operate on this preview only. A delayed tap must not clear a newer scan.
             if (v != clearSelectionButton || !canEditSelection(v, bound) || bound.size() != candidateChecks.size()) return;
             boolean keyboard = v.isFocused() && !v.isInTouchMode();
+            int accent = accentColor();
             for (int i = 0; i < bound.size(); i++) {
                 SmartChatSorter.Candidate candidate = bound.get(i);
                 if (!candidate.selected) continue;
                 candidate.selected = false;
                 candidateChecks.get(i).setChecked(false, false);
+                if (i < candidateRowFills.size()) {
+                    applyCandidateRowTint(candidateRowFills.get(i), false, accent);
+                }
             }
             updateSortButton();
-            if (keyboard && listContainer.getChildCount() > 1) listContainer.getChildAt(1).requestFocus();
+            if (keyboard) {
+                for (int i = 1; i < listContainer.getChildCount(); i++) {
+                    View child = listContainer.getChildAt(i);
+                    if (child.isFocusable()) {
+                        child.requestFocus();
+                        break;
+                    }
+                }
+            }
         });
         return button;
     }
@@ -414,13 +448,21 @@ public class ChatSorterBottomSheet extends BottomSheet {
                 info.setChecked(c.selected);
             }
         };
-        focusOutline(row, CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_featuredStickers_addButton), cardSurface));
+        int accent = accentColor();
+        focusOutline(row, CustomUiDrawHelper.readableText(accent, cardSurface));
         row.setContentDescription(TextUtils.isEmpty(c.reason) ? c.title : c.title + ", " + c.reason);
         row.setMinimumHeight(dp(48));
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(10), dp(8), dp(10), dp(8));
-        row.setBackground(Theme.getRoundRectSelectorDrawable(dp(12), Theme.getColor(Theme.key_listSelector)));
+        GradientDrawable rowFill = new GradientDrawable();
+        rowFill.setCornerRadius(dp(12));
+        applyCandidateRowTint(rowFill, c.selected, accent);
+        candidateRowFills.add(rowFill);
+        row.setBackground(new LayerDrawable(new Drawable[]{
+                rowFill,
+                Theme.getRoundRectSelectorDrawable(dp(12), Theme.getColor(Theme.key_listSelector))
+        }));
 
         avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         avatar.setRoundRadius(dp(18));
@@ -448,8 +490,10 @@ public class ChatSorterBottomSheet extends BottomSheet {
         reasonTv.setText(c.reason);
         reasonTv.setTextColor(CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray3), cardSurface));
         reasonTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        reasonTv.setMaxLines(2);
+        reasonTv.setEllipsize(TextUtils.TruncateAt.END);
         reasonTv.setGravity(LayoutHelper.getAbsoluteGravityStart());
-        texts.addView(reasonTv);
+        texts.addView(reasonTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 1, 0, 0));
 
         row.addView(texts, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
 
@@ -464,6 +508,7 @@ public class ChatSorterBottomSheet extends BottomSheet {
             if (!canEditSelection(v, bound)) return;
             c.selected = !c.selected;
             checkBox.setChecked(c.selected, true);
+            applyCandidateRowTint(rowFill, c.selected, accentColor());
             updateSortButton();
         });
         return row;
@@ -485,14 +530,14 @@ public class ChatSorterBottomSheet extends BottomSheet {
         int sel = countSelected();
         if (clearSelectionButton != null) {
             clearSelectionButton.setEnabled(sel > 0 && !applying);
-            clearSelectionButton.setTextColor(CustomUiDrawHelper.readableText(Theme.getColor(clearSelectionButton.isEnabled()
-                    ? Theme.key_featuredStickers_addButton : Theme.key_dialogTextGray3), cardSurface));
+            clearSelectionButton.setTextColor(CustomUiDrawHelper.readableText(
+                    clearSelectionButton.isEnabled() ? accentColor() : Theme.getColor(Theme.key_dialogTextGray3), cardSurface));
         }
         int dialogSurface = Theme.getColor(Theme.key_dialogBackground);
         int stroke = Math.max(1, dp(0.75f));
         boolean active = sel > 0 && !applying;
         if (active) {
-            int fill = CustomUiDrawHelper.actionColor(Theme.getColor(Theme.key_featuredStickers_addButton), dialogSurface);
+            int fill = CustomUiDrawHelper.actionColor(accentColor(), dialogSurface);
             sortButtonBg.setColor(fill);
             sortButtonBg.setStroke(stroke, ColorUtils.setAlphaComponent(Color.WHITE, darkTheme ? 64 : 78));
             sortActionButton.setText(LocaleController.formatString(R.string.ChatSorterActionBtn, sel));

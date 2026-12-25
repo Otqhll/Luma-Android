@@ -39,6 +39,12 @@ public final class AppearanceRow extends FrameLayout {
     private final GradientDrawable iconBg = new GradientDrawable();
     private final boolean rtl = LocaleController.isRTL;
     private final boolean interactive;
+    private int lastSelectorColor;
+    private boolean hasSelector;
+    private int lastIconTint;
+    private boolean hasIconTint;
+    private int lastArrowTint;
+    private boolean hasArrowTint;
 
     public AppearanceRow(Context context, int iconRes, int titleRes, Switch toggle, Runnable action) {
         super(context);
@@ -48,6 +54,7 @@ public final class AppearanceRow extends FrameLayout {
         setPadding(dp(12), dp(8), dp(12), dp(8));
         setMinimumHeight(dp(54));
         setFocusable(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) setDefaultFocusHighlightEnabled(false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setScreenReaderFocusable(true);
         focusRing.setStyle(Paint.Style.STROKE);
         focusRing.setStrokeWidth(dpf2(1.75f));
@@ -151,13 +158,23 @@ public final class AppearanceRow extends FrameLayout {
     }
 
     public void refresh(int accent, int surface, int primary, int secondary) {
-        setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
+        if (interactive) {
+            int selectorColor = Theme.getColor(Theme.key_listSelector);
+            if (!hasSelector || lastSelectorColor != selectorColor) {
+                hasSelector = true;
+                lastSelectorColor = selectorColor;
+                setBackground(Theme.createSelectorDrawable(selectorColor, Theme.RIPPLE_MASK_ALL));
+            }
+        } else if (getBackground() != null) {
+            setBackground(null);
+            hasSelector = false;
+        }
         int style = CustomUiConfig.isCustomMode() ? CustomUiConfig.getSettingsIconStyle() : CustomUiConfig.SETTINGS_ICON_NATIVE;
         boolean dark = ColorUtils.calculateLuminance(surface | 0xFF000000) <= 0.18;
         int fill;
         if (style == CustomUiConfig.SETTINGS_ICON_NATIVE) {
             fill = surface;
-            icon.setBackground(null);
+            if (icon.getBackground() != null) icon.setBackground(null);
         } else {
             boolean soft = style == CustomUiConfig.SETTINGS_ICON_SOFT_TINT;
             fill = ColorUtils.blendARGB(surface, accent, soft ? (dark ? 0.14f : 0.10f) : (dark ? 0.18f : 0.16f));
@@ -165,12 +182,21 @@ public final class AppearanceRow extends FrameLayout {
             iconBg.setColor(fill);
             iconBg.setStroke(Math.max(1, dp(0.6f)),
                     ColorUtils.setAlphaComponent(accent, soft ? (dark ? 44 : 30) : (dark ? 68 : 48)));
-            icon.setBackground(iconBg);
+            if (icon.getBackground() != iconBg) icon.setBackground(iconBg);
         }
-        icon.setColorFilter(CustomUiDrawHelper.readableText(accent, fill), PorterDuff.Mode.SRC_IN);
+        int iconTint = CustomUiDrawHelper.readableText(accent, fill);
+        if (!hasIconTint || lastIconTint != iconTint) {
+            hasIconTint = true;
+            lastIconTint = iconTint;
+            icon.setColorFilter(iconTint, PorterDuff.Mode.SRC_IN);
+        }
         title.setTextColor(primary);
         detail.setTextColor(secondary);
-        if (arrow != null) arrow.setColorFilter(secondary, PorterDuff.Mode.SRC_IN);
+        if (arrow != null && (!hasArrowTint || lastArrowTint != secondary)) {
+            hasArrowTint = true;
+            lastArrowTint = secondary;
+            arrow.setColorFilter(secondary, PorterDuff.Mode.SRC_IN);
+        }
         if (toggle != null) toggle.invalidate();
     }
 

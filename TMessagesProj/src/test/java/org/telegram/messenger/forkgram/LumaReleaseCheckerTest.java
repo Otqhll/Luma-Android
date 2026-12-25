@@ -238,6 +238,19 @@ public class LumaReleaseCheckerTest {
             assertTrue(expected.getMessage().contains("retry after 60s"));
         }
 
+        URL rlDateUrl = stubUrl(LumaReleaseChecker.LATEST_API_URL, (url) -> {
+            StubResponse r = new StubResponse(429, "");
+            r.headers.put("Retry-After", "Wed, 21 Oct 2015 07:28:00 GMT");
+            return r;
+        });
+        try {
+            LumaReleaseChecker.fetchLatestFromUrl(rlDateUrl);
+            fail("Expected IOException for 429 HTTP-date Retry-After");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage().contains("retry after Wed, 21 Oct 2015 07:28:00 GMT"));
+            assertFalse(expected.getMessage().contains("GMTs"));
+        }
+
         AtomicBoolean streamOpened = new AtomicBoolean(false);
         URL oversizedDeclared = stubUrl(LumaReleaseChecker.LATEST_API_URL, (url) -> {
             StubResponse r = new StubResponse(200, SAMPLE_JSON);

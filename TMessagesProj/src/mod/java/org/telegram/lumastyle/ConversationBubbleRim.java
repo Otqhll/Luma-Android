@@ -26,9 +26,11 @@ public final class ConversationBubbleRim {
     private static final float[] STOPS_RIM = {0f, 0.28f, 0.64f, 1f};
     private static final float[] STOPS_PRISM = {0f, 0.24f, 0.58f, 1f};
     private static final float[] STOPS_GLINT = {0f, 0.34f, 0.72f};
+    private static final float[] STOPS_CAUSTIC = {0f, 0.36f, 0.78f};
     private static final GradientCache GLASS_IN = new GradientCache(), GLASS_OUT = new GradientCache();
     private static final GradientCache PRISM_IN = new GradientCache(), PRISM_OUT = new GradientCache();
     private static final GradientCache GLINT_IN = new GradientCache(), GLINT_OUT = new GradientCache();
+    private static final GradientCache CAUSTIC_IN = new GradientCache(), CAUSTIC_OUT = new GradientCache();
 
     static {
         STROKE.setStyle(Paint.Style.STROKE);
@@ -65,21 +67,22 @@ public final class ConversationBubbleRim {
         float strokeW = AndroidUtilities.dpf2(out ? 0.46f + 0.105f * strength : 0.38f + 0.085f * strength);
 
         // Cache shaders per side; the same chat renders many differently-sized bubbles.
+        boolean prism = CustomUiConfig.isEffectiveGlassPrismRim();
         GradientCache cache;
-        if (CustomUiConfig.isEffectiveGlassPrismRim()) {
+        if (prism) {
             cache = out ? PRISM_OUT : PRISM_IN;
             int lead = out
                     ? ColorUtils.blendARGB(Color.WHITE, color, dark ? 0.14f : 0.18f)
                     : ColorUtils.blendARGB(Color.WHITE, 0xffd8f0ff, dark ? 0.22f : 0.10f);
             int c0 = ColorUtils.setAlphaComponent(lead,
-                    clampByte((dark ? 44 : 36) + Math.round((dark ? 66f : 48f) * eased) + 4 * strength));
+                    clampByte((dark ? 44 : 38) + Math.round((dark ? 66f : 44f) * eased) + (dark ? 4 : 3) * strength));
             float prismScale = out ? 1.08f : 0.88f;
             int c1 = ColorUtils.setAlphaComponent(shiftedPrism(color, out ? -24f : -32f, dark, true),
-                    clampByte(Math.round(((dark ? 20f : 18f) + (dark ? 52f : 44f) * eased) * prismScale)));
+                    clampByte(Math.round(((dark ? 20f : 18f) + (dark ? 52f : 40f) * eased) * prismScale)));
             int c2 = ColorUtils.setAlphaComponent(color,
-                    clampByte(Math.round((dark ? 8f : 10f) + (dark ? 18f : 20f) * eased)));
+                    clampByte(Math.round((dark ? 8f : 10f) + (dark ? 18f : 16f) * eased)));
             int c3 = ColorUtils.setAlphaComponent(shiftedPrism(color, out ? 44f : 56f, dark, false),
-                    clampByte(Math.round(((dark ? 26f : 24f) + (dark ? 56f : 48f) * eased) * prismScale)));
+                    clampByte(Math.round(((dark ? 26f : 22f) + (dark ? 56f : 42f) * eased) * prismScale)));
             updateRimCache(cache, c0, c1, c2, c3, 0.92f, 1f, STOPS_PRISM);
         } else {
             cache = out ? GLASS_OUT : GLASS_IN;
@@ -89,18 +92,19 @@ public final class ConversationBubbleRim {
                 int midInk = ColorUtils.blendARGB(dark ? Color.WHITE : 0xff293443, color, dark ? 0.28f : 0.36f);
                 int botInk = ColorUtils.blendARGB(color, dark ? Color.WHITE : 0xff1e2938, dark ? 0.18f : 0.15f);
                 c0 = ColorUtils.setAlphaComponent(topInk, clampByte((dark ? 34 : 46) + 13 * strength));
-                c1 = ColorUtils.setAlphaComponent(midInk, clampByte((dark ? 14 : 18) + 6 * strength));
+                c1 = ColorUtils.setAlphaComponent(midInk, clampByte((dark ? 14 : 18) + (dark ? 6 : 5) * strength));
                 c2 = ColorUtils.setAlphaComponent(color, clampByte((dark ? 6 : 8) + 3 * strength));
-                c3 = ColorUtils.setAlphaComponent(botInk, clampByte((dark ? 18 : 20) + 6 * strength));
+                int botAlpha = dark ? 18 + 6 * strength : Math.min(44, 20 + 6 * strength);
+                c3 = ColorUtils.setAlphaComponent(botInk, clampByte(botAlpha));
             } else {
-                c0 = ColorUtils.setAlphaComponent(dark ? Color.WHITE : 0xff3b4b5f,
-                        clampByte((dark ? 36 : 18) + (dark ? 13 : 7) * strength));
+                int topAlpha = dark ? 36 + 13 * strength : Math.min(44, 18 + 6 * strength);
+                int botAlpha = dark ? 14 + 5 * strength : Math.min(38, 15 + 5 * strength);
+                c0 = ColorUtils.setAlphaComponent(dark ? Color.WHITE : 0xff3b4b5f, clampByte(topAlpha));
                 c1 = ColorUtils.setAlphaComponent(dark ? 0xffeef5ff : 0xff324154,
-                        clampByte((dark ? 12 : 10) + (dark ? 5 : 4) * strength));
+                        clampByte((dark ? 12 : 10) + (dark ? 5 : 3) * strength));
                 c2 = ColorUtils.setAlphaComponent(dark ? 0xffd6e4f5 : 0xff293443,
-                        clampByte((dark ? 5 : 6) + (dark ? 2 : 3) * strength));
-                c3 = ColorUtils.setAlphaComponent(dark ? 0xffc4d8f2 : 0xff1e2938,
-                        clampByte((dark ? 14 : 16) + (dark ? 5 : 6) * strength));
+                        clampByte((dark ? 5 : 6) + 2 * strength));
+                c3 = ColorUtils.setAlphaComponent(dark ? 0xffc4d8f2 : 0xff1e2938, clampByte(botAlpha));
             }
             updateRimCache(cache, c0, c1, c2, c3, 0.85f, 1f, STOPS_RIM);
         }
@@ -124,12 +128,39 @@ public final class ConversationBubbleRim {
             int tailColor = ColorUtils.setAlphaComponent(Color.WHITE, peakAlpha / 3);
             updateGlintCache(glint, peakColor, tailColor);
             glint.shader.setLocalMatrix(MATRIX);
-            float glintW = AndroidUtilities.dpf2(out ? 0.58f : 0.48f);
+            float highBoost = strength >= 4 ? (strength - 3) : 0f;
+            float glintW = AndroidUtilities.dpf2(out ? 0.58f + 0.08f * highBoost : 0.48f + 0.06f * highBoost);
             STROKE.setStrokeWidth(glintW);
             STROKE.setColor(Color.WHITE);
             STROKE.setAlpha(Math.round(255 * alpha));
             STROKE.setShader(glint.shader);
             drawInsetShape(canvas, bounds, silhouette, safeRadius, glintW);
+        }
+
+        // Opposite-corner caustic bounce only at high strength (strength >= 4).
+        if (strength >= 4) {
+            float causticScale = strength == 5 ? 1f : 0.64f;
+            int causticTint;
+            if (prism) {
+                int shifted = shiftedPrism(color, out ? 38f : 48f, dark, false);
+                causticTint = ColorUtils.blendARGB(shifted, Color.WHITE, dark ? 0.56f : 0.40f);
+            } else if (dark) {
+                causticTint = out ? ColorUtils.blendARGB(Color.WHITE, color, 0.16f) : 0xffeef6ff;
+            } else {
+                causticTint = out ? ColorUtils.blendARGB(Color.WHITE, color, 0.24f) : 0xff465970;
+            }
+            int causticPeakAlpha = clampByte(Math.round((out ? (dark ? 62f : 52f) : (dark ? 44f : 32f)) * causticScale));
+            int causticPeak = ColorUtils.setAlphaComponent(causticTint, causticPeakAlpha);
+            int causticTail = ColorUtils.setAlphaComponent(causticTint, Math.round(causticPeakAlpha * 0.34f));
+            GradientCache caustic = out ? CAUSTIC_OUT : CAUSTIC_IN;
+            updateCausticCache(caustic, causticPeak, causticTail);
+            caustic.shader.setLocalMatrix(MATRIX);
+            float causticW = AndroidUtilities.dpf2(out ? 0.62f : 0.50f);
+            STROKE.setStrokeWidth(causticW);
+            STROKE.setColor(Color.WHITE);
+            STROKE.setAlpha(Math.round(255 * alpha));
+            STROKE.setShader(caustic.shader);
+            drawInsetShape(canvas, bounds, silhouette, safeRadius, causticW);
         }
 
         STROKE.setShader(null);
@@ -213,6 +244,18 @@ public final class ConversationBubbleRim {
         COLORS_3[1] = tail;
         COLORS_3[2] = 0x00ffffff;
         cache.shader = new LinearGradient(0f, 0f, 0.58f, 0.38f, COLORS_3, STOPS_GLINT, Shader.TileMode.CLAMP);
+    }
+
+    private static void updateCausticCache(GradientCache cache, int peak, int tail) {
+        if (cache.shader != null && cache.c0 == peak && cache.c1 == tail) {
+            return;
+        }
+        cache.c0 = peak;
+        cache.c1 = tail;
+        COLORS_3[0] = peak;
+        COLORS_3[1] = tail;
+        COLORS_3[2] = peak & 0x00ffffff;
+        cache.shader = new LinearGradient(1f, 1f, 0.44f, 0.58f, COLORS_3, STOPS_CAUSTIC, Shader.TileMode.CLAMP);
     }
 
     private static void drawInsetShape(Canvas canvas, RectF bounds, Path silhouette, float radius, float strokeW) {

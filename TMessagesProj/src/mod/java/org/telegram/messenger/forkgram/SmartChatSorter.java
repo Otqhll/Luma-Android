@@ -19,6 +19,7 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.FilterCreateActivity;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 
@@ -152,7 +153,7 @@ public class SmartChatSorter {
             long daysRaw = lastVisitMs > 0L ? Math.max(0L, (now - lastVisitMs) / DAY_MS) : -1L;
             int daysSince = daysRaw >= 0L ? (int) Math.min(Integer.MAX_VALUE, daysRaw) : -1;
             boolean muted = mc.isDialogMuted(d.id, 0);
-            int postGap = Math.max(0, d.top_message - d.read_inbox_max_id);
+            int postGap = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, (long) d.top_message - d.read_inbox_max_id));
 
             // Always protect active/recently-read channels across ALL modes (including Strict)
             if (daysSince >= 0 && daysSince < daysThreshold && unread < unreadThreshold * 3) {
@@ -163,7 +164,7 @@ public class SmartChatSorter {
                 continue;
             }
             // Never mark already-read channels with zero unread backlog just because visits == 0
-            if (unread == 0 && postGap == 0 && (daysSince < daysThreshold)) {
+            if (unread == 0 && postGap == 0 && daysSince < daysThreshold) {
                 continue;
             }
 
@@ -178,7 +179,7 @@ public class SmartChatSorter {
                 qualifies = true;
                 score += Math.min(1000, daysSince) * 18;
             }
-            if (lastVisitMs == 0L && (unread >= unvisitedUnreadThreshold || postGap >= Math.max(8, unreadThreshold))) {
+            if (daysSince < 0 && (unread >= unvisitedUnreadThreshold || postGap >= Math.max(8, unreadThreshold))) {
                 qualifies = true;
                 score += 65 + (int) Math.min(350L, Math.max(unread, postGap) * 2L);
             }
@@ -203,7 +204,7 @@ public class SmartChatSorter {
             c.visitCount = visits;
             c.alreadyMuted = muted;
             c.score = score;
-            c.reason = buildReason(unread, daysSince, visits);
+            c.reason = buildReason(unread, daysSince);
             out.add(c);
         }
 
@@ -211,7 +212,7 @@ public class SmartChatSorter {
         return out;
     }
 
-    private static String buildReason(int unread, int daysSince, int visits) {
+    private static String buildReason(int unread, int daysSince) {
         if (daysSince >= 2 && unread > 0) {
             return LocaleController.formatString(R.string.ChatSorterReasonDaysUnread, daysSince, unread);
         } else if (daysSince >= 2) {
@@ -414,7 +415,7 @@ public class SmartChatSorter {
         MessagesController mc = MessagesController.getInstance(account);
         for (long id : loadSavedSortedIds(p)) {
             TLRPC.Dialog dialog = mc.getDialog(id);
-            if (id < 0 && dialog != null && dialog.folder_id == 1 && !dialog.pinned) result.add(id);
+            if (DialogObject.isChatDialog(id) && dialog != null && dialog.folder_id == 1 && !dialog.pinned) result.add(id);
         }
         return result;
     }
@@ -477,7 +478,7 @@ public class SmartChatSorter {
         saveSortedIds(p, set);
     }
 
-    private static void saveSortedIds(SharedPreferences p, java.util.Collection<Long> ids) {
+    private static void saveSortedIds(SharedPreferences p, Collection<Long> ids) {
         if (ids.isEmpty()) {
             p.edit().remove(KEY_SORTED_IDS).apply();
             return;

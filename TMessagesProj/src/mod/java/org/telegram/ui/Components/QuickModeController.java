@@ -21,11 +21,26 @@ final class QuickModeController {
     private QuickModeController() {}
 
     private static SharedPreferences prefs() {
-        return ApplicationLoader.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        Context context = ApplicationLoader.applicationContext;
+        return context == null ? null : context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    private static String readString(SharedPreferences p, String key, String fallback) {
+        try {
+            return p.getString(key, fallback);
+        } catch (ClassCastException ignored) {
+            return fallback;
+        }
+    }
+
+    private static LumaQuickMode.Mode activeMode(SharedPreferences p) {
+        return p == null
+                ? LumaQuickMode.Mode.NONE
+                : LumaQuickMode.Mode.fromId(readString(p, KEY_MODE, LumaQuickMode.Mode.NONE.id));
     }
 
     static LumaQuickMode.Mode activeMode() {
-        return LumaQuickMode.Mode.fromId(prefs().getString(KEY_MODE, LumaQuickMode.Mode.NONE.id));
+        return activeMode(prefs());
     }
 
     private static LumaQuickMode.Snapshot captureCurrent() {
@@ -57,17 +72,18 @@ final class QuickModeController {
     /** Toggles the requested mode. Returns the newly active mode (NONE means baseline restored). */
     static LumaQuickMode.Mode toggle(LumaQuickMode.Mode requested) {
         SharedPreferences p = prefs();
-        LumaQuickMode.Mode current = activeMode();
+        if (p == null) return LumaQuickMode.Mode.NONE;
+        LumaQuickMode.Mode current = activeMode(p);
         if (requested == null) return current;
         if (requested == current || requested == LumaQuickMode.Mode.NONE) {
-            LumaQuickMode.Snapshot saved = LumaQuickMode.Snapshot.parse(p.getString(KEY_BASELINE, null));
+            LumaQuickMode.Snapshot saved = LumaQuickMode.Snapshot.parse(readString(p, KEY_BASELINE, null));
             if (saved != null) applySnapshot(saved);
             p.edit().remove(KEY_MODE).remove(KEY_BASELINE).apply();
             return LumaQuickMode.Mode.NONE;
         }
         LumaQuickMode.Snapshot baseline = current == LumaQuickMode.Mode.NONE
                 ? captureCurrent()
-                : LumaQuickMode.Snapshot.parse(p.getString(KEY_BASELINE, null));
+                : LumaQuickMode.Snapshot.parse(readString(p, KEY_BASELINE, null));
         if (baseline == null) baseline = captureCurrent();
         p.edit()
                 .putString(KEY_MODE, requested.id)

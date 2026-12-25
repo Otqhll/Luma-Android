@@ -49,11 +49,7 @@ public final class DockPalette {
         int base = surface(page, glass, dark);
         fill = CustomUiDrawHelper.ensureContrast(CustomUiDrawHelper.badgeFill(tint), base, 3.0);
         // Match DockSelectionPainter's true composite peak (ACCENT_GLOW stacks fill + radial halo).
-        float overlay = switch (style) {
-            case CustomUiConfig.TAB_IND_ACCENT_GLOW -> dark ? .39f : .28f;
-            case CustomUiConfig.TAB_IND_SOFT_PILL, CustomUiConfig.TAB_IND_OUTLINED_RING -> dark ? .16f : .11f;
-            default -> 0f;
-        };
+        float overlay = DockSelectionPainter.selectionPeakOverlay(style, dark);
         int tinted = ColorUtils.blendARGB(base, fill, overlay);
         icon = CustomUiDrawHelper.ensureContrast(tint, tinted, 3.0);
         text = CustomUiDrawHelper.readableText(tint, tinted);

@@ -108,17 +108,23 @@ public final class ConversationIsland implements BlurredBackgroundColorProvider 
         return ColorUtils.setAlphaComponent(solid, alpha);
     }
 
+    private static int rimStrength() {
+        return CustomUiConfig.isBubbleGlassRim() ? CustomUiConfig.getBubbleRimStrength() : 0;
+    }
+
     @Override public int getOutlineColor() {
         int style = style();
         if (style == CustomUiConfig.COMPOSER_STANDARD) return stock.getOutlineColor();
         boolean dark = isDark();
+        int strength = rimStrength();
         if (style == CustomUiConfig.COMPOSER_OUTLINED_GLASS) {
-            return ColorUtils.setAlphaComponent(accent(), dark ? 116 : 92);
+            int alpha = strength >= 4 ? (dark ? (strength == 5 ? 136 : 126) : 86) : (dark ? 116 : 92);
+            return ColorUtils.setAlphaComponent(accent(), alpha);
         }
         int original = stock.getOutlineColor();
         if (original != 0) return original;
         if (style == CustomUiConfig.COMPOSER_CRYSTAL_PILL) {
-            return dark ? 0x26ffffff : 0x1a000000;
+            return strength >= 4 ? (dark ? 0x36ffffff : 0x16000000) : (dark ? 0x26ffffff : 0x1a000000);
         }
         return dark ? 0x1effffff : 0x14000000;
     }
@@ -136,12 +142,31 @@ public final class ConversationIsland implements BlurredBackgroundColorProvider 
         int style = style();
         if (style == CustomUiConfig.COMPOSER_STANDARD) return stock.getStrokeColorTop();
         boolean dark = isDark();
+        int strength = rimStrength();
+        boolean high = strength >= 4;
+        boolean prism = CustomUiConfig.isEffectiveGlassPrismRim();
         if (style == CustomUiConfig.COMPOSER_CRYSTAL_PILL) {
+            if (high) {
+                if (dark) {
+                    int tint = ColorUtils.blendARGB(Color.WHITE, accent(), prism ? 0.18f : 0.08f);
+                    return ColorUtils.setAlphaComponent(tint, strength == 5 ? 98 : 86);
+                }
+                return strength == 5 ? 0xe8ffffff : 0xdcffffff;
+            }
             return dark ? 0x44ffffff : 0xc8ffffff;
         }
         if (style == CustomUiConfig.COMPOSER_OUTLINED_GLASS) {
-            int bevel = ColorUtils.blendARGB(Color.WHITE, accent(), dark ? 0.22f : 0.14f);
-            return ColorUtils.setAlphaComponent(bevel, dark ? 68 : 172);
+            float blend = high
+                    ? (dark ? (prism ? 0.28f : 0.22f) : (prism ? 0.18f : 0.14f))
+                    : (dark ? 0.22f : 0.14f);
+            int bevel = ColorUtils.blendARGB(Color.WHITE, accent(), blend);
+            int alpha = high
+                    ? (dark ? (strength == 5 ? 96 : 84) : (strength == 5 ? 196 : 184))
+                    : (dark ? 68 : 172);
+            return ColorUtils.setAlphaComponent(bevel, alpha);
+        }
+        if (high) {
+            return dark ? 0x3affffff : 0xb4ffffff;
         }
         return dark ? 0x2effffff : 0x99ffffff;
     }
@@ -150,11 +175,29 @@ public final class ConversationIsland implements BlurredBackgroundColorProvider 
         int style = style();
         if (style == CustomUiConfig.COMPOSER_STANDARD) return stock.getStrokeColorBottom();
         boolean dark = isDark();
+        int strength = rimStrength();
+        boolean high = strength >= 4;
+        boolean prism = CustomUiConfig.isEffectiveGlassPrismRim();
         if (style == CustomUiConfig.COMPOSER_CRYSTAL_PILL) {
+            if (high) {
+                if (dark) {
+                    int caustic = ColorUtils.blendARGB(accent(), Color.WHITE, prism ? 0.52f : 0.36f);
+                    return ColorUtils.setAlphaComponent(caustic, strength == 5 ? 52 : 42);
+                }
+                return prism ? ColorUtils.setAlphaComponent(accent(), 0x20) : 0x16000000;
+            }
             return dark ? 0x1affffff : 0x1c000000;
         }
         if (style == CustomUiConfig.COMPOSER_OUTLINED_GLASS) {
+            if (high) {
+                int caustic = dark ? ColorUtils.blendARGB(accent(), Color.WHITE, prism ? 0.26f : 0.16f) : accent();
+                int alpha = dark ? (strength == 5 ? 74 : 62) : (prism ? 38 : 30);
+                return ColorUtils.setAlphaComponent(caustic, alpha);
+            }
             return ColorUtils.setAlphaComponent(accent(), dark ? 44 : 28);
+        }
+        if (high) {
+            return dark ? ColorUtils.setAlphaComponent(ColorUtils.blendARGB(accent(), Color.WHITE, 0.22f), 0x2a) : 0x10000000;
         }
         return dark ? 0x24000000 : 0x12000000;
     }

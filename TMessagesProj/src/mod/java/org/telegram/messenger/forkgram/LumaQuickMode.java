@@ -56,10 +56,10 @@ public final class LumaQuickMode {
                 boolean privacy = parseBit(p[0]);
                 boolean stories = parseBit(p[1]);
                 boolean gifts = parseBit(p[2]);
-                int density = clamp(parseIntStrict(p[3]), 0, 2);
-                int trans = clamp(parseIntStrict(p[4]), 0, 5);
-                int blur = clamp(parseIntStrict(p[5]), 0, 5);
-                int cards = clamp(parseIntStrict(p[6]), 0, 100);
+                int density = parseIntStrict(p[3]);
+                int trans = parseIntStrict(p[4]);
+                int blur = parseIntStrict(p[5]);
+                int cards = parseIntStrict(p[6]);
                 boolean lights = parseBit(p[7]);
                 return new Snapshot(privacy, stories, gifts, density, trans, blur, cards, lights);
             } catch (IllegalArgumentException ignored) {
@@ -115,7 +115,13 @@ public final class LumaQuickMode {
     }
 
     private static int parseIntStrict(String s) {
-        if (s.isEmpty() || s.charAt(0) == '+') throw new NumberFormatException("Invalid integer");
+        if (s.isEmpty()) throw new NumberFormatException("Invalid integer");
+        int start = s.charAt(0) == '-' ? 1 : 0;
+        if (start == s.length()) throw new NumberFormatException("Invalid integer");
+        for (int i = start; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') throw new NumberFormatException("Invalid integer");
+        }
         return Integer.parseInt(s);
     }
 

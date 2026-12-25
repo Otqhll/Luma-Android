@@ -354,7 +354,8 @@ public final class LumaReleaseChecker {
             String reset = conn.getHeaderField("X-RateLimit-Reset");
             String detail = "";
             if (retryAfter != null && !retryAfter.trim().isEmpty()) {
-                detail = "retry after " + retryAfter.trim() + "s";
+                String value = retryAfter.trim();
+                detail = isAsciiDigits(value) ? "retry after " + value + "s" : "retry after " + value;
             } else if (reset != null && !reset.trim().isEmpty()) {
                 detail = "reset at " + reset.trim();
             }
@@ -365,14 +366,19 @@ public final class LumaReleaseChecker {
         return new IOException("HTTP " + code);
     }
 
+    private static boolean isAsciiDigits(String s) {
+        if (s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
+    }
+
     private static boolean exceedsMaxResponseBytes(String header) {
         if (header == null) return false;
         String trimmed = header.trim();
-        if (trimmed.isEmpty()) return false;
-        for (int i = 0; i < trimmed.length(); i++) {
-            char c = trimmed.charAt(i);
-            if (c < '0' || c > '9') return false;
-        }
+        if (!isAsciiDigits(trimmed)) return false;
         try {
             return Long.parseLong(trimmed) > MAX_RESPONSE_BYTES;
         } catch (NumberFormatException overflow) {

@@ -29,11 +29,13 @@ public final class DockDecoration {
     private static final float[] SHEEN_STOPS = {0f, .22f, .58f, 1f};
     private static final float[] REFL_STOPS = {0f, .55f, 1f};
     private static final float[] LIP_STOPS = {0f, .38f, 1f};
+    private static final float[] CAUSTIC_STOPS = {0f, .52f, 1f};
     private static final float[] RIM_STOPS = {0f, .28f, .68f, 1f};
 
     private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint innerLip = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint lowerCaustic = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint reflection = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -49,17 +51,19 @@ public final class DockDecoration {
     private final int[] sheenColors = new int[4];
     private final int[] reflColors = new int[3];
     private final int[] lipColors = new int[3];
+    private final int[] causticColors = new int[3];
     private final int[] rimColors = new int[4];
 
     private int width, height, style, accent, strength, inset;
     private float cornerRadius, rimRadius, lipRadius;
     private float shadowWideR, shadowMidR, shadowNearR;
     private int shadowWideCol, shadowMidCol, shadowNearCol, shadowAccentCol;
-    private boolean dark, glossy, prism, hasInnerLip;
+    private boolean dark, glossy, prism, hasInnerLip, hasLowerCaustic;
 
     public DockDecoration() {
         rim.setStyle(Paint.Style.STROKE);
         innerLip.setStyle(Paint.Style.STROKE);
+        lowerCaustic.setStyle(Paint.Style.STROKE);
     }
 
     private static int padding(int style) {
@@ -152,7 +156,10 @@ public final class DockDecoration {
         if (glossy) {
             canvas.drawRoundRect(rect, cornerRadius, cornerRadius, sheen);
             if (prism) canvas.drawRoundRect(rect, cornerRadius, cornerRadius, reflection);
-            if (hasInnerLip) canvas.drawRoundRect(innerLipRect, lipRadius, lipRadius, innerLip);
+            if (hasInnerLip) {
+                canvas.drawRoundRect(innerLipRect, lipRadius, lipRadius, innerLip);
+                if (hasLowerCaustic) canvas.drawRoundRect(innerLipRect, lipRadius, lipRadius, lowerCaustic);
+            }
         }
         if (strength > 0) canvas.drawRoundRect(rimRect, rimRadius, rimRadius, rim);
     }
@@ -163,6 +170,7 @@ public final class DockDecoration {
         final boolean crystal = style == CustomUiConfig.DOCK_STYLE_CRYSTAL_FLOATING;
         final boolean edge = style == CustomUiConfig.DOCK_STYLE_EDGE_TO_EDGE;
         final boolean minimal = style == CustomUiConfig.DOCK_STYLE_MINIMAL_COMPACT;
+        final int secondary = ColorUtils.setAlphaComponent(CustomUiDrawHelper.shiftHue(opaqueAccent, 48f), 255);
 
         clipPath.rewind();
         clipPath.addRoundRect(rect, cornerRadius, cornerRadius, Path.Direction.CW);
@@ -240,8 +248,10 @@ public final class DockDecoration {
 
             if (prism) {
                 reflColors[0] = 0x00FFFFFF & opaqueAccent;
-                reflColors[1] = ColorUtils.setAlphaComponent(opaqueAccent, dark ? 9 : 5);
-                reflColors[2] = ColorUtils.setAlphaComponent(opaqueAccent, dark ? 28 : 15);
+                reflColors[1] = ColorUtils.setAlphaComponent(opaqueAccent,
+                        dark ? (crystal || contour ? 14 : 11) : (crystal || contour ? 10 : 8));
+                reflColors[2] = ColorUtils.setAlphaComponent(opaqueAccent,
+                        dark ? (crystal || contour ? 34 : 28) : (crystal || contour ? 20 : 16));
                 reflection.setShader(new LinearGradient(0f, rect.bottom - rect.height() * .30f, 0f, rect.bottom,
                         reflColors, REFL_STOPS, Shader.TileMode.CLAMP));
             } else {
@@ -249,7 +259,7 @@ public final class DockDecoration {
             }
 
             // Inner optical top specular lip tracing the crown and curving into the upper shoulders.
-            float lipStroke = AndroidUtilities.dpf2(crystal ? .85f : .70f);
+            float lipStroke = AndroidUtilities.dpf2(crystal ? .85f : contour ? .78f : .70f);
             innerLip.setStrokeWidth(lipStroke);
             float lipInset = strength > 0
                     ? rimStroke + lipStroke * .5f + AndroidUtilities.dpf2(.35f)
@@ -266,19 +276,40 @@ public final class DockDecoration {
                 innerLip.setShader(new LinearGradient(0f, innerLipRect.top,
                         0f, innerLipRect.top + innerLipRect.height() * .42f,
                         lipColors, LIP_STOPS, Shader.TileMode.CLAMP));
+
+                // Micro-caustic lower inner rim reflection completing the optical bevel on crystal & contour docks.
+                hasLowerCaustic = crystal || contour;
+                if (hasLowerCaustic) {
+                    int causticHue = contour
+                            ? ColorUtils.blendARGB(secondary, COLOR_WHITE, dark ? .46f : .54f)
+                            : ColorUtils.blendARGB(opaqueAccent, COLOR_WHITE, dark ? .58f : .74f);
+                    int causticPeak = contour ? (dark ? 0x4C : 0x74) : (dark ? 0x40 : 0x7C);
+                    int causticMid = Math.max(8, Math.round(causticPeak * .30f));
+                    causticColors[0] = causticHue & 0x00FFFFFF;
+                    causticColors[1] = ColorUtils.setAlphaComponent(causticHue, causticMid);
+                    causticColors[2] = ColorUtils.setAlphaComponent(causticHue, causticPeak);
+                    lowerCaustic.setStrokeWidth(lipStroke);
+                    lowerCaustic.setShader(new LinearGradient(0f, innerLipRect.bottom - innerLipRect.height() * .34f,
+                            0f, innerLipRect.bottom, causticColors, CAUSTIC_STOPS, Shader.TileMode.CLAMP));
+                } else {
+                    lowerCaustic.setShader(null);
+                }
             } else {
                 innerLip.setShader(null);
+                lowerCaustic.setShader(null);
+                hasLowerCaustic = false;
             }
         } else {
             sheen.setShader(null);
             reflection.setShader(null);
             innerLip.setShader(null);
+            lowerCaustic.setShader(null);
             hasInnerLip = false;
+            hasLowerCaustic = false;
         }
 
         if (strength <= 0) return;
 
-        int secondary = ColorUtils.setAlphaComponent(CustomUiDrawHelper.shiftHue(opaqueAccent, 48f), 255);
         if (contour) {
             int crown = ColorUtils.blendARGB(opaqueAccent, COLOR_WHITE, dark ? .46f : .60f);
             rimColors[0] = ColorUtils.setAlphaComponent(crown, Math.min(220, (dark ? 116 : 156) + strength * 14));

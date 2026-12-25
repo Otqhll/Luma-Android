@@ -19,10 +19,16 @@ public final class LumaWinterLights {
     private static final int CORD_WARM = 0x909aa7b0;
     private static final int CORD_ICY = 0x909fc8dc;
     private static final int CORD_SPECULAR = 0x48ffffff;
-    private static final int SOCKET = 0xd61a2835;
-    private static final int SOCKET_RIM = 0x50d4e2ec;
+    private static final int SOCKET = 0xe0172430;
+    private static final int SOCKET_SHADOW = 0x8a09121a;
+    private static final int SOCKET_RIM = 0x6cd8e6f0;
+    private static final int SOCKET_SPECULAR = 0x96f4fbff;
     private static final int FILAMENT_WARM = 0xfffffdf0;
     private static final int FILAMENT_ICY = 0xfff2fcff;
+    private static final int SHIMMER_TUNGSTEN = 0xffffb85e;
+    private static final int SHIMMER_PEARL_ICE = 0xffe6f7ff;
+    private static final int SHIMMER_GLACIER = 0xffbceeff;
+    private static final int SHIMMER_STARLIGHT = 0xffffecd2;
 
     // Warm festive champagne/pine palette
     private static final int[] WARM_BULBS = {
@@ -222,7 +228,9 @@ public final class LumaWinterLights {
                 float drop = compact ? 0f : radius * 1.15f;
                 float bulbY = Math.min(height - radius * 1.45f, cy + drop);
                 int idx = i % palette.length;
-                int color = palette[idx];
+                int baseColor = palette[idx];
+                int color = baseColor;
+                int coreColor = filamentColor;
                 float twinkle;
                 if (animated) {
                     float freq = TWINKLE_FREQ[i % TWINKLE_FREQ.length];
@@ -230,6 +238,26 @@ public final class LumaWinterLights {
                             + 0.32f * (float) Math.sin(timeSec * (freq * 1.73f) + i * 3.17f);
                     float n = 0.5f + 0.5f * wave;
                     twinkle = 0.62f + 0.38f * n * (0.85f + 0.15f * n);
+                    if (!compact) {
+                        // Subtle harmonic tungsten-to-icy color temperature shimmer on live full garlands.
+                        float tempWave = 0.65f * (float) Math.sin(timeSec * (freq * 0.61f) + i * 2.51f)
+                                + 0.35f * (float) Math.sin(timeSec * (freq * 1.19f) + i * 0.87f);
+                        if (icy) {
+                            color = tempWave >= 0f
+                                    ? ColorUtils.blendARGB(baseColor, SHIMMER_GLACIER, tempWave * 0.22f)
+                                    : ColorUtils.blendARGB(baseColor, SHIMMER_STARLIGHT, -tempWave * 0.18f);
+                            coreColor = tempWave >= 0f
+                                    ? ColorUtils.blendARGB(FILAMENT_ICY, SHIMMER_GLACIER, tempWave * 0.18f)
+                                    : ColorUtils.blendARGB(FILAMENT_ICY, FILAMENT_WARM, -tempWave * 0.28f);
+                        } else {
+                            color = tempWave >= 0f
+                                    ? ColorUtils.blendARGB(baseColor, SHIMMER_PEARL_ICE, tempWave * 0.20f)
+                                    : ColorUtils.blendARGB(baseColor, SHIMMER_TUNGSTEN, -tempWave * 0.20f);
+                            coreColor = tempWave >= 0f
+                                    ? ColorUtils.blendARGB(FILAMENT_WARM, SHIMMER_PEARL_ICE, tempWave * 0.26f)
+                                    : ColorUtils.blendARGB(FILAMENT_WARM, SHIMMER_TUNGSTEN, -tempWave * 0.16f);
+                        }
+                    }
                 } else {
                     twinkle = 0.94f;
                 }
@@ -238,47 +266,71 @@ public final class LumaWinterLights {
                 float haloR = radius * (compact ? 2.15f : 2.95f + 0.55f * (twinkle - 0.62f));
                 paint.setShader(halos[idx]);
                 paint.setAlpha(Math.max(0, Math.min(255, Math.round((compact ? 175f : 196f) * twinkle))));
-                canvas.save();
+                int haloSave = canvas.save();
                 canvas.translate(cx, bulbY);
                 canvas.scale(haloR, haloR);
                 canvas.drawCircle(0f, 0f, 1f, paint);
-                canvas.restore();
+                canvas.restoreToCount(haloSave);
                 paint.setShader(null);
                 paint.setAlpha(255);
 
-                // Lead stem (only when bulb hangs below wire) & socket cap
+                // Lead stem (only when bulb hangs below wire), drawn behind bulb & socket cap.
                 if (!compact) {
-                    float socketTop = bulbY - radius * 1.38f;
+                    float socketTop = bulbY - radius * 1.40f;
                     if (socketTop > cy + 0.5f) {
+                        paint.setStyle(Paint.Style.STROKE);
                         paint.setColor(icy ? CORD_ICY : CORD_WARM);
                         paint.setStrokeWidth(Math.max(0.65f, radius * 0.24f));
-                        canvas.drawLine(cx, cy, cx, socketTop + radius * 0.1f, paint);
+                        canvas.drawLine(cx, cy, cx, socketTop + radius * 0.10f, paint);
+                        paint.setStyle(Paint.Style.FILL);
                     }
-
-                    paint.setColor(SOCKET);
-                    canvas.drawRoundRect(cx - radius * 0.44f, socketTop,
-                            cx + radius * 0.44f, bulbY - radius * 0.68f, radius * 0.22f, radius * 0.22f, paint);
-                    paint.setColor(SOCKET_RIM);
-                    canvas.drawRoundRect(cx - radius * 0.34f, socketTop + radius * 0.10f,
-                            cx + radius * 0.34f, socketTop + radius * 0.26f, radius * 0.1f, radius * 0.1f, paint);
                 }
 
                 // Colored blown-glass bulb body
                 paint.setColor(ColorUtils.setAlphaComponent(color, Math.max(0, Math.min(255, Math.round(212 + 43 * twinkle)))));
                 canvas.drawCircle(cx, bulbY, radius, paint);
 
-                // Warm incandescent filament core glowing inside the glass
-                paint.setColor(ColorUtils.setAlphaComponent(filamentColor, Math.max(0, Math.min(255, Math.round(170 + 85 * twinkle)))));
+                // Specular metallic socket cap seated over the bulb crown (full non-compact garlands).
+                if (!compact) {
+                    float socketTop = bulbY - radius * 1.40f;
+                    float socketBottom = bulbY - radius * 0.68f;
+                    // Upper crimp collar + wider lower bezel lip for an unmistakable miniature fixture.
+                    paint.setColor(SOCKET);
+                    canvas.drawRoundRect(cx - radius * 0.34f, socketTop,
+                            cx + radius * 0.34f, socketTop + radius * 0.30f, radius * 0.14f, radius * 0.14f, paint);
+                    canvas.drawRoundRect(cx - radius * 0.48f, socketTop + radius * 0.16f,
+                            cx + radius * 0.48f, socketBottom, radius * 0.20f, radius * 0.20f, paint);
+                    // Crisp top bevel rim.
+                    paint.setColor(SOCKET_RIM);
+                    canvas.drawRoundRect(cx - radius * 0.38f, socketTop + radius * 0.18f,
+                            cx + radius * 0.38f, socketTop + radius * 0.31f, radius * 0.08f, radius * 0.08f, paint);
+                    // Left-side anodized vertical specular highlight matching top-left key light.
+                    paint.setColor(SOCKET_SPECULAR);
+                    canvas.drawRoundRect(cx - radius * 0.30f, socketTop + radius * 0.22f,
+                            cx - radius * 0.12f, socketBottom - radius * 0.14f, radius * 0.06f, radius * 0.06f, paint);
+                    // Shadow crease + subtle bulb-color bounce light reflecting onto bottom bezel lip.
+                    paint.setColor(SOCKET_SHADOW);
+                    canvas.drawRect(cx - radius * 0.42f, socketBottom - radius * 0.08f,
+                            cx + radius * 0.42f, socketBottom, paint);
+                    paint.setColor(ColorUtils.setAlphaComponent(color, Math.max(0, Math.min(255, Math.round(92f + 56f * twinkle)))));
+                    canvas.drawRect(cx - radius * 0.32f, socketBottom - radius * 0.15f,
+                            cx + radius * 0.32f, socketBottom - radius * 0.07f, paint);
+                }
+
+                // Incandescent filament core glowing inside the glass (shifts with temperature shimmer).
+                paint.setColor(ColorUtils.setAlphaComponent(coreColor, Math.max(0, Math.min(255, Math.round(170 + 85 * twinkle)))));
                 canvas.drawCircle(cx, bulbY + radius * 0.08f, Math.max(0.42f, radius * (0.42f + 0.10f * twinkle)), paint);
 
                 // Subtle peak sparkle cross-glint on animated non-compact garlands
                 if (animated && !compact && twinkle > 0.88f) {
                     float glint = Math.min(1f, (twinkle - 0.88f) / 0.12f);
                     float arm = radius * (1.25f + 0.90f * glint);
+                    paint.setStyle(Paint.Style.STROKE);
                     paint.setStrokeWidth(Math.max(0.6f, radius * 0.20f));
-                    paint.setColor(ColorUtils.setAlphaComponent(filamentColor, Math.round(160f * glint)));
+                    paint.setColor(ColorUtils.setAlphaComponent(coreColor, Math.round(160f * glint)));
                     canvas.drawLine(cx - arm, bulbY, cx + arm, bulbY, paint);
                     canvas.drawLine(cx, bulbY - arm, cx, bulbY + arm, paint);
+                    paint.setStyle(Paint.Style.FILL);
                 }
 
                 // Crisp top-left glass specular highlight dot

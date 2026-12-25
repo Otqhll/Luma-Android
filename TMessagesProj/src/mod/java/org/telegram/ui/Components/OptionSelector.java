@@ -3,9 +3,6 @@ package org.telegram.ui.Components;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -16,7 +13,9 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
+import android.view.Choreographer;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.HorizontalScrollView;
@@ -27,10 +26,13 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 
+import org.telegram.lumamotion.LumaMotion;
+import org.telegram.lumamotion.LumaSpring;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 
 /** Keyboard-accessible choices shared by the mod sections, studio and profile gallery. */
@@ -46,9 +48,13 @@ public class OptionSelector extends HorizontalScrollView {
     private final Paint pillSheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pillRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint leftFadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint rightFadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF pillRect = new RectF();
     private final RectF rimRect = new RectF();
     private final Matrix shaderMatrix = new Matrix();
+    private final float[] fadeStops = {0f, 0.28f, 0.68f, 1f};
+    private final int[] fadeColors = new int[4];
     private final LinearGradient sheenShader = new LinearGradient(
             0f, 0f, 0f, 0.56f,
             new int[]{0x42FFFFFF, 0x16FFFFFF, 0x00FFFFFF},
@@ -61,6 +67,11 @@ public class OptionSelector extends HorizontalScrollView {
     private boolean rimShaderPrism;
     private boolean hasRimShader;
 
+    private LinearGradient leftFadeShader;
+    private LinearGradient rightFadeShader;
+    private int fadeShaderColor;
+    private boolean hasFadeShaders;
+
     private int widestLabel;
     private int selectedIndex = -1;
     private int pillFillColor;
@@ -68,18 +79,22 @@ public class OptionSelector extends HorizontalScrollView {
     private int idleTextColor;
     private int accentColor;
     private int dividerBaseAlpha;
+    private int lastRippleInk;
+    private boolean lastRippleDark;
+    private boolean hasRippleState;
     private boolean darkSurface;
     private boolean styled;
 
     private float indicatorLeft;
     private float indicatorRight;
-    private float indicatorStartLeft;
-    private float indicatorStartRight;
     private float indicatorTargetLeft;
     private float indicatorTargetRight;
     private boolean indicatorReady;
-    private boolean indicatorCanceled;
-    private ValueAnimator indicatorAnim;
+    private final LumaSpring.State leftSpring = new LumaSpring.State(0f, 0f);
+    private final LumaSpring.State rightSpring = new LumaSpring.State(0f, 0f);
+    private boolean springRunning;
+    private long lastSpringFrameNanos;
+    private final Choreographer.FrameCallback springFrameCallback = this::stepIndicatorSpring;
 
     public OptionSelector(Context context, Utilities.Callback<Integer> onSelect, int... titles) {
         super(context);
@@ -88,8 +103,7 @@ public class OptionSelector extends HorizontalScrollView {
         setHorizontalScrollBarEnabled(true);
         setScrollbarFadingEnabled(true);
         setScrollBarSize(dp(2));
-        setHorizontalFadingEdgeEnabled(true);
-        setFadingEdgeLength(dp(8));
+        setHorizontalFadingEdgeEnabled(false);
         setFillViewport(true);
         setFocusable(false);
         setPadding(dp(4), dp(4), dp(4), dp(4));
@@ -114,7 +128,7 @@ public class OptionSelector extends HorizontalScrollView {
             @Override
             protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
                 super.onLayout(changed, left, top, right, bottom);
-                if (indicatorAnim == null || !indicatorAnim.isRunning()) {
+                if (!springRunning) {
                     snapIndicatorToSelection();
                 } else if (selectedIndex >= 0 && selectedIndex < choices.length) {
                     View target = choices[selectedIndex];
@@ -195,7 +209,7 @@ public class OptionSelector extends HorizontalScrollView {
         }
         choice.setOnClickListener(v -> {
             if (v.isSelected()) return;
-            CustomUiDrawHelper.performHaptic(v, false);
+            performSegmentDetent(v);
             onSelect.run(mode);
         });
         int labelWidth = (int) Math.ceil(choice.getPaint().measureText(choice.getText().toString()));
@@ -228,12 +242,25 @@ public class OptionSelector extends HorizontalScrollView {
         }
     }
 
+    private static void performSegmentDetent(View view) {
+        if (CustomUiConfig.getHapticLevel() <= 0) return;
+        try {
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void drawActivePill(Canvas canvas) {
-        if (!styled || !indicatorReady || indicatorRight - indicatorLeft <= dpf2(4f) || row.getHeight() <= dpf2(4f)) {
+        if (!styled || !indicatorReady || row.getHeight() <= dpf2(4f)) {
+            return;
+        }
+        float drawLeft = Math.max(0f, Math.min(indicatorLeft, indicatorRight));
+        float drawRight = Math.min(row.getWidth(), Math.max(indicatorLeft, indicatorRight));
+        if (drawRight - drawLeft <= dpf2(4f)) {
             return;
         }
         float radius = dpf2(PILL_RADIUS_DP);
-        pillRect.set(indicatorLeft, 0f, indicatorRight, row.getHeight());
+        pillRect.set(drawLeft, 0f, drawRight, row.getHeight());
         float shadowDy = dpf2(1.1f);
         canvas.drawRoundRect(pillRect.left, pillRect.top + shadowDy, pillRect.right, pillRect.bottom + shadowDy,
                 radius, radius, pillShadowPaint);
@@ -283,6 +310,66 @@ public class OptionSelector extends HorizontalScrollView {
         }
     }
 
+    private void ensureFadeShaders(int color) {
+        if (hasFadeShaders && fadeShaderColor == color) return;
+        hasFadeShaders = true;
+        fadeShaderColor = color;
+        fadeColors[0] = ColorUtils.setAlphaComponent(color, 255);
+        fadeColors[1] = ColorUtils.setAlphaComponent(color, 212);
+        fadeColors[2] = ColorUtils.setAlphaComponent(color, 92);
+        fadeColors[3] = ColorUtils.setAlphaComponent(color, 0);
+        leftFadeShader = new LinearGradient(0f, 0f, 1f, 0f, fadeColors, fadeStops, Shader.TileMode.CLAMP);
+        fadeColors[0] = ColorUtils.setAlphaComponent(color, 0);
+        fadeColors[1] = ColorUtils.setAlphaComponent(color, 92);
+        fadeColors[2] = ColorUtils.setAlphaComponent(color, 212);
+        fadeColors[3] = ColorUtils.setAlphaComponent(color, 255);
+        rightFadeShader = new LinearGradient(0f, 0f, 1f, 0f, fadeColors, fadeStops, Shader.TileMode.CLAMP);
+    }
+
+    private void drawScrollEdgeFades(Canvas canvas) {
+        if (!styled || !hasFadeShaders || row == null) return;
+        int visible = getWidth() - getPaddingLeft() - getPaddingRight();
+        int maxScroll = row.getWidth() - visible;
+        if (visible <= dp(24) || maxScroll <= 1) return;
+        int scrollX = getScrollX();
+        float ramp = Math.max(1f, dpf2(20f));
+        float leftAlpha = Math.max(0f, Math.min(1f, scrollX / ramp));
+        float rightAlpha = Math.max(0f, Math.min(1f, (maxScroll - scrollX) / ramp));
+        if (leftAlpha <= 0.01f && rightAlpha <= 0.01f) return;
+
+        float fadeW = Math.min(dpf2(26f), visible * 0.28f);
+        float visLeft = scrollX + getPaddingLeft();
+        float visRight = visLeft + visible;
+        float top = getPaddingTop();
+        float bottom = getHeight() - getPaddingBottom();
+        float radius = dpf2(PILL_RADIUS_DP);
+
+        if (leftAlpha > 0.01f && leftFadeShader != null) {
+            shaderMatrix.setScale(fadeW, 1f);
+            shaderMatrix.postTranslate(visLeft, 0f);
+            leftFadeShader.setLocalMatrix(shaderMatrix);
+            leftFadePaint.setShader(leftFadeShader);
+            leftFadePaint.setColor(Color.WHITE);
+            leftFadePaint.setAlpha(Math.round(255 * leftAlpha));
+            canvas.drawRoundRect(visLeft, top, visLeft + fadeW, bottom, radius, radius, leftFadePaint);
+        }
+        if (rightAlpha > 0.01f && rightFadeShader != null) {
+            shaderMatrix.setScale(fadeW, 1f);
+            shaderMatrix.postTranslate(visRight - fadeW, 0f);
+            rightFadeShader.setLocalMatrix(shaderMatrix);
+            rightFadePaint.setShader(rightFadeShader);
+            rightFadePaint.setColor(Color.WHITE);
+            rightFadePaint.setAlpha(Math.round(255 * rightAlpha));
+            canvas.drawRoundRect(visRight - fadeW, top, visRight, bottom, radius, radius, rightFadePaint);
+        }
+    }
+
+    @Override
+    protected void dispatchDraw(@NonNull Canvas canvas) {
+        super.dispatchDraw(canvas);
+        drawScrollEdgeFades(canvas);
+    }
+
     private void snapIndicatorToSelection() {
         if (selectedIndex < 0 || selectedIndex >= choices.length) {
             indicatorReady = false;
@@ -293,8 +380,12 @@ public class OptionSelector extends HorizontalScrollView {
             indicatorReady = false;
             return;
         }
-        indicatorLeft = indicatorTargetLeft = indicatorStartLeft = target.getLeft();
-        indicatorRight = indicatorTargetRight = indicatorStartRight = target.getRight();
+        indicatorLeft = indicatorTargetLeft = target.getLeft();
+        indicatorRight = indicatorTargetRight = target.getRight();
+        leftSpring.position = indicatorLeft;
+        leftSpring.velocity = 0f;
+        rightSpring.position = indicatorRight;
+        rightSpring.velocity = 0f;
         indicatorReady = true;
         updateChoiceTextColors();
         row.invalidate();
@@ -321,49 +412,85 @@ public class OptionSelector extends HorizontalScrollView {
             snapIndicatorToSelection();
             return;
         }
-        indicatorStartLeft = indicatorLeft;
-        indicatorStartRight = indicatorRight;
         indicatorTargetLeft = target.getLeft();
         indicatorTargetRight = target.getRight();
-        if (Math.abs(indicatorTargetLeft - indicatorStartLeft) < 0.5f
-                && Math.abs(indicatorTargetRight - indicatorStartRight) < 0.5f) {
+        if (!springRunning
+                && Math.abs(indicatorTargetLeft - indicatorLeft) < 0.5f
+                && Math.abs(indicatorTargetRight - indicatorRight) < 0.5f) {
             snapIndicatorToSelection();
             return;
         }
-        if (indicatorAnim == null) {
-            indicatorAnim = ValueAnimator.ofFloat(0f, 1f);
-            indicatorAnim.setDuration(220);
-            indicatorAnim.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-            indicatorAnim.addUpdateListener(a -> {
-                float t = (float) a.getAnimatedValue();
-                indicatorLeft = indicatorStartLeft + (indicatorTargetLeft - indicatorStartLeft) * t;
-                indicatorRight = indicatorStartRight + (indicatorTargetRight - indicatorStartRight) * t;
-                updateChoiceTextColors();
-                row.invalidate();
-            });
-            indicatorAnim.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator animation) {
-                    if (indicatorCanceled) return;
-                    indicatorLeft = indicatorTargetLeft;
-                    indicatorRight = indicatorTargetRight;
-                    updateChoiceTextColors();
-                    row.invalidate();
-                }
-            });
-        } else {
-            indicatorCanceled = true;
-            indicatorAnim.cancel();
+        if (!springRunning) {
+            leftSpring.position = indicatorLeft;
+            leftSpring.velocity = 0f;
+            rightSpring.position = indicatorRight;
+            rightSpring.velocity = 0f;
+            springRunning = true;
+            lastSpringFrameNanos = 0L;
+            Choreographer.getInstance().postFrameCallback(springFrameCallback);
         }
-        indicatorCanceled = false;
-        indicatorAnim.start();
+    }
+
+    private void stepIndicatorSpring(long frameTimeNanos) {
+        if (!springRunning) return;
+        float dt = lastSpringFrameNanos > 0L
+                ? (frameTimeNanos - lastSpringFrameNanos) * 1e-9f
+                : (1f / 60f);
+        lastSpringFrameNanos = frameTimeNanos;
+        if (dt <= 0f || Float.isNaN(dt) || Float.isInfinite(dt)) {
+            dt = 1f / 60f;
+        }
+
+        boolean customMotion = LumaMotion.isActive();
+        float baseK = customMotion
+                ? Math.max(280f, Math.min(950f, LumaMotion.springStiffness()))
+                : 520f;
+        float zeta = customMotion
+                ? Math.max(0.70f, Math.min(0.92f, LumaMotion.springDamping()))
+                : 0.78f;
+        boolean movingRight = (indicatorTargetLeft + indicatorTargetRight)
+                >= (leftSpring.position + rightSpring.position);
+        float leadK = baseK * 1.18f;
+        float trailK = baseK * 0.88f;
+
+        LumaSpring.step(leftSpring, indicatorTargetLeft, movingRight ? trailK : leadK, zeta, dt);
+        LumaSpring.step(rightSpring, indicatorTargetRight, movingRight ? leadK : trailK, zeta, dt);
+
+        indicatorLeft = leftSpring.position;
+        indicatorRight = rightSpring.position;
+        updateChoiceTextColors();
+        row.invalidate();
+        if (row.getWidth() > getWidth() - getPaddingLeft() - getPaddingRight()) {
+            invalidate();
+        }
+
+        if (LumaSpring.isSettled(leftSpring, indicatorTargetLeft, 0.25f, 1.5f)
+                && LumaSpring.isSettled(rightSpring, indicatorTargetRight, 0.25f, 1.5f)) {
+            springRunning = false;
+            lastSpringFrameNanos = 0L;
+            leftSpring.position = indicatorTargetLeft;
+            leftSpring.velocity = 0f;
+            rightSpring.position = indicatorTargetRight;
+            rightSpring.velocity = 0f;
+            indicatorLeft = indicatorTargetLeft;
+            indicatorRight = indicatorTargetRight;
+            updateChoiceTextColors();
+            row.invalidate();
+            if (row.getWidth() > getWidth() - getPaddingLeft() - getPaddingRight()) {
+                invalidate();
+            }
+            return;
+        }
+        Choreographer.getInstance().postFrameCallback(springFrameCallback);
     }
 
     private void cancelIndicatorAnim() {
-        if (indicatorAnim != null) {
-            indicatorCanceled = true;
-            indicatorAnim.cancel();
-            indicatorCanceled = false;
+        if (springRunning) {
+            springRunning = false;
+            lastSpringFrameNanos = 0L;
+            Choreographer.getInstance().removeFrameCallback(springFrameCallback);
+            leftSpring.velocity = 0f;
+            rightSpring.velocity = 0f;
         }
     }
 
@@ -401,15 +528,19 @@ public class OptionSelector extends HorizontalScrollView {
 
     private void revealCurrent() {
         View focused = row.findFocus();
-        if (focused != null) reveal(focused);
-        else if (selectedIndex >= 0 && selectedIndex < choices.length) reveal(choices[selectedIndex]);
+        if (focused != null) reveal(focused, false);
+        else if (selectedIndex >= 0 && selectedIndex < choices.length) reveal(choices[selectedIndex], false);
     }
 
-    private void reveal(View target) {
+    private void reveal(View target, boolean smooth) {
         int visible = getWidth() - getPaddingLeft() - getPaddingRight();
         if (visible <= 0 || target.getWidth() == 0) return;
-        if (target.getLeft() < getScrollX()) scrollTo(target.getLeft(), 0);
-        else if (target.getRight() > getScrollX() + visible) scrollTo(target.getRight() - visible, 0);
+        int destX = getScrollX();
+        if (target.getLeft() < destX) destX = target.getLeft();
+        else if (target.getRight() > destX + visible) destX = target.getRight() - visible;
+        if (destX == getScrollX()) return;
+        if (smooth && SharedConfig.animationsEnabled()) smoothScrollTo(destX, 0);
+        else scrollTo(destX, 0);
     }
 
     public void refresh(int selection, int accent, int surface) {
@@ -430,11 +561,11 @@ public class OptionSelector extends HorizontalScrollView {
         idleTextColor = idle;
         styled = true;
 
-        trackBg.setCornerRadius(dpf2(TRACK_RADIUS_DP));
         trackBg.setColor(trackFill);
         trackBg.setStroke(Math.max(1, dp(0.75f)),
                 ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 34 : 24));
-        setBackground(trackBg);
+        if (getBackground() != trackBg) setBackground(trackBg);
+        ensureFadeShaders(trackFill);
 
         pillFillPaint.setColor(pillFillColor);
         pillShadowPaint.setColor(dark ? 0x38000000 : 0x20000000);
@@ -442,24 +573,31 @@ public class OptionSelector extends HorizontalScrollView {
         dividerBaseAlpha = dark ? 28 : 22;
         ensureRimShader(selection);
 
+        boolean updateRipples = !hasRippleState || changedSelection || lastRippleDark != dark || lastRippleInk != ink;
         int rippleColor = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 36 : 26);
         int pillRadius = dp(PILL_RADIUS_DP);
         for (int i = 0; i < choices.length; i++) {
             boolean selected = i == selection;
             TextView choice = choices[i];
             choice.setSelected(selected);
-            choice.setBackground(Theme.getRoundRectSelectorDrawable(pillRadius,
-                    selected ? ColorUtils.setAlphaComponent(ink, 44) : rippleColor));
+            if (updateRipples) {
+                choice.setBackground(Theme.getRoundRectSelectorDrawable(pillRadius,
+                        selected ? ColorUtils.setAlphaComponent(ink, 44) : rippleColor));
+            }
         }
+        hasRippleState = true;
+        lastRippleDark = dark;
+        lastRippleInk = ink;
 
         selectedIndex = selection;
         if (changedSelection && selection >= 0 && selection < choices.length) {
-            reveal(choices[selection]);
+            reveal(choices[selection], !wasUnset);
         }
         animateIndicatorToSelection(changedSelection && !wasUnset);
         if (!changedSelection) {
             updateChoiceTextColors();
             row.invalidate();
+            invalidate();
         }
     }
 }

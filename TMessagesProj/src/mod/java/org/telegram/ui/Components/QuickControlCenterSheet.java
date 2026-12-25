@@ -78,6 +78,14 @@ public class QuickControlCenterSheet extends BottomSheet {
     private final int secondary = readableText(Theme.getColor(Theme.key_dialogTextGray3), surface);
     private final View grabber;
     private final LinearLayout root;
+    private View readoutSwatchDot;
+    private GlassBlurHelper.GlassSteppedSlider transparencySlider;
+    private TextView transparencyValue;
+    private boolean preferSlotReadout;
+    private CharSequence appliedSlotName;
+    private int appliedSlotColor;
+    private int lastSwatchColor;
+    private boolean hasSwatchColor;
 
     public QuickControlCenterSheet(BaseFragment fragment) {
         super(fragment.getParentActivity(), false);
@@ -183,7 +191,9 @@ public class QuickControlCenterSheet extends BottomSheet {
         InterfaceModeSelector modes = new InterfaceModeSelector(context, mode -> {
             if (!canUseControls()) return;
             CustomUiConfig.setInterfaceMode(mode);
+            preferSlotReadout = false;
             updateAppearance();
+            popSwatchDot();
         });
         accentBindings.add(accent -> modes.refresh(accent, surface));
         appearance.addView(modes, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 12, 10, 12, 10));
@@ -216,13 +226,15 @@ public class QuickControlCenterSheet extends BottomSheet {
             parentFragment.presentFragment(new LumaCacheAnalyzerActivity());
         });
         actions.addView(analyzer, weighted());
+        ButtonChrome storageChrome = new ButtonChrome(storage);
+        ButtonChrome analyzerChrome = new ButtonChrome(analyzer);
         accentBindings.add(accent -> {
             int fill = CustomUiDrawHelper.actionColor(accent, surface);
             int primaryRim = ColorUtils.setAlphaComponent(Color.WHITE, darkTheme ? 64 : 78);
-            styleButton(storage, fill, contrastText(fill), primaryRim);
+            storageChrome.apply(fill, contrastText(fill), primaryRim);
             int subtleFill = ColorUtils.blendARGB(surface, accent, darkTheme ? 0.16f : 0.12f);
             int subtleRim = ColorUtils.setAlphaComponent(accent, darkTheme ? 68 : 48);
-            styleButton(analyzer, subtleFill, readableText(accent, subtleFill), subtleRim);
+            analyzerChrome.apply(subtleFill, readableText(accent, subtleFill), subtleRim);
         });
         root.addView(actions, fullWidth(0, 0));
 
@@ -392,16 +404,98 @@ public class QuickControlCenterSheet extends BottomSheet {
         return states;
     }
 
-    private static void styleButton(TextView button, int fill, int text, int borderColor) {
-        button.setTextColor(text);
-        button.setForeground(focusOutline(text));
-        int radius = dp(14);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(radius);
-        bg.setColor(fill);
-        bg.setStroke(Math.max(1, dp(0.75f)), borderColor);
-        Drawable ripple = Theme.getRoundRectSelectorDrawable(radius, ColorUtils.setAlphaComponent(text, 44));
-        button.setBackground(new LayerDrawable(new Drawable[]{bg, ripple}));
+    private static final class ButtonChrome {
+        final TextView button;
+        final GradientDrawable bg = new GradientDrawable();
+        final int radius = dp(14);
+        Drawable ripple;
+        LayerDrawable layered;
+        int lastText;
+        boolean hasText;
+
+        ButtonChrome(TextView button) {
+            this.button = button;
+            bg.setCornerRadius(radius);
+        }
+
+        void apply(int fill, int text, int borderColor) {
+            button.setTextColor(text);
+            bg.setColor(fill);
+            bg.setStroke(Math.max(1, dp(0.75f)), borderColor);
+            if (!hasText || lastText != text) {
+                hasText = true;
+                lastText = text;
+                button.setForeground(focusOutline(text));
+                ripple = Theme.getRoundRectSelectorDrawable(radius, ColorUtils.setAlphaComponent(text, 44));
+                layered = new LayerDrawable(new Drawable[]{bg, ripple});
+                button.setBackground(layered);
+            } else if (button.getBackground() != layered) {
+                button.setBackground(layered);
+            }
+        }
+    }
+
+    private static final class QuickModePillChrome {
+        final TextView button;
+        final GradientDrawable glow = new GradientDrawable();
+        final GradientDrawable body = new GradientDrawable();
+        final int bodyRadius = dp(12.5f);
+        final int glowInset = dp(2);
+        Drawable ripple;
+        LayerDrawable layered;
+        int lastText;
+        boolean hasText;
+
+        QuickModePillChrome(TextView button) {
+            this.button = button;
+            glow.setCornerRadius(dp(14.5f));
+            body.setCornerRadius(bodyRadius);
+        }
+
+        void apply(int fill, int text, int bodyBorder, int glowColor, boolean selected, boolean dark) {
+            button.setTextColor(text);
+            body.setColor(fill);
+            body.setStroke(Math.max(1, dp(selected ? 0.9f : 0.75f)), bodyBorder);
+            if (selected) {
+                glow.setColor(ColorUtils.setAlphaComponent(glowColor, dark ? 44 : 30));
+                glow.setStroke(Math.max(1, dp(1.8f)), ColorUtils.setAlphaComponent(glowColor, dark ? 112 : 84));
+            } else {
+                glow.setColor(Color.TRANSPARENT);
+                glow.setStroke(0, Color.TRANSPARENT);
+            }
+            if (!hasText || lastText != text) {
+                hasText = true;
+                lastText = text;
+                button.setForeground(focusOutline(text));
+                ripple = Theme.getRoundRectSelectorDrawable(bodyRadius, ColorUtils.setAlphaComponent(text, 44));
+                layered = new LayerDrawable(new Drawable[]{glow, body, ripple});
+                layered.setLayerInset(1, glowInset, glowInset, glowInset, glowInset);
+                layered.setLayerInset(2, glowInset, glowInset, glowInset, glowInset);
+                button.setBackground(layered);
+            } else if (button.getBackground() != layered) {
+                button.setBackground(layered);
+            }
+        }
+    }
+
+    private static int quickModeSwatchColor(LumaQuickMode.Mode mode, int accent) {
+        if (mode == LumaQuickMode.Mode.WORK) return 0xFF3E8EF7;
+        if (mode == LumaQuickMode.Mode.NIGHT) return 0xFF7B6EF6;
+        if (mode == LumaQuickMode.Mode.RECORDING) return 0xFFE85654;
+        return accent;
+    }
+
+    private void popSwatchDot() {
+        if (readoutSwatchDot == null || !SharedConfig.animationsEnabled()) return;
+        readoutSwatchDot.animate().cancel();
+        readoutSwatchDot.setScaleX(0.76f);
+        readoutSwatchDot.setScaleY(0.76f);
+        readoutSwatchDot.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(220)
+                .setInterpolator(CubicBezierInterpolator.EASE_OUT_BACK)
+                .start();
     }
 
     private void addDivider(LinearLayout parent) {
@@ -438,16 +532,82 @@ public class QuickControlCenterSheet extends BottomSheet {
         int accent = ColorUtils.setAlphaComponent(CustomUiConfig.getEffectiveAccent(
                 Theme.getColor(Theme.key_featuredStickers_addButton)), 255);
         for (Utilities.Callback<Integer> binding : accentBindings) binding.run(accent);
+        if (transparencySlider != null && transparencyValue != null) {
+            int step = MainScreenBackground.getTransparencyStep();
+            transparencySlider.setStep(step, SharedConfig.animationsEnabled());
+            transparencyValue.setText(percent(step));
+        }
     }
 
     private void addQuickModes(LinearLayout parent) {
         Context context = parent.getContext();
         TextView caption = label(context, R.string.LumaQuickModeHint, 12.5f, secondary);
-        caption.setPadding(dp(14), dp(12), dp(14), dp(6));
-        parent.addView(caption, fullWidth(0, 0));
+
+        LinearLayout readoutPill = new LinearLayout(context);
+        readoutPill.setOrientation(LinearLayout.HORIZONTAL);
+        readoutPill.setGravity(Gravity.CENTER_VERTICAL);
+        readoutPill.setPadding(dp(7), dp(3), dp(8), dp(3));
+        GradientDrawable readoutBg = new GradientDrawable();
+        readoutBg.setCornerRadius(dp(10));
+        readoutPill.setBackground(readoutBg);
+
+        View swatchDot = new View(context);
+        swatchDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        GradientDrawable swatchBg = new GradientDrawable();
+        swatchBg.setShape(GradientDrawable.OVAL);
+        swatchDot.setBackground(swatchBg);
+        readoutSwatchDot = swatchDot;
+        readoutPill.addView(swatchDot, LayoutHelper.createLinear(9, 9, Gravity.CENTER_VERTICAL, 0, 0, 5, 0));
+
+        TextView readoutText = new TextView(context);
+        readoutText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        readoutText.setTypeface(AndroidUtilities.bold());
+        readoutText.setMaxLines(1);
+        readoutText.setEllipsize(TextUtils.TruncateAt.END);
+        readoutPill.addView(readoutText, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
+
+        LinearLayout headerRow = new LinearLayout(context) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+                int pillSpec = MeasureSpec.makeMeasureSpec(Math.max(0, width), MeasureSpec.AT_MOST);
+                readoutPill.measure(pillSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                int capW = (int) Math.ceil(Layout.getDesiredWidth(caption.getText(), caption.getPaint()));
+                boolean stack = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED
+                        && width < capW + readoutPill.getMeasuredWidth() + dp(10);
+                setOrientation(stack ? VERTICAL : HORIZONTAL);
+                LayoutParams capLp = (LayoutParams) caption.getLayoutParams();
+                capLp.width = stack ? LayoutHelper.MATCH_PARENT : 0;
+                capLp.weight = stack ? 0f : 1f;
+                LayoutParams pillLp = (LayoutParams) readoutPill.getLayoutParams();
+                pillLp.gravity = stack ? LayoutHelper.getAbsoluteGravityStart() : Gravity.CENTER_VERTICAL;
+                pillLp.topMargin = stack ? dp(5) : 0;
+                pillLp.setMarginStart(stack ? 0 : dp(8));
+                super.onMeasure(widthSpec, heightSpec);
+            }
+
+            @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                super.onLayout(changed, left, top, right, bottom);
+                if (getOrientation() == HORIZONTAL && LocaleController.isRTL != (getLayoutDirection() == LAYOUT_DIRECTION_RTL)) {
+                    for (int i = 0; i < getChildCount(); i++) {
+                        View child = getChildAt(i);
+                        child.offsetLeftAndRight(getWidth() - child.getLeft() - child.getRight());
+                    }
+                }
+            }
+        };
+        headerRow.setBaselineAligned(false);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        headerRow.setPadding(dp(14), dp(11), dp(14), dp(6));
+        headerRow.addView(caption, weighted());
+        headerRow.addView(readoutPill, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+        parent.addView(headerRow, fullWidth(0, 0));
 
         LinearLayout row = horizontal(context, 6, 1f);
-        row.setPadding(dp(12), dp(2), dp(12), dp(12));
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
+        row.setPadding(dp(10), dp(1), dp(10), dp(10));
         LumaQuickMode.Mode[] options = {
                 LumaQuickMode.Mode.WORK,
                 LumaQuickMode.Mode.NIGHT,
@@ -458,31 +618,67 @@ public class QuickControlCenterSheet extends BottomSheet {
                 R.string.LumaQuickModeNight,
                 R.string.LumaQuickModeRecording
         };
-        TextView[] pills = new TextView[options.length];
+        QuickModePillChrome[] chromes = new QuickModePillChrome[options.length];
         Runnable paint = () -> {
             int accent = ColorUtils.setAlphaComponent(CustomUiConfig.getEffectiveAccent(
                     Theme.getColor(Theme.key_featuredStickers_addButton)), 255);
             LumaQuickMode.Mode active = QuickModeController.activeMode();
             int idleBorder = ColorUtils.setAlphaComponent(darkTheme ? Color.WHITE : Color.BLACK, darkTheme ? 30 : 22);
-            int activeBorder = ColorUtils.setAlphaComponent(Color.WHITE, darkTheme ? 64 : 78);
+            int activeBorder = ColorUtils.setAlphaComponent(Color.WHITE, darkTheme ? 92 : 112);
+            int idleFill = ColorUtils.blendARGB(surface, darkTheme ? Color.WHITE : Color.BLACK, darkTheme ? 0.065f : 0.045f);
+            int activeFill = CustomUiDrawHelper.actionColor(accent, surface);
+            int activeInk = contrastText(activeFill);
             for (int i = 0; i < options.length; i++) {
                 boolean selected = options[i] == active;
-                int fill = selected ? CustomUiDrawHelper.actionColor(accent, surface)
-                        : ColorUtils.blendARGB(surface, darkTheme ? Color.WHITE : Color.BLACK, darkTheme ? 0.065f : 0.045f);
-                styleButton(pills[i], fill, selected ? contrastText(fill) : primary, selected ? activeBorder : idleBorder);
+                int modeColor = quickModeSwatchColor(options[i], accent);
+                int glowColor = ColorUtils.blendARGB(accent, modeColor, 0.28f);
+                chromes[i].apply(selected ? activeFill : idleFill, selected ? activeInk : primary,
+                        selected ? activeBorder : idleBorder, glowColor, selected, darkTheme);
+            }
+
+            CharSequence statusLabel;
+            int swatchColor;
+            if (preferSlotReadout && !TextUtils.isEmpty(appliedSlotName)) {
+                statusLabel = appliedSlotName;
+                swatchColor = ColorUtils.setAlphaComponent(appliedSlotColor == 0 ? accent : appliedSlotColor, 255);
+            } else if (active != LumaQuickMode.Mode.NONE) {
+                int labelId = active == LumaQuickMode.Mode.WORK ? R.string.LumaQuickModeWork
+                        : (active == LumaQuickMode.Mode.NIGHT ? R.string.LumaQuickModeNight : R.string.LumaQuickModeRecording);
+                statusLabel = LocaleController.getString(labelId);
+                swatchColor = quickModeSwatchColor(active, accent);
+            } else {
+                statusLabel = LocaleController.getString(CustomUiConfig.isCustomMode()
+                        ? R.string.CustomStudioModeCustomShort : R.string.CustomStudioModeBasicShort);
+                swatchColor = accent;
+            }
+            boolean swatchChanged = hasSwatchColor && lastSwatchColor != swatchColor;
+            hasSwatchColor = true;
+            lastSwatchColor = swatchColor;
+            swatchBg.setColor(swatchColor);
+            swatchBg.setStroke(Math.max(1, dp(0.9f)),
+                    ColorUtils.setAlphaComponent(darkTheme ? Color.WHITE : Color.BLACK, darkTheme ? 96 : 64));
+            int pillFill = ColorUtils.blendARGB(surface, swatchColor, darkTheme ? 0.16f : 0.10f);
+            readoutBg.setColor(pillFill);
+            readoutBg.setStroke(Math.max(1, dp(0.65f)),
+                    ColorUtils.setAlphaComponent(swatchColor, darkTheme ? 86 : 56));
+            readoutText.setText(statusLabel);
+            readoutText.setTextColor(readableText(swatchColor, pillFill));
+            if (swatchChanged && readoutSwatchDot != null) {
+                popSwatchDot();
             }
         };
         for (int i = 0; i < options.length; i++) {
             final LumaQuickMode.Mode mode = options[i];
             final int labelRes = labels[i];
             TextView pill = button(context, labelRes, 13);
+            pill.setMinHeight(dp(50));
             pill.setMaxLines(1);
             pill.setEllipsize(TextUtils.TruncateAt.END);
             pill.setOnClickListener(v -> {
                 if (!canUseControls()) return;
                 CustomUiDrawHelper.performHaptic(v, false);
+                preferSlotReadout = false;
                 LumaQuickMode.Mode next = QuickModeController.toggle(mode);
-                paint.run();
                 updateAppearance();
                 refreshStates(true);
                 String msg = next == LumaQuickMode.Mode.NONE
@@ -490,7 +686,7 @@ public class QuickControlCenterSheet extends BottomSheet {
                         : LocaleController.formatString(R.string.LumaQuickModeOn, LocaleController.getString(labelRes));
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show();
             });
-            pills[i] = pill;
+            chromes[i] = new QuickModePillChrome(pill);
             row.addView(pill, weighted());
         }
         accentBindings.add(accent -> paint.run());
@@ -509,11 +705,12 @@ public class QuickControlCenterSheet extends BottomSheet {
             choice.setText(saved.name.isEmpty() ? LocaleController.formatString(R.string.CustomStudioSlotLabel, slot + 1) : saved.name);
             choice.setMaxLines(2);
             choice.setEllipsize(TextUtils.TruncateAt.END);
+            ButtonChrome chrome = new ButtonChrome(choice);
             accentBindings.add(accent -> {
                 int tint = saved.accent == 0 ? Theme.getColor(Theme.key_featuredStickers_addButton) : saved.accent;
                 int fill = ColorUtils.blendARGB(surface, tint, darkTheme ? 0.16f : 0.12f);
                 int border = ColorUtils.setAlphaComponent(tint, darkTheme ? 68 : 48);
-                styleButton(choice, fill, readableText(tint, fill), border);
+                chrome.apply(fill, readableText(tint, fill), border);
             });
             choice.setOnClickListener(v -> {
                 if (!canUseControls()) return;
@@ -524,7 +721,11 @@ public class QuickControlCenterSheet extends BottomSheet {
                 }
                 CustomUiDrawHelper.performHaptic(v, false);
                 if (CustomUiConfig.loadUserSlot(slot)) {
+                    preferSlotReadout = true;
+                    appliedSlotName = choice.getText();
+                    appliedSlotColor = saved.accent == 0 ? Theme.getColor(Theme.key_featuredStickers_addButton) : saved.accent;
                     updateAppearance();
+                    popSwatchDot();
                     Toast.makeText(context, LocaleController.getString(R.string.CustomStudioSlotLoadedToast), Toast.LENGTH_SHORT).show();
                 } else {
                     Toast.makeText(context, LocaleController.getString(R.string.CustomStudioSlotError), Toast.LENGTH_SHORT).show();
@@ -547,6 +748,7 @@ public class QuickControlCenterSheet extends BottomSheet {
         header.addView(title, weighted());
         int step = MainScreenBackground.getTransparencyStep();
         TextView value = new TextView(context);
+        transparencyValue = value;
         value.setText(percent(step));
         value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         value.setTypeface(AndroidUtilities.bold());
@@ -565,6 +767,7 @@ public class QuickControlCenterSheet extends BottomSheet {
                     value.setText(percent(next));
                     MainScreenBackground.setTransparencyStep(next);
                 });
+        transparencySlider = slider;
         slider.setContentDescription(title.getText());
         accentBindings.add(accent -> {
             int badgeFill = ColorUtils.blendARGB(surface, accent, darkTheme ? 0.16f : 0.11f);

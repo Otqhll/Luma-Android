@@ -12,6 +12,7 @@ import android.graphics.Shader;
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LumaWinterLights;
 
@@ -24,8 +25,10 @@ public final class WinterComposerAccent {
     private static final Matrix MATRIX = new Matrix();
     private static final LinearGradient[] GLOW_SHADERS = new LinearGradient[4];
     private static final LinearGradient[] EDGE_SHADERS = new LinearGradient[4];
+    private static final LinearGradient[] CAUSTIC_SHADERS = new LinearGradient[4];
     private static final float[] GLOW_STOPS = {0f, 0.22f, 0.48f};
     private static final float[] EDGE_STOPS = {0f, 0.28f, 0.65f, 1f};
+    private static final float[] CAUSTIC_STOPS = {0f, 0.36f, 0.78f};
     private static final int[] ICY_COLORS_DARK = {0xff8ce8ff, 0xffeefaff, 0xff98f5df, 0xffeefaff, 0xff8ce8ff};
     private static final int[] ICY_COLORS_LIGHT = {0xff2da3d4, 0xff5ac2ea, 0xff2bb598, 0xff5ac2ea, 0xff2da3d4};
     private static final int[] WARM_COLORS_DARK = {0xffffd27d, 0xff7ef0c4, 0xfffff1d0, 0xffffa987, 0xffffd27d};
@@ -60,20 +63,33 @@ public final class WinterComposerAccent {
         canvas.drawRoundRect(RECT, rad, rad, INK);
 
         // Frosty specular perimeter edge inset by half stroke so corners never clip.
+        final int rimStrength = CustomUiConfig.isCustomMode() && CustomUiConfig.isBubbleGlassRim()
+                ? CustomUiConfig.getBubbleRimStrength() : 2;
         float edgeW = AndroidUtilities.dpf2(dark ? 0.9f : 0.85f);
         float half = edgeW * 0.5f;
         RECT.inset(half, half);
         if (RECT.width() > 0f && RECT.height() > 0f) {
+            float innerRad = Math.max(0f, rad - half);
             LinearGradient edge = getEdgeShader(slot, icy, dark);
             edge.setLocalMatrix(MATRIX);
             INK.setStyle(Paint.Style.STROKE);
             INK.setStrokeWidth(edgeW);
             INK.setColor(0xffffffff);
+            INK.setAlpha(rimStrength <= 2 ? (dark ? 215 : 205) : 255);
             INK.setShader(edge);
-            float innerRad = Math.max(0f, rad - half);
             canvas.drawRoundRect(RECT, innerRad, innerRad, INK);
+
+            // Subtle opposite-corner caustic bounce only at high strength (strength >= 4).
+            if (rimStrength >= 4) {
+                LinearGradient caustic = getCausticShader(slot, icy, dark);
+                caustic.setLocalMatrix(MATRIX);
+                INK.setAlpha(rimStrength == 5 ? 255 : 178);
+                INK.setShader(caustic);
+                canvas.drawRoundRect(RECT, innerRad, innerRad, INK);
+            }
         }
         INK.setShader(null);
+        INK.setAlpha(255);
 
         final float cx = island.exactCenterX();
         final float topY = island.top + 2.3f * density;
@@ -152,13 +168,30 @@ public final class WinterComposerAccent {
             int[] colors;
             if (icy) {
                 colors = dark ? new int[]{0x90d9f6ff, 0x528ae2ff, 0x1c92e8dc, 0x0a92e8dc}
-                        : new int[]{0x903faad4, 0x4658c2e0, 0x185cd0be, 0x085cd0be};
+                        : new int[]{0x783faad4, 0x3a58c2e0, 0x125cd0be, 0x065cd0be};
             } else {
-                colors = dark ? new int[]{0x80fff2d4, 0x46ffd27d, 0x1688e8c0, 0x0888e8c0}
-                        : new int[]{0x78cf9538, 0x3ce0aa48, 0x1450b592, 0x0650b592};
+                colors = dark ? new int[]{0x84fff2d4, 0x46ffd27d, 0x1688e8c0, 0x0888e8c0}
+                        : new int[]{0x68cf9538, 0x30e0aa48, 0x1050b592, 0x0450b592};
             }
             shader = new LinearGradient(0f, 0f, 0f, 1f, colors, EDGE_STOPS, Shader.TileMode.CLAMP);
             EDGE_SHADERS[slot] = shader;
+        }
+        return shader;
+    }
+
+    private static LinearGradient getCausticShader(int slot, boolean icy, boolean dark) {
+        LinearGradient shader = CAUSTIC_SHADERS[slot];
+        if (shader == null) {
+            int[] colors;
+            if (icy) {
+                colors = dark ? new int[]{0x58dcf8ff, 0x2278deff, 0x0078deff}
+                        : new int[]{0x3652b8df, 0x1652b8df, 0x0052b8df};
+            } else {
+                colors = dark ? new int[]{0x4effeac0, 0x1effcc74, 0x00ffcc74}
+                        : new int[]{0x32d89d3e, 0x14d89d3e, 0x00d89d3e};
+            }
+            shader = new LinearGradient(1f, 1f, 0.46f, 0.56f, colors, CAUSTIC_STOPS, Shader.TileMode.CLAMP);
+            CAUSTIC_SHADERS[slot] = shader;
         }
         return shader;
     }

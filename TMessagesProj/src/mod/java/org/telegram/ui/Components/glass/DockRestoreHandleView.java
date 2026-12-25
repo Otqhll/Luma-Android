@@ -83,6 +83,8 @@ public final class DockRestoreHandleView extends View {
     private boolean pressed;
     private boolean handleVisible;
     private float pressVisual;
+    private float pullProgress;
+    private float pullVisual;
     private long lastFrameTimeMs;
     private int unreadCount;
 
@@ -128,6 +130,8 @@ public final class DockRestoreHandleView extends View {
             animate().cancel();
             pressed = false;
             pressVisual = 0f;
+            pullProgress = 0f;
+            pullVisual = 0f;
             lastFrameTimeMs = 0L;
         }
         setVisibility(nowVisible ? VISIBLE : GONE);
@@ -162,12 +166,15 @@ public final class DockRestoreHandleView extends View {
             downY = event.getRawY();
             triggered = false;
             pressed = true;
+            pullProgress = 0f;
+            pullVisual = 0f;
             animatePress(true);
             invalidate();
             return true;
         } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
             triggered = true;
             pressed = false;
+            pullProgress = 0f;
             animatePress(false);
             invalidate();
             return true;
@@ -179,11 +186,13 @@ public final class DockRestoreHandleView extends View {
             float dy = downY - event.getRawY();
             if (dy > dp(14) && dy > Math.abs(dx)) {
                 triggered = true;
+                pullProgress = 0f;
                 setTranslationY(0f);
                 performClick();
             } else if (Math.abs(dx) > dp(28) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
                 triggered = true;
                 pressed = false;
+                pullProgress = 0f;
                 if (movePage != null && movePage.test(dx < 0 ? 1 : -1)) {
                     CustomUiDrawHelper.performHaptic(this, false);
                 }
@@ -191,10 +200,18 @@ public final class DockRestoreHandleView extends View {
                 invalidate();
             } else {
                 setTranslationY(dy > 0 ? -Math.min(dp(10), dy * 0.65f) : 0f);
+                float nextPull = (dy > 0f && dy > Math.abs(dx))
+                        ? MathUtils.clamp(dy / dp(14f), 0f, 1f) : 0f;
+                if (Float.compare(nextPull, pullProgress) != 0) {
+                    pullProgress = nextPull;
+                    pullVisual = nextPull;
+                    invalidate();
+                }
             }
             return true;
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             pressed = false;
+            pullProgress = 0f;
             animatePress(false);
             invalidate();
             if (!triggered && action == MotionEvent.ACTION_UP
@@ -232,6 +249,8 @@ public final class DockRestoreHandleView extends View {
         animate().cancel();
         pressed = false;
         pressVisual = 0f;
+        pullProgress = 0f;
+        pullVisual = 0f;
         lastFrameTimeMs = 0L;
         super.onDetachedFromWindow();
     }
@@ -380,20 +399,27 @@ public final class DockRestoreHandleView extends View {
         long now = SystemClock.uptimeMillis();
         float targetPress = pressed ? 1f : 0f;
         boolean pressAnimating = false;
+        boolean pullAnimating = false;
         if (!animate) {
             pressVisual = targetPress;
-            lastFrameTimeMs = now;
-        } else if (pressVisual != targetPress) {
-            float dt = lastFrameTimeMs > 0L ? Math.min(0.05f, Math.max(0.001f, (now - lastFrameTimeMs) * 0.001f)) : 0.016f;
-            float speed = targetPress > pressVisual ? 12f : 7f;
-            if (targetPress > pressVisual) {
-                pressVisual = Math.min(targetPress, pressVisual + dt * speed);
-            } else {
-                pressVisual = Math.max(targetPress, pressVisual - dt * speed);
-            }
-            pressAnimating = pressVisual != targetPress;
+            pullVisual = pullProgress;
             lastFrameTimeMs = now;
         } else {
+            float dt = lastFrameTimeMs > 0L ? Math.min(0.05f, Math.max(0.001f, (now - lastFrameTimeMs) * 0.001f)) : 0.016f;
+            if (pressVisual != targetPress) {
+                float speed = targetPress > pressVisual ? 12f : 7f;
+                pressVisual = targetPress > pressVisual
+                        ? Math.min(targetPress, pressVisual + dt * speed)
+                        : Math.max(targetPress, pressVisual - dt * speed);
+                pressAnimating = pressVisual != targetPress;
+            }
+            if (pullVisual != pullProgress) {
+                float pullSpeed = pullProgress > pullVisual ? 14f : 9f;
+                pullVisual = pullProgress > pullVisual
+                        ? Math.min(pullProgress, pullVisual + dt * pullSpeed)
+                        : Math.max(pullProgress, pullVisual - dt * pullSpeed);
+                pullAnimating = pullVisual != pullProgress;
+            }
             lastFrameTimeMs = now;
         }
 
@@ -432,6 +458,14 @@ public final class DockRestoreHandleView extends View {
             canvas.scale(breathScale, breathScale, w * 0.5f, cy);
         }
 
+        // Elastic horizontal pill elongation during upward pull without rebuilding cached shaders.
+        float pullScaleX = 1f + 0.095f * pullVisual;
+        float pullScaleY = 1f - 0.03f * pullVisual;
+        canvas.save();
+        if (pullVisual > 0.001f) {
+            canvas.scale(pullScaleX, pullScaleY, w * 0.5f, cy);
+        }
+
         // Soft multi-pass ambient contact shadow strictly outside the frosted pill.
         canvas.save();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -451,45 +485,61 @@ public final class DockRestoreHandleView extends View {
         pillPaint.setAlpha(255);
         canvas.drawRoundRect(pillRect, cachedR, cachedR, pillPaint);
 
-        if (pressVisual > 0.005f) {
-            pressPaint.setColor(ColorUtils.setAlphaComponent(dark ? COLOR_WHITE : 0xFF000000,
-                    Math.round((dark ? 28 : 18) * pressVisual)));
+        if (pressVisual > 0.005f || pullVisual > 0.005f) {
+            pressPaint.setColor(ColorUtils.setAlphaComponent(dark ? COLOR_WHITE : COLOR_BLACK,
+                    Math.round((dark ? 28 : 18) * pressVisual + (dark ? 14 : 10) * pullVisual)));
             canvas.drawRoundRect(pillRect, cachedR, cachedR, pressPaint);
         }
 
-        // Inner top specular lip & outer crisp rim with gentle breathing/press lift.
-        int lipAlpha = Math.min(255, Math.round(205 + 32 * breath + 38 * pressVisual));
+        // Inner top specular lip & outer crisp rim with headroom across breath, press, and pull.
+        int lipAlpha = Math.min(255, Math.round(188 + 22 * breath + 20 * pressVisual + 25 * pullVisual));
         innerLipPaint.setAlpha(lipAlpha);
         canvas.drawRoundRect(lipRect, cachedLipR, cachedLipR, innerLipPaint);
 
-        int rimAlpha = Math.min(255, Math.round(218 + 26 * breath + 32 * pressVisual));
+        int rimAlpha = Math.min(255, Math.round(200 + 18 * breath + 17 * pressVisual + 20 * pullVisual));
         strokePaint.setAlpha(rimAlpha);
         canvas.drawRoundRect(rimRect, cachedRimR, cachedRimR, strokePaint);
+        canvas.restore();
 
-        // Dual-tone engraved upward chevron hinting pull-to-restore.
-        float chevNudge = -AndroidUtilities.dpf2(0.42f) * breath - AndroidUtilities.dpf2(0.55f) * pressVisual;
-        float cx = w * 0.5f - (hasUnread ? dp(5.5f) : 0f);
+        // Dual-tone engraved upward chevron lifting, perking, and brightening with pull progress.
+        float chevNudge = -AndroidUtilities.dpf2(0.42f) * breath
+                - AndroidUtilities.dpf2(0.55f) * pressVisual
+                - AndroidUtilities.dpf2(2.1f) * pullVisual;
+        float chevHalfW = dp(4.5f) + AndroidUtilities.dpf2(0.55f) * pullVisual;
+        float chevBottom = AndroidUtilities.dpf2(1.65f) - AndroidUtilities.dpf2(0.25f) * pullVisual;
+        float chevTop = AndroidUtilities.dpf2(2.15f) + AndroidUtilities.dpf2(0.30f) * pullVisual;
+        float embossOffset = AndroidUtilities.dpf2(0.65f);
+        float cx = w * 0.5f - (hasUnread ? dp(5.5f) + AndroidUtilities.dpf2(1.0f) * pullVisual : 0f);
         float chevY = cy + chevNudge;
         chevEmbossPaint.setColor(dark ? 0x48000000 : 0x7AFFFFFF);
         chevPath.rewind();
-        chevPath.moveTo(cx - dp(4.5f), chevY + AndroidUtilities.dpf2(1.65f + 0.65f));
-        chevPath.lineTo(cx, chevY - AndroidUtilities.dpf2(2.15f - 0.65f));
-        chevPath.lineTo(cx + dp(4.5f), chevY + AndroidUtilities.dpf2(1.65f + 0.65f));
+        chevPath.moveTo(cx - chevHalfW, chevY + chevBottom + embossOffset);
+        chevPath.lineTo(cx, chevY - chevTop + embossOffset);
+        chevPath.lineTo(cx + chevHalfW, chevY + chevBottom + embossOffset);
         canvas.drawPath(chevPath, chevEmbossPaint);
 
-        chevPaint.setColor(custom ? iconCol : ColorUtils.setAlphaComponent(iconCol, 224));
+        int chevAlpha = custom ? 255 : Math.min(255, Math.round(224 + 31 * pullVisual));
+        int chevColor = ColorUtils.setAlphaComponent(iconCol, chevAlpha);
+        if (pullVisual > 0.005f) {
+            int pullTargetCol = dark ? COLOR_WHITE : accent;
+            chevColor = ColorUtils.setAlphaComponent(
+                    ColorUtils.blendARGB(chevColor, pullTargetCol, (dark ? 0.36f : 0.42f) * pullVisual), chevAlpha);
+        }
+        chevPaint.setColor(chevColor);
         chevPath.rewind();
-        chevPath.moveTo(cx - dp(4.5f), chevY + AndroidUtilities.dpf2(1.65f));
-        chevPath.lineTo(cx, chevY - AndroidUtilities.dpf2(2.15f));
-        chevPath.lineTo(cx + dp(4.5f), chevY + AndroidUtilities.dpf2(1.65f));
+        chevPath.moveTo(cx - chevHalfW, chevY + chevBottom);
+        chevPath.lineTo(cx, chevY - chevTop);
+        chevPath.lineTo(cx + chevHalfW, chevY + chevBottom);
         canvas.drawPath(chevPath, chevPaint);
 
         // Illuminated 3-layer jewel unread dot with soft breathing radial aura.
         if (hasUnread) {
-            float dotX = w * 0.5f + dp(11.5f);
+            float dotX = w * 0.5f + dp(11.5f) + AndroidUtilities.dpf2(2.0f) * pullVisual;
             updateHaloShader(accent);
-            float haloR = AndroidUtilities.dpf2(6.2f) * (0.94f + 0.16f * breath + 0.10f * pressVisual);
-            haloPaint.setAlpha(Math.min(255, Math.round((dark ? 110 : 88) + 42 * breath + 28 * pressVisual)));
+            float haloR = AndroidUtilities.dpf2(6.2f)
+                    * (0.94f + 0.16f * breath + 0.10f * pressVisual + 0.08f * pullVisual);
+            haloPaint.setAlpha(Math.min(255,
+                    Math.round((dark ? 110 : 88) + 42 * breath + 28 * pressVisual + 24 * pullVisual)));
             canvas.save();
             canvas.translate(dotX, cy);
             canvas.scale(haloR, haloR);
@@ -507,7 +557,7 @@ public final class DockRestoreHandleView extends View {
 
         canvas.restore();
 
-        if (breathing || pressAnimating) {
+        if (breathing || pressAnimating || pullAnimating) {
             postInvalidateOnAnimation();
         }
     }

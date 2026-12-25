@@ -2,7 +2,10 @@ package org.telegram.lumastyle;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.view.View;
 
 import androidx.core.graphics.ColorUtils;
@@ -12,7 +15,13 @@ import org.telegram.ui.Components.CustomUiDrawHelper;
 
 /** Studio thumbnail using the same palette and surface tints as the preset. */
 public final class AuraPreviewView extends View {
+    private static final float[] AURA_STOPS = {0f, 0.45f, 1f};
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Matrix auraMatrix = new Matrix();
+    private final int[] auraColors = new int[3];
+    private RadialGradient auraShader;
+    private int cachedAuraAccent;
 
     public AuraPreviewView(Context context) {
         super(context);
@@ -28,23 +37,39 @@ public final class AuraPreviewView extends View {
         int selected = AuraPalette.surface(base, accent, dark, true);
         int rim = ColorUtils.setAlphaComponent(dark ? 0xFFFFFFFF : ink, dark ? 28 : 22);
         float w = getWidth(), h = getHeight();
-        if (w <= 0 || h <= 0) return;
         float scale = Math.min(w / 100f, h / 82f);
         float offsetX = (w - 100f * scale) * 0.5f;
         float offsetY = (h - 82f * scale) * 0.5f;
-        canvas.drawColor(base);
-        // Full-bleed bottom bar spans the full view width even when aspect ratio != 100:82.
         float barTop = offsetY + 68f * scale;
+        canvas.drawColor(base);
+
+        // Ambient radial washes behind the header and FAB area before the opaque full-bleed bar.
+        RadialGradient aura = ensureAuraShader(accent);
+        drawAura(canvas, aura, offsetX + 56f * scale, offsetY + 12f * scale,
+                54f * scale, 25f * scale, dark ? 72 : 50);
+        drawAura(canvas, aura, offsetX + 81f * scale, offsetY + 55f * scale,
+                28f * scale, 22f * scale, dark ? 52 : 34);
+
+        // Full-bleed bottom bar spans the full view width even when aspect ratio != 100:82.
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(tint);
         canvas.drawRect(0, barTop, w, h, paint);
         paint.setColor(rim);
         canvas.drawRect(0, barTop, w, barTop + Math.max(1f, .7f * scale), paint);
+
         canvas.save();
         canvas.translate(offsetX, offsetY);
         canvas.scale(scale, scale);
         pill(canvas, 7, 6, 93, 19, 7, selected);
         stroke(canvas, 7, 6, 93, 19, 7, .7f, rim);
+        // Delicate top specular glint across the header capsule.
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(.55f);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, dark ? 54 : 112));
+        canvas.drawLine(14f, 7.05f, 86f, 7.05f, paint);
+        paint.setStyle(Paint.Style.FILL);
+
         pill(canvas, 13, 11, 48, 14, 2, accent);
         paint.setColor(accent);
         canvas.drawCircle(85, 12.5f, 4, paint);
@@ -57,9 +82,22 @@ public final class AuraPreviewView extends View {
             pill(canvas, 30, y - 5, i == 0 ? 56 : 63, y - 2, 2, ink);
             pill(canvas, 30, y + 2, i == 0 ? 70 : 55, y + 5, 2, ColorUtils.setAlphaComponent(ink, 95));
         }
+
+        // Tight radial halo behind the FAB, clipped above the full-bleed bar edge.
+        int clipSave = canvas.save();
+        canvas.clipRect(-offsetX / scale, -offsetY / scale, (w - offsetX) / scale, 68f);
+        drawAura(canvas, aura, 81f, 55.5f, 16.5f, 14.5f, dark ? 76 : 52);
+        canvas.restoreToCount(clipSave);
+
         // Soft tinted shadow lift under FAB.
         pill(canvas, 72.5f, 47.8f, 89.5f, 64.2f, 5.5f, ColorUtils.setAlphaComponent(accent, dark ? 64 : 44));
         pill(canvas, 73, 47, 89, 63, 5, accent);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(.5f);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setColor(ColorUtils.setAlphaComponent(ColorUtils.blendARGB(accent, 0xFFFFFFFF, dark ? .35f : .45f), dark ? 96 : 112));
+        canvas.drawLine(78f, 48f, 84f, 48f, paint);
+        paint.setStyle(Paint.Style.FILL);
         int plus = CustomUiDrawHelper.contrastText(accent);
         pill(canvas, 77, 54, 85, 56, 1, plus);
         pill(canvas, 80, 51, 82, 59, 1, plus);
@@ -70,6 +108,31 @@ public final class AuraPreviewView extends View {
             canvas.drawCircle(21 + i * 29, 75, 2.5f, paint);
         }
         canvas.restore();
+    }
+
+    private RadialGradient ensureAuraShader(int accent) {
+        int solid = accent | 0xFF000000;
+        if (auraShader == null || cachedAuraAccent != solid) {
+            cachedAuraAccent = solid;
+            auraColors[0] = solid;
+            auraColors[1] = ColorUtils.setAlphaComponent(solid, 110);
+            auraColors[2] = solid & 0x00FFFFFF;
+            auraShader = new RadialGradient(0f, 0f, 1f, auraColors, AURA_STOPS, Shader.TileMode.CLAMP);
+        }
+        return auraShader;
+    }
+
+    private void drawAura(Canvas canvas, RadialGradient shader, float cx, float cy, float rx, float ry, int alpha) {
+        auraMatrix.setScale(rx, ry);
+        auraMatrix.postTranslate(cx, cy);
+        shader.setLocalMatrix(auraMatrix);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xFFFFFFFF);
+        paint.setAlpha(alpha);
+        paint.setShader(shader);
+        canvas.drawOval(cx - rx, cy - ry, cx + rx, cy + ry, paint);
+        paint.setShader(null);
+        paint.setAlpha(255);
     }
 
     private void pill(Canvas canvas, float left, float top, float right, float bottom, float r, int color) {

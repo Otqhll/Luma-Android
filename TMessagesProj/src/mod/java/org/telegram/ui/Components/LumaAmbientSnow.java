@@ -17,8 +17,10 @@ public final class LumaAmbientSnow {
     private static final long FRAME_INTERVAL_MS = 33L;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private RadialGradient bokehWarm;
-    private RadialGradient bokehIcy;
+    private RadialGradient bokehWarmSoft;
+    private RadialGradient bokehWarmCore;
+    private RadialGradient bokehIcySoft;
+    private RadialGradient bokehIcyCore;
 
     private final float[] baseX = new float[FLAKE_COUNT];
     private final float[] baseY = new float[FLAKE_COUNT];
@@ -27,6 +29,7 @@ public final class LumaAmbientSnow {
     private final float[] swaySpeed = new float[FLAKE_COUNT];
     private final float[] phase = new float[FLAKE_COUNT];
     private final float[] fallSpeed = new float[FLAKE_COUNT];
+    private final float[] coreVariance = new float[FLAKE_COUNT];
     private long startTimeMs = -1L;
 
     public LumaAmbientSnow() {
@@ -36,28 +39,45 @@ public final class LumaAmbientSnow {
             depth[i] = d;
             baseX[i] = ((i * 733 + 211) % 1009) / 1009f;
             baseY[i] = ((i * 467 + 97) % 1021) / 1021f;
-            swayAmp[i] = 0.012f + 0.026f * d;
-            swaySpeed[i] = 0.38f + 0.52f * ((i * 13) % 7) / 6f;
+            swayAmp[i] = 0.011f + 0.028f * d;
+            swaySpeed[i] = 0.36f + 0.54f * ((i * 13) % 7) / 6f;
             phase[i] = i * 2.39996f;
-            fallSpeed[i] = 0.015f + 0.038f * (0.4f + 0.6f * d);
+            fallSpeed[i] = 0.014f + 0.042f * (0.35f + 0.65f * d);
+            coreVariance[i] = ((i * 29 + 11) % 17) / 16f;
         }
     }
 
-    private RadialGradient bokehShader(boolean icy) {
+    private RadialGradient bokehShader(boolean icy, boolean crispCore) {
         if (icy) {
-            if (bokehIcy == null) {
-                bokehIcy = new RadialGradient(0f, 0f, 1f,
-                        new int[]{0xb8f0fbff, 0x70a2e8ff, 0x1e8cdbff, 0x008cdbff},
-                        new float[]{0f, 0.36f, 0.72f, 1f}, Shader.TileMode.CLAMP);
+            if (crispCore) {
+                if (bokehIcyCore == null) {
+                    bokehIcyCore = new RadialGradient(0f, 0f, 1f,
+                            new int[]{0xd4f4fdff, 0x7ea8ebff, 0x2c8cdbff, 0x008cdbff},
+                            new float[]{0f, 0.28f, 0.68f, 1f}, Shader.TileMode.CLAMP);
+                }
+                return bokehIcyCore;
             }
-            return bokehIcy;
+            if (bokehIcySoft == null) {
+                bokehIcySoft = new RadialGradient(0f, 0f, 1f,
+                        new int[]{0x90e8f8ff, 0x64a0e4ff, 0x268cdbff, 0x008cdbff},
+                        new float[]{0f, 0.48f, 0.80f, 1f}, Shader.TileMode.CLAMP);
+            }
+            return bokehIcySoft;
         }
-        if (bokehWarm == null) {
-            bokehWarm = new RadialGradient(0f, 0f, 1f,
-                    new int[]{0xb0fffdf6, 0x6ceef6ff, 0x1adceaff, 0x00dceaff},
-                    new float[]{0f, 0.38f, 0.74f, 1f}, Shader.TileMode.CLAMP);
+        if (crispCore) {
+            if (bokehWarmCore == null) {
+                bokehWarmCore = new RadialGradient(0f, 0f, 1f,
+                        new int[]{0xd0fffef8, 0x78eef6ff, 0x28dceaff, 0x00dceaff},
+                        new float[]{0f, 0.28f, 0.68f, 1f}, Shader.TileMode.CLAMP);
+            }
+            return bokehWarmCore;
         }
-        return bokehWarm;
+        if (bokehWarmSoft == null) {
+            bokehWarmSoft = new RadialGradient(0f, 0f, 1f,
+                    new int[]{0x8cfffcf4, 0x5eeaf3ff, 0x22dceaff, 0x00dceaff},
+                    new float[]{0f, 0.50f, 0.82f, 1f}, Shader.TileMode.CLAMP);
+        }
+        return bokehWarmSoft;
     }
 
     public void resetClock() {
@@ -79,17 +99,24 @@ public final class LumaAmbientSnow {
         int coreColor = icy ? 0xfff0fbff : 0xfffffcf5;
         float pad = AndroidUtilities.dpf2(12f);
         float spanH = height + pad * 2f;
-        float windShift = animated ? t * 0.006f : 0f;
-        RadialGradient bokeh = bokehShader(icy);
+        float windBase = animated ? t * 0.0055f : 0f;
+        RadialGradient bokehSoft = bokehShader(icy, false);
+        RadialGradient bokehCore = bokehShader(icy, true);
 
         for (int i = 0; i < FLAKE_COUNT; i++) {
             float d = depth[i];
+            float d2 = d * d;
             float progressY = (baseY[i] + t * fallSpeed[i]) % 1f;
             float y = progressY * spanH - pad;
-            // Compound sinusoidal horizontal sway + subtle depth-proportional breeze drift.
+            // Bounded organic wind gusts lag across depth so near flakes ride gusts while distant snow stays serene.
+            float gustResponse = 0.14f + 0.86f * d2;
+            float gust = animated
+                    ? (0.022f * (float) Math.sin(t * 0.29f - d * 0.85f)
+                            + 0.011f * (float) Math.sin(t * 0.67f + 1.4f - d * 0.45f)) * gustResponse
+                    : 0f;
             float sway = (float) Math.sin(t * swaySpeed[i] + phase[i]) * swayAmp[i]
                     + (float) Math.sin(t * swaySpeed[i] * 2.13f + phase[i] * 1.4f) * (swayAmp[i] * 0.28f);
-            float nx = (baseX[i] + windShift * (0.25f + 0.75f * d) + sway) % 1f;
+            float nx = (baseX[i] + windBase * (0.20f + 0.80f * d2) + gust + sway) % 1f;
             if (nx < 0f) nx += 1f;
             float x = nx * width;
 
@@ -101,20 +128,27 @@ public final class LumaAmbientSnow {
             float vis = edgeFade * twinkle;
 
             if (d >= 0.78f) {
-                // Foreground soft out-of-focus bokeh orb (cached unit radial shader).
-                float bokehR = AndroidUtilities.dpf2(2.6f + (d - 0.78f) * 8.2f);
-                paint.setShader(bokeh);
-                paint.setAlpha(Math.max(0, Math.min(255, Math.round(92f * vis))));
-                canvas.save();
+                // Foreground soft out-of-focus bokeh orb with per-flake core crispness variance.
+                float cVar = coreVariance[i];
+                float bokehR = AndroidUtilities.dpf2(2.6f + (d - 0.78f) * 8.4f + (cVar - 0.5f) * 1.1f);
+                paint.setShader((i & 1) == 0 ? bokehCore : bokehSoft);
+                paint.setAlpha(Math.max(0, Math.min(255, Math.round((80f + 26f * cVar) * vis))));
+                int save = canvas.save();
                 canvas.translate(x, y);
                 canvas.scale(bokehR, bokehR);
                 canvas.drawCircle(0f, 0f, 1f, paint);
-                canvas.restore();
+                canvas.restoreToCount(save);
                 paint.setShader(null);
                 paint.setAlpha(255);
+                if (cVar > 0.35f) {
+                    float coreR = Math.max(0.55f, bokehR * (0.16f + 0.14f * cVar));
+                    int coreAlpha = Math.max(0, Math.min(255, Math.round((34f + 48f * cVar) * vis)));
+                    paint.setColor(ColorUtils.setAlphaComponent(coreColor, coreAlpha));
+                    canvas.drawCircle(x - bokehR * 0.10f, y - bokehR * 0.10f, coreR, paint);
+                }
             } else if (d >= 0.35f) {
                 // Midground crisp snow crystal with soft halo and subtle glint on bright peaks.
-                float r = AndroidUtilities.dpf2(0.95f + (d - 0.35f) * 1.85f);
+                float r = AndroidUtilities.dpf2(0.95f + (d - 0.35f) * 1.85f) * (0.90f + 0.20f * coreVariance[i]);
                 int haloAlpha = Math.max(0, Math.min(255, Math.round((26 + 28 * d) * vis)));
                 int coreAlpha = Math.max(0, Math.min(255, Math.round((108 + 92 * d) * vis)));
                 paint.setColor(ColorUtils.setAlphaComponent(haloColor, haloAlpha));
@@ -124,10 +158,12 @@ public final class LumaAmbientSnow {
                 if (i % 4 == 0 && twinkle > 0.82f) {
                     float glint = Math.min(1f, (twinkle - 0.82f) / 0.18f);
                     float arm = r * (1.5f + 0.75f * glint);
+                    paint.setStyle(Paint.Style.STROKE);
                     paint.setStrokeWidth(Math.max(0.6f, r * 0.32f));
                     paint.setColor(ColorUtils.setAlphaComponent(coreColor, Math.round(coreAlpha * 0.62f * glint)));
                     canvas.drawLine(x - arm, y, x + arm, y, paint);
                     canvas.drawLine(x, y - arm, x, y + arm, paint);
+                    paint.setStyle(Paint.Style.FILL);
                 }
             } else {
                 // Distant fine snow dust pinpoints.
