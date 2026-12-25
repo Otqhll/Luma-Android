@@ -134,6 +134,7 @@ public final class LumaSettingsSurface {
         private int lastRim;
         private int lastInk;
         private int lastDot;
+        private boolean lastActive;
         private boolean styled;
 
         StatusBadge(Context context, Runnable onClick) {
@@ -176,8 +177,9 @@ public final class LumaSettingsSurface {
             final int dot = active ? CustomUiDrawHelper.readableText(accent, tint)
                     : ColorUtils.setAlphaComponent(ink, dark ? 132 : 112);
 
-            if (styled && fill == lastFill && rim == lastRim && ink == lastInk && dot == lastDot) return;
+            if (styled && active == lastActive && fill == lastFill && rim == lastRim && ink == lastInk && dot == lastDot) return;
             styled = true;
+            lastActive = active;
             lastFill = fill;
             lastRim = rim;
             lastInk = ink;

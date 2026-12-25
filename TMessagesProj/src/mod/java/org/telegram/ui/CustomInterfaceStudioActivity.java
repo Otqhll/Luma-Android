@@ -134,7 +134,9 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             R.string.CustomStudioPresetLiquid, R.string.CustomStudioPresetNeoCards,
             R.string.CustomStudioPresetMinimal, R.string.CustomStudioPresetContour,
             R.string.CustomStudioPresetSoft, R.string.CustomStudioPresetApple,
-            R.string.CustomStudioPresetStealth, R.string.CustomStudioPresetDaylight, R.string.LumaAuraTitle
+            R.string.CustomStudioPresetStealth, R.string.CustomStudioPresetDaylight,
+            R.string.LumaAuraTitle, R.string.CustomStudioPresetPrismNoir,
+            R.string.CustomStudioPresetSilkEditorial, R.string.CustomStudioPresetCrystalHalo
     };
 
     public static String presetName(int preset) {
@@ -500,7 +502,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 }
             });
             previewTabs[i] = tab;
-            scenesBar.addView(tab, new LinearLayout.LayoutParams(0, dp(38), 1f));
+            scenesBar.addView(tab, new LinearLayout.LayoutParams(0, dp(48), 1f));
         }
 
         compareButton = segment(context, "", 12.5f);
@@ -531,11 +533,11 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 return true;
             }
         });
-        LinearLayout.LayoutParams compareLp = new LinearLayout.LayoutParams(0, dp(38), 1.42f);
+        LinearLayout.LayoutParams compareLp = new LinearLayout.LayoutParams(0, dp(48), 1.42f);
         if (LocaleController.isRTL) compareLp.rightMargin = dp(3);
         else compareLp.leftMargin = dp(3);
         scenesBar.addView(compareButton, compareLp);
-        previewPane.addView(scenesBar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0, 7, 0, 2));
+        previewPane.addView(scenesBar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 54, 0, 7, 0, 2));
 
         LinearLayout editor = new LinearLayout(context);
         editor.setOrientation(LinearLayout.VERTICAL);
@@ -970,9 +972,9 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         float cornerDp = customCapsule && CustomUiConfig.getSearchBarStyle() == CustomUiConfig.SEARCH_BAR_SOFT_CARD
                 ? 14f : 20f;
         float cornerPx = customCapsule ? CustomUiConfig.scaleRadiusPx(cornerDp) : dpf2(20f);
+        boolean darkBar = !customCapsule && lightText && ColorUtils.calculateLuminance(barColor) < 0.2;
         int fill = customCapsule ? Color.TRANSPARENT
-                : (lightText ? ColorUtils.setAlphaComponent(ColorUtils.calculateLuminance(barColor) < 0.2 ? Color.WHITE : Color.BLACK,
-                        ColorUtils.calculateLuminance(barColor) < 0.2 ? 24 : 36)
+                : (lightText ? ColorUtils.setAlphaComponent(darkBar ? Color.WHITE : Color.BLACK, darkBar ? 24 : 36)
                         : ColorUtils.setAlphaComponent(Color.BLACK, 14));
         int idleStroke = lightText ? 0x33FFFFFF : 0x1F000000;
         int focusStroke = CustomUiDrawHelper.ensureContrast(palette.rawAccent(), barColor, 3.0);

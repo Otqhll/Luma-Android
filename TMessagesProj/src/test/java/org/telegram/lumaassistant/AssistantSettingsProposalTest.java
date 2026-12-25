@@ -23,12 +23,15 @@ public class AssistantSettingsProposalTest {
     @Test public void galleryAndAssistantSkipTheSavedManualProfileId() {
         assertEquals(-1, StyleCatalog.indexOf(8));
         assertEquals(-1, StyleCatalog.indexOf(-1));
-        assertEquals(-1, StyleCatalog.indexOf(10));
-        for (int i = 0; i <= 8; i++) {
+        assertEquals(-1, StyleCatalog.indexOf(13));
+        for (int i = 0; i <= 11; i++) {
             int id = parse("{\"preset\":" + i + "}").get("preset").getAsInt();
-            assertEquals(i < 8 ? i : 9, id);
+            assertEquals(i < 8 ? i : i + 1, id);
             assertEquals(i, StyleCatalog.indexOf(id));
         }
+        assertEquals(StyleCatalog.PRISM_NOIR, parse("{\"preset\":9}").get("preset").getAsInt());
+        assertEquals(StyleCatalog.SILK_EDITORIAL, parse("{\"preset\":10}").get("preset").getAsInt());
+        assertEquals(StyleCatalog.CRYSTAL_HALO, parse("{\"preset\":11}").get("preset").getAsInt());
     }
 
     @Test public void acceptsAuraAndMotionButRejectsConflictingAccents() {
@@ -55,7 +58,7 @@ public class AssistantSettingsProposalTest {
         for (String invalid : new String[] {
                 "\"user_id\":12", "\"privacy\":true", "\"password\":true", "\"v\":1",
                 "\"worker_endpoint\":true", "\"personal_hide_home_stories\":true", "\"lumaMotion\":false",
-                "\"wpSpeed\":201", "\"preset\":9", "\"bubbleRad\":3", "\"settingsTransparency\":101",
+                "\"wpSpeed\":201", "\"preset\":12", "\"bubbleRad\":3", "\"settingsTransparency\":101",
                 "\"settingsTransparency\":-1", "\"settingsTransparency\":1.0", "\"uiSpeed\":1e2",
                 "\"hide_home_stories\":null", "\"hide_home_stories\":1", "\"hide_home_stories\":\"true\"",
                 "\"accent\":\"#112233ff\"", "\"accent\":\"bad\"", "\"confirm_calls\":false",

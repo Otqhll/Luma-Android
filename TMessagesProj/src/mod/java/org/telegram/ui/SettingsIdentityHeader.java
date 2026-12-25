@@ -150,7 +150,8 @@ final class SettingsIdentityHeader extends LinearLayout {
             fillPaint.setColor(cardFillColor);
             ensureShaders(darkSurface);
 
-            detailPill.setColor(ColorUtils.setAlphaComponent(lightInk ? Color.BLACK : Color.WHITE, lightInk ? 44 : 72));
+            int pillColor = ColorUtils.setAlphaComponent(lightInk ? Color.BLACK : Color.WHITE, lightInk ? 44 : 72);
+            detailPill.setColor(pillColor);
             detailPill.setStroke(Math.max(1, dp(0.55f)),
                     ColorUtils.setAlphaComponent(lightInk ? Color.WHITE : Color.BLACK, lightInk ? 34 : 20));
             name.setTextColor(colors.ink());
@@ -159,7 +160,9 @@ final class SettingsIdentityHeader extends LinearLayout {
             } else {
                 name.setShadowLayer(0f, 0f, 0f, 0);
             }
-            detail.setTextColor(colors.accent());
+            int worstCardBackdrop = ColorUtils.compositeColors(cardFillColor, lightInk ? Color.WHITE : Color.BLACK);
+            int pillBacking = ColorUtils.compositeColors(pillColor, worstCardBackdrop);
+            detail.setTextColor(CustomUiDrawHelper.readableText(colors.accent(), pillBacking));
         } else {
             name.setShadowLayer(0f, 0f, 0f, 0);
             name.setTextColor(primary);
@@ -298,7 +301,7 @@ final class SettingsIdentityHeader extends LinearLayout {
                     Math.max(0f, radius - innerInset), rimPaint);
         }
 
-        if (isFocused()) {
+        if (isFocused() && !isInTouchMode()) {
             float focusSw = Math.max(1f, dpf2(1.4f));
             outerRimPaint.setStrokeWidth(focusSw);
             outerRimPaint.setColor(ColorUtils.setAlphaComponent(accentColor, 185));

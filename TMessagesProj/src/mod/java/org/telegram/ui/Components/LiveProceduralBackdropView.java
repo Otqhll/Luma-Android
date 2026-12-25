@@ -13,6 +13,7 @@ import android.view.View;
 
 import androidx.annotation.NonNull;
 
+import org.telegram.messenger.forkgram.GlassMaterial;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 
 import java.util.Random;
@@ -20,15 +21,8 @@ import java.util.Random;
 /** Hosts a live scene, adding scene-matched atmospheric depth, parallax dust, and anti-banding dither. */
 public class LiveProceduralBackdropView extends View {
 
-    private static final int DITHER_SIZE = 64;
     private static final int MOTE_COUNT = 24;
-    private static final int[] BAYER_4X4 = {
-             0,  8,  2, 10,
-            12,  4, 14,  6,
-             3, 11,  1,  9,
-            15,  7, 13,  5
-    };
-    private static volatile Bitmap sharedDitherBitmap;
+    private static final int DITHER_ALPHA = 185;
 
     private final LiveWallpaperRenderer renderer;
     private final Runnable sceneReady = this::invalidate;
@@ -47,6 +41,7 @@ public class LiveProceduralBackdropView extends View {
     private RadialGradient primaryNebula;
     private RadialGradient secondaryNebula;
     private LinearGradient axisBand;
+    private Bitmap ditherBitmap;
     private BitmapShader ditherShader;
     private int shaderSource = Integer.MIN_VALUE;
     private int primaryMoteRgb = 0xFFF0D4;
@@ -80,31 +75,6 @@ public class LiveProceduralBackdropView extends View {
         }
     }
 
-    private static Bitmap getDitherBitmap() {
-        Bitmap existing = sharedDitherBitmap;
-        if (existing != null && !existing.isRecycled()) return existing;
-        synchronized (LiveProceduralBackdropView.class) {
-            existing = sharedDitherBitmap;
-            if (existing != null && !existing.isRecycled()) return existing;
-            int[] pixels = new int[DITHER_SIZE * DITHER_SIZE];
-            for (int y = 0; y < DITHER_SIZE; y++) {
-                int row = y * DITHER_SIZE;
-                for (int x = 0; x < DITHER_SIZE; x++) {
-                    int bayer = BAYER_4X4[((y & 3) << 2) | (x & 3)];
-                    int h = (x * 374761393 + y * 668265263) ^ 0x5bf03635;
-                    h = (h ^ (h >>> 13)) * 1274126177;
-                    float micro = ((h >>> 24) / 255f) - 0.5f;
-                    float level = ((bayer + 0.5f) / 16f - 0.5f) * 2.0f + micro * 1.1f;
-                    int alpha = Math.max(0, Math.min(2, Math.round(Math.abs(level))));
-                    pixels[row + x] = (alpha << 24) | (level >= 0f ? 0x00FFFFFF : 0);
-                }
-            }
-            Bitmap created = Bitmap.createBitmap(pixels, DITHER_SIZE, DITHER_SIZE, Bitmap.Config.ARGB_8888);
-            sharedDitherBitmap = created;
-            return created;
-        }
-    }
-
     private static float finiteOrZero(float v) {
         return (Float.isNaN(v) || Float.isInfinite(v)) ? 0f : v;
     }
@@ -114,9 +84,12 @@ public class LiveProceduralBackdropView extends View {
     }
 
     private void ensureSceneShaders() {
-        if (ditherShader == null || sharedDitherBitmap == null || sharedDitherBitmap.isRecycled()) {
-            ditherShader = new BitmapShader(getDitherBitmap(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+        Bitmap grain = GlassMaterial.ditherGrain();
+        if (ditherShader == null || ditherBitmap != grain) {
+            ditherBitmap = grain;
+            ditherShader = new BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
             ditherPaint.setShader(ditherShader);
+            ditherPaint.setAlpha(DITHER_ALPHA);
         }
         if (shaderSource == source && primaryNebula != null && secondaryNebula != null && axisBand != null) {
             return;

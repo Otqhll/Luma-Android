@@ -51,7 +51,7 @@ final class AssistantSettingsProposal {
         choices("motionStyle", "smooth/quick/spring");
         range("uiSpeed", 50, 150);
         choices("mode", "native/custom");
-        choices("preset", "liquidGlass/neoCards/minimal/contour/softCapsule/appleFrost/amoled/daylight/aura");
+        choices("preset", "liquidGlass/neoCards/minimal/contour/softCapsule/appleFrost/amoled/daylight/aura/prismNoir/silkEditorial/crystalHalo");
         RULES.put("accent", new Rule(0, 0, "#RRGGBB"));
         RULES.put("badgeColor", new Rule(0, 0, "#RRGGBB"));
         range("cornerScale", 60, 140);

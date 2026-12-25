@@ -23,6 +23,12 @@ public record PresetLayout(int cornerScalePct, int chatRowStyle, int chatRowRadi
                     AVATAR_SOFT_SQUARE, DOCK_STYLE_EDGE_TO_EDGE, 12, TAB_IND_UNDERLINE);
             case PRESET_DAYLIGHT_SILK -> new PresetLayout(114, ROW_STYLE_SOFT_CARDS, 20, 64,
                     AVATAR_SQUIRCLE, DOCK_STYLE_GLASS_PILL, 28, TAB_IND_SOFT_PILL);
+            case PRESET_PRISM_NOIR -> new PresetLayout(94, ROW_STYLE_OUTLINED_CARDS, 16, 72,
+                    AVATAR_SQUIRCLE, DOCK_STYLE_GLASS_PILL, 28, TAB_IND_ACCENT_GLOW);
+            case PRESET_SILK_EDITORIAL -> new PresetLayout(102, ROW_STYLE_OUTLINED_CARDS, 18, 34,
+                    AVATAR_CIRCLE, DOCK_STYLE_MINIMAL_COMPACT, 24, TAB_IND_SOFT_PILL);
+            case PRESET_CRYSTAL_HALO -> new PresetLayout(112, ROW_STYLE_SOFT_CARDS, 22, 44,
+                    AVATAR_CIRCLE, DOCK_STYLE_CRYSTAL_FLOATING, 32, TAB_IND_GLOW_DOT);
             default -> throw new IllegalArgumentException("Unknown layout");
         };
     }

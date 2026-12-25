@@ -176,7 +176,6 @@ public class FolderCarouselView extends View {
 
     // Interactive fold-to-pill morph state (0 = expanded 3D carousel, 1 = sleek compact glass pill)
     private boolean compactMode = false;
-    private boolean measuredCompact = false;
     private float morphProgress = 0f;
     private ValueAnimator morphAnimator;
 
@@ -200,7 +199,6 @@ public class FolderCarouselView extends View {
     private float downX;
     private float downY;
     private float lastTouchX;
-    private float lastTouchY;
     private int dragAxis = 0; // 0 = undecided, 1 = horizontal, 2 = vertical
     private float dragStartMorph = 0f;
     private boolean longPressTriggered;
@@ -210,9 +208,17 @@ public class FolderCarouselView extends View {
     private final Paint cardFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix glassRampMatrix = new Matrix();
     private final Matrix sheenMatrix = new Matrix();
+    private final Matrix bevelMatrix = new Matrix();
     private LinearGradient sheenGradient;
+    private LinearGradient sheenCrownGradient;
+    private LinearGradient selectedRimGradient;
+    private LinearGradient idleRimGradient;
+    private boolean selectedRimDark;
+    private boolean idleRimDark;
+    private int selectedRimAccent;
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint sheenCrownPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint iconBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint iconRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -336,7 +342,6 @@ public class FolderCarouselView extends View {
                     : LumaMotion.transition(CubicBezierInterpolator.EASE_OUT_QUINT, false));
             morphAnimator.addUpdateListener(a -> {
                 morphProgress = (float) a.getAnimatedValue();
-                measuredCompact = morphProgress > 0.5f;
                 requestLayout();
                 if (delegate != null) {
                     delegate.onCarouselHeightChanged();
@@ -347,7 +352,6 @@ public class FolderCarouselView extends View {
             morphAnimator.start();
         } else {
             morphProgress = target;
-            measuredCompact = compact;
             requestLayout();
             if (delegate != null) {
                 delegate.onCarouselHeightChanged();
@@ -596,6 +600,7 @@ public class FolderCarouselView extends View {
         selectedIndex = targetIdx;
         updateFocusability();
         scrollPosition = selectedIndex;
+        scrollVelocity = 0f;
         invalidate();
     }
 
@@ -613,6 +618,7 @@ public class FolderCarouselView extends View {
                             snapAnimator.cancel();
                         }
                         scrollPosition = i;
+                        scrollVelocity = 0f;
                         invalidate();
                     }
                 }
@@ -740,7 +746,7 @@ public class FolderCarouselView extends View {
         }
         ImageReceiver ir = new ImageReceiver(this);
         ir.setCurrentAccount(currentAccount);
-        ir.setRoundRadius(dp(10));
+        ir.setRoundRadius(dp(9));
         ir.setForUserOrChat(peer, avatarDrawable);
         if (attached) {
             ir.onAttachedToWindow();
@@ -843,6 +849,7 @@ public class FolderCarouselView extends View {
             final boolean restoreCompact = dragAxis == 2;
             dragAxis = 0;
             scrollPosition = selectedIndex;
+            scrollVelocity = 0f;
             if (restoreCompact) setCompactMode(compactMode, false);
             invalidate();
         }
@@ -922,6 +929,7 @@ public class FolderCarouselView extends View {
         if (snapAnimator != null) snapAnimator.cancel();
         previewIndex = target;
         scrollPosition = target;
+        scrollVelocity = 0f;
         invalidate();
         sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);
         return true;
@@ -1086,7 +1094,7 @@ public class FolderCarouselView extends View {
             if (snapAnimator != null) snapAnimator.cancel();
             if (morphAnimator != null) morphAnimator.cancel();
             downX = lastTouchX = touchPointX = x;
-            downY = lastTouchY = touchPointY = y;
+            downY = touchPointY = y;
             dragAxis = 0;
             dragStartMorph = morphProgress;
             longPressTriggered = false;
@@ -1134,7 +1142,6 @@ public class FolderCarouselView extends View {
             } else if (dragAxis == 2) {
                 float dragDelta = -dy / Math.max(1f, dp(64));
                 morphProgress = Math.max(0f, Math.min(1f, dragStartMorph + dragDelta));
-                lastTouchY = y;
                 requestLayout();
                 if (delegate != null) {
                     delegate.onCarouselHeightChanged();
@@ -1426,7 +1433,8 @@ public class FolderCarouselView extends View {
         float decay = Math.max(0f, 1f - absDiff * 0.35f);
         float alphaFactor = (0.52f + 0.48f * (float) Math.pow(decay, 1.6)) * layerAlpha;
         float tiltMul = CustomUiConfig.isCustomMode() ? (CustomUiConfig.getFolderTiltPct() / 100f) : 1f;
-        float rotY = FolderProjection.tilt(diff, LumaMotion.isActive() ? scrollVelocity : 0f, tiltMul, morph);
+        float effectiveVel = LumaMotion.isActive() ? scrollVelocity : 0f;
+        float rotY = FolderProjection.tilt(diff, effectiveVel, tiltMul, morph);
         float foldRotX = isCenterSlot ? (float) Math.sin(morph * Math.PI) * 14f * Math.min(1.2f, Math.max(0.3f, tiltMul)) : morph * 22f;
 
         canvas.save();
@@ -1544,18 +1552,36 @@ public class FolderCarouselView extends View {
             canvas.drawRect(cardRect, glowPaint);
         }
 
-        // Delicate top edge highlight across the frosted glass surface
+        // Top-crown glass wash + tilt-reactive overhead studio softbox glint
         if (CustomUiConfig.isCustomMode() && CustomUiConfig.isGlassSpecularSheen()) {
+            if (sheenCrownGradient == null) {
+                sheenCrownGradient = new LinearGradient(0f, 0f, 0f, 0.42f,
+                        0xFFFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP);
+                sheenCrownPaint.setShader(sheenCrownGradient);
+            }
+            sheenMatrix.setScale(1f, Math.max(1f, cardH));
+            sheenMatrix.postTranslate(0f, top);
+            sheenCrownGradient.setLocalMatrix(sheenMatrix);
+            sheenCrownPaint.setAlpha(Math.round((dark ? 11 : 18) * alphaFactor));
+            canvas.drawRect(cardRect, sheenCrownPaint);
+
             if (sheenGradient == null) {
-                sheenGradient = new LinearGradient(0f, 0f, 1f, 1f,
-                        new int[]{Color.WHITE, 0x00FFFFFF}, new float[]{0f, 1f}, Shader.TileMode.CLAMP);
+                sheenGradient = new LinearGradient(-0.5f, 0f, 0.5f, 0f,
+                        new int[]{0x00FFFFFF, 0x2AFFFFFF, 0xE6FFFFFF, 0x2AFFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.24f, 0.50f, 0.76f, 1f}, Shader.TileMode.CLAMP);
                 sheenPaint.setShader(sheenGradient);
             }
-            float sweepShift = -diff * cardW * 0.28f;
-            sheenMatrix.setScale(Math.max(1f, cardW * 0.55f), Math.max(1f, cardH * 0.55f));
-            sheenMatrix.postTranslate(left + sweepShift, top);
+            float tiltShift = FolderProjection.specularShift(rotY, effectiveVel);
+            float glintEnergy = FolderProjection.specularEnergy(rotY, effectiveVel);
+            float tiltAmt = Math.min(1f, Math.abs(rotY) / 38f);
+            float bandW = Math.max(1f, cardW * lerp(0.60f, 0.40f, tiltAmt));
+            float glintCx = cx + tiltShift * cardW;
+            sheenMatrix.setScale(bandW, bandW);
+            sheenMatrix.postRotate(18f);
+            sheenMatrix.postTranslate(glintCx, cy);
             sheenGradient.setLocalMatrix(sheenMatrix);
-            sheenPaint.setAlpha(Math.round((dark ? 14 : 24) * alphaFactor));
+            int glintAlpha = Math.round(lerp(dark ? 18f : 28f, dark ? 44f : 60f, glintEnergy) * alphaFactor);
+            sheenPaint.setAlpha(Math.max(0, Math.min(255, glintAlpha)));
             canvas.drawRect(cardRect, sheenPaint);
         }
 
@@ -1572,19 +1598,44 @@ public class FolderCarouselView extends View {
 
         canvas.restoreToCount(clipSave);
 
-        // A quiet crystal keyline at rest; softer accent hairline on the selected folder.
-        int dividerCol = Theme.getColor(Theme.key_divider);
-        borderPaint.setShader(null);
-        borderPaint.setStrokeWidth(dpf2(selected ? 0.9f : 0.6f));
+        // Cached vertical glass bevel rim; accent-tinted catchlight on the active folder.
+        borderPaint.setStrokeWidth(dpf2(selected ? 0.95f : 0.65f));
+        LinearGradient rimShader;
         if (selected) {
-            int rimTint = ColorUtils.blendARGB(railAccent, dark ? Color.WHITE : dividerCol, 0.28f);
-            borderPaint.setColor(ColorUtils.setAlphaComponent(rimTint, Math.round(112 * alphaFactor)));
+            int opaqueAccent = ColorUtils.setAlphaComponent(railAccent, 255);
+            if (selectedRimGradient == null || selectedRimDark != dark || selectedRimAccent != opaqueAccent) {
+                selectedRimDark = dark;
+                selectedRimAccent = opaqueAccent;
+                int rimTop = ColorUtils.blendARGB(opaqueAccent, Color.WHITE, dark ? 0.56f : 0.48f);
+                int rimMid = ColorUtils.blendARGB(opaqueAccent, Color.WHITE, dark ? 0.24f : 0.14f);
+                int rimBot = ColorUtils.blendARGB(opaqueAccent, Color.BLACK, dark ? 0.12f : 0.16f);
+                selectedRimGradient = new LinearGradient(0f, 0f, 0f, 1f,
+                        new int[]{
+                                ColorUtils.setAlphaComponent(rimTop, dark ? 176 : 182),
+                                ColorUtils.setAlphaComponent(rimMid, dark ? 98 : 104),
+                                ColorUtils.setAlphaComponent(rimBot, dark ? 54 : 68)
+                        },
+                        new float[]{0f, 0.42f, 1f}, Shader.TileMode.CLAMP);
+            }
+            rimShader = selectedRimGradient;
         } else {
-            borderPaint.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : dividerCol,
-                    Math.round((dark ? 40 : 48) * alphaFactor)));
+            if (idleRimGradient == null || idleRimDark != dark) {
+                idleRimDark = dark;
+                idleRimGradient = new LinearGradient(0f, 0f, 0f, 1f,
+                        dark ? new int[]{0x58FFFFFF, 0x20FFFFFF, 0x10FFFFFF}
+                                : new int[]{0xC0FFFFFF, 0x1A000000, 0x2E000000},
+                        new float[]{0f, 0.46f, 1f}, Shader.TileMode.CLAMP);
+            }
+            rimShader = idleRimGradient;
         }
         float hs = borderPaint.getStrokeWidth() * 0.5f;
         badgeRect.set(left + hs, top + hs, right - hs, bottom - hs);
+        bevelMatrix.setScale(1f, Math.max(1f, badgeRect.height()));
+        bevelMatrix.postTranslate(0f, badgeRect.top);
+        rimShader.setLocalMatrix(bevelMatrix);
+        borderPaint.setShader(rimShader);
+        float rimBoost = 1f + 0.24f * Math.min(1f, Math.abs(rotY) / 30f);
+        borderPaint.setAlpha(Math.max(0, Math.min(255, Math.round(255f * alphaFactor * rimBoost))));
         float borderRadius = Math.max(0f, radius - hs);
         canvas.drawRoundRect(badgeRect, borderRadius, borderRadius, borderPaint);
         if (isCenterSlot && isFocused() && !isInTouchMode() && !touchActive && controlsAvailable()) {

@@ -39,6 +39,8 @@ public final class LumaContactsUserCell extends UserCell {
     private final Paint dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF avatarRect = new RectF();
 
+    // UserCell.currentAccount is private and initialized identically from UserConfig.selectedAccount.
+    private final int boundAccount = UserConfig.selectedAccount;
     private int nameDp = NAME_DP, statusDp = STATUS_DP;
     private int largeHeight;
     private float rowDensity;
@@ -60,10 +62,9 @@ public final class LumaContactsUserCell extends UserCell {
         Object obj = getCurrentObject();
         if (obj instanceof TLRPC.User) {
             TLRPC.User user = (TLRPC.User) obj;
-            int account = UserConfig.selectedAccount;
             next = !user.bot && !user.deleted
-                    && ((user.status != null && user.status.expires > ConnectionsManager.getInstance(account).getCurrentTime())
-                    || MessagesController.getInstance(account).onlinePrivacy.containsKey(user.id));
+                    && ((user.status != null && user.status.expires > ConnectionsManager.getInstance(boundAccount).getCurrentTime())
+                    || MessagesController.getInstance(boundAccount).onlinePrivacy.containsKey(user.id));
         }
         if (isOnline != next) {
             isOnline = next;
@@ -73,13 +74,8 @@ public final class LumaContactsUserCell extends UserCell {
 
     @Override
     public void setData(Object object, TLRPC.EncryptedChat ec, CharSequence name, CharSequence status, int resId, boolean divider) {
-        if (object == null && name == null && status == null) {
-            isOnline = false;
-        }
         super.setData(object, ec, name, status, resId, divider);
-        if (object != null) {
-            refreshOnlineState();
-        }
+        refreshOnlineState();
     }
 
     @Override

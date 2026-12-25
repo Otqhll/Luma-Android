@@ -410,19 +410,34 @@ final class AssistantChatView extends LinearLayout {
 
     private Drawable frostedCard(int fillStart, int fillEnd, float tl, float tr, float br, float bl,
                                  int stroke, float strokeDp, int sheenAlpha) {
+        return frostedCardLayers(fillStart, fillEnd, tl, tr, br, bl, stroke, strokeDp, sheenAlpha, null);
+    }
+
+    private Drawable frostedCardLayers(int fillStart, int fillEnd, float tl, float tr, float br, float bl,
+                                       int stroke, float strokeDp, int sheenAlpha, Drawable extra) {
         int strokePx = Math.max(1, dp(strokeDp));
         GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{fillStart, fillEnd});
         base.setCornerRadii(new float[]{tl, tl, tr, tr, br, br, bl, bl});
         base.setStroke(strokePx, stroke);
-        if (sheenAlpha <= 0) return base;
-        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.argb(sheenAlpha, 255, 255, 255),
-                        Color.argb(sheenAlpha / 5, 255, 255, 255), 0x00FFFFFF});
-        float innerTl = Math.max(0f, tl - strokePx);
-        float innerTr = Math.max(0f, tr - strokePx);
-        sheen.setCornerRadii(new float[]{innerTl, innerTl, innerTr, innerTr, 0f, 0f, 0f, 0f});
-        LayerDrawable layer = new LayerDrawable(new Drawable[]{base, sheen});
-        layer.setLayerInset(1, strokePx, strokePx, strokePx, 0);
+        boolean hasSheen = sheenAlpha > 0;
+        if (!hasSheen && extra == null) return base;
+        Drawable[] drawables = new Drawable[1 + (hasSheen ? 1 : 0) + (extra != null ? 1 : 0)];
+        drawables[0] = base;
+        int next = 1;
+        int sheenIndex = -1;
+        if (hasSheen) {
+            GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.argb(sheenAlpha, 255, 255, 255),
+                            Color.argb(sheenAlpha / 5, 255, 255, 255), 0x00FFFFFF});
+            float innerTl = Math.max(0f, tl - strokePx);
+            float innerTr = Math.max(0f, tr - strokePx);
+            sheen.setCornerRadii(new float[]{innerTl, innerTl, innerTr, innerTr, 0f, 0f, 0f, 0f});
+            sheenIndex = next;
+            drawables[next++] = sheen;
+        }
+        if (extra != null) drawables[next] = extra;
+        LayerDrawable layer = new LayerDrawable(drawables);
+        if (sheenIndex >= 0) layer.setLayerInset(sheenIndex, strokePx, strokePx, strokePx, 0);
         return layer;
     }
 
@@ -433,27 +448,19 @@ final class AssistantChatView extends LinearLayout {
 
     private Drawable railCard(int fillStart, int fillEnd, int radiusDp, int stroke, float strokeDp,
                               int railColor, int sheenAlpha) {
-        int strokePx = Math.max(1, dp(strokeDp));
         float r = dp(radiusDp);
-        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{fillStart, fillEnd});
-        base.setCornerRadius(r);
-        base.setStroke(strokePx, stroke);
-        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.argb(sheenAlpha, 255, 255, 255),
-                        Color.argb(sheenAlpha / 5, 255, 255, 255), 0x00FFFFFF});
-        float innerR = Math.max(0f, r - strokePx);
-        sheen.setCornerRadii(new float[]{innerR, innerR, innerR, innerR, 0f, 0f, 0f, 0f});
         GradientDrawable rail = new GradientDrawable();
         rail.setColor(railColor);
         rail.setCornerRadius(dp(2));
-        LayerDrawable layer = new LayerDrawable(new Drawable[]{base, sheen, rail});
-        layer.setLayerInset(1, strokePx, strokePx, strokePx, 0);
+        LayerDrawable layer = (LayerDrawable) frostedCardLayers(fillStart, fillEnd, r, r, r, r,
+                stroke, strokeDp, sheenAlpha, rail);
+        int railIndex = layer.getNumberOfLayers() - 1;
         int railW = Math.max(dp(3), dp(3.5f));
         int side = dp(7);
         int vert = dp(11);
-        layer.setLayerWidth(2, railW);
-        layer.setLayerGravity(2, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.FILL_VERTICAL);
-        layer.setLayerInset(2, LocaleController.isRTL ? 0 : side, vert, LocaleController.isRTL ? side : 0, vert);
+        layer.setLayerWidth(railIndex, railW);
+        layer.setLayerGravity(railIndex, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.FILL_VERTICAL);
+        layer.setLayerInset(railIndex, LocaleController.isRTL ? 0 : side, vert, LocaleController.isRTL ? side : 0, vert);
         return layer;
     }
 
@@ -709,6 +716,7 @@ final class AssistantChatView extends LinearLayout {
                 boolean firstInGroup = previousUser == null || previousUser != fromUser;
                 previousUser = fromUser;
                 bubble(fromUser, message.content());
+                if (!colors.isEmpty()) colors.remove(colors.size() - 1);
                 int end = thread.getChildCount();
                 TextView speaker = (TextView) thread.getChildAt(end - 2);
                 TextView body = (TextView) thread.getChildAt(end - 1);
@@ -721,13 +729,11 @@ final class AssistantChatView extends LinearLayout {
                     matchedTitle = receiptTitle;
                 }
                 if (matchedTitle != null) {
-                    if (!colors.isEmpty()) colors.remove(colors.size() - 1);
                     int count = styleReceipt(body, message.content(), matchedTitle.length());
                     // Count the entries shown, not the number of preference values that actually changed.
                     speaker.setText(LocaleController.formatString(R.string.LumaCloudAssistantReceiptCount, count));
                     bubbleSlots.add(new BubbleSlot(speaker, body, false, true, firstInGroup, matchedTitle.length()));
                 } else {
-                    if (!colors.isEmpty()) colors.remove(colors.size() - 1);
                     bubbleSlots.add(new BubbleSlot(speaker, body, fromUser, false, firstInGroup, 0));
                 }
             }
@@ -1031,24 +1037,18 @@ final class AssistantChatView extends LinearLayout {
         thread.addView(title, margins(MATCH_PARENT, 4, 12, 4, 8));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) title.setAccessibilityHeading(true);
         title.setCompoundDrawablePadding(dp(10));
-        colors.add(() -> {
-            title.setTextColor(floatingInk);
-            inlineIcons(title, icon(settings ? R.drawable.msg_theme : R.drawable.msg_msgbubble, 24, floatingAccent), null);
-        });
 
         TextView subtitle = text(15);
         subtitle.setGravity(startEdge());
         subtitle.setLineSpacing(dp(2), 1f);
         subtitle.setText(getString(settings ? R.string.LumaCloudAssistantSettingsNote : R.string.LumaCloudAssistantChatNote));
         thread.addView(subtitle, margins(MATCH_PARENT, 4, 0, 4, 16));
-        colors.add(() -> subtitle.setTextColor(floatingMuted));
 
         TextView examples = text(13);
         examples.setText(getString(R.string.LumaCloudAssistantExamples));
         examples.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) examples.setAccessibilityHeading(true);
         thread.addView(examples, margins(MATCH_PARENT, 4, 4, 4, 2));
-        colors.add(() -> examples.setTextColor(floatingMuted));
         sample(settings ? R.string.LumaCloudAssistantSampleSettings : R.string.LumaCloudAssistantSampleChat);
         sample(settings ? R.string.LumaCloudAssistantSampleStyle : R.string.LumaCloudAssistantSampleIdeas);
     }
@@ -1175,7 +1175,6 @@ final class AssistantChatView extends LinearLayout {
         LayoutParams name = margins(WRAP_CONTENT, user ? 0 : 4, 8, user ? 4 : 0, 0);
         name.gravity = user ? endEdge() : startEdge();
         thread.addView(speaker, name);
-        colors.add(() -> speaker.setTextColor(user ? floatingMuted : floatingAccent));
 
         TextView body = text(16);
         body.setText(message);
@@ -1185,6 +1184,7 @@ final class AssistantChatView extends LinearLayout {
         LayoutParams params = margins(WRAP_CONTENT, user ? 32 : 0, 3, 0, 4);
         params.gravity = user ? endEdge() : startEdge();
         thread.addView(body, params);
+        // Retained for test_assistant_open.py, which extracts bubble() standalone; render() pops this entry.
         colors.add(() -> {
             int fill = user ? ColorUtils.blendARGB(page, accent, .14f) : page;
             if (user) body.setBackground(outlined(fill, 20, ColorUtils.blendARGB(fill, accent, .20f)));

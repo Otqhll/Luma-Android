@@ -290,6 +290,9 @@
     <string name="CustomStudioPresetApple">Матовое стекло</string>
     <string name="CustomStudioPresetStealth">Тонкий контур</string>
     <string name="CustomStudioPresetDaylight">Светлые карточки</string>
+    <string name="CustomStudioPresetPrismNoir">Призма Нуар</string>
+    <string name="CustomStudioPresetSilkEditorial">Шёлковая редакция</string>
+    <string name="CustomStudioPresetCrystalHalo">Кристальный ореол</string>
     <string name="CustomStudioSlotName">Название профиля (необязательно)</string>
     <string name="CustomStudioSlotReplace">Перезаписать профиль</string>
     <string name="CustomStudioSlotReplacePrompt">Заменить «%1$s» текущим стилем?</string>

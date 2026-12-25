@@ -6,7 +6,10 @@ public final class StyleCatalog {
 
     public static final int MANUAL = 8;
     public static final int AURA = 9;
-    private static final int[] PRESETS = {0, 1, 2, 3, 4, 5, 6, 7, AURA};
+    public static final int PRISM_NOIR = 10;
+    public static final int SILK_EDITORIAL = 11;
+    public static final int CRYSTAL_HALO = 12;
+    private static final int[] PRESETS = {0, 1, 2, 3, 4, 5, 6, 7, AURA, PRISM_NOIR, SILK_EDITORIAL, CRYSTAL_HALO};
 
     public static int idAt(int index) {
         return index >= 0 && index < PRESETS.length ? PRESETS[index] : -1;

@@ -5,8 +5,9 @@ enum GlassPattern {
     NARROW(6), WIDE(16), GRID(16), LIQUID(128);
 
     static final int SAMPLE_SIZE = 128;
+    static final int GRAIN_SIZE = 64;
     private static final double TAU = 2.0 * Math.PI;
-    private static final int[] BAYER_4X4 = {
+    static final int[] BAYER_4X4 = {
              0,  8,  2, 10,
             12,  4, 14,  6,
              3, 11,  1,  9,
@@ -27,6 +28,27 @@ enum GlassPattern {
         return this == LIQUID ? SAMPLE_SIZE * 2 : SAMPLE_SIZE;
     }
 
+    static double bayerDither(int x, int y) {
+        return (BAYER_4X4[((y & 3) << 2) | (x & 3)] + .5) / 16.0 - .5;
+    }
+
+    // Combine 4x4 ordered dither with a low-amplitude integer hash so smooth dark gradients never band.
+    static int[] ditherGrainPixels() {
+        int[] pixels = new int[GRAIN_SIZE * GRAIN_SIZE];
+        for (int y = 0; y < GRAIN_SIZE; y++) {
+            int row = y * GRAIN_SIZE;
+            for (int x = 0; x < GRAIN_SIZE; x++) {
+                int h = (x * 374761393 + y * 668265263) ^ 0x5bf03635;
+                h = (h ^ (h >>> 13)) * 1274126177;
+                float micro = ((h >>> 24) / 255f) - .5f;
+                float level = (float) bayerDither(x, y) * 2.4f + micro * 1.4f;
+                int alpha = Math.max(0, Math.min(3, Math.round(Math.abs(level))));
+                pixels[row + x] = (alpha << 24) | (level >= 0f ? 0x00FFFFFF : 0);
+            }
+        }
+        return pixels;
+    }
+
     // One seamless tile with unbiased ordered dithering to avoid 8-bit OLED banding.
     int[] tile(int size) {
         if (size <= 0) return new int[0];
@@ -36,8 +58,7 @@ enum GlassPattern {
             int row = y * size;
             for (int x = 0; x < size; x++) {
                 double u = (x + .5) / size;
-                double dither = (BAYER_4X4[((y & 3) << 2) | (x & 3)] + .5) / 16.0 - .5;
-                int quantized = (int) Math.round(shadeAt(u, v) + dither);
+                int quantized = (int) Math.round(shadeAt(u, v) + bayerDither(x, y));
                 int alpha = Math.max(0, Math.min(255, Math.abs(quantized)));
                 pixels[row + x] = (alpha << 24) | (quantized >= 0 ? 0x00ffffff : 0);
             }

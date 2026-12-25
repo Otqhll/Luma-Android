@@ -3,7 +3,15 @@ package org.telegram.ui;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
+
+import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLoader;
@@ -15,8 +23,10 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.DialogCapturePolicy;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.ScrimOptions;
@@ -84,8 +94,11 @@ final class MessageTools {
         menu.add(R.drawable.msg_link, getString(R.string.ModCopyWithoutTracking), () -> {
             if (cell != null && dialog != null && cell.getMessageObject() == item && dialog == host.getVisibleDialog()
                     && dialog.isShowing() && allowsCleanLink(host, item, style, target)
-                    && AndroidUtilities.addToClipboard(clean) && BulletinFactory.canShowBulletin(host)) {
-                BulletinFactory.of(host).createCopyLinkBulletin().show();
+                    && AndroidUtilities.addToClipboard(clean)) {
+                CustomUiDrawHelper.performHaptic(cell, false);
+                if (BulletinFactory.canShowBulletin(host)) {
+                    BulletinFactory.of(host).createCopyLinkBulletin().show();
+                }
             }
         });
     }
@@ -135,6 +148,28 @@ final class MessageTools {
         }
     }
 
+    private static void appendField(SpannableStringBuilder out, String label, String value,
+                                    int labelColor, int valueColor, boolean first) {
+        if (!first) out.append('\n');
+        int start = out.length();
+        out.append(label);
+        int end = out.length();
+        out.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        out.setSpan(new ForegroundColorSpan(labelColor), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        out.append("  ");
+        start = out.length();
+        out.append(value);
+        out.setSpan(new ForegroundColorSpan(valueColor), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    private static void appendTinted(SpannableStringBuilder out, CharSequence text, int color, boolean bold) {
+        int start = out.length();
+        out.append(text);
+        int end = out.length();
+        if (bold) out.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        out.setSpan(new ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
     static void show(ChatActivity host, MessageObject item, boolean copyAllowed) {
         if (!allowed(host, item)) return;
         Activity owner = host.getParentActivity();
@@ -146,25 +181,38 @@ final class MessageTools {
         String plain = copyAllowed ? text(item) : null;
         String links = plain != null ? visibleLinks(message) : "";
         TLRPC.User sender = sender(host, item);
-        StringBuilder info = new StringBuilder("ID  ").append(id)
-                .append("\n").append(getString(R.string.ModMsgSent)).append("  ").append(time(message.date));
+        Theme.ResourcesProvider provider = host.getResourceProvider();
+        int rawBg = Theme.getColor(Theme.key_dialogBackground, provider);
+        int surface = Color.alpha(rawBg) == 255 ? rawBg
+                : ColorUtils.compositeColors(rawBg, ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_windowBackgroundWhite, provider), 255));
+        int primaryInk = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextBlack, provider), surface);
+        int secondaryInk = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray, provider), surface);
+        SpannableStringBuilder info = new SpannableStringBuilder();
+        appendField(info, "ID", Integer.toString(id), secondaryInk, primaryInk, true);
+        appendField(info, getString(R.string.ModMsgSent), time(message.date), secondaryInk, primaryInk, false);
         if (message.fwd_from != null && message.fwd_from.date > 0 && !message.fwd_from.imported) {
-            info.append("\n").append(getString(R.string.ModMsgOriginalSent)).append("  ").append(time(message.fwd_from.date));
+            appendField(info, getString(R.string.ModMsgOriginalSent), time(message.fwd_from.date), secondaryInk, primaryInk, false);
         }
         if (message.edit_date > 0 && !message.edit_hide) {
-            info.append("\n").append(getString(R.string.ModMsgEdited)).append("  ").append(time(message.edit_date));
+            appendField(info, getString(R.string.ModMsgEdited), time(message.edit_date), secondaryInk, primaryInk, false);
         }
         if (plain != null) {
-            info.append("\n\n").append(LocaleController.formatString(R.string.ModMsgStats,
-                    MessageTextTools.characters(plain), MessageTextTools.words(plain)));
+            info.append("\n\n");
+            appendTinted(info, LocaleController.formatString(R.string.ModMsgStats,
+                    MessageTextTools.characters(plain), MessageTextTools.words(plain)), secondaryInk, false);
         }
         if (message.media instanceof TLRPC.TL_messageMediaDocument && message.media.document != null) {
             TLRPC.Document doc = message.media.document;
             String name = FileLoader.getDocumentFileName(doc);
             info.append("\n\n");
-            if (!TextUtils.isEmpty(name)) info.append(name).append("\n");
-            if (!TextUtils.isEmpty(doc.mime_type)) info.append(doc.mime_type).append(" · ");
-            info.append(AndroidUtilities.formatFileSize(doc.size));
+            if (!TextUtils.isEmpty(name)) {
+                appendTinted(info, name, primaryInk, true);
+                info.append('\n');
+            }
+            String meta = !TextUtils.isEmpty(doc.mime_type)
+                    ? doc.mime_type + " · " + AndroidUtilities.formatFileSize(doc.size)
+                    : AndroidUtilities.formatFileSize(doc.size);
+            appendTinted(info, meta, secondaryInk, false);
         }
         String[] actions = {getString(R.string.ModCopyMessageNumber),
                 plain != null ? getString(R.string.ModPlainCopy) : null,
@@ -193,9 +241,8 @@ final class MessageTools {
                             copyDetails(host, plain, R.string.TextCopied);
                         } else if (index == 2) {
                             new MessageReader(host, plain).show();
-                        } else if (index == 3 && !links.isEmpty() && links.equals(visibleLinks(latest.messageOwner))
-                                && AndroidUtilities.addToClipboard(links) && BulletinFactory.canShowBulletin(host)) {
-                            BulletinFactory.of(host).createCopyBulletin(getString(R.string.ModVisibleLinksCopied)).show();
+                        } else if (index == 3 && !links.isEmpty() && links.equals(visibleLinks(latest.messageOwner))) {
+                            copyDetails(host, links, R.string.ModVisibleLinksCopied);
                         }
                     }
                 })

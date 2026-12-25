@@ -4,7 +4,11 @@ import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.graphics.Color;
 import android.text.TextUtils;
+import android.view.View;
+
+import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -18,7 +22,9 @@ import org.telegram.messenger.forkgram.ChatBookmarkIndex;
 import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.DialogCapturePolicy;
 
 import java.util.List;
@@ -101,6 +107,8 @@ final class LumaChatBookmark {
             return;
         }
         write(account, index);
+        View view = host.getFragmentView();
+        if (view != null) CustomUiDrawHelper.performHaptic(view, false);
         notice(host, R.string.LumaChatBookmarkSaved);
     }
 
@@ -140,35 +148,49 @@ final class LumaChatBookmark {
     static void show(ChatActivity host) {
         if (!active(host)) return;
         int marker = stored(host);
-        AlertDialog.Builder builder = new AlertDialog.Builder(host.getParentActivity(), host.getResourceProvider())
-                .setTitle(getString(R.string.LumaChatBookmarkTitle))
+        CompactDialogHeading title = CompactDialogHeading.forHost(host, R.string.LumaChatBookmarkTitle);
+        String message = getString(marker == 0 ? R.string.LumaChatBookmarkEmpty : R.string.LumaChatBookmarkLocal);
+        AlertDialog.Builder builder = title.header(
+                new AlertDialog.Builder(host.getParentActivity(), host.getResourceProvider()), message)
                 .setNegativeButton(getString(R.string.Close), null);
-        if (marker == 0) {
-            builder.setMessage(getString(R.string.LumaChatBookmarkEmpty));
-        } else {
+        if (marker != 0) {
             Jump target = request(host, marker, -1);
-            builder.setMessage(getString(R.string.LumaChatBookmarkLocal))
-                    .setItems(new String[] { getString(R.string.LumaChatBookmarkJump), getString(R.string.LumaChatBookmarkRemove) },
-                            new int[] { R.drawable.msg_go_up, R.drawable.msg_delete }, (d, index) -> {
-                                if (!(d instanceof AlertDialog dialog) || dialog != host.getVisibleDialog()
-                                        || !ModDialogChoices.acceptsClick(host, target.owner(), target.account(), dialog)
-                                        || !target.isCurrent(host)) return;
-                                if (index == 1) {
-                                    clearKnown(host, marker);
-                                    notice(host, R.string.LumaChatBookmarkRemoved);
-                                } else if (index == 0) {
-                                    host.jumpToLumaBookmark(marker);
-                                }
-                            });
+            builder.setItems(new String[] { getString(R.string.LumaChatBookmarkJump), getString(R.string.LumaChatBookmarkRemove) },
+                    new int[] { R.drawable.msg_go_up, R.drawable.msg_delete }, (d, index) -> {
+                        if (!(d instanceof AlertDialog dialog) || dialog != host.getVisibleDialog()
+                                || !ModDialogChoices.acceptsClick(host, target.owner(), target.account(), dialog)
+                                || !target.isCurrent(host)) return;
+                        if (index == 1) {
+                            clearKnown(host, marker);
+                            View view = host.getFragmentView();
+                            if (view != null) CustomUiDrawHelper.performHaptic(view, false);
+                            notice(host, R.string.LumaChatBookmarkRemoved);
+                        } else if (index == 0) {
+                            host.jumpToLumaBookmark(marker);
+                        }
+                    });
         }
         AlertDialog dialog = builder.create();
         DialogCapturePolicy.inherit(dialog, host.getParentActivity());
-        host.showDialog(dialog);
+        if (host.showDialog(dialog) == null) return;
+        title.afterShow(dialog);
+        if (marker != 0) {
+            Theme.ResourcesProvider provider = host.getResourceProvider();
+            int rawBg = Theme.getColor(Theme.key_dialogBackground, provider);
+            int opaqueBg = Color.alpha(rawBg) == 255 ? rawBg
+                    : ColorUtils.compositeColors(rawBg, ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_windowBackgroundWhite, provider), 255));
+            int redInk = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_text_RedBold, provider), opaqueBg);
+            dialog.setItemColor(1, redInk, redInk);
+        }
     }
 
     static void notice(ChatActivity host, int text) {
-        if (BulletinFactory.canShowBulletin(host)) {
-            BulletinFactory.of(host).createSimpleBulletin(R.raw.contact_check, getString(text)).show();
-        }
+        if (!BulletinFactory.canShowBulletin(host)) return;
+        int icon;
+        if (text == R.string.LumaChatBookmarkSaved) icon = R.raw.contact_check;
+        else if (text == R.string.LumaChatBookmarkRemoved) icon = R.raw.ic_delete;
+        else if (text == R.string.LumaChatBookmarkUnavailable) icon = R.raw.error;
+        else icon = R.raw.info;
+        BulletinFactory.of(host).createSimpleBulletin(icon, getString(text)).show();
     }
 }

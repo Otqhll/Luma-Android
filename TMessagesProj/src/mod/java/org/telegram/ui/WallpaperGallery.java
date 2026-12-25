@@ -388,43 +388,32 @@ final class WallpaperGallery extends LinearLayout {
             final boolean selected = isSelected();
             final boolean highlighted = isFocused() || isPressed();
 
-            if (highlighted) {
-                float outerStroke = AndroidUtilities.dpf2(2.2f);
-                float cutoutStroke = AndroidUtilities.dpf2(1.8f);
-                float innerInset = outerStroke + cutoutStroke * 0.5f;
+            if (highlighted || selected) {
+                final float outerStroke = AndroidUtilities.dpf2(2.2f);
+                final float cutoutStroke = AndroidUtilities.dpf2(1.8f);
+                final float innerInset = outerStroke + cutoutStroke * 0.5f;
+                final float innerRadius = Math.max(0f, radius - innerInset);
                 cutoutPaint.setStrokeWidth(cutoutStroke);
-                cutoutPaint.setColor(0xd0050a14);
+                cutoutPaint.setColor(highlighted ? 0xd0050a14 : ColorUtils.setAlphaComponent(surface, 236));
                 rimRect.set(innerInset, innerInset, w - innerInset, h - innerInset);
-                canvas.drawRoundRect(rimRect, Math.max(0f, radius - innerInset), Math.max(0f, radius - innerInset), cutoutPaint);
+                canvas.drawRoundRect(rimRect, innerRadius, innerRadius, cutoutPaint);
 
-                float outerHalf = outerStroke * 0.5f;
+                final float outerHalf = outerStroke * 0.5f;
+                final float outerRadius = Math.max(0f, radius - outerHalf);
                 rimPaint.setStrokeWidth(outerStroke);
-                rimPaint.setColor(Color.WHITE);
+                rimPaint.setColor(highlighted ? Color.WHITE : accent);
                 rimRect.set(outerHalf, outerHalf, w - outerHalf, h - outerHalf);
-                canvas.drawRoundRect(rimRect, Math.max(0f, radius - outerHalf), Math.max(0f, radius - outerHalf), rimPaint);
-            } else if (selected) {
-                float outerStroke = AndroidUtilities.dpf2(2.2f);
-                float cutoutStroke = AndroidUtilities.dpf2(1.8f);
-                float innerInset = outerStroke + cutoutStroke * 0.5f;
-                cutoutPaint.setStrokeWidth(cutoutStroke);
-                cutoutPaint.setColor(ColorUtils.setAlphaComponent(surface, 236));
-                rimRect.set(innerInset, innerInset, w - innerInset, h - innerInset);
-                canvas.drawRoundRect(rimRect, Math.max(0f, radius - innerInset), Math.max(0f, radius - innerInset), cutoutPaint);
-
-                float outerHalf = outerStroke * 0.5f;
-                rimPaint.setStrokeWidth(outerStroke);
-                rimPaint.setColor(accent);
-                rimRect.set(outerHalf, outerHalf, w - outerHalf, h - outerHalf);
-                canvas.drawRoundRect(rimRect, Math.max(0f, radius - outerHalf), Math.max(0f, radius - outerHalf), rimPaint);
+                canvas.drawRoundRect(rimRect, outerRadius, outerRadius, rimPaint);
             } else {
                 // Crisp 0.75dp hairline rim prevents bright wallpapers from bleeding into light surfaces.
-                float stroke = Math.max(1f, AndroidUtilities.dpf2(0.75f));
-                float half = stroke * 0.5f;
+                final float stroke = Math.max(1f, AndroidUtilities.dpf2(0.75f));
+                final float half = stroke * 0.5f;
+                final float rimRadius = Math.max(0f, radius - half);
                 rimPaint.setStrokeWidth(stroke);
                 rimPaint.setColor(ColorUtils.setAlphaComponent(darkSurface ? Color.WHITE : Color.BLACK,
                         darkSurface ? 46 : 36));
                 rimRect.set(half, half, w - half, h - half);
-                canvas.drawRoundRect(rimRect, Math.max(0f, radius - half), Math.max(0f, radius - half), rimPaint);
+                canvas.drawRoundRect(rimRect, rimRadius, rimRadius, rimPaint);
             }
         }
 

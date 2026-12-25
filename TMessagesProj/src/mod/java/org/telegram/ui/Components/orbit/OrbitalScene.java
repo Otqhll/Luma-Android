@@ -318,13 +318,14 @@ public final class OrbitalScene {
             canvas.rotate((saturn ? -24f : lens == null ? 14f : -12f) + px * 6f + drift * 2f);
             if (lens != null) {
                 float unit = side * .071f;
-                float pulse = 0.93f + 0.07f * (float) Math.sin(time * 0.85f);
+                float breath = 0.5f + 0.5f * (float) Math.sin(time * 0.85f);
+                float pulse = 0.86f + 0.14f * breath;
                 canvas.save();
                 canvas.scale(unit, unit);
                 halo.setAlpha(Math.round(255f * pulse));
                 canvas.drawCircle(0, 0, 10.5f, halo);
                 canvas.translate(-3.1f, 0f);
-                secondaryGlow.setAlpha(Math.round(255f * (0.86f + 0.14f * pulse)));
+                secondaryGlow.setAlpha(Math.round(255f * (0.74f + 0.26f * breath)));
                 canvas.drawCircle(0, 0, 6.2f, secondaryGlow);
                 canvas.restore();
 

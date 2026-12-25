@@ -119,8 +119,7 @@ final class BotReview {
         ArrayList<CheckBoxCell> deletedRows = new ArrayList<>();
         for (int i = 0; i < bots.size(); i++) {
             Bot bot = bots.get(i);
-            CheckBoxCell cell = choice(host, options, "");
-            cell.setText(bot.label, "", false, i < bots.size() - 1);
+            CheckBoxCell cell = choice(host, options, bot.label, i < bots.size() - 1);
             if (bot.deleted) deletedRows.add(cell);
             cell.setOnClickListener(v -> {
                 if (!selected.add(bot)) selected.remove(bot);

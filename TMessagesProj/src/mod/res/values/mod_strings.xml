@@ -290,6 +290,9 @@
     <string name="CustomStudioPresetApple">Frosted glass</string>
     <string name="CustomStudioPresetStealth">Fine outline</string>
     <string name="CustomStudioPresetDaylight">Light cards</string>
+    <string name="CustomStudioPresetPrismNoir">Prism Noir</string>
+    <string name="CustomStudioPresetSilkEditorial">Silk Editorial</string>
+    <string name="CustomStudioPresetCrystalHalo">Crystal Halo</string>
     <string name="CustomStudioSlotName">Profile name (optional)</string>
     <string name="CustomStudioSlotReplace">Overwrite profile</string>
     <string name="CustomStudioSlotReplacePrompt">Replace “%1$s” with the current style?</string>

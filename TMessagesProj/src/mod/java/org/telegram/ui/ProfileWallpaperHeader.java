@@ -33,18 +33,6 @@ final class ProfileWallpaperHeader {
         return child.getY() + child.getPivotY() * (1f - child.getScaleY());
     }
 
-    private static boolean isDark(int color) {
-        double r = linearChannel((color >>> 16) & 255);
-        double g = linearChannel((color >>> 8) & 255);
-        double b = linearChannel(color & 255);
-        return (0.2126 * r + 0.7152 * g + 0.0722 * b) <= 0.18;
-    }
-
-    private static double linearChannel(int value) {
-        double c = value / 255.0;
-        return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-    }
-
     boolean draw(Canvas canvas, int color, float width, float height, float top, float bottom) {
         // Do not turn malformed animation coordinates into usable pixels by clamping them.
         if (Float.isNaN(top) || Float.isInfinite(top)
@@ -57,7 +45,7 @@ final class ProfileWallpaperHeader {
         if (color >>> 24 != 255 || !(width > 0 && height >= 1f && bottom - top >= 1f)) return false;
         if (tint == null || color != tintColor) {
             tintColor = color;
-            tintDark = isDark(color);
+            tintDark = HomeReadingLane.isDark(color);
             final int rgb = color & 0x00ffffff;
             final int[] alphas = tintDark ? DARK_ALPHAS : LIGHT_ALPHAS;
             for (int i = 0; i < STOPS.length; i++) {

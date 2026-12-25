@@ -1,11 +1,14 @@
 package org.telegram.ui;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.os.Build;
 import android.view.View;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+
+import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -19,6 +22,7 @@ import org.telegram.messenger.forkgram.ModPrivacy;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 
 /** The chat's optional action on a currently handled, ordinary local voice-note playback. */
 public final class LumaVoiceRewind {
@@ -73,7 +77,13 @@ public final class LumaVoiceRewind {
     }
 
     public static ImageButton createButton(Context context, Theme.ResourcesProvider colors, Runnable onClick) {
-        ImageButton button = new ImageButton(context);
+        ImageButton button = new ImageButton(context) {
+            @Override
+            public void setPressed(boolean pressed) {
+                super.setPressed(pressed);
+                CustomUiDrawHelper.applyPressBounce(this, pressed);
+            }
+        };
         String label = LocaleController.getString(R.string.ModVoiceRewindFive);
         button.setContentDescription(label);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) button.setTooltipText(label);
@@ -82,11 +92,21 @@ public final class LumaVoiceRewind {
         button.setImageResource(R.drawable.mod_voice_rewind_five);
         int themeKey = Theme.key_inappPlayerPlayPause;
         ThemeBind.colorFilter(button, themeKey, colors, PorterDuff.Mode.MULTIPLY);
-        button.setBackground(Theme.createSelectorDrawable(Theme.getColor(themeKey, colors) & 0x19ffffff,
-                1, AndroidUtilities.dp(14)));
+        int barBg = Theme.getColor(Theme.key_inappPlayerBackground, colors);
+        boolean dark = Color.alpha(barBg) > 0
+                ? ColorUtils.calculateLuminance(barBg | 0xFF000000) < 0.45
+                : Theme.isCurrentThemeDark();
+        int ripple = ColorUtils.setAlphaComponent(Theme.getColor(themeKey, colors), dark ? 0x26 : 0x1E);
+        button.setBackground(Theme.createSelectorDrawable(ripple,
+                Theme.RIPPLE_MASK_CIRCLE_20DP, AndroidUtilities.dp(16)));
         button.setFocusable(true);
         button.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        if (onClick != null) button.setOnClickListener(v -> onClick.run());
+        if (onClick != null) {
+            button.setOnClickListener(v -> {
+                CustomUiDrawHelper.performHaptic(v, false);
+                onClick.run();
+            });
+        }
         return button;
     }
 }

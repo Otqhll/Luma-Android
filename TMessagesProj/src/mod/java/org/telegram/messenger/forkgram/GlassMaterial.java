@@ -14,13 +14,6 @@ import static org.telegram.messenger.forkgram.MainScreenBackground.*;
 /** The UI and bitmap workers each own their shader matrices. */
 public final class GlassMaterial {
     private static final ThreadLocal<GlassMaterial> LOCAL = new ThreadLocal<>();
-    private static final int GRAIN_SIZE = 64;
-    private static final int[] BAYER_4X4 = {
-             0,  8,  2, 10,
-            12,  4, 14,  6,
-             3, 11,  1,  9,
-            15,  7, 13,  5
-    };
     private static volatile Bitmap sharedGrainBitmap;
 
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
@@ -28,6 +21,7 @@ public final class GlassMaterial {
     private final Paint grainPaint = new Paint();
     private final Matrix scale = new Matrix();
     private final Shader[] tiles = new Shader[STYLE_LIQUID + 1];
+    private Bitmap grainBitmap;
     private BitmapShader grainShader;
     private int lastStyle = -1, lastWidth, lastHeight;
 
@@ -42,27 +36,15 @@ public final class GlassMaterial {
         return material;
     }
 
-    private static Bitmap getGrainBitmap() {
+    /** Shared 64x64 deterministic ordered-dither grain tile for anti-banding across glass and live backdrops. */
+    public static Bitmap ditherGrain() {
         Bitmap existing = sharedGrainBitmap;
         if (existing != null && !existing.isRecycled()) return existing;
         synchronized (GlassMaterial.class) {
             existing = sharedGrainBitmap;
             if (existing != null && !existing.isRecycled()) return existing;
-            int[] pixels = new int[GRAIN_SIZE * GRAIN_SIZE];
-            for (int y = 0; y < GRAIN_SIZE; y++) {
-                int row = y * GRAIN_SIZE;
-                for (int x = 0; x < GRAIN_SIZE; x++) {
-                    // Combine 4x4 ordered dither with a low-amplitude integer hash so smooth dark gradients never band.
-                    int bayer = BAYER_4X4[((y & 3) << 2) | (x & 3)];
-                    int h = (x * 374761393 + y * 668265263) ^ 0x5bf03635;
-                    h = (h ^ (h >>> 13)) * 1274126177;
-                    float micro = ((h >>> 24) / 255f) - .5f;
-                    float level = ((bayer + .5f) / 16f - .5f) * 2.4f + micro * 1.4f;
-                    int alpha = Math.max(0, Math.min(3, Math.round(Math.abs(level))));
-                    pixels[row + x] = (alpha << 24) | (level >= 0f ? 0x00FFFFFF : 0);
-                }
-            }
-            Bitmap created = Bitmap.createBitmap(pixels, GRAIN_SIZE, GRAIN_SIZE, Bitmap.Config.ARGB_8888);
+            int[] pixels = GlassPattern.ditherGrainPixels();
+            Bitmap created = Bitmap.createBitmap(pixels, GlassPattern.GRAIN_SIZE, GlassPattern.GRAIN_SIZE, Bitmap.Config.ARGB_8888);
             sharedGrainBitmap = created;
             return created;
         }
@@ -99,8 +81,10 @@ public final class GlassMaterial {
     }
 
     private void drawGrain(Canvas canvas, int w, int h) {
-        if (grainShader == null) {
-            grainShader = new BitmapShader(getGrainBitmap(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+        Bitmap grain = ditherGrain();
+        if (grainShader == null || grainBitmap != grain) {
+            grainBitmap = grain;
+            grainShader = new BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
             grainPaint.setShader(grainShader);
         }
         canvas.drawRect(0, 0, w, h, grainPaint);

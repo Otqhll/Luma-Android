@@ -16,7 +16,7 @@ final class HomeReadingLane {
     private float oldDensity;
     private boolean oldRtl;
 
-    private static boolean isDark(int rgb) {
+    static boolean isDark(int rgb) {
         double r = linearChannel((rgb >>> 16) & 255);
         double g = linearChannel((rgb >>> 8) & 255);
         double b = linearChannel(rgb & 255);

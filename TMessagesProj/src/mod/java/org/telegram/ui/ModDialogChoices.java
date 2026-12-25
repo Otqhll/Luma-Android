@@ -50,8 +50,12 @@ final class ModDialogChoices {
     }
 
     static CheckBoxCell choice(BaseFragment host, LinearLayout options, String title) {
+        return choice(host, options, title, false);
+    }
+
+    static CheckBoxCell choice(BaseFragment host, LinearLayout options, CharSequence title, boolean divider) {
         FrostedChoiceCell cell = new FrostedChoiceCell(options.getContext(), host.getResourceProvider());
-        cell.setText(title, "", false, false);
+        cell.setText(title, "", false, divider);
         cell.setFocusable(true);
         LinearLayout.LayoutParams lp = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT);
         lp.leftMargin = dp(12);
@@ -343,10 +347,8 @@ final class ModDialogChoices {
         return Math.min(dp(18), Math.max(dp(10), CustomUiConfig.scaleRadiusPx(14f)));
     }
 
-    private static Drawable pillRipple(float radius, int fill, int stroke, int strokePx, int ripple) {
-        GradientDrawable body = new GradientDrawable();
+    private static Drawable roundedRipple(GradientDrawable body, float radius, int stroke, int strokePx, int ripple) {
         body.setCornerRadius(radius);
-        body.setColor(fill);
         body.setStroke(strokePx, stroke);
         GradientDrawable mask = new GradientDrawable();
         mask.setCornerRadius(radius);
@@ -354,16 +356,17 @@ final class ModDialogChoices {
         return new RippleDrawable(ColorStateList.valueOf(ripple), body, mask);
     }
 
+    private static Drawable pillRipple(float radius, int fill, int stroke, int strokePx, int ripple) {
+        GradientDrawable body = new GradientDrawable();
+        body.setColor(fill);
+        return roundedRipple(body, radius, stroke, strokePx, ripple);
+    }
+
     private static Drawable frostedCardRipple(float radius, int topFill, int bottomFill,
                                                 int stroke, int strokePx, int ripple) {
         GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{topFill, bottomFill});
-        body.setCornerRadius(radius);
-        body.setStroke(strokePx, stroke);
-        GradientDrawable mask = new GradientDrawable();
-        mask.setCornerRadius(radius);
-        mask.setColor(Color.WHITE);
-        return new RippleDrawable(ColorStateList.valueOf(ripple), body, mask);
+        return roundedRipple(body, radius, stroke, strokePx, ripple);
     }
 
     private static final class FrostedChoiceCell extends CheckBoxCell {

@@ -2,12 +2,12 @@ package org.telegram.ui;
 
 import static org.telegram.messenger.LocaleController.getString;
 
-import android.os.Bundle;
 import android.view.View;
 
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.forkgram.PersonalOption;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.ItemOptions;
 import java.util.function.BooleanSupplier;
 
@@ -29,7 +29,10 @@ final class LumaHomeMenuShortcuts {
         menu.add(icon, getString(label), () -> {
             if (view == host.getFragmentView() && account == host.getCurrentAccount()
                     && owner == UserConfig.getInstance(account).getClientUserId()
-                    && option.enabled() && eligible.getAsBoolean()) action.run();
+                    && option.enabled() && eligible.getAsBoolean()) {
+                CustomUiDrawHelper.performHaptic(view, false);
+                action.run();
+            }
         });
     }
 }

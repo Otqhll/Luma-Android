@@ -7,8 +7,10 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.SystemClock;
 import android.text.Editable;
@@ -48,6 +50,7 @@ import org.telegram.messenger.Emoji;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.utils.TextWatcherImpl;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
@@ -302,7 +305,9 @@ final class DraftTools {
         Locale locale = Locale.getDefault();
         MessageTextTools.DraftOperation[] operations = MessageTextTools.DraftOperation.values();
         String[] labels = new String[operations.length + 1];
+        int[] icons = new int[operations.length + 1];
         labels[0] = getString(R.string.ModDraftFindReplace);
+        icons[0] = R.drawable.msg_search;
         String[] results = new String[operations.length];
         for (int i = 0; i < operations.length; i++) {
             results[i] = operations[i].apply(source, locale);
@@ -316,12 +321,18 @@ final class DraftTools {
                 case JOIN_LINES -> R.string.ModDraftJoinLines;
                 case BLANK_LINES -> R.string.ModDraftBlankLines;
             });
+            icons[i + 1] = switch (operations[i]) {
+                case TO_RU, TO_EN -> R.drawable.msg_translate;
+                case UPPER, LOWER -> R.drawable.msg_text_outlined;
+                case SPACES, BLANK_LINES -> R.drawable.msg_clear;
+                case JOIN_LINES -> R.drawable.msg_list;
+            };
         }
         CompactDialogHeading title = CompactDialogHeading.forHost(host, R.string.ModDraftTools);
         String stats = LocaleController.formatString(R.string.ModMsgStats,
                 MessageTextTools.characters(source), MessageTextTools.words(source));
         AlertDialog choices = title.header(draftDialog(host, draft), stats)
-                .setItems(labels, (d, index) -> {
+                .setItems(labels, icons, (d, index) -> {
                     if (!(d instanceof AlertDialog menu) || !menu.isShowing()) return;
                     if (index == 0) findAndReplace(host, draft, null);
                     else preview(host, draft, DraftPreview.tool(draft, results[index - 1], operations[index - 1], locale));
@@ -349,10 +360,20 @@ final class DraftTools {
         EditText active = editingReplacement[0] ? replace : find;
 
         TextView error = new TextView(form.getContext());
-        error.setTextColor(host.getThemedColor(Theme.key_text_RedRegular));
+        int errorSurface = opaqueDialogSurface(host);
+        boolean errorDark = ColorUtils.calculateLuminance(errorSurface) < 0.45;
+        int rawError = host.getThemedColor(Theme.key_text_RedRegular);
+        int errorFill = ColorUtils.setAlphaComponent(rawError, errorDark ? 30 : 18);
+        GradientDrawable errorChip = new GradientDrawable();
+        errorChip.setCornerRadius(dp(10));
+        errorChip.setColor(errorFill);
+        errorChip.setStroke(Math.max(1, dp(0.75f)), ColorUtils.setAlphaComponent(rawError, errorDark ? 86 : 62));
+        error.setBackground(errorChip);
+        error.setPadding(dp(10), dp(6), dp(10), dp(6));
+        error.setTextColor(CustomUiDrawHelper.readableText(rawError, ColorUtils.compositeColors(errorFill, errorSurface)));
         error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         error.setVisibility(View.GONE);
-        form.addView(error, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        form.addView(error, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 4));
 
         CheckBox firstOnly = addOption(host, form, error, R.string.ModDraftReplaceFirstOnly, previous != null && previous.firstOnly());
         CheckBox selectionOnly = fragment != null ? addOption(host, form, error, R.string.ModDraftReplaceSelectionOnly,
@@ -427,6 +448,7 @@ final class DraftTools {
             });
             useSelection.setOnClickListener(v -> {
                 if (!dialog.isShowing() || find.length() != 0 || !current(host, draft, true) || !writable(host, find)) return;
+                CustomUiDrawHelper.performHaptic(v, false);
                 find.setText(fragment);
                 find.setSelection(find.length());
             });
@@ -584,9 +606,23 @@ final class DraftTools {
         return Math.max(dp(64), (int) Math.ceil(paint.measureText(label)) + 2 * dp(14));
     }
 
+    private static int opaqueDialogSurface(ChatActivity host) {
+        int bg = host.getThemedColor(Theme.key_dialogBackground);
+        if (Color.alpha(bg) == 255) return bg;
+        int fallback = ColorUtils.setAlphaComponent(host.getThemedColor(Theme.key_windowBackgroundWhite), 255);
+        return Color.alpha(bg) > 0 ? ColorUtils.compositeColors(bg, fallback) : fallback;
+    }
+
+    private static int fieldAccent(ChatActivity host, int surface) {
+        return CustomUiDrawHelper.ensureContrast(
+                CustomUiConfig.getEffectiveAccent(host.getThemedColor(Theme.key_dialogInputFieldActivated)), surface, 3.0);
+    }
+
     private static void showReplacementError(TextView error, int message) {
+        boolean newlyShown = error.getVisibility() != View.VISIBLE;
         error.setVisibility(View.VISIBLE);
         error.setText(getString(message));
+        if (newlyShown) CustomUiDrawHelper.performHaptic(error, false);
         // Scroll after layout and focus handling, which can move the input's ScrollView first.
         AndroidUtilities.doOnPreDraw(error, () -> error.post(() -> {
             if (error.isShown()) error.requestRectangleOnScreen(new Rect(0, 0, error.getWidth(), error.getHeight()), true);
@@ -594,16 +630,18 @@ final class DraftTools {
     }
 
     private static CheckBox addOption(ChatActivity host, LinearLayout form, TextView error, int labelId, boolean checked) {
+        int surface = opaqueDialogSurface(host);
+        int accent = fieldAccent(host, surface);
         CheckBox option = new CheckBox(form.getContext());
         option.setText(getString(labelId));
-        option.setTextColor(host.getThemedColor(Theme.key_dialogTextBlack));
+        option.setTextColor(CustomUiDrawHelper.readableText(host.getThemedColor(Theme.key_dialogTextBlack), surface));
         option.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         option.setSingleLine(false);
         option.setMinimumHeight(dp(48));
         option.setSaveEnabled(false);
         option.setButtonTintList(new ColorStateList(
                 new int[][]{{android.R.attr.state_checked}, {}},
-                new int[]{host.getThemedColor(Theme.key_dialogInputFieldActivated), host.getThemedColor(Theme.key_dialogTextGray)}));
+                new int[]{accent, host.getThemedColor(Theme.key_dialogTextGray)}));
         option.setChecked(checked);
         option.setOnClickListener(view -> error.setVisibility(View.GONE));
         ModActionKeys.bind(option);
@@ -612,15 +650,22 @@ final class DraftTools {
     }
 
     private static Button textAction(ChatActivity host, int text) {
-        Button button = new Button(host.getParentActivity(), null, android.R.attr.borderlessButtonStyle);
+        Button button = new Button(host.getParentActivity(), null, android.R.attr.borderlessButtonStyle) {
+            @Override
+            public void setPressed(boolean pressed) {
+                super.setPressed(pressed);
+                CustomUiDrawHelper.applyPressBounce(this, pressed);
+            }
+        };
         button.setText(getString(text));
         button.setSaveEnabled(false);
         button.setAllCaps(false);
         button.setSingleLine(false);
         button.setMinimumHeight(dp(48));
         button.setPadding(dp(4), 0, dp(4), 0);
-        int ink = CustomUiDrawHelper.readableText(host.getThemedColor(Theme.key_dialogInputFieldActivated),
-                host.getThemedColor(Theme.key_dialogBackground));
+        int surface = opaqueDialogSurface(host);
+        int ink = CustomUiDrawHelper.readableText(
+                CustomUiConfig.getEffectiveAccent(host.getThemedColor(Theme.key_dialogInputFieldActivated)), surface);
         button.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_enabled}, {}},
                 new int[]{ink, host.getThemedColor(Theme.key_dialogTextGray)}));
         return button;
@@ -628,13 +673,16 @@ final class DraftTools {
 
     private static EditText addReplacementField(ChatActivity host, LinearLayout form, int labelId, String value, Button action) {
         Context context = form.getContext();
+        int surface = opaqueDialogSurface(host);
+        int accent = fieldAccent(host, surface);
         EditText field = new EditText(context);
         field.setId(View.generateViewId());
         field.setSaveEnabled(false);
-        field.setTextColor(host.getThemedColor(Theme.key_dialogTextBlack));
+        field.setTextColor(CustomUiDrawHelper.readableText(host.getThemedColor(Theme.key_dialogTextBlack), surface));
         field.setBackgroundTintList(new ColorStateList(
                 new int[][]{{android.R.attr.state_focused}, {}},
-                new int[]{host.getThemedColor(Theme.key_dialogInputFieldActivated), host.getThemedColor(Theme.key_dialogInputField)}));
+                new int[]{accent, host.getThemedColor(Theme.key_dialogInputField)}));
+        field.setHighlightColor(ColorUtils.setAlphaComponent(accent, 72));
         field.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         field.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -674,13 +722,15 @@ final class DraftTools {
 
     private static CharSequence previewText(ChatActivity host, String result, MessageTextTools.Replacement replacement) {
         if (replacement == null || replacement.insertedRanges().isEmpty()) return result;
-        int surface = ColorUtils.setAlphaComponent(host.getThemedColor(Theme.key_dialogBackground), 255);
+        int surface = opaqueDialogSurface(host);
+        boolean dark = ColorUtils.calculateLuminance(surface) < 0.45;
         int text = host.getThemedColor(Theme.key_dialogTextBlack);
-        int accent = host.getThemedColor(Theme.key_dialogInputFieldActivated);
-        int fill = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(accent, 64), surface);
-        if (ColorUtils.calculateContrast(fill, surface) < 1.15) {
+        int accent = CustomUiConfig.getEffectiveAccent(host.getThemedColor(Theme.key_dialogInputFieldActivated));
+        int fillAlpha = dark ? 68 : 60;
+        int fill = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(accent, fillAlpha), surface);
+        if (ColorUtils.calculateContrast(fill, surface) < 1.22) {
             int fallback = CustomUiDrawHelper.contrastText(surface);
-            fill = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(fallback, 64), surface);
+            fill = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(fallback, fillAlpha), surface);
         }
         int ink = CustomUiDrawHelper.readableText(text, fill);
         // Never pass these display-only spans to the composer or its undo action.
@@ -798,6 +848,7 @@ final class DraftTools {
             int line = lines.getLineForOffset(ranges.get(target).start());
             int top = padding + lines.getLineTop(line), bottom = padding + lines.getLineBottom(line);
             int context = Math.max(0, (viewport.height() - (bottom - top)) / 2);
+            CustomUiDrawHelper.performHaptic(v, false);
             message.requestRectangleOnScreen(new Rect(0, Math.max(0, top - context), message.getWidth(),
                     Math.min(message.getHeight(), bottom + context)), true);
             if (AndroidUtilities.isAccessibilityScreenReaderEnabled() && dialog.isShowing() && host.getVisibleDialog() == dialog) {

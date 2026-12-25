@@ -80,4 +80,23 @@ public class GlassPatternTest {
             }
         }
     }
+
+    @Test public void ditherGrainPixelsAreDeterministicAndBounded() {
+        int[] first = GlassPattern.ditherGrainPixels();
+        int[] second = GlassPattern.ditherGrainPixels();
+        assertEquals(GlassPattern.GRAIN_SIZE * GlassPattern.GRAIN_SIZE, first.length);
+        assertArrayEquals(first, second);
+        boolean sawLight = false, sawDark = false;
+        for (int pixel : first) {
+            int alpha = pixel >>> 24;
+            int rgb = pixel & 0x00FFFFFF;
+            assertTrue(alpha >= 0 && alpha <= 3);
+            assertTrue(rgb == 0 || rgb == 0x00FFFFFF);
+            if (alpha > 0) {
+                if (rgb == 0x00FFFFFF) sawLight = true;
+                else sawDark = true;
+            }
+        }
+        assertTrue(sawLight && sawDark);
+    }
 }
