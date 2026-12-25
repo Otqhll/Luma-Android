@@ -11,6 +11,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.forkgram.PersonalOption;
 import org.telegram.ui.Components.AppearanceRow;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 
 /** A secondary action for one actual saved Luma switch. Normal taps, Enter, and Space remain native. */
 final class LumaOptionResetAction {
@@ -59,7 +60,9 @@ final class LumaOptionResetAction {
     }
 
     private boolean open() {
-        return active() && saved() && ModPersonalOptionReset.showFor(host, option);
+        boolean opened = active() && saved() && ModPersonalOptionReset.showFor(host, option);
+        if (opened) CustomUiDrawHelper.performHaptic(row, true);
+        return opened;
     }
 
     private boolean touch(View view, MotionEvent event) {

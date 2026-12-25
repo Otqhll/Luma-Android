@@ -11,10 +11,14 @@ import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Path;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Bundle;
 import android.text.TextPaint;
 import android.text.TextUtils;
@@ -148,21 +152,54 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         showProfiles(listMode);
 
         FrameLayout bottomBar = new FrameLayout(context);
-        bottomBar.setPadding(dp(20), dp(8), dp(20), dp(20));
+        bottomBar.setPadding(dp(20), dp(12), dp(20), dp(18));
+        skin.bind(bottomBar, (v, p) -> {
+            boolean dark = ColorUtils.calculateLuminance(p.surface()) <= 0.45;
+            GradientDrawable barFill = new GradientDrawable();
+            barFill.setColor(hasBackdropWallpaper
+                    ? ColorUtils.setAlphaComponent(p.surface(), dark ? 216 : 228)
+                    : ColorUtils.setAlphaComponent(p.page(), 240));
+            GradientDrawable topHairline = new GradientDrawable();
+            topHairline.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 26 : 16));
+            LayerDrawable barBg = new LayerDrawable(new Drawable[]{barFill, topHairline});
+            barBg.setLayerGravity(1, Gravity.TOP | Gravity.FILL_HORIZONTAL);
+            barBg.setLayerHeight(1, Math.max(1, dp(0.75f)));
+            v.setBackground(barBg);
+        });
 
-        TextView addAccountBtn = new TextView(context);
+        TextView addAccountBtn = new TextView(context) {
+            @Override
+            public void setPressed(boolean pressed) {
+                super.setPressed(pressed);
+                CustomUiDrawHelper.applyPressBounce(this, pressed);
+            }
+        };
         addAccountBtn.setText(LocaleController.getString(R.string.AccountGalleryAdd));
         addAccountBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         addAccountBtn.setMinHeight(dp(48));
         addAccountBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
         addAccountBtn.setTypeface(AndroidUtilities.bold());
         addAccountBtn.setGravity(Gravity.CENTER);
+        addAccountBtn.setElevation(dpf2(2f));
         skin.bind(addAccountBtn, (v, p) -> {
-            v.setTextColor(p.onAccent());
-            v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(16), p.accentFill(), p.selector(), Color.WHITE));
+            int fill = p.accentFill();
+            int start = ColorUtils.blendARGB(fill, Color.WHITE, 0.12f);
+            int end = ColorUtils.blendARGB(fill, Color.BLACK, 0.12f);
+            int ink = CustomUiDrawHelper.contrastText(fill);
+            if (ColorUtils.calculateContrast(ink, start) < 4.5 || ColorUtils.calculateContrast(ink, end) < 4.5) {
+                start = fill;
+                end = fill;
+            }
+            v.setTextColor(ink);
+            GradientDrawable grad = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{start, end});
+            grad.setCornerRadius(dp(16));
+            grad.setStroke(Math.max(1, dp(0.75f)), 0x38FFFFFF);
+            Drawable ripple = Theme.getRoundRectSelectorDrawable(dp(16), ColorUtils.setAlphaComponent(ink, 42));
+            v.setBackground(new LayerDrawable(new Drawable[]{grad, ripple}));
         });
         addAccountBtn.setOnClickListener(v -> {
             if (!isDismissing) {
+                CustomUiDrawHelper.performHaptic(v, false);
                 onAddAccountClicked();
             }
         });
@@ -171,7 +208,10 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
 
         FrameLayout surface = LumaSettingsSurface.wrap(this, root, active -> {
             hasBackdropWallpaper = active;
-            if (skin != null) skin.update(root);
+            if (skin != null) {
+                skin.update(root);
+                skin.update(bottomBar);
+            }
         });
         fragmentView = surface;
         return fragmentView;
@@ -262,6 +302,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         private final ArrayList<AccountCard> items = new ArrayList<>();
         private boolean attached;
         private int accent, surface, activeFill, activeText, buttonFill, actionText, secondaryText;
+        private boolean darkSurface;
         private float scrollPos = 0f;
         private int activeIdx = 0;
         private ValueAnimator animator;
@@ -272,13 +313,23 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         private float downY;
         private float lastX;
         private int dragMode = 0; // 0 = undecided, 1 = horizontal, 2 = vertical dismiss, 3 = non-tap
+        private boolean actionPressed = false;
         private float dismissOffsetY = 0f;
         private ValueAnimator dismissSnapAnim;
 
         private final Paint cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint coverPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint avatarRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix coverMatrix = new Matrix();
+        private final LinearGradient coverSheen = new LinearGradient(
+                0f, 0f, 0f, 1f,
+                new int[]{0x42FFFFFF, 0x12FFFFFF, 0x00FFFFFF},
+                new float[]{0f, 0.45f, 1f},
+                Shader.TileMode.CLAMP);
         private final Path coverPath = new Path();
         private final Path tick = new Path();
         private final Paint pillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -292,6 +343,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         private final ProfileLabel empty = new ProfileLabel(LocaleController.getString(R.string.AccountGalleryEmpty), fitDetail);
         private final RectF cardRect = new RectF();
         private final RectF tmpRect = new RectF();
+        private final RectF btnRect = new RectF();
         private final SharedPreferences.OnSharedPreferenceChangeListener privacyListener = (prefs, key) -> {
             // Discard both the photo and stale touch targets when masking changes.
             if (ModPrivacy.affectsPrivacy(key)) loadAccounts();
@@ -305,6 +357,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
 
             borderPaint.setStyle(Paint.Style.STROKE);
             borderPaint.setStrokeWidth(dpf2(1f));
+            avatarRimPaint.setStyle(Paint.Style.STROKE);
             badgePaint.setStrokeWidth(dpf2(2));
             badgePaint.setStrokeCap(Paint.Cap.ROUND);
             badgePaint.setStrokeJoin(Paint.Join.ROUND);
@@ -323,6 +376,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         private void applyPalette(LumaScreenPalette p) {
             accent = p.rawAccent();
             surface = p.surface();
+            darkSurface = ColorUtils.calculateLuminance(surface) <= 0.45;
             activeFill = ColorUtils.blendARGB(surface, accent, .13f);
             activeText = CustomUiDrawHelper.readableText(accent, activeFill);
             buttonFill = p.accentFill();
@@ -351,6 +405,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
             if (dismissSnapAnim != null) dismissSnapAnim.cancel();
             dismissOffsetY = 0f;
             dragMode = 0;
+            actionPressed = false;
             if (velocityTracker != null) {
                 velocityTracker.recycle();
                 velocityTracker = null;
@@ -484,12 +539,24 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
                 downX = lastX = x;
                 downY = y;
                 dragMode = 0;
+                if (items.isEmpty()) return false;
+                int center = Math.max(0, Math.min(items.size() - 1, Math.round(scrollPos)));
+                actionPressed = items.get(center).applyBtnBounds.contains(x, y);
+                if (actionPressed) invalidate();
                 return true;
             } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
                 if (dragMode == 0) dragMode = 3;
+                if (actionPressed) {
+                    actionPressed = false;
+                    invalidate();
+                }
                 return true;
             } else if (action == MotionEvent.ACTION_MOVE) {
                 if (dragMode == 0 && (Math.abs(x - downX) > touchSlop || Math.abs(y - downY) > touchSlop)) {
+                    if (actionPressed) {
+                        actionPressed = false;
+                        invalidate();
+                    }
                     if (Math.abs(x - downX) >= Math.abs(y - downY) * 0.9f) {
                         dragMode = 1;
                     } else if (y > downY) {
@@ -512,6 +579,10 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
                 }
                 return true;
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (actionPressed) {
+                    actionPressed = false;
+                    invalidate();
+                }
                 if (dragMode == 1 && action == MotionEvent.ACTION_UP) {
                     velocityTracker.computeCurrentVelocity(1000);
                     float vx = velocityTracker.getXVelocity();
@@ -672,9 +743,12 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
             if (showDots()) {
                 int gray = skin.colors().secondary();
                 float dotY = cardCenterY() + cardHeight() * 0.5f + dp(22);
-                float totalW = (n - 1) * dp(12) + dp(18);
-                float startX = (getWidth() - totalW) * 0.5f;
-                float cursorX = startX;
+                float totalW = (n - 1) * dp(6);
+                for (int i = 0; i < n; i++) {
+                    float f = Math.max(0f, 1f - Math.abs(i - scrollPos));
+                    totalW += lerp(dp(6), dp(18), f);
+                }
+                float cursorX = (getWidth() - totalW) * 0.5f;
                 for (int i = 0; i < n; i++) {
                     float f = Math.max(0f, 1f - Math.abs(i - scrollPos));
                     float dotW = lerp(dp(6), dp(18), f);
@@ -707,14 +781,46 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
             canvas.translate(cx, cy);
             canvas.scale(scale, scale);
             cardRect.set(-cardW / 2, -cardH / 2, cardW / 2, cardH / 2);
-            cardPaint.setColor(ColorUtils.blendARGB(skin.colors().page(), surface,
-                    lerp(0.55f, 1f, focus)));
+
+            // Two-layer ambient + tight contact shadow for unmistakable depth on light and dark themes.
+            float shadowAlpha = lerp(0.45f, 1f, focus);
+            float ambExpand = dpf2(1.5f);
+            float ambDy = dpf2(5f);
+            shadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK,
+                    Math.round((darkSurface ? 56 : 22) * shadowAlpha)));
+            tmpRect.set(cardRect.left - ambExpand, cardRect.top + ambDy - ambExpand * 0.5f,
+                    cardRect.right + ambExpand, cardRect.bottom + ambDy + ambExpand * 0.5f);
+            canvas.drawRoundRect(tmpRect, radius + ambExpand, radius + ambExpand, shadowPaint);
+
+            float tightDy = dpf2(1.6f);
+            shadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK,
+                    Math.round((darkSurface ? 40 : 14) * shadowAlpha)));
+            tmpRect.set(cardRect.left, cardRect.top + tightDy, cardRect.right, cardRect.bottom + tightDy);
+            canvas.drawRoundRect(tmpRect, radius, radius, shadowPaint);
+
+            int baseFill = hasBackdropWallpaper
+                    ? ColorUtils.setAlphaComponent(surface, Math.round(lerp(206, 244, focus)))
+                    : ColorUtils.blendARGB(skin.colors().page(), surface, lerp(0.55f, 1f, focus));
+            cardPaint.setColor(baseFill);
             canvas.drawRoundRect(cardRect, radius, radius, cardPaint);
             if (cardH >= dp(264)) drawCover(canvas, card, radius, focus);
-            borderPaint.setStrokeWidth(dpf2(0.65f));
-            borderPaint.setColor(ColorUtils.setAlphaComponent(card.isCurrent ? accent : secondaryText,
-                    card.isCurrent ? 74 : 28));
-            canvas.drawRoundRect(cardRect, radius, radius, borderPaint);
+
+            if (card.isCurrent) {
+                float stroke = dpf2(1.8f);
+                float inset = stroke * 0.5f;
+                borderPaint.setStrokeWidth(stroke);
+                borderPaint.setColor(ColorUtils.setAlphaComponent(buttonFill, Math.round(lerp(110, 232, focus))));
+                tmpRect.set(cardRect.left + inset, cardRect.top + inset, cardRect.right - inset, cardRect.bottom - inset);
+                canvas.drawRoundRect(tmpRect, Math.max(0f, radius - inset), Math.max(0f, radius - inset), borderPaint);
+            } else {
+                float stroke = Math.max(1f, dpf2(0.75f));
+                float inset = stroke * 0.5f;
+                borderPaint.setStrokeWidth(stroke);
+                borderPaint.setColor(ColorUtils.setAlphaComponent(darkSurface ? Color.WHITE : Color.BLACK,
+                        darkSurface ? 32 : 24));
+                tmpRect.set(cardRect.left + inset, cardRect.top + inset, cardRect.right - inset, cardRect.bottom - inset);
+                canvas.drawRoundRect(tmpRect, Math.max(0f, radius - inset), Math.max(0f, radius - inset), borderPaint);
+            }
 
             // Reserve the action area first, then fit the avatar and text above it.
             float inset = cardH < dp(260) ? dp(12) : dp(20);
@@ -732,13 +838,31 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
             if (focus > 0.28f) {
                 float visibility = Math.min(1f, (focus - 0.28f) * 2.2f);
                 drawIdentity(canvas, card, tmpRect.top, visibility);
-                pillPaint.setColor(card.isCurrent ? activeFill : buttonFill);
+                boolean pressed = actionPressed && idx == activeIdx && focus > 0.8f;
+                canvas.save();
+                if (pressed) {
+                    canvas.scale(0.97f, 0.97f, tmpRect.centerX(), tmpRect.centerY());
+                }
+                btnRect.set(tmpRect);
+                int fill = card.isCurrent ? activeFill : buttonFill;
+                if (pressed) fill = ColorUtils.blendARGB(fill, darkSurface ? Color.WHITE : Color.BLACK, 0.08f);
+                pillPaint.setColor(fill);
                 pillPaint.setAlpha(Math.round(255 * visibility));
+                canvas.drawRoundRect(btnRect, dp(16), dp(16), pillPaint);
+                float borderW = Math.max(1f, dpf2(0.75f));
+                float borderHalf = borderW * 0.5f;
+                borderPaint.setStrokeWidth(borderW);
+                borderPaint.setColor(ColorUtils.setAlphaComponent(
+                        card.isCurrent ? buttonFill : Color.WHITE,
+                        Math.round((card.isCurrent ? 64 : 52) * visibility)));
+                canvas.drawRoundRect(btnRect.left + borderHalf, btnRect.top + borderHalf,
+                        btnRect.right - borderHalf, btnRect.bottom - borderHalf,
+                        Math.max(0f, dp(16) - borderHalf), Math.max(0f, dp(16) - borderHalf), borderPaint);
                 btnPaint.setColor(card.isCurrent ? activeText : actionText);
                 btnPaint.setAlpha(Math.round(255 * visibility));
-                canvas.drawRoundRect(tmpRect, dp(16), dp(16), pillPaint);
                 btnPaint.setTextSize(Math.min(dpf2(15), buttonH * 0.46f));
-                drawLabel(canvas, card.action, btnPaint, 0, tmpRect.centerY(), tmpRect.width() - dp(12));
+                drawLabel(canvas, card.action, btnPaint, 0, btnRect.centerY(), btnRect.width() - dp(12));
+                canvas.restore();
             }
             canvas.restore();
         }
@@ -781,6 +905,12 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
             }
             coverPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, 14));
             canvas.drawCircle(cardRect.left, cardRect.top + depth * 1.32f, depth, coverPaint);
+            coverMatrix.setScale(width, depth * 1.1f);
+            coverMatrix.postTranslate(cardRect.left, cardRect.top);
+            coverSheen.setLocalMatrix(coverMatrix);
+            sheenPaint.setShader(coverSheen);
+            sheenPaint.setAlpha(Math.round(lerp(90, 210, focus)));
+            canvas.drawRect(cardRect.left, cardRect.top, cardRect.right, cardRect.top + depth * 1.1f, sheenPaint);
             canvas.restore();
         }
 
@@ -832,14 +962,23 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
                 textY += (avatarSize + dp(18)) / 2;
             }
             if (avatarSize >= dp(40)) {
+                int avAlpha = Math.round(255 * opacity);
                 cardPaint.setColor(surface);
-                cardPaint.setAlpha(Math.round(255 * opacity));
+                cardPaint.setAlpha(avAlpha);
                 canvas.drawCircle(avatarX, avatarY, avatarSize / 2 + dp(4), cardPaint);
                 card.avatarReceiver.setImageCoords(avatarX - avatarSize / 2, avatarY - avatarSize / 2, avatarSize, avatarSize);
                 card.avatarReceiver.setAlpha(opacity);
                 card.avatarReceiver.draw(canvas);
+                float rimW = Math.max(1f, dpf2(card.isCurrent ? 1.5f : 0.75f));
+                avatarRimPaint.setStrokeWidth(rimW);
+                avatarRimPaint.setColor(card.isCurrent
+                        ? ColorUtils.setAlphaComponent(buttonFill, avAlpha)
+                        : ColorUtils.setAlphaComponent(darkSurface ? Color.WHITE : Color.BLACK,
+                                Math.round((darkSurface ? 36 : 24) * opacity)));
+                canvas.drawCircle(avatarX, avatarY, avatarSize / 2 + rimW * 0.5f, avatarRimPaint);
                 if (card.isCurrent && avatarSize >= dp(60)) {
-                    drawCurrentBadge(canvas, avatarX + avatarSize * 0.35f, avatarY + avatarSize * 0.35f, opacity);
+                    float badgeOffsetX = avatarSize * (LocaleController.isRTL ? -0.35f : 0.35f);
+                    drawCurrentBadge(canvas, avatarX + badgeOffsetX, avatarY + avatarSize * 0.35f, opacity);
                 }
             }
             namePaint.setColor(skin.colors().surfaceText());

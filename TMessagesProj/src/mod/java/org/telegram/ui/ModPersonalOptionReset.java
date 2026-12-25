@@ -1,8 +1,11 @@
 package org.telegram.ui;
 
+import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Activity;
+import android.content.DialogInterface;
+import android.widget.LinearLayout;
 import android.widget.Toast;
 
 import java.util.ArrayList;
@@ -21,6 +24,7 @@ import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.DialogCapturePolicy;
+import org.telegram.ui.Components.LayoutHelper;
 
 /** User-chosen single override. Never clears a section, notification consent, or account data. */
 final class ModPersonalOptionReset {
@@ -45,7 +49,6 @@ final class ModPersonalOptionReset {
     static void show(BaseFragment host, Activity owner, int account) {
         long uid = user(account);
         if (!current(host, owner, account, uid)) return;
-        ArrayList<CharSequence> labels = new ArrayList<>();
         ArrayList<PersonalOption> options = new ArrayList<>();
         ArrayList<ModOptionOverride.Saved> saved = new ArrayList<>();
         for (PersonalOption option : PersonalOption.values()) {
@@ -53,23 +56,42 @@ final class ModPersonalOptionReset {
             if (override == null) continue;
             options.add(option);
             saved.add(override);
-            labels.add(LocaleController.formatString(R.string.LumaResetPickState,
-                    getString(override.value ? R.string.NotificationsOn : R.string.NotificationsOff), getString(option.label())));
         }
         if (options.isEmpty()) {
             Toast.makeText(owner, getString(R.string.ModResetEmpty), Toast.LENGTH_SHORT).show();
             return;
         }
+        LinearLayout rows = new LinearLayout(owner);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setPadding(dp(12), dp(4), dp(12), dp(6));
         AlertDialog picker = new AlertDialog.Builder(owner, host.getResourceProvider())
                 .setTitle(getString(R.string.LumaResetOneTitle))
-                .setItems(labels.toArray(new CharSequence[0]), (dialog, index) -> {
-                    if (!(dialog instanceof AlertDialog alert) || host.getVisibleDialog() != alert
-                            || !current(host, owner, account, uid) || !ModDialogChoices.acceptsClick(host, owner, account, alert)
-                            || index < 0 || index >= options.size()) return;
-                    confirm(host, owner, account, uid, options.get(index), saved.get(index));
-                }).setNegativeButton(getString(R.string.Cancel), null).create();
+                .setView(rows)
+                .setNegativeButton(getString(R.string.Cancel), null).create();
+        for (int i = 0; i < options.size(); i++) {
+            final int index = i;
+            final PersonalOption option = options.get(i);
+            final ModOptionOverride.Saved override = saved.get(i);
+            String title = getString(option.label());
+            String state = getString(override.value ? R.string.NotificationsOn : R.string.NotificationsOff);
+            String description = LocaleController.formatString(R.string.LumaResetPickState, state, title);
+            LinearLayout card = ModDialogChoices.createStateChoiceCard(
+                    owner, host.getResourceProvider(), title, state, override.value, description, v -> {
+                        if (host.getVisibleDialog() != picker || !current(host, owner, account, uid)
+                                || !ModDialogChoices.acceptsClick(host, owner, account, picker)
+                                || index < 0 || index >= options.size()) return;
+                        picker.dismiss();
+                        confirm(host, owner, account, uid, option, override);
+                    });
+            LinearLayout.LayoutParams lp = LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT);
+            lp.topMargin = dp(3);
+            lp.bottomMargin = dp(3);
+            rows.addView(card, lp);
+        }
         DialogCapturePolicy.inherit(picker, owner);
-        host.showDialog(picker);
+        if (host.showDialog(picker) != null) {
+            ModDialogChoices.styleSecondaryButton(picker, DialogInterface.BUTTON_NEGATIVE, host.getResourceProvider());
+        }
     }
 
     /** Direct action on a current, visible optional switch; does not change anything until confirmed. */
@@ -106,6 +128,8 @@ final class ModPersonalOptionReset {
         DialogCapturePolicy.inherit(confirm, owner);
         if (host.showDialog(confirm) == null) return false;
         confirm.redPositive();
+        ModDialogChoices.styleDestructivePositive(confirm, host.getResourceProvider());
+        ModDialogChoices.styleSecondaryButton(confirm, DialogInterface.BUTTON_NEGATIVE, host.getResourceProvider());
         return true;
     }
 

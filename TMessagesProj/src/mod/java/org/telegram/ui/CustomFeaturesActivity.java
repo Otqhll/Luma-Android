@@ -1,14 +1,22 @@
 package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -17,6 +25,7 @@ import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -68,12 +77,17 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             R.string.CustomStudioSectionTitle, R.string.ModPriorityMore};
     private final ArrayList<AppearanceRow> rows = new ArrayList<>();
     private final ArrayList<TextView> shortcuts = new ArrayList<>();
-    private final ArrayList<LinearLayout> cards = new ArrayList<>();
+    private final ArrayList<LumaSettingsSurface.SectionCard> cards = new ArrayList<>();
     private final ArrayList<TextView> notes = new ArrayList<>();
     private InterfaceModeSelector modes;
     private LinearLayout categories;
     private TextView basicHint;
     private TextView emptyTab;
+    private HorizontalScrollView statusScroll;
+    private LumaSettingsSurface.StatusBadge modeBadge;
+    private LumaSettingsSurface.StatusBadge wallpaperBadge;
+    private LumaSettingsSurface.StatusBadge glassBadge;
+    private LumaSettingsSurface.StatusBadge privacyBadge;
     private AppearanceRow studio, background, wallpaper, glass, sorter, updateRow;
     private boolean checkingUpdate;
     private Switch carousel, autoHide, hideDock, lumaMotion;
@@ -97,7 +111,9 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private int currentSection;
     private final LumaVisibilityRows visibility = new LumaVisibilityRows();
     private AppearanceRow manageVisibility;
-    private LinearLayout managementCard;
+    private LumaSettingsSurface.SectionCard managementCard;
+    private final GradientDrawable emptyTabBg = new GradientDrawable();
+    private boolean hasLumaWallpaper;
     private Runnable refreshFilteredSearch;
     private boolean returnToVisibilityManager;
     private boolean returnToVisibilityManagerA11y;
@@ -128,7 +144,11 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     @Override
     public void onResume() {
         super.onResume();
-        if (settingsBackdrop != null) settingsBackdrop.setForegroundActive(settingsBackdropVisible);
+        if (settingsBackdrop != null) {
+            settingsBackdrop.setForegroundActive(settingsBackdropVisible);
+            hasLumaWallpaper = settingsBackdrop.hasLumaWallpaper();
+            settingsCardTransparency = hasLumaWallpaper ? SettingsBackdrop.getCardTransparency() : 0;
+        }
         if (fragmentView == null) return;
         refreshAppearance();
         refreshBackground(false);
@@ -266,6 +286,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         setHasOwnBackground(true);
         final android.widget.FrameLayout host = new android.widget.FrameLayout(context);
         settingsBackdrop = SettingsBackdrop.add(this, host, true);
+        hasLumaWallpaper = false;
         settingsCardTransparency = 0;
         LinearLayout root = new LinearLayout(context) {
             @Override
@@ -280,18 +301,22 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         root.addView(sections, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 12, 8, 12, 0));
         scroll = new ScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipToPadding(false);
         scroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
             if (fragmentView == host && settingsBackdrop != null) settingsBackdrop.onContentScroll(y - oldY);
         });
         root.addView(scroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(12), dp(12), dp(12), dp(24));
+        content.setClipChildren(false);
+        content.setClipToPadding(false);
+        content.setPadding(dp(12), dp(10), dp(12), dp(28));
         scroll.addView(content, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        statusScroll = buildStatusStrip(context);
+        content.addView(statusScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8));
         // A shared entry before the tabs' contents remains reachable even if every mod row is hidden.
-        managementCard = new LinearLayout(context);
-        managementCard.setOrientation(LinearLayout.VERTICAL);
-        managementCard.setClipToOutline(true);
+        managementCard = new LumaSettingsSurface.SectionCard(context);
+        managementCard.setPadding(0, dp(2), 0, dp(2));
         content.addView(managementCard, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 12));
         manageVisibility = row(managementCard, R.drawable.msg_settings, R.string.LumaMenuVisibility, null,
                 () -> {
@@ -303,6 +328,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         for (int i = 0; i < pages.length; i++) {
             pages[i] = new LinearLayout(context);
             pages[i].setOrientation(LinearLayout.VERTICAL);
+            pages[i].setClipChildren(false);
             content.addView(pages[i], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         }
 
@@ -439,6 +465,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         row(reset, R.drawable.msg_reset, R.string.ModResetTitle, null, () -> ModResetDialog.show(this));
         visibility.footnote(reset, note(pages[2], R.string.ModResetHint));
         emptyTab = note(content, R.string.LumaMenuEmptyTab);
+        emptyTab.setPadding(dp(14), dp(12), dp(14), dp(12));
         emptyTab.setVisibility(View.GONE);
         emptyTab.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
@@ -456,12 +483,15 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         settingsBackdrop.setLumaWallpaperListener(active -> {
             if (fragmentView != host) return;
             final int percent = active ? SettingsBackdrop.getCardTransparency() : 0;
-            if (settingsCardTransparency != percent) {
+            if (hasLumaWallpaper != active || settingsCardTransparency != percent) {
+                hasLumaWallpaper = active;
                 settingsCardTransparency = percent;
                 final int surface = Theme.getColor(Theme.key_windowBackgroundWhite);
                 final int primary = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
+                final int accent = ColorUtils.setAlphaComponent(accentColor(), 255);
                 refreshCardSurfaces(surface, primary);
-                refreshRows(ColorUtils.setAlphaComponent(accentColor(), 255), surface, primary);
+                refreshRows(accent, surface, primary);
+                refreshStatusBadges(surface, primary, accent);
             }
         });
         refreshBackground(false);
@@ -472,6 +502,45 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
             visiblePage.post(() -> LumaMotion.cascadeChildren(visiblePage, 6));
         }
         return host;
+    }
+
+    private HorizontalScrollView buildStatusStrip(Context context) {
+        final HorizontalScrollView strip = new HorizontalScrollView(context);
+        strip.setHorizontalScrollBarEnabled(false);
+        strip.setClipChildren(false);
+        strip.setClipToPadding(false);
+        strip.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        final LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
+        row.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+
+        modeBadge = addStatusBadge(row, () -> {
+            if (currentSection == 1) presentFragment(new CustomInterfaceStudioActivity());
+            else selectSection(1);
+        });
+        wallpaperBadge = addStatusBadge(row, () -> presentFragment(new MainScreenStyleActivity(false)));
+        glassBadge = addStatusBadge(row, () -> {
+            if (getParentActivity() != null) showDialog(new ChatStyleBottomSheet(getParentActivity(), null));
+        });
+        privacyBadge = addStatusBadge(row, () -> {
+            if (getParentActivity() != null) showDialog(new QuickControlCenterSheet(this));
+        });
+
+        strip.addView(row, LayoutHelper.createScroll(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.START));
+        return strip;
+    }
+
+    private static LumaSettingsSurface.StatusBadge addStatusBadge(LinearLayout row, Runnable onClick) {
+        final LumaSettingsSurface.StatusBadge badge = new LumaSettingsSurface.StatusBadge(row.getContext(), onClick);
+        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT);
+        if (row.getChildCount() > 0) {
+            if (LocaleController.isRTL) lp.rightMargin = dp(8);
+            else lp.leftMargin = dp(8);
+        }
+        row.addView(badge, lp);
+        return badge;
     }
 
     private void setupSearch(LinearLayout root, LinearLayout content) {
@@ -644,6 +713,7 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     }
 
     private void selectSection(int index) {
+        final boolean changed = currentSection != index;
         currentSection = index;
         for (int i = 0; i < pages.length; i++) {
             pages[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
@@ -651,6 +721,10 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         scroll.scrollTo(0, 0);
         refreshSections();
         refreshEmptyTab();
+        if (changed && scroll.isAttachedToWindow()) {
+            final LinearLayout visiblePage = pages[index];
+            visiblePage.post(() -> LumaMotion.cascadeChildren(visiblePage, 5));
+        }
     }
 
     private void refreshEmptyTab() {
@@ -701,22 +775,24 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         quickControls.setDetail(getString(ModPrivacy.isLocked() ? R.string.ModPrivacyLocked
                 : ModPrivacy.hideSensitiveData() ? R.string.ModPrivacyActive : R.string.ModPrivacyControls));
         hideDock.setChecked(ModTabs.isHidden(currentAccount), false);
+        refreshStatusBadges(Theme.getColor(Theme.key_windowBackgroundWhite),
+                Theme.getColor(Theme.key_windowBackgroundWhiteBlackText),
+                ColorUtils.setAlphaComponent(accentColor(), 255));
     }
 
     private LinearLayout section(LinearLayout content, int title) {
         Context context = content.getContext();
-        LinearLayout card = new LinearLayout(context);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setClipToOutline(true);
+        LumaSettingsSurface.SectionCard card = new LumaSettingsSurface.SectionCard(context);
         card.setPadding(0, dp(12), 0, dp(4));
         TextView heading = new TextView(context);
         heading.setText(getString(title));
         heading.setGravity(LayoutHelper.getAbsoluteGravityStart());
-        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        heading.setLetterSpacing(0.01f);
         heading.setTypeface(AndroidUtilities.bold());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) heading.setAccessibilityHeading(true);
-        card.addView(heading, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 14, 0, 14, 4));
-        content.addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, content.getChildCount() == 0 ? 0 : 14, 0, 0));
+        card.addView(heading, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 14, 0, 14, 6));
+        content.addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, content.getChildCount() == 0 ? 0 : 12, 0, 0));
         cards.add(card);
         visibility.section(card, title);
         return card;
@@ -727,7 +803,8 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         note.setText(getString(text));
         note.setGravity(LayoutHelper.getAbsoluteGravityStart());
         note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        content.addView(note, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 10, 7, 10, 0));
+        note.setLineSpacing(dpf2(1.5f), 1f);
+        content.addView(note, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 14, 7, 14, 0));
         notes.add(note);
         return note;
     }
@@ -780,16 +857,43 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
     private TextView shortcut(int title, int category) {
         TextView view = new TextView(categories.getContext()) {
             private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF chipRect = new RectF();
+            private final Matrix sheenMatrix = new Matrix();
+            private final LinearGradient sheen = new LinearGradient(0f, 0f, 0f, 0.5f,
+                    new int[]{0x2effffff, 0x0cffffff, 0x00ffffff},
+                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP);
+
+            {
+                ring.setStyle(Paint.Style.STROKE);
+                ring.setStrokeWidth(dpf2(1.75f));
+            }
+
+            @Override
+            public void setPressed(boolean pressed) {
+                super.setPressed(pressed);
+                CustomUiDrawHelper.applyPressBounce(this, pressed);
+            }
 
             @Override
             protected void onDraw(Canvas canvas) {
                 super.onDraw(canvas);
+                final int w = getWidth();
+                final int h = getHeight();
+                if (w <= dp(6) || h <= dp(6)) return;
+                chipRect.set(0f, 0f, w, h);
+                sheenMatrix.setScale(1f, h);
+                sheen.setLocalMatrix(sheenMatrix);
+                sheenPaint.setShader(sheen);
+                sheenPaint.setColor(Color.WHITE);
+                sheenPaint.setAlpha(Theme.isCurrentThemeDark() ? 165 : 210);
+                final float r = dpf2(14f);
+                canvas.drawRoundRect(chipRect, r, r, sheenPaint);
                 if (!isFocused() || isInTouchMode()) return;
-                ring.setStyle(Paint.Style.STROKE);
-                ring.setStrokeWidth(dp(2));
+                final float inset = dpf2(2.5f);
                 ring.setColor(getCurrentTextColor());
-                canvas.drawRoundRect(dp(3), dp(3), getWidth() - dp(3), getHeight() - dp(3),
-                        dp(10), dp(10), ring);
+                canvas.drawRoundRect(inset, inset, w - inset, h - inset,
+                        dpf2(11.5f), dpf2(11.5f), ring);
             }
 
             @Override
@@ -803,13 +907,16 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         view.setFocusable(true);
         view.setTypeface(AndroidUtilities.bold());
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        view.setPadding(dp(6), dp(6), dp(6), dp(6));
+        view.setPadding(dp(8), dp(8), dp(8), dp(8));
         if (!shortcuts.isEmpty()) {
             TextView previous = shortcuts.get(shortcuts.size() - 1);
             previous.setNextFocusForwardId(searchKey(view));
             view.setAccessibilityTraversalAfter(searchKey(previous));
         }
-        view.setOnClickListener(v -> presentFragment(CustomInterfaceStudioActivity.forCategory(category)));
+        view.setOnClickListener(v -> {
+            CustomUiDrawHelper.performHaptic(v, false);
+            presentFragment(CustomInterfaceStudioActivity.forCategory(category));
+        });
         shortcuts.add(view);
         return view;
     }
@@ -825,62 +932,117 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
         refreshSections();
         refreshOptions();
         refreshCardSurfaces(surface, primary);
-        for (TextView note : notes) note.setTextColor(CustomUiDrawHelper.readableText(gray, base));
+        for (TextView note : notes) {
+            if (note != emptyTab) note.setTextColor(CustomUiDrawHelper.readableText(gray, base));
+        }
         refreshRows(accent, surface, primary);
         modes.refresh(accent, base);
         boolean custom = CustomUiConfig.isCustomMode();
         refreshVisibility(custom);
         studio.setDetail(custom ? CustomInterfaceStudioActivity.presetName(CustomUiConfig.getActivePreset())
                 : getString(R.string.CustomStudioModeBasic));
-        int tint = ColorUtils.blendARGB(surface, accent, Theme.isCurrentThemeDark() ? 0.18f : 0.10f);
-        int ink = CustomUiDrawHelper.readableText(accent, tint);
+        final int resolvedSurface = SettingsWallpaperStyle.resolveCardSurface(surface, settingsCardTransparency);
+        final boolean dark = SettingsWallpaperStyle.isDarkSurface(resolvedSurface);
+        final int tint = ColorUtils.blendARGB(resolvedSurface, accent, dark ? 0.18f : 0.10f);
+        final int rim = ColorUtils.setAlphaComponent(accent, dark ? 84 : 56);
+        final int ink = CustomUiDrawHelper.readableText(accent, tint);
+        final int ripple = ColorUtils.setAlphaComponent(accent, dark ? 44 : 28);
         for (TextView shortcut : shortcuts) {
             shortcut.setTextColor(ink);
-            shortcut.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(12), tint,
-                    Theme.getColor(Theme.key_listSelector), Color.WHITE));
+            final GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dpf2(14f));
+            bg.setColor(tint);
+            bg.setStroke(Math.max(1, dp(SettingsCardTransparency.CARD_RIM_DP)), rim);
+            final Drawable layer = new LayerDrawable(new Drawable[]{bg, Theme.getRoundRectSelectorDrawable(dp(14), ripple)});
+            shortcut.setBackground(layer);
         }
+        refreshStatusBadges(surface, primary, accent);
     }
 
     private void refreshRows(int accent, int surface, int primary) {
         final int gray = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
+        final int resolvedSurface = SettingsWallpaperStyle.resolveCardSurface(surface, settingsCardTransparency);
         if (settingsCardTransparency > 0) {
-            final SettingsActionInk.Section palette = SettingsActionInk.section(surface, primary, gray, accent, settingsCardTransparency);
+            final SettingsActionInk.Section palette = SettingsActionInk.section(resolvedSurface, primary, gray, accent, settingsCardTransparency);
             for (AppearanceRow row : rows) row.refresh(accent, palette.fill() | 0xff000000, palette.title(), palette.detail());
             return;
         }
-        final int secondary = SettingsWallpaperStyle.readableSecondary(gray, surface, 0);
-        for (AppearanceRow row : rows) row.refresh(accent, surface, primary, secondary);
+        final int secondary = SettingsWallpaperStyle.readableSecondary(gray, resolvedSurface, 0);
+        for (AppearanceRow row : rows) row.refresh(accent, resolvedSurface, primary, secondary);
     }
 
     private void refreshCardSurfaces(int surface, int primary) {
         final int gray = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText);
         final int accent = ColorUtils.setAlphaComponent(accentColor(), 255);
+        final int resolvedSurface = SettingsWallpaperStyle.resolveCardSurface(surface, settingsCardTransparency);
+        final boolean dark = SettingsWallpaperStyle.isDarkSurface(resolvedSurface);
         final int cardColor;
         final int headingColor;
+        final int emptyTextColor;
         if (settingsCardTransparency > 0) {
-            final SettingsActionInk.Section palette = SettingsActionInk.section(surface, primary, gray, accent, settingsCardTransparency);
+            final SettingsActionInk.Section palette = SettingsActionInk.section(resolvedSurface, primary, gray, accent, settingsCardTransparency);
             cardColor = palette.fill();
             headingColor = palette.title();
+            emptyTextColor = palette.detail();
         } else {
-            cardColor = surface;
-            headingColor = primary;
+            cardColor = resolvedSurface;
+            headingColor = CustomUiDrawHelper.readableText(
+                    ColorUtils.blendARGB(primary, accent, dark ? 0.16f : 0.12f), resolvedSurface);
+            emptyTextColor = SettingsWallpaperStyle.readableSecondary(gray, resolvedSurface, 0);
         }
-        final boolean dark = ColorUtils.calculateLuminance(surface | 0xff000000) <= 0.18;
-        final int rimColor = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 28 : 16);
-        final int strokeW = Math.max(1, dp(0.6f));
-        managementCard.setBackground(outlinedCard(dp(20), cardColor, strokeW, rimColor));
-        for (LinearLayout card : cards) {
-            card.setBackground(outlinedCard(dp(20), cardColor, strokeW, rimColor));
+        managementCard.applySurface(cardColor, dark, settingsCardTransparency);
+        for (LumaSettingsSurface.SectionCard card : cards) {
+            card.applySurface(cardColor, dark, settingsCardTransparency);
             ((TextView) card.getChildAt(0)).setTextColor(headingColor);
+        }
+        if (emptyTab != null) {
+            emptyTabBg.setCornerRadius(dpf2(SettingsCardTransparency.CARD_RADIUS_DP));
+            emptyTabBg.setColor(cardColor);
+            emptyTabBg.setStroke(Math.max(1, dp(SettingsCardTransparency.CARD_RIM_DP)),
+                    SettingsCardTransparency.rimTopColor(dark, settingsCardTransparency));
+            emptyTab.setBackground(emptyTabBg);
+            emptyTab.setTextColor(emptyTextColor);
         }
     }
 
-    private static android.graphics.drawable.GradientDrawable outlinedCard(int radius, int fill, int strokeW, int strokeColor) {
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setCornerRadius(radius);
-        bg.setColor(fill);
-        bg.setStroke(strokeW, strokeColor);
-        return bg;
+    private boolean isGlassDefault() {
+        return ChatGlassStyle.getBlurStep() == 0 && ChatGlassStyle.getBubbleTransparencyStep() == 0
+                && ChatGlassStyle.getStyle() == MainScreenBackground.STYLE_NORMAL;
+    }
+
+    private void refreshStatusBadges(int surface, int primary, int accent) {
+        if (modeBadge == null || wallpaperBadge == null || glassBadge == null || privacyBadge == null) return;
+        final int resolvedSurface = SettingsWallpaperStyle.resolveCardSurface(surface, settingsCardTransparency);
+        final boolean dark = SettingsWallpaperStyle.isDarkSurface(resolvedSurface);
+
+        final boolean custom = CustomUiConfig.isCustomMode();
+        modeBadge.setText(custom ? CustomInterfaceStudioActivity.presetName(CustomUiConfig.getActivePreset())
+                : getString(R.string.CustomStudioModeBasicShort));
+        modeBadge.applyStyle(surface, primary, accent, custom, dark, settingsCardTransparency);
+
+        final boolean bgActive = MainScreenBackground.isActive();
+        wallpaperBadge.setVisibility(bgActive ? View.VISIBLE : View.GONE);
+        if (bgActive) {
+            wallpaperBadge.setText(WallpaperPreset.nameForSource(MainScreenBackground.getSource()));
+            wallpaperBadge.applyStyle(surface, primary, accent, true, dark, settingsCardTransparency);
+        }
+
+        final boolean glassActive = !isGlassDefault();
+        glassBadge.setVisibility(glassActive ? View.VISIBLE : View.GONE);
+        if (glassActive) {
+            glassBadge.setText(GlassStylePicker.styleName(ChatGlassStyle.getStyle()));
+            glassBadge.applyStyle(surface, primary, accent, true, dark, settingsCardTransparency);
+        }
+
+        final boolean locked = ModPrivacy.isLocked();
+        final boolean hiding = ModPrivacy.hideSensitiveData();
+        final boolean privacyActive = locked || hiding;
+        privacyBadge.setVisibility(privacyActive ? View.VISIBLE : View.GONE);
+        if (privacyActive) {
+            final int badgeAccent = locked ? 0xFFF5A623 : accent;
+            privacyBadge.setText(getString(locked ? R.string.ModPrivacyLocked : R.string.ModPrivacyActive));
+            privacyBadge.applyStyle(surface, primary, badgeAccent, true, dark, settingsCardTransparency);
+        }
     }
 
     private void refreshVisibility(boolean custom) {
@@ -909,11 +1071,15 @@ public class CustomFeaturesActivity extends BaseFragment implements Notification
                 ? getString(R.string.MainBgTransparency) + " " + Math.round(100f * MainScreenBackground.getTransparencyStep() / MainScreenBackground.MAX_STEP) + "%"
                 : getString(R.string.MainBgDefault));
         wallpaper.setDetail(WallpaperPreset.nameForSource(MainScreenBackground.getSource()));
+        refreshStatusBadges(Theme.getColor(Theme.key_windowBackgroundWhite),
+                Theme.getColor(Theme.key_windowBackgroundWhiteBlackText),
+                ColorUtils.setAlphaComponent(accentColor(), 255));
     }
 
     private void refreshGlass() {
-        boolean isDefault = ChatGlassStyle.getBlurStep() == 0 && ChatGlassStyle.getBubbleTransparencyStep() == 0
-                && ChatGlassStyle.getStyle() == MainScreenBackground.STYLE_NORMAL;
-        glass.setDetail(isDefault ? getString(R.string.MainBgDefault) : GlassStylePicker.styleName(ChatGlassStyle.getStyle()));
+        glass.setDetail(isGlassDefault() ? getString(R.string.MainBgDefault) : GlassStylePicker.styleName(ChatGlassStyle.getStyle()));
+        refreshStatusBadges(Theme.getColor(Theme.key_windowBackgroundWhite),
+                Theme.getColor(Theme.key_windowBackgroundWhiteBlackText),
+                ColorUtils.setAlphaComponent(accentColor(), 255));
     }
 }

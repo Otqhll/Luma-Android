@@ -9,17 +9,30 @@ import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.animation.OvershootInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
@@ -29,20 +42,28 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.core.graphics.ColorUtils;
+
+import org.telegram.lumamotion.LumaMotion;
+import org.telegram.lumamotion.PressMotion;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.forkgram.MusicCatalog.Shelf;
 import org.telegram.messenger.forkgram.MusicCatalog.Track;
 import org.telegram.messenger.forkgram.MusicTrackSelection;
-import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.LayoutHelper;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /** Local-only draft. The ordinary playlist flow still confirms the destination and owns the write. */
 final class MusicTrackPicker extends Dialog {
+    private static final OvershootInterpolator CHECK_POP = new OvershootInterpolator(2.1f);
+
     private final LumaScreenPalette.Bindings skin;
     private final MusicTrackSelection draft;
     private final BooleanSupplier owner;
@@ -50,6 +71,7 @@ final class MusicTrackPicker extends Dialog {
     private final EditText search;
     private final ImageView back;
     private final TextView count, advance, empty;
+    private final LinearLayout emptyCard;
     private final ListView list;
     private final Rows adapter = new Rows();
     private List<Track> rows;
@@ -58,7 +80,7 @@ final class MusicTrackPicker extends Dialog {
 
     MusicTrackPicker(Activity activity, LumaScreenPalette.Bindings skin, MusicTrackSelection selection,
                     BooleanSupplier valid, Consumer<List<Track>> done) {
-        super(activity, androidx.core.graphics.ColorUtils.calculateLuminance(skin.colors().page()) > .5
+        super(activity, ColorUtils.calculateLuminance(skin.colors().page()) > .5
                 ? android.R.style.Theme_Material_Light_Dialog_NoActionBar : android.R.style.Theme_Material_Dialog_NoActionBar);
         this.skin = skin;
         owner = valid;
@@ -76,42 +98,95 @@ final class MusicTrackPicker extends Dialog {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setFocusableInTouchMode(true);
         skin.bind(root, (v, p) -> v.setBackgroundColor(p.page()));
-        LinearLayout bar = new LinearLayout(activity);
+
+        final Paint headerRule = new Paint();
+        LinearLayout bar = new LinearLayout(activity) {
+            @Override protected void dispatchDraw(Canvas canvas) {
+                super.dispatchDraw(canvas);
+                int backing = skin.colors().surface();
+                boolean dark = isDark(backing);
+                headerRule.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 26 : 18));
+                float h = Math.max(1f, AndroidUtilities.dpf2(0.7f));
+                canvas.drawRect(0f, getHeight() - h, getWidth(), getHeight(), headerRule);
+            }
+        };
         // Telegram also uses RTL languages with supportsRtl disabled. Place controls explicitly.
         bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBaselineAligned(false);
+        bar.setPadding(dp(4), dp(4), dp(10), dp(4));
+        skin.bind(bar, (v, p) -> v.setBackgroundColor(p.surface()));
+
         back = MusicFolderActivity.icon(activity, R.drawable.ic_ab_back, R.string.Cancel, v -> goBack(), skin);
         back.setFocusable(true);
         back.setScaleX(LocaleController.isRTL ? -1 : 1);
         bar.addView(back, LayoutHelper.createLinear(48, 48));
-        count = skin.bind(MusicFolderActivity.single(activity, 15, Color.TRANSPARENT), (v, p) -> v.setTextColor(p.text()));
+
+        LinearLayout countWrap = new LinearLayout(activity);
+        countWrap.setGravity(Gravity.CENTER);
+        count = skin.bind(styledSingle(activity, 13.5f, true), MusicTrackPicker::styleCountBadge);
         count.setGravity(Gravity.CENTER);
+        count.setPadding(dp(12), dp(5), dp(12), dp(5));
         count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        bar.addView(count, LocaleController.isRTL ? 0 : -1, LayoutHelper.createLinear(0, 48, 1f));
-        advance = skin.bind(MusicFolderActivity.single(activity, 14, Color.TRANSPARENT), MusicTrackPicker::styleAction);
+        countWrap.addView(count, LayoutHelper.createLinear(WRAP_CONTENT, WRAP_CONTENT));
+        bar.addView(countWrap, LocaleController.isRTL ? 0 : -1, LayoutHelper.createLinear(0, 48, 1f));
+
+        advance = skin.bind(new BounceTextView(activity, 13.5f, true), MusicTrackPicker::styleAdvancePill);
         advance.setGravity(Gravity.CENTER);
-        advance.setPadding(dp(8), 0, dp(8), 0);
-        advance.setMinWidth(dp(48));
+        advance.setPadding(dp(16), 0, dp(16), 0);
+        advance.setMinWidth(dp(64));
         advance.setFocusable(true);
         advance.setOnClickListener(v -> next());
         ModActionKeys.bind(advance);
         bar.addView(advance, LocaleController.isRTL ? 0 : -1, LayoutHelper.createLinear(WRAP_CONTENT, 48));
-        root.addView(bar, LayoutHelper.createLinear(MATCH_PARENT, 48));
+        root.addView(bar, LayoutHelper.createLinear(MATCH_PARENT, 56));
 
         search = MusicFolderActivity.searchField(activity);
-        skin.bind(search, MusicFolderActivity::styleSearch);
-        search.setGravity(Gravity.CENTER_VERTICAL | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT));
+        boolean rtl = LocaleController.isRTL;
+        search.setCompoundDrawablesWithIntrinsicBounds(rtl ? 0 : R.drawable.msg_search, 0, rtl ? R.drawable.msg_search : 0, 0);
+        search.setCompoundDrawablePadding(dp(8));
+        skin.bind(search, MusicTrackPicker::styleSearchField);
+        search.setGravity(Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT));
         search.setImeOptions(search.getImeOptions() | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         search.setOnEditorActionListener((v, action, key) -> {
             if (action != EditorInfo.IME_ACTION_DONE) return false;
             AndroidUtilities.hideKeyboard(search);
             return true;
         });
-        root.addView(search, LayoutHelper.createLinear(MATCH_PARENT, 48, 10, 0, 10, 4));
-        empty = skin.bind(MusicFolderActivity.single(activity, 14, Color.TRANSPARENT), MusicTrackPicker::styleAction);
+        root.addView(search, LayoutHelper.createLinear(MATCH_PARENT, 48, 12, 9, 12, 5));
+
+        emptyCard = new LinearLayout(activity);
+        emptyCard.setOrientation(LinearLayout.VERTICAL);
+        emptyCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        emptyCard.setPadding(dp(24), dp(26), dp(24), dp(22));
+        skin.bind(emptyCard, (v, p) -> v.setBackground(elevatedCard(20, p, false, false)));
+
+        ImageView emptyIcon = new ImageView(activity);
+        emptyIcon.setImageResource(R.drawable.msg_search);
+        emptyIcon.setScaleType(ImageView.ScaleType.CENTER);
+        emptyIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        skin.bind(emptyIcon, (v, p) -> {
+            boolean dark = isDark(p.surface());
+            int tint = ColorUtils.blendARGB(p.surface(), p.rawAccent(), dark ? 0.18f : 0.11f);
+            GradientDrawable badge = new GradientDrawable();
+            badge.setShape(GradientDrawable.OVAL);
+            badge.setColor(tint);
+            badge.setStroke(Math.max(1, dp(0.75f)), ColorUtils.setAlphaComponent(p.surfaceAccent(), dark ? 68 : 48));
+            v.setBackground(badge);
+            v.setColorFilter(CustomUiDrawHelper.readableText(p.surfaceAccent(), tint), PorterDuff.Mode.SRC_IN);
+        });
+        emptyCard.addView(emptyIcon, LayoutHelper.createLinear(52, 52, 0, 0, 0, 12));
+
+        TextView emptyTitle = skin.bind(styledSingle(activity, 15.5f, true), (v, p) -> v.setTextColor(p.surfaceText()));
+        emptyTitle.setText(getString(R.string.NoResult));
+        emptyTitle.setGravity(Gravity.CENTER);
+        emptyCard.addView(emptyTitle, LayoutHelper.createLinear(WRAP_CONTENT, WRAP_CONTENT, 0, 0, 0, 14));
+
+        empty = skin.bind(new BounceTextView(activity, 13.5f, true), MusicTrackPicker::styleSecondaryPill);
         empty.setText(getString(R.string.ModMusicQueueClear));
         empty.setGravity(Gravity.CENTER);
+        empty.setPadding(dp(20), 0, dp(20), 0);
+        empty.setMinHeight(dp(48));
         empty.setFocusable(true);
         empty.setOnClickListener(v -> {
             if (ready() && !review && rows.isEmpty()) {
@@ -120,13 +195,19 @@ final class MusicTrackPicker extends Dialog {
             }
         });
         ModActionKeys.bind(empty);
-        root.addView(empty, LayoutHelper.createLinear(MATCH_PARENT, 48));
+        emptyCard.addView(empty, LayoutHelper.createLinear(WRAP_CONTENT, 48));
+        root.addView(emptyCard, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 20, 18, 20, 12));
+
         list = new ListView(activity);
         list.setItemsCanFocus(true);
         list.setDivider(null);
         list.setSelector(android.R.color.transparent);
+        list.setClipToPadding(false);
+        list.setPadding(0, dp(4), 0, dp(12));
+        list.setVerticalScrollBarEnabled(false);
         list.setAdapter(adapter);
         root.addView(list, LayoutHelper.createLinear(MATCH_PARENT, 0, 1f));
+
         search.addTextChangedListener(new TextWatcher() {
             @Override public void afterTextChanged(Editable s) {
                 if (!review && ready()) display(draft.matches(s.toString()));
@@ -140,9 +221,210 @@ final class MusicTrackPicker extends Dialog {
         updateBar();
     }
 
-    private static void styleAction(TextView v, LumaScreenPalette p) {
-        v.setTextColor(p.accent());
-        v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL));
+    private static boolean isDark(int color) {
+        return ColorUtils.calculateLuminance(color | 0xff000000) <= 0.18;
+    }
+
+    private static int hairline(int backing, boolean stronger) {
+        boolean dark = isDark(backing);
+        return ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK,
+                stronger ? (dark ? 36 : 24) : (dark ? 24 : 16));
+    }
+
+    private static Drawable elevatedCard(int radiusDp, LumaScreenPalette p, boolean active, boolean ripple) {
+        boolean dark = isDark(p.surface());
+        int fill = active
+                ? ColorUtils.blendARGB(p.surface(), p.rawAccent(), dark ? 0.16f : 0.10f)
+                : p.surface();
+        int topFill = dark ? ColorUtils.blendARGB(fill, Color.WHITE, active ? 0.06f : 0.04f) : fill;
+        int focusEdge = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0);
+        int idleEdge = active
+                ? ColorUtils.setAlphaComponent(focusEdge, dark ? 148 : 118)
+                : hairline(p.surface(), false);
+        int idleStroke = Math.max(1, dp(active ? 1.0f : 0.7f));
+        float radiusPx = dp(radiusDp);
+
+        GradientDrawable idle = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{topFill, fill});
+        idle.setCornerRadius(radiusPx);
+        idle.setStroke(idleStroke, idleEdge);
+
+        GradientDrawable focused = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{topFill, fill});
+        focused.setCornerRadius(radiusPx);
+        focused.setStroke(dp(2), focusEdge);
+
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[0], idle);
+        if (!ripple) return states;
+
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(radiusPx);
+        mask.setColor(Color.WHITE);
+        return new RippleDrawable(ColorStateList.valueOf(p.selector()), states, mask);
+    }
+
+    private static void styleCountBadge(TextView v, LumaScreenPalette p) {
+        boolean active = v.isActivated();
+        boolean dark = isDark(p.surface());
+        int fill = active
+                ? ColorUtils.blendARGB(p.surface(), p.rawAccent(), dark ? 0.22f : 0.13f)
+                : ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 18 : 11);
+        int edge = active
+                ? ColorUtils.setAlphaComponent(CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0), dark ? 120 : 88)
+                : hairline(p.surface(), false);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        bg.setColor(fill);
+        bg.setStroke(Math.max(1, dp(0.7f)), edge);
+        v.setBackground(bg);
+        v.setTextColor(active ? CustomUiDrawHelper.readableText(p.surfaceAccent(), fill) : p.surfaceSecondary());
+    }
+
+    private static void styleAdvancePill(TextView v, LumaScreenPalette p) {
+        boolean enabled = v.isEnabled();
+        boolean dark = isDark(p.surface());
+        int fill = enabled ? p.accentFill() : ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 16 : 10);
+        int textColor = enabled ? p.onAccent() : p.surfaceSecondary();
+        float radiusPx = dp(20);
+        GradientDrawable idle = enabled
+                ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ColorUtils.blendARGB(fill, Color.WHITE, 0.14f), ColorUtils.blendARGB(fill, Color.BLACK, 0.08f)})
+                : new GradientDrawable();
+        if (!enabled) idle.setColor(fill);
+        idle.setCornerRadius(radiusPx);
+        idle.setStroke(Math.max(1, dp(0.7f)), enabled ? 0x3CFFFFFF : hairline(p.surface(), false));
+
+        int focusEdge = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), p.surface(), 3.0);
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(fill);
+        focused.setCornerRadius(radiusPx);
+        focused.setStroke(dp(2), focusEdge);
+
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[0], idle);
+
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(radiusPx);
+        mask.setColor(Color.WHITE);
+        v.setBackground(enabled ? new RippleDrawable(ColorStateList.valueOf(p.selector()), states, mask) : states);
+        v.setTextColor(textColor);
+    }
+
+    private static void styleSecondaryPill(TextView v, LumaScreenPalette p) {
+        boolean dark = isDark(p.surface());
+        int fill = ColorUtils.blendARGB(p.surface(), p.rawAccent(), dark ? 0.20f : 0.12f);
+        int edge = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0);
+        float radiusPx = dp(20);
+        GradientDrawable idle = new GradientDrawable();
+        idle.setColor(fill);
+        idle.setCornerRadius(radiusPx);
+        idle.setStroke(Math.max(1, dp(0.8f)), ColorUtils.setAlphaComponent(edge, dark ? 110 : 80));
+
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(fill);
+        focused.setCornerRadius(radiusPx);
+        focused.setStroke(dp(2), edge);
+
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[0], idle);
+
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(radiusPx);
+        mask.setColor(Color.WHITE);
+        v.setTextColor(CustomUiDrawHelper.readableText(p.surfaceAccent(), fill));
+        v.setBackground(new RippleDrawable(ColorStateList.valueOf(p.selector()), states, mask));
+    }
+
+    private static void styleSearchField(EditText field, LumaScreenPalette p) {
+        boolean dark = isDark(p.surface());
+        int fill = dark ? ColorUtils.blendARGB(p.surface(), Color.WHITE, 0.045f) : p.surface();
+        int edge = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0);
+        float radiusPx = dp(14);
+        GradientDrawable idle = new GradientDrawable();
+        idle.setColor(fill);
+        idle.setCornerRadius(radiusPx);
+        idle.setStroke(Math.max(1, dp(0.75f)), hairline(p.surface(), false));
+
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(fill);
+        focused.setCornerRadius(radiusPx);
+        focused.setStroke(dp(1.8f), edge);
+
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[0], idle);
+        field.setBackground(states);
+        field.setTextColor(p.surfaceText());
+        field.setHintTextColor(p.surfaceSecondary());
+        Drawable[] icons = field.getCompoundDrawables();
+        if (icons[0] != null) icons[0].mutate().setTint(p.surfaceSecondary());
+        if (icons[2] != null) icons[2].mutate().setTint(p.surfaceSecondary());
+    }
+
+    private static TextView styledSingle(Context context, float sizeSp, boolean bold) {
+        TextView view = new TextView(context);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, sizeSp);
+        view.setSingleLine(true);
+        view.setIncludeFontPadding(false);
+        view.setEllipsize(TextUtils.TruncateAt.END);
+        if (bold) view.setTypeface(AndroidUtilities.bold());
+        return view;
+    }
+
+    private static void styleChip(TextView chip, LumaScreenPalette p, boolean accentTint) {
+        boolean dark = isDark(p.surface());
+        int fill = accentTint
+                ? ColorUtils.blendARGB(p.surface(), p.rawAccent(), dark ? 0.20f : 0.12f)
+                : ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 18 : 10);
+        int edge = accentTint
+                ? ColorUtils.setAlphaComponent(CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0), dark ? 96 : 66)
+                : hairline(p.surface(), false);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(8));
+        pill.setColor(fill);
+        pill.setStroke(Math.max(1, dp(0.6f)), edge);
+        chip.setBackground(pill);
+        chip.setTextColor(accentTint
+                ? CustomUiDrawHelper.readableText(p.surfaceAccent(), fill)
+                : p.surfaceSecondary());
+    }
+
+    private static final class BounceTextView extends TextView {
+        BounceTextView(Context context, float sizeSp, boolean bold) {
+            super(context);
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, sizeSp);
+            setSingleLine(true);
+            setIncludeFontPadding(false);
+            setEllipsize(TextUtils.TruncateAt.END);
+            if (bold) setTypeface(AndroidUtilities.bold());
+        }
+
+        @Override public void setPressed(boolean pressed) {
+            super.setPressed(pressed);
+            if (isEnabled() && isClickable()) {
+                PressMotion.update(this, pressed);
+            }
+        }
+    }
+
+    private static String formatDuration(int ms) {
+        int totalSec = Math.max(0, ms) / 1000;
+        int hours = totalSec / 3600;
+        int mins = (totalSec % 3600) / 60;
+        int secs = totalSec % 60;
+        return hours > 0
+                ? String.format(Locale.ROOT, "%d:%02d:%02d", hours, mins, secs)
+                : String.format(Locale.ROOT, "%d:%02d", mins, secs);
+    }
+
+    private static String sourceLabel(Shelf source) {
+        if (source == Shelf.BOTS) return getString(R.string.ModMusicBots);
+        if (source == Shelf.FILES) return getString(R.string.ModMusicFiles);
+        return "";
     }
 
     private boolean ready() {
@@ -158,13 +440,17 @@ final class MusicTrackPicker extends Dialog {
     }
 
     private void updateBar() {
-        count.setText(draft.count() + "/" + draft.limit());
-        count.setContentDescription(LocaleController.formatString(R.string.ModMusicPickCount, draft.count(), draft.limit()));
+        int selected = draft.count();
+        count.setText(selected + "/" + draft.limit());
+        count.setActivated(selected != 0);
+        skin.update(count);
+        count.setContentDescription(LocaleController.formatString(R.string.ModMusicPickCount, selected, draft.limit()));
         back.setContentDescription(getString(review ? R.string.Edit : R.string.Cancel));
         advance.setText(getString(review ? R.string.Next : R.string.ModMusicPickReview));
-        advance.setEnabled(draft.count() != 0);
-        advance.setAlpha(draft.count() == 0 ? .45f : 1f);
-        empty.setVisibility(rows.isEmpty() ? VISIBLE : GONE);
+        advance.setEnabled(selected != 0);
+        advance.setAlpha(1f);
+        skin.update(advance);
+        emptyCard.setVisibility(rows.isEmpty() ? VISIBLE : GONE);
     }
 
     private void display(List<Track> shown) {
@@ -221,32 +507,107 @@ final class MusicTrackPicker extends Dialog {
     }
 
     private final class Choice extends LinearLayout {
-        final TextView number, title;
+        final TextView number, title, artist, durationChip, sourceChip;
+        final MusicMetaRow metaRow;
         Track item;
         List<Track> source;
+        private int lastOrder;
 
         Choice() {
             super(MusicTrackPicker.this.getContext());
             setLayoutDirection(LAYOUT_DIRECTION_LTR);
             setGravity(Gravity.CENTER_VERTICAL);
-            setMinimumHeight(dp(56));
+            setMinimumHeight(dp(64));
+            setPadding(dp(22), dp(12), dp(22), dp(12));
             setFocusable(true);
-            skin.bind(this, (v, p) -> v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL)));
-            number = skin.bind(MusicFolderActivity.single(getContext(), 14, Color.TRANSPARENT), (v, p) -> {
-                v.setTextColor(p.onAccent());
-                v.setBackground(Theme.createRoundRectDrawable(dp(20), v.isActivated() ? p.accentFill() : p.surface()));
+            skin.bind(this, (v, p) -> v.setBackground(new InsetDrawable(
+                    elevatedCard(14, p, v.isActivated(), true), dp(12), dp(3), dp(12), dp(3))));
+
+            number = skin.bind(styledSingle(getContext(), 13.5f, true), (v, p) -> {
+                boolean active = v.isActivated();
+                boolean dark = isDark(p.surface());
+                if (active) {
+                    int fill = p.accentFill();
+                    int glow = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), p.surface(), 3.0);
+                    GradientDrawable halo = new GradientDrawable();
+                    halo.setShape(GradientDrawable.OVAL);
+                    halo.setColor(ColorUtils.setAlphaComponent(glow, dark ? 76 : 54));
+                    GradientDrawable disc = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                            new int[]{ColorUtils.blendARGB(fill, Color.WHITE, 0.16f),
+                                    ColorUtils.blendARGB(fill, Color.BLACK, 0.08f)});
+                    disc.setShape(GradientDrawable.OVAL);
+                    disc.setStroke(Math.max(1, dp(0.85f)), 0x48FFFFFF);
+                    LayerDrawable layered = new LayerDrawable(new Drawable[]{halo, disc});
+                    int inset = dp(3);
+                    layered.setLayerInset(1, inset, inset, inset, inset);
+                    v.setBackground(layered);
+                    v.setTextColor(p.onAccent());
+                } else {
+                    GradientDrawable ring = new GradientDrawable();
+                    ring.setShape(GradientDrawable.OVAL);
+                    ring.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 10 : 6));
+                    ring.setStroke(Math.max(1, dp(1.5f)),
+                            ColorUtils.setAlphaComponent(p.surfaceSecondary(), dark ? 124 : 98));
+                    LayerDrawable layered = new LayerDrawable(new Drawable[]{ring});
+                    int inset = dp(3);
+                    layered.setLayerInset(0, inset, inset, inset, inset);
+                    v.setBackground(layered);
+                    v.setTextColor(p.surfaceSecondary());
+                }
             });
-            number.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 14);
             number.setGravity(Gravity.CENTER);
-            addView(number, LayoutHelper.createLinear(40, 40, 10, 0, 10, 0));
+            number.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(number, LayoutHelper.createLinear(38, 38,
+                    LocaleController.isRTL ? 10 : 0, 0, LocaleController.isRTL ? 0 : 10, 0));
+
+            LinearLayout labels = new LinearLayout(getContext());
+            labels.setOrientation(VERTICAL);
+            labels.setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+
             title = new TextView(getContext());
-            title.setTextSize(15);
-            skin.bind(title, (v, p) -> v.setTextColor(p.text()));
+            title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f);
+            title.setTypeface(AndroidUtilities.bold());
+            title.setLetterSpacing(-0.01f);
+            title.setIncludeFontPadding(false);
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
-            addView(title, LocaleController.isRTL ? 0 : -1, LayoutHelper.createLinear(0, WRAP_CONTENT, 1f,
-                    LocaleController.isRTL ? 10 : 0, 4, LocaleController.isRTL ? 0 : 10, 4));
+            title.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            skin.bind(title, (v, p) -> {
+                if (v.isActivated()) {
+                    boolean dark = isDark(p.surface());
+                    int cardFill = ColorUtils.blendARGB(p.surface(), p.rawAccent(), dark ? 0.16f : 0.10f);
+                    v.setTextColor(CustomUiDrawHelper.readableText(p.surfaceAccent(), cardFill));
+                } else {
+                    v.setTextColor(p.surfaceText());
+                }
+            });
+            labels.addView(title, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT));
+
+            metaRow = new MusicMetaRow(getContext(), LocaleController.isRTL);
+            metaRow.setGravity(Gravity.CENTER_VERTICAL);
+            artist = styledSingle(getContext(), 12.5f, false);
+            artist.setLetterSpacing(0.01f);
+            artist.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
+            artist.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            skin.bind(artist, (v, p) -> v.setTextColor(p.surfaceSecondary()));
+            metaRow.addPart(artist, LayoutHelper.createLinear(0, WRAP_CONTENT, 1f, 0, 0, 6, 0));
+
+            durationChip = styledSingle(getContext(), 11f, true);
+            durationChip.setPadding(dp(7), dp(2), dp(7), dp(2));
+            durationChip.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            skin.bind(durationChip, (v, p) -> styleChip(v, p, false));
+            metaRow.addPart(durationChip, LayoutHelper.createLinear(WRAP_CONTENT, WRAP_CONTENT, 0, 0, 4, 0));
+
+            sourceChip = styledSingle(getContext(), 11f, true);
+            sourceChip.setPadding(dp(7), dp(2), dp(7), dp(2));
+            sourceChip.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            skin.bind(sourceChip, (v, p) -> styleChip(v, p, v.isActivated()));
+            metaRow.addPart(sourceChip, LayoutHelper.createLinear(WRAP_CONTENT, WRAP_CONTENT));
+
+            labels.addView(metaRow, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, 5, 0, 0));
+            addView(labels, LocaleController.isRTL ? 0 : -1, LayoutHelper.createLinear(0, WRAP_CONTENT, 1f));
+
             setOnClickListener(v -> {
                 if (review || source != rows || !ready()) return;
                 MusicTrackSelection.Change change = draft.toggle(item);
@@ -254,32 +615,88 @@ final class MusicTrackPicker extends Dialog {
                     Toast.makeText(getContext(), getString(R.string.ModMusicPlaylistTrackLimit), Toast.LENGTH_SHORT).show();
                     return;
                 }
+                CustomUiDrawHelper.performHaptic(v, false);
                 updateBar();
                 for (int i = 0; i < list.getChildCount(); i++) {
-                    if (list.getChildAt(i) instanceof Choice row) row.updateNumber();
+                    if (list.getChildAt(i) instanceof Choice row) row.updateNumber(row == this);
                 }
             });
             ModActionKeys.bind(this);
+        }
+
+        @Override public void setPressed(boolean pressed) {
+            super.setPressed(pressed);
+            if (isEnabled() && isClickable()) {
+                PressMotion.update(this, pressed);
+            }
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            number.animate().cancel();
+            number.setScaleX(1f);
+            number.setScaleY(1f);
+            super.onDetachedFromWindow();
         }
 
         void bind(Track track) {
             if (item != track || source != rows) {
                 cancelPendingInputEvents();
                 setPressed(false);
+                number.animate().cancel();
+                number.setScaleX(1f);
+                number.setScaleY(1f);
             }
             item = track;
             source = rows;
             setClickable(!review);
-            title.setText(MusicFolderActivity.queueLabel(track));
-            updateNumber();
+            title.setText(track.title.isEmpty() ? getString(R.string.ModMusicTitle) : track.title);
+
+            boolean hasArtist = !track.artist.isEmpty();
+            artist.setVisibility(hasArtist ? VISIBLE : GONE);
+            if (hasArtist) artist.setText(track.artist);
+
+            boolean hasDuration = track.duration > 0;
+            durationChip.setVisibility(hasDuration ? VISIBLE : GONE);
+            if (hasDuration) durationChip.setText(formatDuration(track.duration));
+
+            String src = sourceLabel(track.source);
+            boolean hasSource = !src.isEmpty();
+            sourceChip.setVisibility(hasSource ? VISIBLE : GONE);
+            if (hasSource) {
+                sourceChip.setText(src);
+                sourceChip.setActivated(track.source == Shelf.BOTS);
+                skin.update(sourceChip);
+            }
+            metaRow.setVisibility((hasArtist || hasDuration || hasSource) ? VISIBLE : GONE);
+            lastOrder = draft.number(track);
+            updateNumber(false);
         }
 
-        void updateNumber() {
+        void updateNumber(boolean animate) {
             int order = draft.number(item);
-            number.setText(order == 0 ? "" : Integer.toString(order));
-            number.setActivated(order != 0);
+            boolean active = order != 0;
+            boolean changed = (active != (lastOrder != 0));
+            lastOrder = order;
+            number.setText(active ? Integer.toString(order) : "");
+            number.setActivated(active);
+            title.setActivated(active);
+            setActivated(active);
             skin.update(number);
-            setContentDescription(order == 0 ? title.getText() : order + ". " + title.getText());
+            skin.update(title);
+            skin.update(this);
+            if (animate && changed && LumaMotion.canAnimateInteraction() && isAttachedToWindow()) {
+                number.animate().cancel();
+                number.setScaleX(active ? 0.78f : 0.90f);
+                number.setScaleY(active ? 0.78f : 0.90f);
+                number.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(200L)
+                        .setInterpolator(CHECK_POP)
+                        .start();
+            }
+            String label = MusicFolderActivity.queueLabel(item);
+            setContentDescription(active ? order + ". " + label : label);
         }
 
         @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {

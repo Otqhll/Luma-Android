@@ -16,11 +16,13 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.net.Uri;
-import android.os.Build;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -55,7 +57,6 @@ import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.DialogCapturePolicy;
 import org.telegram.ui.Components.GlassBlurHelper;
@@ -82,6 +83,9 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     private static final int MENU_PREVIEW = 2;
 
     private WallpaperLayout wallpaperLayout;
+    private FrameLayout previewHost;
+    private FrameLayout controlsPane;
+    private boolean sheetSplitMode;
     private LumaScreenPalette.Bindings skin;
     private ActionBarMenuItem previewToggle;
 
@@ -383,9 +387,19 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         WallpaperLayout root = wallpaperLayout = new WallpaperLayout(context);
         skin.bind(root, (v, p) -> v.setBackgroundColor(p.page()));
 
-        // Phone preview area
-        FrameLayout previewHost = new FrameLayout(context);
-        previewHost.setPadding(dp(20), dp(12), dp(20), dp(12));
+        // Elevated phone preview stage
+        previewHost = new FrameLayout(context);
+        previewHost.setClipChildren(false);
+        previewHost.setClipToPadding(false);
+        previewHost.setPadding(dp(22), dp(14), dp(22), dp(14));
+        skin.bind(previewHost, (v, p) -> {
+            if (isExpanded()) {
+                v.setBackgroundColor(p.page());
+                return;
+            }
+            boolean dark = ColorUtils.calculateLuminance(p.surface()) <= 0.45;
+            v.setBackgroundColor(ColorUtils.blendARGB(p.page(), dark ? Color.BLACK : p.rawAccent(), dark ? 0.22f : 0.045f));
+        });
         previewCard = new PreviewCardView(context);
         previewCard.setFocusable(true);
         previewCard.setContentDescription(LocaleController.getString(R.string.MainBgChooseTitle));
@@ -396,76 +410,95 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         previewHost.addView(previewCard, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
         readabilityHint = new TextView(context);
         readabilityHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        readabilityHint.setTypeface(AndroidUtilities.bold());
         readabilityHint.setGravity(Gravity.CENTER);
-        readabilityHint.setPadding(dp(10), dp(4), dp(10), dp(4));
+        readabilityHint.setPadding(dp(11), dp(5), dp(11), dp(5));
+        readabilityHint.setElevation(dpf2(3f));
         readabilityHint.setVisibility(View.GONE);
         GradientDrawable warnBg = new GradientDrawable();
-        warnBg.setCornerRadius(dp(10));
+        warnBg.setCornerRadius(dp(12));
         readabilityHint.setBackground(warnBg);
         previewHost.addView(readabilityHint, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 12, 0, 12, 6));
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 12, 0, 12, 10));
         root.addView(previewHost);
 
-        // Scrollable native settings panel
+        // Controls pane: rounded sheet containing sectioned cards + frosted bottom Apply/Cancel bar
+        controlsPane = new FrameLayout(context);
+        controlsPane.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        controlsPane.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                if (sheetSplitMode) {
+                    outline.setRect(0, 0, view.getWidth(), view.getHeight());
+                } else {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight() + dp(22), dp(22));
+                }
+            }
+        });
+        controlsPane.setClipToOutline(true);
+        skin.bind(controlsPane, (v, p) -> v.setBackground(createSheetBackground(p, sheetSplitMode)));
+
         ScrollView controlsScroll = new ScrollView(context);
         controlsScroll.setVerticalScrollBarEnabled(false);
-        controlsScroll.setPadding(0, dp(8), 0, 0);
-        controlsScroll.setClipToPadding(true);
-        GradientDrawable panelBg = new GradientDrawable();
-        panelBg.setCornerRadii(new float[]{dp(18), dp(18), dp(18), dp(18), 0, 0, 0, 0});
-        controlsScroll.setBackground(panelBg);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            controlsScroll.setOutlineProvider(new ViewOutlineProvider() {
-                @Override
-                public void getOutline(View view, Outline outline) {
-                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight() + dp(18), dp(18));
-                }
-            });
-            controlsScroll.setClipToOutline(true);
-        }
-        skin.bind(controlsScroll, (v, p) -> ((GradientDrawable) v.getBackground()).setColor(p.surface()));
+        controlsScroll.setClipToPadding(false);
+        controlsScroll.setPadding(0, dp(10), 0, dp(90));
+        root.setScrollTarget(controlsScroll);
 
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(18), dp(6), dp(18), dp(18));
+        panel.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        panel.setPadding(dp(16), dp(4), dp(16), dp(12));
         if (winterEntry) {
-            addWinterControls(context, panel);
+            LinearLayout winterCard = createSectionCard(context);
+            addWinterControls(context, winterCard);
+            panel.addView(winterCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
             addWinterPreviewControls(context, panel);
         }
 
-        TextView choose = new TextView(context);
+        BounceTextView choose = new BounceTextView(context);
         choose.setFocusable(true);
         choose.setText(LocaleController.getString(R.string.MainBgChooseTitle));
         choose.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         choose.setTypeface(AndroidUtilities.bold());
         choose.setGravity(Gravity.CENTER);
         choose.setMinHeight(dp(48));
-        choose.setPadding(dp(12), dp(8), dp(12), dp(8));
+        choose.setPadding(dp(16), dp(10), dp(16), dp(10));
+        choose.setCompoundDrawablePadding(dp(8));
+        Drawable galleryIcon = context.getDrawable(R.drawable.msg_gallery);
+        if (galleryIcon != null) {
+            galleryIcon = galleryIcon.mutate();
+            galleryIcon.setBounds(0, 0, dp(20), dp(20));
+            choose.setCompoundDrawablesRelative(galleryIcon, null, null, null);
+        }
+        Drawable finalGalleryIcon = galleryIcon;
         skin.bind(choose, (v, p) -> {
             int fill = ColorUtils.blendARGB(p.surface(), p.rawAccent(), .13f);
-            v.setTextColor(CustomUiDrawHelper.readableText(p.rawAccent(), fill));
-            v.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(14), fill, p.selector(), Color.WHITE));
+            int ink = CustomUiDrawHelper.readableText(p.rawAccent(), fill);
+            v.setTextColor(ink);
+            if (finalGalleryIcon != null) {
+                finalGalleryIcon.setColorFilter(new PorterDuffColorFilter(ink, PorterDuff.Mode.SRC_IN));
+            }
+            Drawable base = Theme.createSimpleSelectorRoundRectDrawable(dp(16), fill, p.selector(), Color.WHITE);
+            GradientDrawable rim = new GradientDrawable();
+            rim.setColor(Color.TRANSPARENT);
+            rim.setCornerRadius(dp(16));
+            rim.setStroke(Math.max(1, dp(0.85f)), ColorUtils.setAlphaComponent(p.rawAccent(), 72));
+            v.setBackground(new LayerDrawable(new Drawable[]{base, rim}));
         });
-        choose.setOnClickListener(v -> showBackgroundSourcePicker());
-        panel.addView(choose, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14));
+        choose.setOnClickListener(v -> {
+            CustomUiDrawHelper.performHaptic(v, false);
+            showBackgroundSourcePicker();
+        });
+        panel.addView(choose, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
 
-        // Blur slider row
-        LinearLayout blurHeader = new LinearLayout(context);
-        blurHeader.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        blurHeader.setOrientation(LinearLayout.HORIZONTAL);
-        TextView blurLabel = new TextView(context);
-        blurLabel.setText(LocaleController.getString(R.string.MainBgBlur));
-        skin.bind(blurLabel, (v, p) -> v.setTextColor(p.surfaceText()));
-        blurLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        blurHeader.addView(blurLabel, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
+        // Card 1: Blur, transparency & texture style
+        LinearLayout adjustCard = createSectionCard(context);
+        adjustCard.setPadding(0, dp(14), 0, dp(14));
 
-        blurPercentText = new TextView(context);
+        LinearLayout blurHeader = createSliderHeader(context, LocaleController.getString(R.string.MainBgBlur));
+        blurPercentText = (TextView) blurHeader.getChildAt(1);
         blurPercentText.setText(percent(draft.blur));
-        skin.bind(blurPercentText, (v, p) -> v.setTextColor(p.surfaceAccent()));
-        blurPercentText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        blurPercentText.setTypeface(AndroidUtilities.bold());
-        blurHeader.addView(blurPercentText);
-        panel.addView(blurHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 6));
+        adjustCard.addView(blurHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 0, 16, 4));
 
         blurSlider = new GlassBlurHelper.GlassSteppedSlider(context, MainScreenBackground.MAX_STEP, draft.blur, step -> {
             draft.blur = step;
@@ -476,35 +509,24 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 requestPreviewRender();
             }
         });
-        blurSlider.setContentDescription(blurLabel.getText());
+        blurSlider.setContentDescription(((TextView) blurHeader.getChildAt(0)).getText());
         skin.bind(blurSlider, MainScreenStyleActivity::styleSlider);
         blurSlider.setOnTouchStateListener(this::setSliderInteracting);
-        panel.addView(blurSlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 4));
+        adjustCard.addView(blurSlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 12, 0, 12, 0));
 
         blurNoteText = new TextView(context);
         blurNoteText.setText(LocaleController.getString(R.string.MainBgSystemBlurFallbackHint));
         skin.bind(blurNoteText, (v, p) -> v.setTextColor(p.surfaceSecondary()));
         blurNoteText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         blurNoteText.setVisibility(View.GONE);
-        panel.addView(blurNoteText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8));
+        adjustCard.addView(blurNoteText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 2, 16, 4));
 
-        // Transparency slider row
-        LinearLayout transHeader = new LinearLayout(context);
-        transHeader.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        transHeader.setOrientation(LinearLayout.HORIZONTAL);
-        TextView transLabel = new TextView(context);
-        transLabel.setText(LocaleController.getString(R.string.MainBgTransparency));
-        skin.bind(transLabel, (v, p) -> v.setTextColor(p.surfaceText()));
-        transLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        transHeader.addView(transLabel, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
+        adjustCard.addView(createInsetDivider(context, 16, 16, 6, 12));
 
-        transparencyPercentText = new TextView(context);
+        LinearLayout transHeader = createSliderHeader(context, LocaleController.getString(R.string.MainBgTransparency));
+        transparencyPercentText = (TextView) transHeader.getChildAt(1);
         transparencyPercentText.setText(percent(draft.transparency));
-        skin.bind(transparencyPercentText, (v, p) -> v.setTextColor(p.surfaceAccent()));
-        transparencyPercentText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        transparencyPercentText.setTypeface(AndroidUtilities.bold());
-        transHeader.addView(transparencyPercentText);
-        panel.addView(transHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 6));
+        adjustCard.addView(transHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 0, 16, 4));
 
         transparencySlider = new GlassBlurHelper.GlassSteppedSlider(context, MainScreenBackground.MAX_STEP, draft.transparency, step -> {
             draft.transparency = step;
@@ -513,92 +535,101 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 previewCard.invalidate();
             }
         });
-        transparencySlider.setContentDescription(transLabel.getText());
+        transparencySlider.setContentDescription(((TextView) transHeader.getChildAt(0)).getText());
         skin.bind(transparencySlider, MainScreenStyleActivity::styleSlider);
         transparencySlider.setOnTouchStateListener(this::setSliderInteracting);
-        panel.addView(transparencySlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 8));
+        adjustCard.addView(transparencySlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 12, 0, 12, 0));
+
+        adjustCard.addView(createInsetDivider(context, 16, 16, 6, 12));
 
         // A separate control: the home backdrop's transparency remains unchanged.
         final int cardTransparency = SettingsBackdrop.getCardTransparency();
-        LinearLayout cardTransparencyHeader = new LinearLayout(context);
-        cardTransparencyHeader.setOrientation(LinearLayout.HORIZONTAL);
-        cardTransparencyHeader.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        TextView cardTransparencyLabel = new TextView(context);
-        cardTransparencyLabel.setText(LocaleController.getString(R.string.LumaSettingsTransparencyLabel));
-        cardTransparencyLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        skin.bind(cardTransparencyLabel, (v, p) -> v.setTextColor(p.surfaceText()));
-        cardTransparencyHeader.addView(cardTransparencyLabel, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
-        TextView cardTransparencyValue = new TextView(context);
+        LinearLayout cardTransparencyHeader = createSliderHeader(context, LocaleController.getString(R.string.LumaSettingsTransparencyLabel));
+        TextView cardTransparencyValue = (TextView) cardTransparencyHeader.getChildAt(1);
         cardTransparencyValue.setText(LocaleController.formatString(R.string.LumaSettingsTransparencyValue, cardTransparency));
-        cardTransparencyValue.setTypeface(AndroidUtilities.bold());
-        cardTransparencyValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        skin.bind(cardTransparencyValue, (v, p) -> v.setTextColor(p.surfaceAccent()));
-        cardTransparencyHeader.addView(cardTransparencyValue);
-        panel.addView(cardTransparencyHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 6, 0, 0));
+        adjustCard.addView(cardTransparencyHeader, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 0, 16, 2));
 
         GlassBlurHelper.GlassSteppedSlider cardTransparencySlider = new GlassBlurHelper.GlassSteppedSlider(context,
                 0, SettingsCardTransparency.MAX_PERCENT, SettingsCardTransparency.STEP_PERCENT, cardTransparency, value -> {
                     cardTransparencyValue.setText(LocaleController.formatString(R.string.LumaSettingsTransparencyValue, value));
                     SettingsBackdrop.setCardTransparency(value);
                 });
-        cardTransparencySlider.setContentDescription(cardTransparencyLabel.getText());
+        cardTransparencySlider.setContentDescription(((TextView) cardTransparencyHeader.getChildAt(0)).getText());
         skin.bind(cardTransparencySlider, MainScreenStyleActivity::styleSlider);
         cardTransparencySlider.setOnTouchStateListener(this::setSliderInteracting);
-        panel.addView(cardTransparencySlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 0));
+        adjustCard.addView(cardTransparencySlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 12, 0, 12, 0));
         TextView cardTransparencyHint = new TextView(context);
         cardTransparencyHint.setText(LocaleController.getString(R.string.LumaSettingsTransparencyHint));
         cardTransparencyHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         skin.bind(cardTransparencyHint, (v, p) -> v.setTextColor(p.surfaceSecondary()));
-        panel.addView(cardTransparencyHint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
+        adjustCard.addView(cardTransparencyHint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 0, 16, 4));
+
+        adjustCard.addView(createInsetDivider(context, 16, 16, 8, 12));
 
         TextView styleLabel = new TextView(context);
         styleLabel.setText(LocaleController.getString(R.string.MainBgStyleHeader));
         skin.bind(styleLabel, (v, p) -> v.setTextColor(p.surfaceText()));
         styleLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        panel.addView(styleLabel, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 6));
+        styleLabel.setTypeface(AndroidUtilities.bold());
+        styleLabel.setGravity(Gravity.START);
+        adjustCard.addView(styleLabel, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 0, 16, 8));
         stylePicker = new GlassStylePicker(context, draft.style, skin.colors().rawAccent(), skin.colors().surface(), style -> {
             draft.style = style;
             requestPreviewRender();
         });
         skin.bind(stylePicker, (v, p) -> v.updateColors(p.rawAccent(), p.surface(), p.surfaceText(),
                 p.surfaceSecondary(), p.page()));
-        panel.addView(stylePicker, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
+        adjustCard.addView(stylePicker, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 8, 0, 8, 0));
+        panel.addView(adjustCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
 
-        View div = new View(context);
-        ThemeBind.backgroundColor(div, Theme.key_divider, getResourceProvider());
-        panel.addView(div, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 0, 2, 0, 4));
-
-        // Native Switches
+        // Card 2: Layout & behavior switches
+        LinearLayout optionsCard = createSectionCard(context);
         zoomSwitch = new Switch(context);
         zoomSwitch.setChecked(draft.zoom, false);
-        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgZoomWallpaper), zoomSwitch, () -> {
+        optionsCard.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgZoomWallpaper), zoomSwitch, () -> {
             draft.zoom = !draft.zoom;
             zoomSwitch.setChecked(draft.zoom, true);
             requestPreviewRender();
         }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        optionsCard.addView(createInsetDivider(context, 16, 16, 0, 0));
 
         carouselSwitch = new Switch(context);
         carouselSwitch.setChecked(draft.folderCarousel, false);
-        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgFolderCarousel), carouselSwitch, () -> {
+        optionsCard.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgFolderCarousel), carouselSwitch, () -> {
             draft.folderCarousel = !draft.folderCarousel;
             carouselSwitch.setChecked(draft.folderCarousel, true);
             if (previewCard != null) {
                 previewCard.invalidate();
             }
         }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        optionsCard.addView(createInsetDivider(context, 16, 16, 0, 0));
 
         autoHideSwitch = new Switch(context);
         autoHideSwitch.setChecked(draft.autoHideBars, false);
-        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgAutoHideBars), autoHideSwitch, () -> {
+        optionsCard.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgAutoHideBars), autoHideSwitch, () -> {
             draft.autoHideBars = !draft.autoHideBars;
             autoHideSwitch.setChecked(draft.autoHideBars, true);
         }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        panel.addView(optionsCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
 
+        // Card 3: Scope toggles
         addWallpaperScopeControls(context, panel);
 
-        if (!winterEntry) addWinterControls(context, panel);
+        // Card 4: Winter lights (when not in winter entry)
+        if (!winterEntry) {
+            LinearLayout winterCard = createSectionCard(context);
+            addWinterControls(context, winterCard);
+            panel.addView(winterCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        }
+
         controlsScroll.addView(panel, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        root.addView(controlsScroll);
+        controlsPane.addView(controlsScroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+
+        // Frosted bottom Cancel / Apply action bar
+        controlsPane.addView(createBottomActionBar(context),
+                LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
+
+        root.addView(controlsPane);
 
         if (restoreExpanded) setExpanded(true);
         root.restoreScroll = restoreScroll;
@@ -608,33 +639,222 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         return fragmentView;
     }
 
+    private static Drawable createSheetBackground(LumaScreenPalette p, boolean split) {
+        boolean dark = ColorUtils.calculateLuminance(p.surface()) <= 0.45;
+        float topRadius = split ? 0f : dp(22);
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor(p.page());
+        fill.setCornerRadii(new float[]{topRadius, topRadius, topRadius, topRadius, 0, 0, 0, 0});
+
+        GradientDrawable hairline = new GradientDrawable();
+        hairline.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 28 : 18));
+        LayerDrawable layered = new LayerDrawable(new Drawable[]{fill, hairline});
+        int thickness = Math.max(1, dp(0.75f));
+        if (split) {
+            layered.setLayerGravity(1, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.FILL_VERTICAL);
+            layered.setLayerWidth(1, thickness);
+        } else {
+            layered.setLayerGravity(1, Gravity.TOP | Gravity.FILL_HORIZONTAL);
+            layered.setLayerHeight(1, thickness);
+        }
+        return layered;
+    }
+
+    private LinearLayout createSectionCard(Context context) {
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        final float radius = dpf2(18f);
+        card.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        card.setClipToOutline(true);
+        skin.bind(card, (v, p) -> {
+            boolean dark = ColorUtils.calculateLuminance(p.surface()) <= 0.45;
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(radius);
+            bg.setColor(p.surface());
+            bg.setStroke(Math.max(1, dp(0.75f)),
+                    ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 28 : 18));
+            v.setBackground(bg);
+        });
+        return card;
+    }
+
+    private View createInsetDivider(Context context, int startDp, int endDp, int topDp, int bottomDp) {
+        View div = new View(context);
+        skin.bind(div, (v, p) -> {
+            boolean dark = ColorUtils.calculateLuminance(p.surface()) <= 0.45;
+            v.setBackgroundColor(ColorUtils.setAlphaComponent(p.surfaceText(), dark ? 24 : 16));
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LayoutHelper.MATCH_PARENT, Math.max(1, dp(0.65f)));
+        lp.setMarginStart(dp(startDp));
+        lp.setMarginEnd(dp(endDp));
+        lp.topMargin = dp(topDp);
+        lp.bottomMargin = dp(bottomDp);
+        div.setLayoutParams(lp);
+        return div;
+    }
+
+    private LinearLayout createSliderHeader(Context context, String labelText) {
+        LinearLayout header = new LinearLayout(context);
+        header.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView label = new TextView(context);
+        label.setText(labelText);
+        skin.bind(label, (v, p) -> v.setTextColor(p.surfaceText()));
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        label.setGravity(Gravity.START);
+        header.addView(label, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
+
+        TextView value = new TextView(context);
+        skin.bind(value, (v, p) -> v.setTextColor(p.surfaceAccent()));
+        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        value.setTypeface(AndroidUtilities.bold());
+        header.addView(value);
+        return header;
+    }
+
+    private View createBottomActionBar(Context context) {
+        LinearLayout bar = new LinearLayout(context);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        bar.setPadding(dp(16), dp(14), dp(16), dp(14));
+        bar.setClickable(true);
+        skin.bind(bar, (v, p) -> {
+            boolean dark = ColorUtils.calculateLuminance(p.surface()) <= 0.45;
+            int frosted = ColorUtils.setAlphaComponent(p.surface(), dark ? 226 : 234);
+            int topGlow = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 30 : 18);
+            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{ColorUtils.setAlphaComponent(p.surface(), dark ? 202 : 212), frosted});
+            GradientDrawable topHairline = new GradientDrawable();
+            topHairline.setColor(topGlow);
+            GradientDrawable sheen = new GradientDrawable();
+            sheen.setColor(ColorUtils.setAlphaComponent(Color.WHITE, dark ? 18 : 96));
+            LayerDrawable layered = new LayerDrawable(new Drawable[]{bg, topHairline, sheen});
+            int linePx = Math.max(1, dp(0.75f));
+            layered.setLayerGravity(1, Gravity.TOP | Gravity.FILL_HORIZONTAL);
+            layered.setLayerHeight(1, linePx);
+            layered.setLayerGravity(2, Gravity.TOP | Gravity.FILL_HORIZONTAL);
+            layered.setLayerInsetTop(2, linePx);
+            layered.setLayerHeight(2, linePx);
+            v.setBackground(layered);
+        });
+
+        BounceTextView cancelBtn = new BounceTextView(context);
+        cancelBtn.setFocusable(true);
+        cancelBtn.setText(LocaleController.getString(R.string.MainBgCancel));
+        cancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        cancelBtn.setTypeface(AndroidUtilities.bold());
+        cancelBtn.setGravity(Gravity.CENTER);
+        cancelBtn.setMinHeight(dp(48));
+        cancelBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        skin.bind(cancelBtn, (v, p) -> {
+            boolean dark = ColorUtils.calculateLuminance(p.surface()) <= 0.45;
+            int fill = ColorUtils.blendARGB(p.surface(), p.surfaceText(), dark ? 0.06f : 0.03f);
+            v.setTextColor(CustomUiDrawHelper.readableText(p.surfaceText(), fill));
+            Drawable base = Theme.createSimpleSelectorRoundRectDrawable(dp(14), fill, p.selector(), Color.WHITE);
+            GradientDrawable border = new GradientDrawable();
+            border.setCornerRadius(dp(14));
+            border.setColor(Color.TRANSPARENT);
+            border.setStroke(Math.max(1, dp(1f)),
+                    ColorUtils.setAlphaComponent(p.surfaceText(), dark ? 54 : 40));
+            v.setBackground(new LayerDrawable(new Drawable[]{base, border}));
+        });
+        cancelBtn.setOnClickListener(v -> {
+            CustomUiDrawHelper.performHaptic(v, false);
+            if (onBackPressed(true)) finishFragment();
+        });
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f);
+        cancelLp.setMarginEnd(dp(10));
+        bar.addView(cancelBtn, cancelLp);
+
+        BounceTextView applyBtn = new BounceTextView(context);
+        applyBtn.setFocusable(true);
+        applyBtn.setText(LocaleController.getString(R.string.MainBgApply));
+        applyBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        applyBtn.setTypeface(AndroidUtilities.bold());
+        applyBtn.setGravity(Gravity.CENTER);
+        applyBtn.setMinHeight(dp(48));
+        applyBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        applyBtn.setElevation(dpf2(2f));
+        skin.bind(applyBtn, (v, p) -> {
+            int fill = p.accentFill();
+            int start = ColorUtils.blendARGB(fill, Color.WHITE, 0.12f);
+            int end = ColorUtils.blendARGB(fill, Color.BLACK, 0.14f);
+            int ink = CustomUiDrawHelper.contrastText(fill);
+            if (ColorUtils.calculateContrast(ink, start) < 4.5 || ColorUtils.calculateContrast(ink, end) < 4.5) {
+                start = fill;
+                end = fill;
+            }
+            v.setTextColor(ink);
+            GradientDrawable grad = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{start, end});
+            grad.setCornerRadius(dp(14));
+            grad.setStroke(Math.max(1, dp(0.75f)), 0x3AFFFFFF);
+            Drawable ripple = Theme.getRoundRectSelectorDrawable(dp(14), ColorUtils.setAlphaComponent(ink, 44));
+            v.setBackground(new LayerDrawable(new Drawable[]{grad, ripple}));
+        });
+        applyBtn.setOnClickListener(v -> {
+            CustomUiDrawHelper.performHaptic(v, false);
+            applyDraft();
+        });
+        bar.addView(applyBtn, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1.35f));
+        return bar;
+    }
+
+    private static final class BounceTextView extends TextView {
+        BounceTextView(Context context) {
+            super(context);
+        }
+
+        @Override
+        public void setPressed(boolean pressed) {
+            super.setPressed(pressed);
+            CustomUiDrawHelper.applyPressBounce(this, pressed);
+        }
+    }
+
     private boolean isExpanded() {
         return wallpaperLayout != null && wallpaperLayout.expanded;
     }
 
     private void setExpanded(boolean expanded) {
         wallpaperLayout.expanded = expanded;
-        int x = expanded ? 0 : dp(20), y = expanded ? 0 : dp(12);
-        wallpaperLayout.getChildAt(0).setPadding(x, y, x, y);
-        wallpaperLayout.getChildAt(1).setVisibility(expanded ? View.GONE : View.VISIBLE);
+        int x = expanded ? 0 : dp(22), y = expanded ? 0 : dp(14);
+        previewHost.setPadding(x, y, x, y);
+        controlsPane.setVisibility(expanded ? View.GONE : View.VISIBLE);
+        skin.update(previewHost);
+        if (readabilityHint != null) updateReadabilityHint();
         previewToggle.setIcon(expanded ? R.drawable.ic_outfullscreen : R.drawable.ic_gofullscreen);
         previewToggle.setContentDescription(LocaleController.getString(
                 expanded ? R.string.MainBgCollapsePreview : R.string.MainBgExpandPreview));
         previewCard.setContentDescription(LocaleController.getString(
                 expanded ? R.string.MainBgCollapsePreview : R.string.MainBgChooseTitle));
         previewCard.setClipToOutline(!expanded);
+        previewCard.setElevation(expanded ? 0f : dpf2(8f));
         previewCard.requestLayout();
         previewCard.invalidate();
     }
 
     /** Keep the picker reachable even when a short window has no room for a phone preview. */
-    private static final class WallpaperLayout extends ViewGroup {
+    private final class WallpaperLayout extends ViewGroup {
         private boolean split;
         private boolean expanded;
         private int restoreScroll;
+        private ScrollView scrollTarget;
+
+        void setScrollTarget(ScrollView scroll) {
+            scrollTarget = scroll;
+        }
 
         int controlsScrollY() {
-            return restoreScroll > 0 ? restoreScroll : getChildAt(1).getScrollY();
+            return restoreScroll > 0 ? restoreScroll : (scrollTarget != null ? scrollTarget.getScrollY() : 0);
         }
 
         WallpaperLayout(Context context) {
@@ -654,10 +874,20 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             }
             split = w >= dp(640) || (w >= dp(500) && w > h);
             int pw = split ? Math.min(dp(420), Math.round(w * 0.4f)) : w;
-            int ph = split ? h : Math.min(dp(420), Math.min(h - dp(180), Math.round(h * 0.46f)));
+            int ph = split ? h : Math.min(dp(420), Math.min(h - dp(216), Math.round(h * 0.44f)));
             if (ph < dp(174) || pw < dp(160)) {
                 split = false;
                 ph = 0;
+            }
+            if (sheetSplitMode != split) {
+                sheetSplitMode = split;
+                if (controlsPane != null) {
+                    controlsPane.post(() -> {
+                        if (controlsPane == null) return;
+                        controlsPane.invalidateOutline();
+                        if (skin != null) skin.update(controlsPane);
+                    });
+                }
             }
             View preview = getChildAt(0);
             preview.setVisibility(ph == 0 ? GONE : VISIBLE);
@@ -666,7 +896,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             setMeasuredDimension(w, h);
         }
 
-        private static int exact(int size) {
+        private int exact(int size) {
             return MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY);
         }
 
@@ -681,8 +911,8 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             if (expanded) return;
             int cx = rtl ? 0 : getWidth() - controls.getMeasuredWidth();
             controls.layout(cx, getHeight() - controls.getMeasuredHeight(), cx + controls.getMeasuredWidth(), getHeight());
-            if (restoreScroll > 0) {
-                controls.scrollTo(0, restoreScroll);
+            if (restoreScroll > 0 && scrollTarget != null) {
+                scrollTarget.scrollTo(0, restoreScroll);
                 restoreScroll = 0;
             }
         }
@@ -709,22 +939,23 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     }
 
     private void addWallpaperScopeControls(Context context, LinearLayout panel) {
-        View scopeDiv = new View(context);
-        ThemeBind.backgroundColor(scopeDiv, Theme.key_divider, getResourceProvider());
-        panel.addView(scopeDiv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 0, 8, 0, 10));
+        LinearLayout scopeCard = createSectionCard(context);
+        scopeCard.setPadding(0, dp(14), 0, dp(2));
 
         TextView scopeTitle = new TextView(context);
         scopeTitle.setText(LocaleController.getString(R.string.MainBgScopeHeader));
         scopeTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         scopeTitle.setTypeface(AndroidUtilities.bold());
+        scopeTitle.setGravity(Gravity.START);
         skin.bind(scopeTitle, (v, p) -> v.setTextColor(p.surfaceText()));
-        panel.addView(scopeTitle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 2));
+        scopeCard.addView(scopeTitle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 0, 16, 2));
 
         TextView scopeHint = new TextView(context);
         scopeHint.setText(LocaleController.getString(R.string.MainBgScopeHint));
         scopeHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        scopeHint.setGravity(Gravity.START);
         skin.bind(scopeHint, (v, p) -> v.setTextColor(p.surfaceSecondary()));
-        panel.addView(scopeHint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 4));
+        scopeCard.addView(scopeHint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 0, 16, 6));
 
         scopeHomeSwitch = new Switch(context);
         scopeSettingsSwitch = new Switch(context);
@@ -734,31 +965,34 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         scopeChatsSwitch = new Switch(context);
         refreshScopeSwitches();
 
-        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeHome),
+        scopeCard.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeHome),
                 scopeHomeSwitch, () -> toggleScope(MainScreenBackground.SCOPE_HOME, scopeHomeSwitch)),
                 LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeSettings),
+        scopeCard.addView(createInsetDivider(context, 16, 16, 0, 0));
+        scopeCard.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeSettings),
                 scopeSettingsSwitch, () -> toggleScope(MainScreenBackground.SCOPE_SETTINGS, scopeSettingsSwitch)),
                 LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeProfile),
+        scopeCard.addView(createInsetDivider(context, 16, 16, 0, 0));
+        scopeCard.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeProfile),
                 scopeProfileSwitch, () -> toggleScope(MainScreenBackground.SCOPE_PROFILE, scopeProfileSwitch)),
                 LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeMod),
+        scopeCard.addView(createInsetDivider(context, 16, 16, 0, 0));
+        scopeCard.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeMod),
                 scopeModSwitch, () -> toggleScope(MainScreenBackground.SCOPE_MOD, scopeModSwitch)),
                 LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeContacts),
+        scopeCard.addView(createInsetDivider(context, 16, 16, 0, 0));
+        scopeCard.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeContacts),
                 scopeContactsSwitch, () -> toggleScope(MainScreenBackground.SCOPE_CONTACTS, scopeContactsSwitch)),
                 LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        panel.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeChats),
+        scopeCard.addView(createInsetDivider(context, 16, 16, 0, 0));
+        scopeCard.addView(createSwitchRow(context, LocaleController.getString(R.string.MainBgScopeChats),
                 scopeChatsSwitch, () -> {
                     boolean next = !CustomUiConfig.isWallpaperSyncToChats();
                     CustomUiConfig.setWallpaperSyncToChats(next);
                     scopeChatsSwitch.setChecked(next, true);
-                }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 4));
+                }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
-        View endDiv = new View(context);
-        ThemeBind.backgroundColor(endDiv, Theme.key_divider, getResourceProvider());
-        panel.addView(endDiv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 0, 4, 0, 4));
+        panel.addView(scopeCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
     }
 
     private void refreshWinterControls() {
@@ -777,25 +1011,29 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         TextView explanation = new TextView(context);
         explanation.setText(LocaleController.getString(R.string.LumaWinterLightsInfo));
-        explanation.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        explanation.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         explanation.setGravity(Gravity.START);
         skin.bind(explanation, (v, p) -> v.setTextColor(p.surfaceSecondary()));
-        panel.addView(explanation, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        panel.addView(explanation, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 0, 16, 8));
+        panel.addView(createInsetDivider(context, 16, 16, 0, 0));
         panel.addView(createSwitchRow(context, LocaleController.getString(R.string.LumaWinterLightsIce),
                 iceLightsSwitch, () -> {
                     if (isWallpaperEditorActive()) LumaWinterLights.setIcy(!LumaWinterLights.isIcy());
-                }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8));
+                }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
     }
 
     private void addWinterPreviewControls(Context context, LinearLayout panel) {
+        LinearLayout card = createSectionCard(context);
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
         winterGallery = new WallpaperGallery(context, draft.source, skin.colors().rawAccent(), source -> {
             if (isWallpaperEditorActive() && !applying && getVisibleDialog() == null) selectSource(source);
             winterGallery.select(draft.source);
         }, true);
-        panel.addView(winterGallery, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
-                LayoutHelper.WRAP_CONTENT, 0, 6, 0, 8));
+        skin.bind(winterGallery, (v, p) -> v.updateChrome(p.rawAccent(), p.surface(), p.surfaceText()));
+        card.addView(winterGallery, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
+                LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
 
-        winterSnowButton = new TextView(context);
+        winterSnowButton = new BounceTextView(context);
         winterSnowButton.setText(LocaleController.getString(R.string.LumaWinterPreviewSnow));
         winterSnowButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         winterSnowButton.setTypeface(AndroidUtilities.bold());
@@ -806,29 +1044,32 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         skin.bind(winterSnowButton, (view, p) -> {
             int fill = ColorUtils.blendARGB(p.surface(), p.rawAccent(), .13f);
             view.setTextColor(CustomUiDrawHelper.readableText(p.rawAccent(), fill));
-            android.graphics.drawable.Drawable base = Theme.createSimpleSelectorRoundRectDrawable(dp(14), fill, p.selector(), Color.WHITE);
+            Drawable base = Theme.createSimpleSelectorRoundRectDrawable(dp(14), fill, p.selector(), Color.WHITE);
             GradientDrawable rim = new GradientDrawable();
             rim.setColor(Color.TRANSPARENT);
             rim.setCornerRadius(dp(14));
-            rim.setStroke(Math.max(1, dp(0.6f)), ColorUtils.setAlphaComponent(p.rawAccent(), 58));
-            view.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, rim}));
+            rim.setStroke(Math.max(1, dp(0.75f)), ColorUtils.setAlphaComponent(p.rawAccent(), 64));
+            view.setBackground(new LayerDrawable(new Drawable[]{base, rim}));
         });
         winterSnowButton.setOnClickListener(v -> {
             if (!applying && isWallpaperEditorActive() && MainScreenBackground.isWinterPreset(draft.source)
                     && previewCard != null && getVisibleDialog() == null) {
+                CustomUiDrawHelper.performHaptic(v, false);
                 previewCard.snowPreview.startPreview();
             }
         });
         winterSnowButton.setVisibility(MainScreenBackground.isWinterPreset(draft.source) ? View.VISIBLE : View.GONE);
-        panel.addView(winterSnowButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
-                LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
+        card.addView(winterSnowButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
+                LayoutHelper.WRAP_CONTENT));
+        panel.addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
+                LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
     }
 
     private LinearLayout createSwitchRow(Context context, String label, Switch sw, Runnable onToggle) {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(2), dp(10), dp(2), dp(10));
+        row.setPadding(dp(16), dp(10), dp(16), dp(10));
         skin.bind(row, (v, p) -> v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL)));
 
         TextView tv = new TextView(context);
@@ -867,7 +1108,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     private void updateSourceControls() {
         if (winterGallery != null) {
             winterGallery.select(draft.source);
-            winterGallery.updateAccent(skin.colors().rawAccent());
+            winterGallery.updateChrome(skin.colors().rawAccent(), skin.colors().surface(), skin.colors().surfaceText());
         }
         boolean winterSource = MainScreenBackground.isWinterPreset(draft.source);
         if (winterSnowButton != null) winterSnowButton.setVisibility(winterSource ? View.VISIBLE : View.GONE);
@@ -1126,11 +1367,12 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
 
             int textPrimary = getThemedColor(Theme.key_dialogTextBlack);
             int surface = getThemedColor(Theme.key_dialogBackground);
+            boolean dark = ColorUtils.calculateLuminance(ColorUtils.setAlphaComponent(surface, 255)) <= 0.45;
             int textSecondary = CustomUiDrawHelper.readableText(getThemedColor(Theme.key_dialogTextGray3), surface);
             int accent = CustomUiDrawHelper.readableText(CustomUiConfig.getEffectiveAccent(
                     getThemedColor(Theme.key_featuredStickers_addButton)), surface);
             int iconColor = getThemedColor(Theme.key_dialogIcon);
-            int dividerColor = getThemedColor(Theme.key_divider);
+            int dividerColor = ColorUtils.setAlphaComponent(textPrimary, dark ? 26 : 16);
 
             setCanDismissWithSwipe(false);
             NestedScrollView scroll = new NestedScrollView(context);
@@ -1139,36 +1381,63 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             LinearLayout root = new LinearLayout(context);
             root.setOrientation(LinearLayout.VERTICAL);
             root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-            root.setPadding(dp(18), dp(12), dp(18), dp(18));
+            root.setPadding(dp(18), dp(10), dp(18), dp(18));
+
+            if (!(CustomUiConfig.isCustomMode() && CustomUiConfig.isSheetDragHandle())) {
+                View handle = new View(context);
+                GradientDrawable handleBg = new GradientDrawable();
+                handleBg.setCornerRadius(dp(2));
+                handleBg.setColor(ColorUtils.setAlphaComponent(textSecondary, 76));
+                handle.setBackground(handleBg);
+                root.addView(handle, LayoutHelper.createLinear(36, 4, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 12));
+            }
 
             TextView title = new TextView(context);
             title.setText(LocaleController.getString(R.string.MainBgChooseTitle));
             title.setTextColor(textPrimary);
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
             title.setTypeface(AndroidUtilities.bold());
-            root.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
+            title.setGravity(Gravity.START);
+            root.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
 
             root.addView(new WallpaperGallery(context, draft.source, accent, source -> {
                 if (!acceptsSelection()) return;
                 selectSource(source);
                 dismiss();
-            }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 12));
+            }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 14));
+
+            LinearLayout actionGroup = new LinearLayout(context);
+            actionGroup.setOrientation(LinearLayout.VERTICAL);
+            actionGroup.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            final float groupRadius = dpf2(16f);
+            GradientDrawable groupBg = new GradientDrawable();
+            groupBg.setCornerRadius(groupRadius);
+            groupBg.setColor(ColorUtils.blendARGB(surface, dark ? Color.WHITE : Color.BLACK, dark ? 0.055f : 0.032f));
+            groupBg.setStroke(Math.max(1, dp(0.75f)), ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 24 : 16));
+            actionGroup.setBackground(groupBg);
+            actionGroup.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), groupRadius);
+                }
+            });
+            actionGroup.setClipToOutline(true);
 
             // 1. Choose Photo
-            root.addView(createActionRow(context, R.drawable.msg_gallery, iconColor, textPrimary, textSecondary,
+            actionGroup.addView(createActionRow(context, R.drawable.msg_gallery, iconColor, textPrimary, textSecondary,
                     LocaleController.getString(R.string.MainBgChoosePhoto), null, () -> {
                         dismiss();
                         openGalleryPicker();
                     }));
-            root.addView(createDivider(context, dividerColor));
+            actionGroup.addView(createDivider(context, dividerColor));
 
             // 2. Import Video (MP4 / WebM)
-            root.addView(createActionRow(context, R.drawable.msg_video, iconColor, textPrimary, textSecondary,
+            actionGroup.addView(createActionRow(context, R.drawable.msg_video, iconColor, textPrimary, textSecondary,
                     LocaleController.getString(R.string.MainBgImportLiveVideo), null, () -> {
                         dismiss();
                         openLiveVideoPicker();
                     }));
-            root.addView(createDivider(context, dividerColor));
+            actionGroup.addView(createDivider(context, dividerColor));
 
             // 3. System Live Wallpaper + Chooser button
             ImageView sysIcon = new ImageView(context);
@@ -1189,18 +1458,19 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             sysSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             sysTexts.addView(sysSub);
 
-            TextView pickSysBtn = new TextView(context);
+            BounceTextView pickSysBtn = new BounceTextView(context);
             pickSysBtn.setText(LocaleController.getString(R.string.MainBgSystemLiveChooseBtn));
-            pickSysBtn.setTextColor(accent);
+            int chipFill = ColorUtils.blendARGB(surface, accent, dark ? 0.16f : 0.10f);
+            pickSysBtn.setTextColor(CustomUiDrawHelper.readableText(accent, chipFill));
             pickSysBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
             pickSysBtn.setTypeface(AndroidUtilities.bold());
             pickSysBtn.setFocusable(true);
             pickSysBtn.setMinHeight(dp(48));
             pickSysBtn.setGravity(Gravity.CENTER);
-            pickSysBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
-            pickSysBtn.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ROUNDRECT_6DP));
+            pickSysBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
             pickSysBtn.setOnClickListener(v -> {
                 if (!acceptsSelection()) return;
+                CustomUiDrawHelper.performHaptic(v, false);
                 selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
                 dismiss();
                 openSystemLiveWallpaperChooser(getParentActivity());
@@ -1209,7 +1479,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             sysSub.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
             LumaSourceActionRow sysRow = new LumaSourceActionRow(context, sysIcon, sysTexts, sysTitle, pickSysBtn);
             sysRow.setSelected(draft.source == MainScreenBackground.SOURCE_SYSTEM_LIVE);
-            sysRow.setPadding(dp(2), dp(11), dp(2), dp(11));
+            sysRow.setPadding(dp(14), dp(11), dp(14), dp(11));
             sysRow.setContentDescription(sysTitle.getText() + ". " + sysSub.getText());
             sysRow.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
 
@@ -1218,31 +1488,34 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 selectSource(MainScreenBackground.SOURCE_SYSTEM_LIVE);
                 dismiss();
             });
-            root.addView(sysRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-            root.addView(createDivider(context, dividerColor));
+            actionGroup.addView(sysRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            actionGroup.addView(createDivider(context, dividerColor));
 
-            root.addView(createActionRow(context, R.drawable.msg_delete, getThemedColor(Theme.key_text_RedRegular),
+            actionGroup.addView(createActionRow(context, R.drawable.msg_delete, getThemedColor(Theme.key_text_RedRegular),
                     getThemedColor(Theme.key_text_RedRegular), textSecondary,
                     LocaleController.getString(R.string.MainBgReset), null, () -> {
                         selectSource(MainScreenBackground.SOURCE_NONE);
                         dismiss();
                     }));
 
+            root.addView(actionGroup, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             scroll.addView(root, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             setCustomView(scroll);
         }
 
         private LinearLayout.LayoutParams iconLayout() {
             LinearLayout.LayoutParams icon = LayoutHelper.createLinear(24, 24);
-            icon.setMarginEnd(dp(16));
+            icon.setMarginEnd(dp(14));
             return icon;
         }
 
         private View createDivider(Context context, int color) {
             View v = new View(context);
             v.setBackgroundColor(color);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, 1);
-            params.setMarginStart(dp(42));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LayoutHelper.MATCH_PARENT, Math.max(1, dp(0.65f)));
+            params.setMarginStart(dp(52));
+            params.setMarginEnd(dp(14));
             v.setLayoutParams(params);
             return v;
         }
@@ -1253,7 +1526,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setFocusable(true);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(2), dp(12), dp(2), dp(12));
+            row.setPadding(dp(14), dp(13), dp(14), dp(13));
             row.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
 
             ImageView iv = new ImageView(context);
@@ -1299,9 +1572,12 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 readabilityHint.setVisibility(View.GONE);
                 return;
             }
-            int bg = readabilityLevel == 2 ? 0xD94A1D1D : 0xCC2C2416;
+            int bg = readabilityLevel == 2 ? 0xE64A1D1D : 0xDE2C2416;
+            int stroke = readabilityLevel == 2 ? 0x70FFB4B4 : 0x62FFDF9B;
             int fg = readabilityLevel == 2 ? 0xFFFFB4B4 : 0xFFFFDF9B;
-            ((GradientDrawable) readabilityHint.getBackground()).setColor(bg);
+            GradientDrawable pill = (GradientDrawable) readabilityHint.getBackground();
+            pill.setColor(bg);
+            pill.setStroke(Math.max(1, dp(0.75f)), stroke);
             readabilityHint.setTextColor(fg);
             readabilityHint.setText(LocaleController.getString(
                     readabilityLevel == 2 ? R.string.LumaReadabilitySevere : R.string.LumaReadabilityWarn));
@@ -1322,6 +1598,9 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         private final TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private String title = "";
         private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bezelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint notchPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private static final float PREVIEW_RADIUS_DP = 24f;
         private final Rect srcRect = new Rect();
         private final RectF dstRect = new RectF();
         private final RectF tmpRect = new RectF();
@@ -1337,15 +1616,14 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             titlePaint.setTextSize(dpf2(11.5f));
             titlePaint.setTypeface(AndroidUtilities.bold());
             touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                setOutlineProvider(new ViewOutlineProvider() {
-                    @Override
-                    public void getOutline(View view, Outline outline) {
-                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(22));
-                    }
-                });
-                setClipToOutline(true);
-            }
+            setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(PREVIEW_RADIUS_DP));
+                }
+            });
+            setClipToOutline(true);
+            setElevation(dpf2(8f));
 
             liveVideoView = new LiveVideoBackdropView(context);
             liveVideoView.setVisibility(GONE);
@@ -1357,6 +1635,8 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
 
             borderPaint.setStyle(Paint.Style.STROKE);
             borderPaint.setStrokeWidth(dpf2(1f));
+            bezelPaint.setStyle(Paint.Style.STROKE);
+            bezelPaint.setStrokeWidth(Math.max(1f, dpf2(0.75f)));
         }
 
         void syncLiveSource() {
@@ -1526,7 +1806,10 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             }
             int availW = MeasureSpec.getSize(widthMeasureSpec);
             int availH = MeasureSpec.getSize(heightMeasureSpec);
-            float targetRatio = Math.min(0.82f, Math.max(9f / 17.5f, dp(146) / (float) Math.max(1, availH)));
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            float rawRatio = dm.heightPixels > 0 ? dm.widthPixels / (float) dm.heightPixels : (9f / 19f);
+            float deviceRatio = Math.max(0.46f, Math.min(0.60f, Math.min(rawRatio, 1f / Math.max(1f, rawRatio))));
+            float targetRatio = Math.min(0.82f, Math.max(deviceRatio, dp(146) / (float) Math.max(1, availH)));
             int w;
             int h;
             if (availH > 0 && availW > 0) {
@@ -1736,10 +2019,33 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
 
             canvas.restoreToCount(layer);
 
-            borderPaint.setColor(getThemedColor(Theme.key_divider));
-            float hs = borderPaint.getStrokeWidth() * 0.5f;
-            tmpRect.set(hs, hs, w - hs, h - hs);
-            canvas.drawRoundRect(tmpRect, dp(22) - hs, dp(22) - hs, borderPaint);
+            if (h >= dp(210)) {
+                float pillW = w * 0.24f;
+                float pillH = dpf2(2.8f);
+                float pillL = (w - pillW) * 0.5f;
+                float pillT = dpf2(6f);
+                notchPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 46));
+                tmpRect.set(pillL, pillT, pillL + pillW, pillT + pillH);
+                canvas.drawRoundRect(tmpRect, pillH * 0.5f, pillH * 0.5f, notchPaint);
+            }
+
+            boolean darkStage = ColorUtils.calculateLuminance(skin.colors().surface()) <= 0.45;
+            float outerRadius = dp(PREVIEW_RADIUS_DP);
+            float outerStroke = Math.max(1f, dpf2(1f));
+            float outerHalf = outerStroke * 0.5f;
+            float innerInset = outerStroke + bezelPaint.getStrokeWidth() * 0.5f;
+
+            // Inner specular glass bevel keeps the edge legible against pitch-black or snowy art.
+            bezelPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, darkStage ? 44 : 84));
+            tmpRect.set(innerInset, innerInset, w - innerInset, h - innerInset);
+            canvas.drawRoundRect(tmpRect, Math.max(0f, outerRadius - innerInset), Math.max(0f, outerRadius - innerInset), bezelPaint);
+
+            // Outer device frame hairline rim.
+            borderPaint.setStrokeWidth(outerStroke);
+            borderPaint.setColor(ColorUtils.setAlphaComponent(darkStage ? Color.WHITE : Color.BLACK,
+                    darkStage ? 58 : 34));
+            tmpRect.set(outerHalf, outerHalf, w - outerHalf, h - outerHalf);
+            canvas.drawRoundRect(tmpRect, Math.max(0f, outerRadius - outerHalf), Math.max(0f, outerRadius - outerHalf), borderPaint);
         }
     }
 }

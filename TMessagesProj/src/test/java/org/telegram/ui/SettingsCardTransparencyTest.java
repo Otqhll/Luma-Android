@@ -31,4 +31,25 @@ public final class SettingsCardTransparencyTest {
         assertEquals(1f, SettingsCardTransparency.opacity(-10), 0f);
         assertTrue(SettingsCardTransparency.opacity(20) < SettingsCardTransparency.opacity(10));
     }
+
+    @Test
+    public void elevationHarmonyAndChromeAlphasStayBalanced() {
+        assertEquals(0xffffffff, SettingsCardTransparency.elevatedSurface(0xffffffff, false, 0));
+        assertEquals(0xffffffff, SettingsCardTransparency.elevatedSurface(0xffffffff, false, 50));
+        assertTrue(SettingsCardTransparency.elevatedSurface(0xffe0e4ea, false, 80) != 0xffe0e4ea);
+        int liftedOled = SettingsCardTransparency.elevatedSurface(0xff000000, true, 0);
+        assertTrue((liftedOled & 0xff) > 0);
+        assertEquals(0xff1f242d, SettingsCardTransparency.elevatedSurface(0xff1f242d, true, 0));
+        assertTrue((SettingsCardTransparency.elevatedSurface(0xff1f242d, true, 60) & 0xff) > 0x2d);
+        assertTrue((SettingsCardTransparency.rimTopColor(true, 60) >>> 24)
+                > (SettingsCardTransparency.rimTopColor(true, 0) >>> 24));
+        assertTrue((SettingsCardTransparency.rimTopColor(true, 40) >>> 24)
+                > (SettingsCardTransparency.rimBottomColor(true, 40) >>> 24));
+        assertTrue((SettingsCardTransparency.topSheenTopColor(false, 50) >>> 24)
+                > (SettingsCardTransparency.topSheenMidColor(false, 50) >>> 24));
+        assertTrue((SettingsCardTransparency.dividerColor(true, 0) >>> 24) > 0);
+        assertEquals(0, SettingsCardTransparency.dropShadowColor(true, 100));
+        assertTrue((SettingsCardTransparency.dropShadowColor(true, 0) >>> 24)
+                > (SettingsCardTransparency.dropShadowColor(false, 0) >>> 24));
+    }
 }

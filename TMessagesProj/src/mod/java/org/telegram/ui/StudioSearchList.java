@@ -4,11 +4,19 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
-import android.util.StateSet;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ReplacementSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -20,10 +28,14 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
@@ -32,6 +44,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CustomUiDrawHelper;
+import org.telegram.ui.Components.LayoutHelper;
 
 import java.util.ArrayList;
 
@@ -69,10 +82,20 @@ final class StudioSearchList extends FrameLayout {
         }
     }
 
+    private static final int MAX_HIGHLIGHT_QUERY = 64;
+    private static final int MAX_MATCH_PILL_LENGTH = 28;
+    private static final RectF SHARED_PILL_RECT = new RectF();
+    private static final Paint.FontMetrics SHARED_FM = new Paint.FontMetrics();
+
     private ListView list;
     private boolean touchingResults;
     private int accent;
     private final ScrollView empty;
+    private final LinearLayout emptyCard;
+    private final ImageView emptyIcon;
+    private final int[] emptyGradColors = new int[2];
+    private final GradientDrawable emptyCardBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, emptyGradColors);
+    private final GradientDrawable emptyIconBg = new GradientDrawable();
     private final TextView emptyText;
     private int emptyMessage;
     private final Results adapter;
@@ -84,6 +107,7 @@ final class StudioSearchList extends FrameLayout {
     private int pressedKey = KeyEvent.KEYCODE_UNKNOWN;
     private int pressedDevice;
     private long pressedAt;
+    private String lastQuery = "";
 
     StudioSearchList(Context context, int accent, Utilities.Callback<StudioEntry> select) {
         this(context, accent, studioIndex(select));
@@ -140,7 +164,7 @@ final class StudioSearchList extends FrameLayout {
 
     private final Theme.ResourcesProvider colorProvider;
     private boolean colorsReady;
-    private int oldSurface, oldPrimary, oldSecondary, oldSelector;
+    private int oldPage, oldSurface, oldPrimary, oldSecondary, oldSelector;
 
     StudioSearchList(Context context, int accent, SettingsSearchIndex index) {
         this(context, accent, index, null);
@@ -156,15 +180,37 @@ final class StudioSearchList extends FrameLayout {
         }
 
         // At large font sizes and with a landscape keyboard, the message must still fit or scroll.
+        FrameLayout emptyContainer = new FrameLayout(context);
+        emptyContainer.setPadding(dp(20), dp(24), dp(20), dp(24));
+
+        emptyCard = new LinearLayout(context);
+        emptyCard.setOrientation(LinearLayout.VERTICAL);
+        emptyCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        emptyCard.setPadding(dp(24), dp(24), dp(24), dp(22));
+        emptyCardBg.setCornerRadius(cardRadius() + dp(4));
+        emptyCard.setBackground(emptyCardBg);
+
+        emptyIconBg.setShape(GradientDrawable.OVAL);
+        emptyIcon = new ImageView(context);
+        emptyIcon.setImageResource(R.drawable.outline_header_search);
+        emptyIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        emptyIcon.setBackground(emptyIconBg);
+        emptyIcon.setPadding(dp(13), dp(13), dp(13), dp(13));
+        emptyIcon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        emptyCard.addView(emptyIcon, LayoutHelper.createLinear(52, 52, Gravity.CENTER_HORIZONTAL));
+
         emptyText = new TextView(context);
         emptyText.setGravity(Gravity.CENTER);
-        emptyText.setPadding(dp(16), dp(12), dp(16), dp(12));
-        emptyText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        emptyText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        emptyText.setLineSpacing(AndroidUtilities.dpf2(3f), 1f);
         emptyText.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        emptyCard.addView(emptyText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 14, 0, 0));
+
+        emptyContainer.addView(emptyCard, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
         empty = new ScrollView(context);
         empty.setFillViewport(true);
         empty.setVerticalScrollbarPosition(trailingScrollbar());
-        empty.addView(emptyText, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        empty.addView(emptyContainer, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         addView(empty, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         adapter = new Results();
@@ -187,10 +233,14 @@ final class StudioSearchList extends FrameLayout {
             }
         };
         list.setId(View.generateViewId());
-        list.setDivider(null);
+        list.setDivider(new ColorDrawable(Color.TRANSPARENT));
+        list.setDividerHeight(dp(6));
+        list.setClipToPadding(false);
+        list.setPadding(dp(12), dp(8), dp(12), dp(16));
         list.setVerticalScrollbarPosition(trailingScrollbar());
         list.setItemsCanFocus(false);
-        list.setDrawSelectorOnTop(true);
+        list.setSelector(new ColorDrawable(Color.TRANSPARENT));
+        list.setDrawSelectorOnTop(false);
         list.setEmptyView(empty);
         list.setOnItemClickListener((parent, view, position, id) -> {
             if (parent == list && input != null && view instanceof Row row && row.boundResult.id == id) {
@@ -218,48 +268,57 @@ final class StudioSearchList extends FrameLayout {
         touchingResults = false;
         adapter.setRows(index);
         createList(old.getContext());
-        list.setSelector(resultSelector(accent, oldSurface, oldSelector));
         list.setNextFocusUpId(up);
         if (focused) list.requestFocus();
         return true;
     }
 
     void refreshColors(int accent) {
+        int page = Theme.getColor(Theme.key_windowBackgroundGray, colorProvider);
         int surface = Theme.getColor(Theme.key_windowBackgroundWhite, colorProvider);
         int primary = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, colorProvider);
         int secondary = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, colorProvider);
         int selector = Theme.getColor(Theme.key_listSelector, colorProvider);
-        if (colorsReady && accent == this.accent && surface == oldSurface && primary == oldPrimary
-                && secondary == oldSecondary && selector == oldSelector) return;
+        if (colorsReady && accent == this.accent && page == oldPage && surface == oldSurface
+                && primary == oldPrimary && secondary == oldSecondary && selector == oldSelector) return;
         colorsReady = true;
         this.accent = accent;
+        oldPage = page;
         oldSurface = surface;
         oldPrimary = primary;
         oldSecondary = secondary;
         oldSelector = selector;
-        setBackgroundColor(surface);
-        emptyText.setTextColor(CustomUiDrawHelper.readableText(secondary, surface));
-        adapter.titleColor = CustomUiDrawHelper.readableText(primary, surface);
-        adapter.pathColor = CustomUiDrawHelper.readableText(accent, surface);
-        list.setSelector(resultSelector(accent, surface, selector));
+
+        LumaScreenPalette p = LumaScreenPalette.resolve(page, surface, primary, secondary, accent, selector);
+        boolean dark = ColorUtils.calculateLuminance(p.surface() | 0xFF000000) < 0.45;
+        setBackgroundColor(p.page());
+
+        int emptyTop = ColorUtils.blendARGB(p.surface(), dark ? Color.WHITE : p.rawAccent(), dark ? 0.05f : 0.02f);
+        int emptyBot = p.surface();
+        int emptyStroke = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 30 : 18);
+        emptyGradColors[0] = emptyTop;
+        emptyGradColors[1] = emptyBot;
+        emptyCardBg.setColors(emptyGradColors);
+        emptyCardBg.setStroke(Math.max(1, dp(0.75f)), emptyStroke);
+
+        int badgeFill = ColorUtils.setAlphaComponent(p.rawAccent(), dark ? 44 : 24);
+        int badgeBacking = ColorUtils.compositeColors(badgeFill, emptyTop);
+        emptyIconBg.setColor(badgeFill);
+        emptyIconBg.setStroke(Math.max(1, dp(0.8f)),
+                ColorUtils.setAlphaComponent(CustomUiDrawHelper.readableText(p.rawAccent(), badgeBacking), dark ? 96 : 64));
+        emptyIcon.setColorFilter(CustomUiDrawHelper.readableText(p.rawAccent(), badgeBacking), PorterDuff.Mode.SRC_IN);
+        emptyText.setTextColor(p.surfaceSecondary());
+
+        adapter.palette.update(p, dark);
         // Theme transitions may tint every frame. Repaint attached rows without a data rebind
         // or a new selection, so the current scroll, press and accessibility focus stay intact.
         for (int i = 0; i < list.getChildCount(); i++) {
-            if (list.getChildAt(i) instanceof Row row) row.setColors(adapter.titleColor, adapter.pathColor);
+            if (list.getChildAt(i) instanceof Row row) row.applyColors(adapter.palette);
         }
     }
 
-    private static StateListDrawable resultSelector(int accent, int surface, int ripple) {
-        // An outline makes hardware focus visible even when the theme ripple is very faint.
-        GradientDrawable outline = new GradientDrawable();
-        outline.setColor(Color.TRANSPARENT);
-        outline.setCornerRadius(dp(7));
-        outline.setStroke(dp(2), CustomUiDrawHelper.ensureContrast(accent, surface, 3));
-        StateListDrawable selector = new StateListDrawable();
-        selector.addState(new int[]{android.R.attr.state_focused}, outline);
-        selector.addState(StateSet.WILD_CARD,
-                Theme.createSelectorDrawable(ripple, Theme.RIPPLE_MASK_ALL));
-        return selector;
+    private static float cardRadius() {
+        return Math.min(dp(18), Math.max(dp(10), CustomUiConfig.scaleRadiusPx(14f)));
     }
 
     void focusQuery() {
@@ -346,6 +405,10 @@ final class StudioSearchList extends FrameLayout {
 
     void search(CharSequence text) {
         queryRevision++;
+        String query = text == null ? "" : text.toString().trim();
+        boolean queryChanged = !query.equals(lastQuery);
+        lastQuery = query;
+        adapter.query = query;
         index.search(text);
         if (!adapter.hasSameRows(index)) {
             if (!replaceListWithPendingTouch()) {
@@ -353,6 +416,14 @@ final class StudioSearchList extends FrameLayout {
                 adapter.notifyDataSetChanged();
             }
             if (index.size() > 0) list.setSelection(0);
+        } else if (queryChanged) {
+            int firstVisible = list.getFirstVisiblePosition();
+            for (int i = 0; i < list.getChildCount(); i++) {
+                if (list.getChildAt(i) instanceof Row row) {
+                    boolean topMatch = !query.isEmpty() && (firstVisible + i) == 0 && row.boundResult.suggestion == null;
+                    row.updateQueryAndHighlight(query, topMatch, adapter.palette);
+                }
+            }
         }
         int message = index.size() > 0 ? 0
                 : index.isQueryTooLong() ? R.string.CustomStudioSearchTooLong : R.string.CustomStudioNoResults;
@@ -390,10 +461,53 @@ final class StudioSearchList extends FrameLayout {
         });
     }
 
+    private static final class SearchPalette {
+        int cardTop, cardBottom, cardStroke, sectionStroke, focusStroke, selector;
+        int divider, chevron, titleColor;
+        int chipFill, chipStroke, chipText, separatorColor;
+        int noteFill, noteStroke, noteText;
+        int hintFill, hintStroke, hintText;
+        int matchFill, matchText;
+
+        void update(LumaScreenPalette p, boolean dark) {
+            int surface = p.surface();
+            int accent = p.rawAccent();
+            cardTop = ColorUtils.blendARGB(surface, dark ? Color.WHITE : accent, dark ? 0.055f : 0.015f);
+            cardBottom = surface;
+            cardStroke = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 28 : 16);
+            sectionStroke = ColorUtils.setAlphaComponent(CustomUiDrawHelper.ensureContrast(accent, surface, 3.0),
+                    dark ? 112 : 84);
+            focusStroke = CustomUiDrawHelper.ensureContrast(accent, surface, 3.0);
+            selector = p.selector();
+            divider = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 30 : 20);
+            chevron = ColorUtils.setAlphaComponent(p.surfaceSecondary(), dark ? 175 : 155);
+            titleColor = p.surfaceText();
+
+            chipFill = ColorUtils.blendARGB(surface, dark ? Color.WHITE : Color.BLACK, dark ? 0.095f : 0.052f);
+            chipStroke = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 32 : 18);
+            chipText = CustomUiDrawHelper.readableText(p.surfaceSecondary(), chipFill);
+            separatorColor = ColorUtils.setAlphaComponent(p.surfaceSecondary(), dark ? 140 : 120);
+
+            noteFill = ColorUtils.blendARGB(surface, accent, dark ? 0.20f : 0.12f);
+            noteStroke = ColorUtils.setAlphaComponent(CustomUiDrawHelper.ensureContrast(accent, noteFill, 3.0),
+                    dark ? 96 : 68);
+            noteText = CustomUiDrawHelper.readableText(accent, noteFill);
+
+            hintFill = ColorUtils.blendARGB(surface, accent, dark ? 0.26f : 0.16f);
+            hintStroke = ColorUtils.setAlphaComponent(CustomUiDrawHelper.ensureContrast(accent, hintFill, 3.0),
+                    dark ? 132 : 96);
+            hintText = CustomUiDrawHelper.readableText(accent, hintFill);
+
+            matchFill = ColorUtils.setAlphaComponent(accent, dark ? 76 : 44);
+            int matchBacking = ColorUtils.compositeColors(matchFill, surface);
+            matchText = CustomUiDrawHelper.readableText(accent, matchBacking);
+        }
+    }
+
     private static final class Results extends BaseAdapter {
         private final ArrayList<SettingsSearchIndex.Result> rows = new ArrayList<>();
-        private int titleColor;
-        private int pathColor;
+        private final SearchPalette palette = new SearchPalette();
+        private String query = "";
 
         boolean hasSameRows(SettingsSearchIndex index) {
             if (rows.size() != index.size()) return false;
@@ -416,56 +530,394 @@ final class StudioSearchList extends FrameLayout {
         @Override
         public View getView(int position, View recycled, ViewGroup parent) {
             Row row = recycled instanceof Row ? (Row) recycled : new Row(parent.getContext());
-            row.bind(getItem(position), titleColor, pathColor);
+            SettingsSearchIndex.Result item = getItem(position);
+            boolean groupBreak = query.isEmpty() && position > 0
+                    && !rows.get(position - 1).displayNote.isEmpty()
+                    && item.displayNote.isEmpty();
+            boolean topMatch = !query.isEmpty() && position == 0 && item.suggestion == null;
+            row.bind(item, query, palette, groupBreak, topMatch);
             return row;
         }
     }
 
-    private static final class Row extends LinearLayout {
+    private static final class Row extends FrameLayout {
+        private final LinearLayout card;
+        private final int[] cardGradColors = new int[2];
+        private final GradientDrawable cardBody = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, cardGradColors);
+        private final GradientDrawable cardMask = new GradientDrawable();
+        private final RippleDrawable cardRipple;
         private final TextView title;
         private final TextView path;
+        private final ImageView chevron;
+        private final Paint dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint focusPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF focusRect = new RectF();
+        private final float radius = cardRadius();
         private SettingsSearchIndex.Result boundResult;
+        private boolean groupBreak;
+        private boolean topMatch;
+        private int lastSelectorColor;
+        private boolean hasSelectorColor;
+        private SearchPalette boundPalette;
 
         Row(Context context) {
             super(context);
-            setOrientation(VERTICAL);
-            setGravity(Gravity.CENTER_VERTICAL);
-            setMinimumHeight(dp(60));
-            setPaddingRelative(dp(16), dp(10), dp(16), dp(10));
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setScreenReaderFocusable(true);
+            setWillNotDraw(false);
+            dividerPaint.setStrokeWidth(Math.max(1f, AndroidUtilities.dpf2(0.75f)));
+            focusPaint.setStyle(Paint.Style.STROKE);
+            focusPaint.setStrokeWidth(dp(2));
+
+            cardBody.setCornerRadius(radius);
+            cardMask.setCornerRadius(radius);
+            cardMask.setColor(Color.WHITE);
+            cardRipple = new RippleDrawable(ColorStateList.valueOf(0x16000000), cardBody, cardMask);
+
+            card = new LinearLayout(context);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+            card.setDuplicateParentStateEnabled(true);
+            card.setBackground(cardRipple);
+            card.setMinimumHeight(dp(60));
+            card.setPadding(LocaleController.isRTL ? dp(12) : dp(15), dp(11),
+                    LocaleController.isRTL ? dp(15) : dp(12), dp(11));
+
+            LinearLayout content = new LinearLayout(context);
+            content.setOrientation(LinearLayout.VERTICAL);
+            content.setGravity(Gravity.CENTER_VERTICAL);
 
             title = new TextView(context);
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
             title.setGravity(leadingGravity());
             title.setTextAlignment(TEXT_ALIGNMENT_GRAVITY);
-            addView(title, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            title.setPadding(0, dp(2), 0, dp(2));
+            content.addView(title, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
             path = new TextView(context);
-            path.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            path.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             path.setGravity(leadingGravity());
             path.setTextAlignment(TEXT_ALIGNMENT_GRAVITY);
-            path.setPadding(0, dp(2), 0, 0);
-            addView(path, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            path.setLineSpacing(AndroidUtilities.dpf2(6f), 1f);
+            path.setPadding(0, dp(5), 0, dp(4));
+            content.addView(path, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+            LinearLayout.LayoutParams contentLp = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+            contentLp.setMarginEnd(dp(8));
+            card.addView(content, contentLp);
+
+            chevron = new ImageView(context);
+            chevron.setImageResource(R.drawable.msg_arrowright);
+            chevron.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            if (LocaleController.isRTL) chevron.setScaleX(-1f);
+            chevron.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            card.addView(chevron, new LinearLayout.LayoutParams(dp(18), dp(18)));
+
+            addView(card, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         }
 
-        void bind(SettingsSearchIndex.Result result, int titleColor, int pathColor) {
+        void bind(SettingsSearchIndex.Result result, String query, SearchPalette palette,
+                  boolean groupBreak, boolean topMatch) {
             boundResult = result;
-            title.setText(result.title);
-            setColors(titleColor, pathColor);
-            String breadcrumb = result.path.equalsIgnoreCase(result.title) ? "" : result.path;
-            if (!result.displayNote.isEmpty()) {
-                breadcrumb = breadcrumb.isEmpty() ? result.displayNote : breadcrumb + " · " + result.displayNote;
-            }
+            this.groupBreak = groupBreak;
+            this.topMatch = topMatch;
+            setPadding(0, groupBreak ? dp(12) : 0, 0, 0);
+            title.setText(buildHighlightedTitle(result.title, query == null ? "" : query, palette));
+            buildMetaChips(result, palette);
+            applyColors(palette);
+        }
+
+        void updateQueryAndHighlight(String query, boolean topMatch, SearchPalette palette) {
+            boolean emphasisChanged = this.topMatch != topMatch;
+            this.topMatch = topMatch;
+            title.setText(buildHighlightedTitle(boundResult.title, query == null ? "" : query, palette));
+            if (emphasisChanged) applyColors(palette);
+        }
+
+        private void buildMetaChips(SettingsSearchIndex.Result result, SearchPalette palette) {
+            SpannableStringBuilder chips = new SpannableStringBuilder();
+            String arrow = LocaleController.isRTL ? " \u2039 " : " \u203A ";
             if (result.suggestion != null) {
                 String hint = LocaleController.formatString(R.string.ModSearchSuggestion, result.suggestion);
-                breadcrumb = breadcrumb.isEmpty() ? hint : hint + " · " + breadcrumb;
+                appendChip(chips, hint, palette, PillSpan.KIND_HINT);
             }
-            path.setText(breadcrumb);
-            path.setVisibility(breadcrumb.isEmpty() ? GONE : VISIBLE);
+            String rawPath = result.path.equalsIgnoreCase(result.title) ? "" : result.path;
+            if (!rawPath.isEmpty()) {
+                String[] parts = rawPath.split("\\s*\\u00b7\\s*");
+                for (int i = 0; i < parts.length; i++) {
+                    String segment = parts[i].trim();
+                    if (segment.isEmpty()) continue;
+                    if (chips.length() > 0) {
+                        chips.append(result.suggestion != null && i == 0 ? "  " : arrow);
+                    }
+                    appendChip(chips, segment, palette, PillSpan.KIND_CATEGORY);
+                }
+            }
+            if (!result.displayNote.isEmpty()) {
+                if (chips.length() > 0) chips.append("  ");
+                appendChip(chips, result.displayNote, palette, PillSpan.KIND_NOTE);
+            }
+            path.setText(chips);
+            path.setVisibility(chips.length() == 0 ? GONE : VISIBLE);
         }
 
-        void setColors(int titleColor, int pathColor) {
-            title.setTextColor(titleColor);
-            path.setTextColor(pathColor);
+        private static void appendChip(SpannableStringBuilder out, String text, SearchPalette palette, int kind) {
+            int start = out.length();
+            out.append(text);
+            out.setSpan(new PillSpan(palette, kind), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+
+        void applyColors(SearchPalette palette) {
+            boundPalette = palette;
+            title.setTextColor(palette.titleColor);
+            path.setTextColor(palette.separatorColor);
+            chevron.setColorFilter(palette.chevron, PorterDuff.Mode.SRC_IN);
+            dividerPaint.setColor(palette.divider);
+            focusPaint.setColor(palette.focusStroke);
+            cardGradColors[0] = palette.cardTop;
+            cardGradColors[1] = palette.cardBottom;
+            cardBody.setColors(cardGradColors);
+            cardBody.setStroke(Math.max(1, dp(topMatch ? 0.9f : 0.75f)),
+                    topMatch ? palette.sectionStroke : palette.cardStroke);
+            if (!hasSelectorColor || lastSelectorColor != palette.selector) {
+                hasSelectorColor = true;
+                lastSelectorColor = palette.selector;
+                cardRipple.setColor(ColorStateList.valueOf(palette.selector));
+            }
+            title.invalidate();
+            path.invalidate();
+            card.invalidate();
+            invalidate();
+        }
+
+        @Override
+        public void setPressed(boolean pressed) {
+            super.setPressed(pressed);
+            CustomUiDrawHelper.applyPressBounce(card, pressed);
+        }
+
+        @Override
+        public void setSelected(boolean selected) {
+            super.setSelected(selected);
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            if (groupBreak && boundPalette != null && getWidth() > dp(24)) {
+                float y = dp(4);
+                canvas.drawLine(dp(14), y, getWidth() - dp(14), y, dividerPaint);
+            }
+            super.onDraw(canvas);
+        }
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            super.dispatchDraw(canvas);
+            // Draw keyboard focus outline only outside touch mode so ListView.setSelection(0) never leaves a stuck ring.
+            if (boundPalette != null && !isInTouchMode() && hasWindowFocus()
+                    && (isFocused() || (isSelected() && getParent() instanceof ListView lv && lv.isFocused()))
+                    && card.getWidth() > dp(6) && card.getHeight() > dp(6)) {
+                float inset = focusPaint.getStrokeWidth() * 0.5f;
+                focusRect.set(card.getLeft() + inset, card.getTop() + inset,
+                        card.getRight() - inset, card.getBottom() - inset);
+                float r = Math.max(0f, radius - inset);
+                canvas.drawRoundRect(focusRect, r, r, focusPaint);
+            }
+        }
+    }
+
+    private static CharSequence buildHighlightedTitle(String text, String query, SearchPalette palette) {
+        if (text == null || text.isEmpty() || query == null || query.isEmpty() || query.length() > MAX_HIGHLIGHT_QUERY) {
+            return text == null ? "" : text;
+        }
+        String[] words = query.split("[\\s\\u00b7\\-]+");
+        boolean[] covered = null;
+        for (String word : words) {
+            if (word.isEmpty()) continue;
+            int from = 0;
+            while (from < text.length()) {
+                int[] match = findFoldedMatch(text, word, from);
+                if (match == null) break;
+                int start = match[0];
+                int end = match[1];
+                if (end > start && end - start <= MAX_MATCH_PILL_LENGTH) {
+                    if (covered == null) covered = new boolean[text.length()];
+                    for (int k = start; k < end; k++) covered[k] = true;
+                }
+                int nextChar = from + Character.charCount(text.codePointAt(from));
+                from = Math.max(nextChar, end);
+            }
+        }
+        if (covered == null) return text;
+        SpannableStringBuilder out = new SpannableStringBuilder(text);
+        int i = 0;
+        while (i < covered.length) {
+            if (!covered[i]) {
+                i++;
+                continue;
+            }
+            int j = i;
+            while (j < covered.length && covered[j]) j++;
+            out.setSpan(new MatchPillSpan(palette), i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            i = j;
+        }
+        return out;
+    }
+
+    private static int foldChar(int cp) {
+        int lower = Character.toLowerCase(cp);
+        return lower == '\u0451' ? '\u0435' : lower;
+    }
+
+    private static int[] findFoldedMatch(String text, String needle, int fromIndex) {
+        int textLen = text.length();
+        int needleLen = needle.length();
+        for (int start = fromIndex; start < textLen; ) {
+            int ti = start;
+            int ni = 0;
+            boolean ok = true;
+            while (ni < needleLen) {
+                if (ti >= textLen) {
+                    ok = false;
+                    break;
+                }
+                int tc = text.codePointAt(ti);
+                int nc = needle.codePointAt(ni);
+                if (foldChar(tc) != foldChar(nc)) {
+                    ok = false;
+                    break;
+                }
+                ti += Character.charCount(tc);
+                ni += Character.charCount(nc);
+            }
+            if (ok && ti > start) return new int[]{start, ti};
+            start += Character.charCount(text.codePointAt(start));
+        }
+        return null;
+    }
+
+    private static final class MatchPillSpan extends ReplacementSpan {
+        private final SearchPalette palette;
+        private final float padH = AndroidUtilities.dpf2(3f);
+        private final float padV = AndroidUtilities.dpf2(1.5f);
+        private final float radius = AndroidUtilities.dpf2(6f);
+
+        MatchPillSpan(SearchPalette palette) {
+            this.palette = palette;
+        }
+
+        @Override
+        public int getSize(@NonNull Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
+            boolean oldBold = paint.isFakeBoldText();
+            paint.setFakeBoldText(true);
+            int width = Math.round(paint.measureText(text, start, end) + padH * 2f);
+            paint.setFakeBoldText(oldBold);
+            return width;
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas, CharSequence text, int start, int end,
+                         float x, int top, int y, int bottom, @NonNull Paint paint) {
+            int oldColor = paint.getColor();
+            Paint.Style oldStyle = paint.getStyle();
+            boolean oldBold = paint.isFakeBoldText();
+
+            paint.setFakeBoldText(true);
+            float width = paint.measureText(text, start, end) + padH * 2f;
+            paint.getFontMetrics(SHARED_FM);
+            SHARED_PILL_RECT.set(x, y + SHARED_FM.ascent - padV, x + width, y + SHARED_FM.descent + padV);
+            float r = Math.min(radius, SHARED_PILL_RECT.height() * 0.5f);
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(palette.matchFill);
+            canvas.drawRoundRect(SHARED_PILL_RECT, r, r, paint);
+
+            paint.setColor(palette.matchText);
+            canvas.drawText(text, start, end, x + padH, y, paint);
+
+            paint.setFakeBoldText(oldBold);
+            paint.setStyle(oldStyle);
+            paint.setColor(oldColor);
+        }
+    }
+
+    private static final class PillSpan extends ReplacementSpan {
+        static final int KIND_CATEGORY = 0;
+        static final int KIND_NOTE = 1;
+        static final int KIND_HINT = 2;
+
+        private final SearchPalette palette;
+        private final int kind;
+        private final float padH = AndroidUtilities.dpf2(7f);
+        private final float padV = AndroidUtilities.dpf2(2f);
+        private final float strokeWidth = Math.max(1f, AndroidUtilities.dpf2(0.7f));
+
+        PillSpan(SearchPalette palette, int kind) {
+            this.palette = palette;
+            this.kind = kind;
+        }
+
+        @Override
+        public int getSize(@NonNull Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
+            boolean oldBold = paint.isFakeBoldText();
+            if (kind != KIND_CATEGORY) paint.setFakeBoldText(true);
+            int width = Math.round(paint.measureText(text, start, end) + padH * 2f);
+            paint.setFakeBoldText(oldBold);
+            return width;
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas, CharSequence text, int start, int end,
+                         float x, int top, int y, int bottom, @NonNull Paint paint) {
+            int oldColor = paint.getColor();
+            Paint.Style oldStyle = paint.getStyle();
+            float oldStroke = paint.getStrokeWidth();
+            boolean oldBold = paint.isFakeBoldText();
+
+            int fill;
+            int stroke;
+            int ink;
+            if (kind == KIND_HINT) {
+                fill = palette.hintFill;
+                stroke = palette.hintStroke;
+                ink = palette.hintText;
+                paint.setFakeBoldText(true);
+            } else if (kind == KIND_NOTE) {
+                fill = palette.noteFill;
+                stroke = palette.noteStroke;
+                ink = palette.noteText;
+                paint.setFakeBoldText(true);
+            } else {
+                fill = palette.chipFill;
+                stroke = palette.chipStroke;
+                ink = palette.chipText;
+            }
+
+            float width = paint.measureText(text, start, end) + padH * 2f;
+            paint.getFontMetrics(SHARED_FM);
+            SHARED_PILL_RECT.set(x, y + SHARED_FM.ascent - padV, x + width, y + SHARED_FM.descent + padV);
+            float r = SHARED_PILL_RECT.height() * 0.5f;
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(fill);
+            canvas.drawRoundRect(SHARED_PILL_RECT, r, r, paint);
+
+            float inset = strokeWidth * 0.5f;
+            SHARED_PILL_RECT.inset(inset, inset);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(strokeWidth);
+            paint.setColor(stroke);
+            canvas.drawRoundRect(SHARED_PILL_RECT, Math.max(0f, r - inset), Math.max(0f, r - inset), paint);
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(ink);
+            canvas.drawText(text, start, end, x + padH, y, paint);
+
+            paint.setFakeBoldText(oldBold);
+            paint.setStrokeWidth(oldStroke);
+            paint.setStyle(oldStyle);
+            paint.setColor(oldColor);
         }
     }
 }

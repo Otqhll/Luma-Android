@@ -6,17 +6,21 @@ import static org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
-import android.graphics.drawable.Drawable;
+import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
+import android.os.Build;
 import android.text.TextUtils;
 import android.util.SparseArray;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -24,12 +28,17 @@ import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.TextView;
 
+import androidx.annotation.NonNull;
+import androidx.core.graphics.ColorUtils;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.LayoutHelper;
 
@@ -39,11 +48,17 @@ import java.util.concurrent.ConcurrentHashMap;
 /** The editor and Studio share the same previews and selection feedback. */
 final class WallpaperGallery extends LinearLayout {
     private static final String CREDIT = "© swisstopo";
+    private static final float TILE_RADIUS_DP = 16f;
+    private static final float BADGE_SIZE_DP = 22f;
     // Both screens can reuse a displayed image immediately, even when globalQueue is busy.
     private static final ConcurrentHashMap<Integer, WeakReference<Bitmap>> thumbnails = new ConcurrentHashMap<>();
     private final SparseArray<Tile> tiles = new SparseArray<>();
     private final Utilities.Callback<Integer> onSelect;
+    private final TextView winterTitle;
     private int accent;
+    private int surface;
+    private int sectionTextColor;
+    private boolean darkSurface;
 
     WallpaperGallery(Context context, int selected, int accent, Utilities.Callback<Integer> onSelect) {
         this(context, selected, accent, onSelect, false);
@@ -52,9 +67,14 @@ final class WallpaperGallery extends LinearLayout {
     /** The winter shortcut has the same draft callback and selected semantics as the main gallery. */
     WallpaperGallery(Context context, int selected, int accent, Utilities.Callback<Integer> onSelect, boolean winterOnly) {
         super(context);
+        this.surface = ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_dialogBackground), 255);
+        this.darkSurface = ColorUtils.calculateLuminance(surface) <= 0.45;
+        this.sectionTextColor = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextBlack), surface);
         this.accent = CustomUiDrawHelper.ensureContrast(accent, 0xff111625, 3.0);
         this.onSelect = onSelect;
         setOrientation(VERTICAL);
+        setClipChildren(false);
+        setClipToPadding(false);
         setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
         if (!winterOnly) {
             PreviewGrid row = new PreviewGrid(context);
@@ -63,16 +83,16 @@ final class WallpaperGallery extends LinearLayout {
             }
             addView(row, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
             addView(new Tile(context, WallpaperPreset.MOUNTAINS, false),
-                    LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, 7, 0, 0));
+                    LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, 8, 0, 0));
         }
-        TextView winterTitle = new TextView(context);
+        winterTitle = new TextView(context);
         winterTitle.setText(LocaleController.getString(R.string.LumaWallpaperWinterSection));
-        winterTitle.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-        winterTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        winterTitle.setTextColor(sectionTextColor);
+        winterTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         winterTitle.setTypeface(AndroidUtilities.bold());
         winterTitle.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
-        if (android.os.Build.VERSION.SDK_INT >= 28) winterTitle.setAccessibilityHeading(true);
-        addView(winterTitle, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, winterOnly ? 0 : 14, 0, 6));
+        if (Build.VERSION.SDK_INT >= 28) winterTitle.setAccessibilityHeading(true);
+        addView(winterTitle, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, winterOnly ? 0 : 14, 0, 7));
         PreviewGrid winter = new PreviewGrid(context);
         for (WallpaperPreset preset : WallpaperPreset.WINTER) {
             winter.addView(new Tile(context, preset, false));
@@ -89,9 +109,22 @@ final class WallpaperGallery extends LinearLayout {
 
     /** Chrome only: never replace an ImageView, schedule a thumbnail, or select a source. */
     void updateAccent(int requested) {
-        final int resolved = CustomUiDrawHelper.ensureContrast(requested, 0xff111625, 3.0);
-        if (accent == resolved) return;
-        accent = resolved;
+        int nextSurface = Theme.getColor(Theme.key_dialogBackground);
+        int nextText = Theme.getColor(Theme.key_dialogTextBlack);
+        updateChrome(requested, nextSurface, nextText);
+    }
+
+    /** Theme-aware chrome update for hosts using a local resource palette. */
+    void updateChrome(int requested, int nextSurface, int nextText) {
+        final int solidSurface = ColorUtils.setAlphaComponent(nextSurface, 255);
+        final int resolvedAccent = CustomUiDrawHelper.ensureContrast(requested, 0xff111625, 3.0);
+        final int resolvedText = CustomUiDrawHelper.readableText(nextText, solidSurface);
+        if (accent == resolvedAccent && surface == solidSurface && sectionTextColor == resolvedText) return;
+        accent = resolvedAccent;
+        surface = solidSurface;
+        darkSurface = ColorUtils.calculateLuminance(solidSurface) <= 0.45;
+        sectionTextColor = resolvedText;
+        winterTitle.setTextColor(sectionTextColor);
         for (int i = 0; i < tiles.size(); i++) tiles.valueAt(i).updateAccent();
     }
 
@@ -100,17 +133,21 @@ final class WallpaperGallery extends LinearLayout {
     private static final class PreviewGrid extends ViewGroup {
         private int columns, tileHeight;
 
-        PreviewGrid(Context context) { super(context); }
+        PreviewGrid(Context context) {
+            super(context);
+            setClipChildren(false);
+            setClipToPadding(false);
+        }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            final int gap = dp(6);
+            final int gap = dp(8);
             final float textPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12, getResources().getDisplayMetrics());
-            final int minimum = Math.max(dp(94), Math.round(textPx * 6.8f));
+            final int minimum = Math.max(dp(92), Math.round(textPx * 6.8f));
             final int count = getChildCount();
             final int width = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED
                 ? count * minimum + Math.max(0, count - 1) * gap : MeasureSpec.getSize(widthSpec);
             columns = Math.max(1, Math.min(count, (width + gap) / (minimum + gap)));
-            tileHeight = Math.max(dp(138), dp(66) + Math.round(2.7f * textPx));
+            tileHeight = Math.max(dp(140), dp(68) + Math.round(2.7f * textPx));
             final int rows = (count + columns - 1) / columns;
             for (int i = 0; i < count; i++) {
                 int n = Math.min(columns, count - i / columns * columns);
@@ -125,7 +162,7 @@ final class WallpaperGallery extends LinearLayout {
 
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
             int offset = 0;
-            final int gap = dp(6);
+            final int gap = dp(8);
             for (int i = 0; i < getChildCount(); i++) {
                 if (i % columns == 0) offset = 0;
                 View child = getChildAt(i);
@@ -171,6 +208,8 @@ final class WallpaperGallery extends LinearLayout {
         @Override
         protected void onDetachedFromWindow() {
             if (getDrawable() == null) Utilities.globalQueue.cancelRunnable(load);
+            animate().cancel();
+            setAlpha(1f);
             super.onDetachedFromWindow();
         }
 
@@ -182,12 +221,20 @@ final class WallpaperGallery extends LinearLayout {
                 sample = live ? MainScreenBackground.createPresetBitmap(source, 234, 360)
                         : MainScreenBackground.isWinterPreset(source) ? MainScreenBackground.createPresetBitmap(source, 414, 294)
                         : MainScreenBackground.createPresetBitmap(source, 888, 296);
+                if (sample == null) return;
                 sample.prepareToDraw();
                 thumbnails.put(source, new WeakReference<>(sample));
             }
             Bitmap result = sample;
             AndroidUtilities.runOnUIThread(() -> {
-                if (isAttachedToWindow() && getDrawable() == null) setImageBitmap(result);
+                if (!isAttachedToWindow() || getDrawable() != null) return;
+                if (SharedConfig.animationsEnabled()) {
+                    setAlpha(0f);
+                    setImageBitmap(result);
+                    animate().alpha(1f).setDuration(180).setInterpolator(CubicBezierInterpolator.EASE_OUT).start();
+                } else {
+                    setImageBitmap(result);
+                }
             });
         }
     }
@@ -195,7 +242,9 @@ final class WallpaperGallery extends LinearLayout {
     private final class Tile extends FrameLayout {
         private final ImageView check;
         private final GradientDrawable fill = new GradientDrawable();
-        private final GradientDrawable halo = new GradientDrawable(), outline = new GradientDrawable();
+        private final Paint cutoutPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rimRect = new RectF();
         private final TextView title;
         private final View captionScrim;
         private TextView credit;
@@ -208,61 +257,83 @@ final class WallpaperGallery extends LinearLayout {
             boolean mountain = preset == WallpaperPreset.MOUNTAINS;
             setContentDescription(name + (live ? ", " + LocaleController.getString(R.string.MainBgLiveSection)
                     : mountain ? ", " + CREDIT : ""));
-            setBackground(Theme.createRoundRectDrawable(dp(15), 0xff111625));
+            final float radiusPx = AndroidUtilities.dpf2(TILE_RADIUS_DP);
+            setBackground(Theme.createRoundRectDrawable(dp(TILE_RADIUS_DP), 0xff111625));
+            setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radiusPx);
+                }
+            });
             setClipToOutline(true);
+            setElevation(AndroidUtilities.dpf2(1.5f));
+
+            cutoutPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStyle(Paint.Style.STROKE);
 
             addView(new Thumbnail(context, preset.source, live), LayoutHelper.createFrame(MATCH_PARENT, MATCH_PARENT));
 
             captionScrim = new View(context);
             captionScrim.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             captionScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0x00060c18, 0x82060c18, 0xd8060c18}));
-            addView(captionScrim, LayoutHelper.createFrame(MATCH_PARENT, 56, Gravity.BOTTOM));
+                    new int[]{0x00050a14, 0x36050a14, 0x94050a14, 0xe6050a14}));
+            addView(captionScrim, LayoutHelper.createFrame(MATCH_PARENT, 64, Gravity.BOTTOM));
 
             title = new TextView(context);
             title.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             title.setText(name);
             title.setTextColor(Color.WHITE);
             title.setTypeface(AndroidUtilities.bold());
+            title.setShadowLayer(AndroidUtilities.dpf2(2.2f), 0f, AndroidUtilities.dpf2(0.8f), 0x94000000);
             title.setGravity(Gravity.BOTTOM | (live ? Gravity.CENTER_HORIZONTAL : (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT)));
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, live ? 12 : 14);
-            title.setPadding(dp(live ? 3 : 14), 0, dp(live ? 3 : 14), dp(10));
-            addView(title, LayoutHelper.createFrame(MATCH_PARENT, 56, Gravity.BOTTOM));
+            title.setPadding(dp(live ? 4 : 14), 0, dp(live ? 4 : 14), dp(10));
+            addView(title, LayoutHelper.createFrame(MATCH_PARENT, 64, Gravity.BOTTOM));
 
             if (live) {
+                FrameLayout playBadge = new FrameLayout(context);
+                playBadge.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+                GradientDrawable playBg = new GradientDrawable();
+                playBg.setShape(GradientDrawable.OVAL);
+                playBg.setColor(0xad080e1c);
+                playBg.setStroke(Math.max(1, dp(0.65f)), 0x4affffff);
+                playBadge.setBackground(playBg);
                 ImageView play = new ImageView(context);
                 play.setImageResource(R.drawable.ic_play);
                 play.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
                 play.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
                 play.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                addView(play, LayoutHelper.createFrame(14, 14, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, 10, 10, 10, 0));
+                FrameLayout.LayoutParams iconLp = LayoutHelper.createFrame(10, 10, Gravity.CENTER);
+                iconLp.leftMargin = dp(0.8f);
+                playBadge.addView(play, iconLp);
+                addView(playBadge, LayoutHelper.createFrame(22, 22,
+                        (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, 7, 7, 7, 0));
             } else if (mountain) {
                 credit = new TextView(context);
                 credit.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
                 credit.setText(CREDIT);
-                credit.setTextColor(0xe6ffffff);
+                credit.setTextColor(0xebffffff);
                 credit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                credit.setShadowLayer(AndroidUtilities.dpf2(2f), 0f, AndroidUtilities.dpf2(0.8f), 0xb8000000);
                 credit.setTextDirection(View.TEXT_DIRECTION_LTR);
                 addView(credit, LayoutHelper.createFrame(WRAP_CONTENT, WRAP_CONTENT,
                         Gravity.BOTTOM | (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT), 14, 0, 14, 11));
             }
+
             check = new ImageView(context);
             check.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             check.setImageResource(R.drawable.msg_check_s);
             check.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            fill.setCornerRadius(dp(11));
+            check.setPadding(dp(4), dp(4), dp(4), dp(4));
+            fill.setShape(GradientDrawable.OVAL);
             check.setBackground(fill);
             check.setVisibility(INVISIBLE);
-            addView(check, LayoutHelper.createFrame(21, 21, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.TOP, 7, 7, 7, 0));
-            halo.setColor(Color.TRANSPARENT);
-            outline.setColor(Color.TRANSPARENT);
-            halo.setCornerRadius(dp(15));
-            outline.setCornerRadius(dp(15));
-            setForeground(new LayerDrawable(new Drawable[]{halo, outline}));
+            addView(check, LayoutHelper.createFrame((int) BADGE_SIZE_DP, (int) BADGE_SIZE_DP,
+                    (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.TOP, 6, 6, 6, 0));
             updateAccent();
-            setOnFocusChangeListener((v, focused) -> updateOutline());
+            setOnFocusChangeListener((v, focused) -> invalidate());
 
             setOnClickListener(v -> {
                 CustomUiDrawHelper.performHaptic(v, false);
@@ -282,7 +353,7 @@ final class WallpaperGallery extends LinearLayout {
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             final int width = MeasureSpec.getSize(widthSpec);
-            final int titleHeight = Math.max(dp(56), title.getLineHeight() * 2 + title.getPaddingBottom() + dp(3));
+            final int titleHeight = Math.max(dp(60), title.getLineHeight() * 2 + title.getPaddingBottom() + dp(4));
             int creditRow = 0;
             if (credit != null) {
                 final int space = dp(22) + (int) Math.ceil(credit.getPaint().measureText(CREDIT));
@@ -298,35 +369,78 @@ final class WallpaperGallery extends LinearLayout {
             FrameLayout.LayoutParams textParams = (FrameLayout.LayoutParams) title.getLayoutParams();
             textParams.height = titleHeight;
             textParams.bottomMargin = creditRow;
-            captionScrim.getLayoutParams().height = titleHeight + creditRow;
+            captionScrim.getLayoutParams().height = titleHeight + creditRow + dp(6);
             if (credit != null && MeasureSpec.getMode(heightSpec) != MeasureSpec.EXACTLY) {
-                int height = resolveSize(Math.max(dp(100), dp(30) + titleHeight + creditRow), heightSpec);
+                int height = resolveSize(Math.max(dp(104), dp(34) + titleHeight + creditRow), heightSpec);
                 heightSpec = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY);
             }
             super.onMeasure(widthSpec, heightSpec);
         }
 
+        @Override
+        protected void dispatchDraw(@NonNull Canvas canvas) {
+            super.dispatchDraw(canvas);
+            final int w = getWidth();
+            final int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            final float radius = AndroidUtilities.dpf2(TILE_RADIUS_DP);
+            final boolean selected = isSelected();
+            final boolean highlighted = isFocused() || isPressed();
+
+            if (highlighted) {
+                float outerStroke = AndroidUtilities.dpf2(2.2f);
+                float cutoutStroke = AndroidUtilities.dpf2(1.8f);
+                float innerInset = outerStroke + cutoutStroke * 0.5f;
+                cutoutPaint.setStrokeWidth(cutoutStroke);
+                cutoutPaint.setColor(0xd0050a14);
+                rimRect.set(innerInset, innerInset, w - innerInset, h - innerInset);
+                canvas.drawRoundRect(rimRect, Math.max(0f, radius - innerInset), Math.max(0f, radius - innerInset), cutoutPaint);
+
+                float outerHalf = outerStroke * 0.5f;
+                rimPaint.setStrokeWidth(outerStroke);
+                rimPaint.setColor(Color.WHITE);
+                rimRect.set(outerHalf, outerHalf, w - outerHalf, h - outerHalf);
+                canvas.drawRoundRect(rimRect, Math.max(0f, radius - outerHalf), Math.max(0f, radius - outerHalf), rimPaint);
+            } else if (selected) {
+                float outerStroke = AndroidUtilities.dpf2(2.2f);
+                float cutoutStroke = AndroidUtilities.dpf2(1.8f);
+                float innerInset = outerStroke + cutoutStroke * 0.5f;
+                cutoutPaint.setStrokeWidth(cutoutStroke);
+                cutoutPaint.setColor(ColorUtils.setAlphaComponent(surface, 236));
+                rimRect.set(innerInset, innerInset, w - innerInset, h - innerInset);
+                canvas.drawRoundRect(rimRect, Math.max(0f, radius - innerInset), Math.max(0f, radius - innerInset), cutoutPaint);
+
+                float outerHalf = outerStroke * 0.5f;
+                rimPaint.setStrokeWidth(outerStroke);
+                rimPaint.setColor(accent);
+                rimRect.set(outerHalf, outerHalf, w - outerHalf, h - outerHalf);
+                canvas.drawRoundRect(rimRect, Math.max(0f, radius - outerHalf), Math.max(0f, radius - outerHalf), rimPaint);
+            } else {
+                // Crisp 0.75dp hairline rim prevents bright wallpapers from bleeding into light surfaces.
+                float stroke = Math.max(1f, AndroidUtilities.dpf2(0.75f));
+                float half = stroke * 0.5f;
+                rimPaint.setStrokeWidth(stroke);
+                rimPaint.setColor(ColorUtils.setAlphaComponent(darkSurface ? Color.WHITE : Color.BLACK,
+                        darkSurface ? 46 : 36));
+                rimRect.set(half, half, w - half, h - half);
+                canvas.drawRoundRect(rimRect, Math.max(0f, radius - half), Math.max(0f, radius - half), rimPaint);
+            }
+        }
+
         private void updateAccent() {
             check.setColorFilter(CustomUiDrawHelper.contrastText(accent), PorterDuff.Mode.SRC_IN);
             fill.setColor(accent);
-            updateOutline();
-        }
-
-        private void updateOutline() {
-            boolean highlighted = isFocused() || isPressed();
-            // The neighboring image may be bright, dark or the exact same hue as the user's
-            // accent. A second edge leaves the selection/focus visible on either extreme.
-            halo.setStroke(isSelected() || highlighted ? dp(3) : 0,
-                    highlighted ? Color.BLACK : CustomUiDrawHelper.contrastText(accent));
-            outline.setStroke(dp(highlighted || isSelected() ? 1.8f : 0.7f),
-                    highlighted ? Color.WHITE : isSelected() ? accent : 0x26ffffff);
+            fill.setStroke(Math.max(1, dp(1.8f)), surface);
+            invalidate();
         }
 
         @Override
         public void setPressed(boolean pressed) {
             if (isPressed() == pressed) return;
             super.setPressed(pressed);
-            updateOutline();
+            setElevation(AndroidUtilities.dpf2(pressed ? 0.5f : (isSelected() ? 3.5f : 1.5f)));
+            invalidate();
             CustomUiDrawHelper.applyPressBounce(this, pressed);
         }
 
@@ -334,8 +448,38 @@ final class WallpaperGallery extends LinearLayout {
         public void setSelected(boolean selected) {
             if (isSelected() == selected) return;
             super.setSelected(selected);
-            check.setVisibility(selected ? VISIBLE : INVISIBLE);
-            updateOutline();
+            if (!isPressed()) {
+                setElevation(AndroidUtilities.dpf2(selected ? 3.5f : 1.5f));
+            }
+            check.animate().cancel();
+            if (selected) {
+                check.setVisibility(VISIBLE);
+                if (isAttachedToWindow() && SharedConfig.animationsEnabled()) {
+                    check.setScaleX(0.55f);
+                    check.setScaleY(0.55f);
+                    check.setAlpha(0f);
+                    check.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                            .setDuration(200)
+                            .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
+                            .start();
+                } else {
+                    check.setScaleX(1f);
+                    check.setScaleY(1f);
+                    check.setAlpha(1f);
+                }
+            } else {
+                check.setVisibility(INVISIBLE);
+            }
+            invalidate();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            check.animate().cancel();
+            check.setScaleX(1f);
+            check.setScaleY(1f);
+            check.setAlpha(1f);
+            super.onDetachedFromWindow();
         }
     }
 }

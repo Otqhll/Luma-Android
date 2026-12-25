@@ -28,6 +28,9 @@ record CompactDialogHeading(TextView label) {
         label.setText(getString(id));
         label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
         label.setTypeface(AndroidUtilities.bold());
+        label.setLetterSpacing(-0.015f);
+        label.setLineSpacing(dp(2), 1.05f);
+        label.setTextDirection(LocaleController.isRTL ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
         label.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP);
         ThemeBind.textColor(label, Theme.key_dialogTextBlack, resources);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) label.setAccessibilityHeading(true);
@@ -36,7 +39,7 @@ record CompactDialogHeading(TextView label) {
 
     AlertDialog.Builder header(AlertDialog.Builder builder, CharSequence content) {
         // With no message Telegram already includes space above the list or editor.
-        label.setPadding(dp(2), dp(content == null ? 4 : 15), dp(2), 0);
+        label.setPadding(dp(2), dp(content == null ? 6 : 16), dp(2), dp(content == null ? 4 : 6));
         return builder.aboveMessageView(label).setMessage(content);
     }
 

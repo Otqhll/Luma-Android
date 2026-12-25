@@ -18,6 +18,7 @@ import org.telegram.messenger.SharedConfig;
 
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.Locale;
 import java.util.Objects;
 
 /** Cached studio settings. Drawing code reads the volatile fields after initialisation. */
@@ -419,7 +420,7 @@ public class CustomUiConfig {
             interfaceMode = clamp(p.getInt(P_MODE, MODE_BASIC), MODE_BASIC, MODE_CUSTOM);
             activePreset = clamp(p.getInt(P_PRESET, PRESET_MANUAL), PRESET_LIQUID_GLASS, PRESET_AURA);
 
-            accentOverride = p.getInt(P_ACCENT_OVERRIDE, 0);
+            accentOverride = opaqueOrDefault(p.getInt(P_ACCENT_OVERRIDE, 0));
             systemAccent = p.getBoolean(P_SYSTEM_ACCENT, false);
             tonalCards = p.getBoolean(P_TONAL_CARDS, false);
             motionStyle = MotionCurves.style(p.getInt(P_MOTION_STYLE, MotionCurves.SMOOTH));
@@ -540,7 +541,10 @@ public class CustomUiConfig {
     /** Capture Telegram's current value every time Luma takes over, regardless of entry point. */
     private static boolean transitionMode(int next) {
         if (interfaceMode == MODE_BASIC && next == MODE_CUSTOM) {
-            prefs().edit().putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius).apply();
+            SharedPreferences p = prefs();
+            if (p != null) {
+                p.edit().putInt(P_BASIC_BUBBLE_RAD, SharedConfig.bubbleRadius).apply();
+            }
         }
         boolean restoreNative = interfaceMode == MODE_CUSTOM && next == MODE_BASIC;
         interfaceMode = next;
@@ -755,7 +759,7 @@ public class CustomUiConfig {
             wpSpringInertia = true;
             wpSystemForward = true;
             wpChatParallax = true;
-            switchStyle = SWITCH_CLASSIC;
+            switchStyle = SWITCH_MODERN_PILL;
             inlineButtonStyle = INLINE_BTN_GLASS_RIM;
             chatRowDensity = DENSITY_SPACIOUS;
             chatRowShadow = true;
@@ -1126,8 +1130,8 @@ public class CustomUiConfig {
             settingsIconStyle = SETTINGS_ICON_SQUIRCLE;
             onlineDotStyle = ONLINE_DOT_ACCENT;
             glassPrismRim = true;
-        } else {
-            pressBounceLevel = BOUNCE_ELASTIC;
+        } else if (pId == PRESET_DAYLIGHT_SILK) {
+            pressBounceLevel = BOUNCE_SUBTLE;
             glassSpecularSheen = true;
             fabShape = SHAPE_SQUIRCLE;
             fabStyle = BTN_STYLE_GRADIENT;
@@ -1186,7 +1190,7 @@ public class CustomUiConfig {
             alertBtnStyle = ALERT_BTN_FILLED_PILL;
             popupGlassRim = true;
             sheetDragHandle = true;
-            wpTouchEffectStyle = WP_TOUCH_STARDUST_BURST;
+            wpTouchEffectStyle = WP_TOUCH_RIPPLES_SPARKS;
             searchBarStyle = SEARCH_BAR_SOFT_CARD;
             waveformStyle = WAVEFORM_ACCENT_GLOW;
             pinnedBarStyle = PINNED_BAR_SOFT_PILL;
@@ -1428,9 +1432,9 @@ public class CustomUiConfig {
 
     public static void setAccentOverride(int argb) {
         ensureInit();
-        accentOverride = argb;
+        accentOverride = opaqueOrDefault(argb);
         systemAccent = false;
-        prefs().edit().putInt(P_ACCENT_OVERRIDE, argb).putBoolean(P_SYSTEM_ACCENT, false).apply();
+        prefs().edit().putInt(P_ACCENT_OVERRIDE, accentOverride).putBoolean(P_SYSTEM_ACCENT, false).apply();
         notifyChanged();
     }
 
@@ -2231,6 +2235,7 @@ public class CustomUiConfig {
 
         chatRowStyle = 1 + r.nextInt(ROW_STYLE_AIRY_MINIMAL);
         chatRowRadiusDp = 12 + r.nextInt(7) * 2;
+        folderCardRadiusDp = clamp(chatRowRadiusDp, 8, 24);
         chatRowMarginHDp = 6 + r.nextInt(6);
         chatRowGapVDp = 2 + r.nextInt(4);
         chatRowOpacityPct = 60 + r.nextInt(7) * 5;
@@ -2304,7 +2309,7 @@ public class CustomUiConfig {
         if (argb == 0) {
             return "";
         }
-        return String.format("#%06X", (0xFFFFFF & argb));
+        return String.format(Locale.ROOT, "#%06X", (0xFFFFFF & argb));
     }
 
     public static int parseHexColor(String raw) {
@@ -2555,7 +2560,7 @@ public class CustomUiConfig {
             this.raw = raw;
             JSONObject profile = new JSONObject(raw);
             preset = profile.optInt("preset", PRESET_MANUAL);
-            accent = profile.optBoolean("systemAccent", false) ? AuraPalette.accent() : profile.optInt("accent", 0);
+            accent = profile.optBoolean("systemAccent", false) ? AuraPalette.accent() : opaqueOrDefault(profile.optInt("accent", 0));
         }
     }
 
@@ -2850,7 +2855,7 @@ public class CustomUiConfig {
             ensureInit();
             boolean restoreNative = transitionMode(j.optInt("mode", MODE_BASIC));
         activePreset = j.optInt("preset", PRESET_MANUAL);
-        accentOverride = j.optInt("accent", accentOverride);
+        accentOverride = opaqueOrDefault(j.optInt("accent", accentOverride));
         // Full legacy profiles predate these options. Partial assistant edits preserve unrelated values.
         systemAccent = j.optBoolean("systemAccent", !j.has("accent") && !j.has("v") && systemAccent);
         tonalCards = j.optBoolean("tonalCards", !j.has("v") && tonalCards);

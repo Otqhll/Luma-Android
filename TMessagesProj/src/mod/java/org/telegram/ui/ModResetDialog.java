@@ -1,12 +1,20 @@
 package org.telegram.ui;
 
+import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 import static org.telegram.ui.ModDialogChoices.acceptsClick;
 import static org.telegram.ui.ModDialogChoices.choice;
+import static org.telegram.ui.ModDialogChoices.createSummaryCard;
 import static org.telegram.ui.ModDialogChoices.isCurrentOwner;
+import static org.telegram.ui.ModDialogChoices.sectionGap;
+import static org.telegram.ui.ModDialogChoices.styleDestructiveChoice;
+import static org.telegram.ui.ModDialogChoices.styleDestructivePositive;
+import static org.telegram.ui.ModDialogChoices.styleMasterChoice;
+import static org.telegram.ui.ModDialogChoices.styleSecondaryButton;
 import static org.telegram.ui.ModDialogChoices.updateButton;
 
 import android.app.Activity;
+import android.content.DialogInterface;
 import android.text.TextUtils;
 import android.widget.LinearLayout;
 import android.widget.Toast;
@@ -24,6 +32,7 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Cells.CheckBoxCell;
 import org.telegram.ui.Components.DialogCapturePolicy;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -65,6 +74,7 @@ final class ModResetDialog {
         String title = available.contains(ModResetGroup.HOME) ? MainScreenBackground.getCustomClientTitleRaw() : null;
         LinearLayout options = new LinearLayout(context);
         options.setOrientation(LinearLayout.VERTICAL);
+        options.setPadding(0, dp(4), 0, dp(6));
         AlertDialog picker = new AlertDialog.Builder(context, host.getResourceProvider())
                 .setTitle(getString(R.string.ModResetTitle))
                 .setMessage(getString(R.string.ModResetHint))
@@ -82,8 +92,11 @@ final class ModResetDialog {
                     confirm(host, context, account, selected.snapshot(), shown, masking, title);
                 }).create();
 
-        if (!available.isEmpty() || hasDock) {
+        boolean hasSettingsGroup = !available.isEmpty() || hasDock;
+        if (hasSettingsGroup) {
             CheckBoxCell all = choice(host, options, getString(R.string.ModResetSelectSettings));
+            styleMasterChoice(all);
+            sectionGap(options, host.getResourceProvider(), true);
             EnumMap<ModResetGroup, CheckBoxCell> cells = new EnumMap<>(ModResetGroup.class);
             for (ModResetGroup group : available) cells.put(group, choice(host, options, label(group)));
             CheckBoxCell dock = hasDock ? choice(host, options, getString(R.string.ModHideDock)) : null;
@@ -110,9 +123,12 @@ final class ModResetDialog {
             });
         }
 
+        boolean addedSlot = false;
         for (int i = 0; i < ModResetSelection.SLOT_COUNT; i++) {
             final int slot = i;
             if (!CustomUiConfig.hasSlotSettings(slot)) continue;
+            if (!addedSlot && hasSettingsGroup) sectionGap(options, host.getResourceProvider(), true);
+            addedSlot = true;
             shown[slot] = CustomUiConfig.getSavedStyle(slot);
             CheckBoxCell cell = choice(host, options, slotLabel(slot));
             cell.setOnClickListener(v -> {
@@ -122,7 +138,9 @@ final class ModResetDialog {
             });
         }
         if (masking != null) {
+            if (hasSettingsGroup || addedSlot) sectionGap(options, host.getResourceProvider(), true);
             CheckBoxCell cell = choice(host, options, getString(R.string.ModResetMasking));
+            styleDestructiveChoice(cell);
             cell.setOnClickListener(v -> {
                 selected.masking = !selected.masking;
                 cell.setChecked(selected.masking, true);
@@ -133,6 +151,8 @@ final class ModResetDialog {
         if (options.getChildCount() == 0) {
             Toast.makeText(context, getString(R.string.ModResetEmpty), Toast.LENGTH_SHORT).show();
         } else if (host.showDialog(picker) != null) {
+            styleSecondaryButton(picker, DialogInterface.BUTTON_NEGATIVE, host.getResourceProvider());
+            styleSecondaryButton(picker, DialogInterface.BUTTON_NEUTRAL, host.getResourceProvider());
             updateButton(picker, false);
         }
     }
@@ -171,16 +191,16 @@ final class ModResetDialog {
 
     private static void confirm(BaseFragment host, Activity context, int account, ModResetSelection selected,
                                 CustomUiConfig.SavedStyle[] shown, boolean[] masking, String title) {
-        StringBuilder text = new StringBuilder();
-        for (ModResetGroup group : selected.groups) text.append("• ").append(label(group)).append('\n');
-        if (selected.dock) text.append("• ").append(getString(R.string.ModHideDock)).append('\n');
+        ArrayList<CharSequence> items = new ArrayList<>();
+        for (ModResetGroup group : selected.groups) items.add(label(group));
+        if (selected.dock) items.add(getString(R.string.ModHideDock));
         for (int i = 0; i < ModResetSelection.SLOT_COUNT; i++) {
-            if (selected.slot(i)) text.append("• ").append(slotLabel(i)).append('\n');
+            if (selected.slot(i)) items.add(slotLabel(i));
         }
-        if (selected.masking) text.append("\n").append(getString(R.string.ModResetMaskingWarning));
+        CharSequence warning = selected.masking ? getString(R.string.ModResetMaskingWarning) : null;
         AlertDialog dialog = new AlertDialog.Builder(context, host.getResourceProvider())
                 .setTitle(getString(R.string.ModResetConfirm))
-                .setMessage(text)
+                .setView(createSummaryCard(context, host.getResourceProvider(), items.toArray(new CharSequence[0]), warning))
                 .setNegativeButton(getString(R.string.Cancel), null)
                 .setPositiveButton(getString(R.string.Reset), (d, which) -> {
                     if (!acceptsClick(host, context, account, d)) return;
@@ -189,6 +209,10 @@ final class ModResetDialog {
                     Toast.makeText(context, getString(R.string.ModResetDone), Toast.LENGTH_SHORT).show();
                 }).create();
         DialogCapturePolicy.inherit(dialog, context);
-        if (host.showDialog(dialog) != null) dialog.redPositive();
+        if (host.showDialog(dialog) != null) {
+            dialog.redPositive();
+            styleDestructivePositive(dialog, host.getResourceProvider());
+            styleSecondaryButton(dialog, DialogInterface.BUTTON_NEGATIVE, host.getResourceProvider());
+        }
     }
 }

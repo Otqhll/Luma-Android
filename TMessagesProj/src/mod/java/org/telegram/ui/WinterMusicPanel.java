@@ -39,15 +39,18 @@ final class WinterMusicPanel extends LinearLayout {
     @Override
     protected void dispatchDraw(Canvas canvas) {
         if (LumaWinterLights.isEnabled()) {
-            float width = Math.min(dpf2(92), getWidth() - getPaddingLeft() - getPaddingRight());
+            float innerWidth = getWidth() - getPaddingLeft() - getPaddingRight();
+            float width = Math.min(dpf2(92), innerWidth);
             float height = Math.min(dpf2(6), getPaddingTop() - dpf2(2));
             if (width >= dpf2(32) && height > 0) {
-                float left = getPaddingLeft()
-                        + (getWidth() - getPaddingLeft() - getPaddingRight() - width) / 2f;
+                float left = getPaddingLeft() + (innerWidth - width) / 2f;
                 canvas.save();
-                canvas.translate(left, dpf2(1));
-                LumaWinterLights.draw(canvas, width, height);
-                canvas.restore();
+                try {
+                    canvas.translate(left, dpf2(1));
+                    LumaWinterLights.draw(canvas, width, height);
+                } finally {
+                    canvas.restore();
+                }
             }
         }
         super.dispatchDraw(canvas);

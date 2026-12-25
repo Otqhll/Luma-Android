@@ -1,6 +1,7 @@
 package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Activity;
@@ -21,9 +22,11 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.telegram.lumamotion.LumaMotion;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.ModSettingsVisibility;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -34,6 +37,7 @@ import org.telegram.ui.Components.AppearanceRow;
 import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.DialogCapturePolicy;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.SettingsActionInk;
 import org.telegram.ui.Components.Switch;
 
 import java.util.ArrayList;
@@ -47,9 +51,14 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
     private final LumaVisibilityRows.Group group;
     private final ArrayList<AppearanceRow> rows = new ArrayList<>();
     private final ArrayList<Runnable> states = new ArrayList<>();
-    private final ArrayList<LinearLayout> cards = new ArrayList<>();
+    private final ArrayList<LumaSettingsSurface.SectionCard> cards = new ArrayList<>();
     private final ArrayList<TextView> hints = new ArrayList<>();
     private LinearLayout content;
+    private LumaSettingsSurface.StatusBadge summaryBadge;
+    private LumaSettingsSurface.StatusBadge secondaryBadge;
+    private SettingsBackdrop settingsBackdrop;
+    private int settingsCardTransparency;
+    private boolean hasLumaWallpaper;
     // This is a view filter, never a saved preference or a change to the user's menu.
     private boolean hiddenOnly;
     private AppearanceRow filterRow;
@@ -94,6 +103,10 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
     @Override public View createView(Context context) {
         rows.clear(); states.clear(); cards.clear(); hints.clear();
         filterRow = null;
+        summaryBadge = null;
+        secondaryBadge = null;
+        settingsCardTransparency = 0;
+        hasLumaWallpaper = false;
         knownScope = scopeKeys();
         searchSession++;
         results = null;
@@ -110,16 +123,32 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
             }
         };
         setHasOwnBackground(true);
-        SettingsBackdrop.add(this, root, false);
+        settingsBackdrop = SettingsBackdrop.add(this, root, false);
         root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         scroll = new ScrollView(context);
+        scroll.setClipToPadding(false);
         root.addView(scroll, LayoutHelper.createFrame(-1, -1));
         scroll.setVerticalScrollBarEnabled(false);
         content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(12), dp(12), dp(12), dp(24));
+        content.setClipChildren(false);
+        content.setClipToPadding(false);
+        content.setPadding(dp(12), dp(12), dp(12), dp(28));
         scroll.addView(content, LayoutHelper.createFrame(-1, -2));
         fragmentView = root;
+        LinearLayout statusRow = new LinearLayout(context);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        statusRow.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        summaryBadge = new LumaSettingsSurface.StatusBadge(context, null);
+        statusRow.addView(summaryBadge, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+        secondaryBadge = new LumaSettingsSurface.StatusBadge(context, null);
+        LinearLayout.LayoutParams secLp = new LinearLayout.LayoutParams(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT);
+        if (LocaleController.isRTL) secLp.rightMargin = dp(8);
+        else secLp.leftMargin = dp(8);
+        secondaryBadge.setVisibility(View.GONE);
+        statusRow.addView(secondaryBadge, secLp);
+        content.addView(statusRow, LayoutHelper.createLinear(-1, -2, 2, 0, 2, 8));
         if (group == null) {
             setupSearch(root);
             hint(R.string.LumaMenuVisibilityIntro);
@@ -175,8 +204,18 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
         LumaVisibilityRows.observe(root, () -> {
             if (fragmentView == root) refreshChoices();
         });
+        settingsBackdrop.setLumaWallpaperListener(active -> {
+            if (fragmentView != root) return;
+            final int percent = active ? SettingsBackdrop.getCardTransparency() : 0;
+            if (hasLumaWallpaper != active || settingsCardTransparency != percent) {
+                hasLumaWallpaper = active;
+                settingsCardTransparency = percent;
+                refreshColors();
+            }
+        });
         refreshColors();
         refreshChoices();
+        content.post(() -> LumaMotion.cascadeChildren(content, 5));
         return fragmentView;
     }
 
@@ -350,18 +389,18 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
     private TextView hint(int text) {
         TextView hint = new TextView(content.getContext());
         hint.setGravity(LayoutHelper.getAbsoluteGravityStart() | Gravity.CENTER_VERTICAL);
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        hint.setLineSpacing(dpf2(1.5f), 1f);
         hint.setText(getString(text));
-        hint.setPadding(dp(6), dp(4), dp(6), dp(4));
-        content.addView(hint, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 6));
+        hint.setPadding(dp(6), dp(2), dp(6), dp(4));
+        content.addView(hint, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 8));
         hints.add(hint);
         return hint;
     }
 
     private LinearLayout card() {
-        LinearLayout card = new LinearLayout(content.getContext());
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setClipToOutline(true);
+        LumaSettingsSurface.SectionCard card = new LumaSettingsSurface.SectionCard(content.getContext());
+        card.setPadding(0, dp(2), 0, dp(2));
         content.addView(card, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 12));
         cards.add(card);
         return card;
@@ -386,7 +425,17 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
         return row;
     }
 
-    @Override public void onResume() { super.onResume(); if (content != null) refreshChoices(); }
+    @Override public void onResume() {
+        super.onResume();
+        if (settingsBackdrop != null) {
+            hasLumaWallpaper = settingsBackdrop.hasLumaWallpaper();
+            settingsCardTransparency = hasLumaWallpaper ? SettingsBackdrop.getCardTransparency() : 0;
+        }
+        if (content != null) {
+            refreshColors();
+            refreshChoices();
+        }
+    }
     @Override public void onThemeColorsChanged() { super.onThemeColorsChanged(); if (content != null) refreshColors(); }
 
     private void refreshColors() {
@@ -394,12 +443,69 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
         int surface = getThemedColor(Theme.key_windowBackgroundWhite);
         int primary = getThemedColor(Theme.key_windowBackgroundWhiteBlackText);
         int gray = getThemedColor(Theme.key_windowBackgroundWhiteGrayText);
-        int accent = getThemedColor(Theme.key_featuredStickers_addButton);
+        int accent = CustomUiConfig.getEffectiveAccent(getThemedColor(Theme.key_featuredStickers_addButton));
+        int resolvedSurface = SettingsWallpaperStyle.resolveCardSurface(surface, settingsCardTransparency);
+        boolean dark = SettingsWallpaperStyle.isDarkSurface(resolvedSurface);
+        int cardFill;
+        int rowSurface;
+        int titleInk;
+        int detailInk;
+        if (settingsCardTransparency > 0) {
+            SettingsActionInk.Section palette = SettingsActionInk.section(resolvedSurface, primary, gray, accent, settingsCardTransparency);
+            cardFill = palette.fill();
+            rowSurface = palette.fill() | 0xff000000;
+            titleInk = palette.title();
+            detailInk = palette.detail();
+        } else {
+            cardFill = resolvedSurface;
+            rowSurface = resolvedSurface;
+            titleInk = primary;
+            detailInk = SettingsWallpaperStyle.readableSecondary(gray, resolvedSurface, 0);
+        }
         fragmentView.invalidate();
         if (results != null) results.refreshColors(accent);
-        for (LinearLayout card : cards) card.setBackground(Theme.createRoundRectDrawable(dp(18), surface));
+        for (LumaSettingsSurface.SectionCard card : cards) card.applySurface(cardFill, dark, settingsCardTransparency);
         for (TextView hint : hints) hint.setTextColor(CustomUiDrawHelper.readableText(gray, base));
-        for (AppearanceRow row : rows) row.refresh(accent, surface, primary, CustomUiDrawHelper.readableText(gray, surface));
+        for (AppearanceRow row : rows) row.refresh(accent, rowSurface, titleInk, detailInk);
+        refreshStatusBadges(surface, primary, accent, dark);
+    }
+
+    private void refreshStatusBadges(int surface, int primary, int accent, boolean dark) {
+        if (summaryBadge == null || secondaryBadge == null) return;
+        int totalItems = 0;
+        int visibleItems = 0;
+        boolean sectionHidden = false;
+        if (group == null) {
+            for (LumaVisibilityRows.Group g : groups) {
+                boolean gHidden = hiddenChoices.contains(g.section.key);
+                totalItems += g.items.size();
+                if (!gHidden) {
+                    for (LumaVisibilityRows.Entry item : g.items) {
+                        if (!hiddenChoices.contains(item.key)) visibleItems++;
+                    }
+                }
+            }
+            secondaryBadge.setVisibility(hiddenOnly ? View.VISIBLE : View.GONE);
+            if (hiddenOnly) {
+                secondaryBadge.setText(getString(R.string.LumaMenuHiddenOnly));
+                secondaryBadge.applyStyle(surface, primary, accent, true, dark, settingsCardTransparency);
+            }
+        } else {
+            sectionHidden = hiddenChoices.contains(group.section.key);
+            totalItems = group.items.size();
+            for (LumaVisibilityRows.Entry item : group.items) {
+                if (!hiddenChoices.contains(item.key)) visibleItems++;
+            }
+            secondaryBadge.setVisibility(sectionHidden ? View.VISIBLE : View.GONE);
+            if (sectionHidden) {
+                secondaryBadge.setText(getString(group.containsOfficial
+                        ? R.string.LumaMenuModEntriesHidden : R.string.LumaMenuSectionHidden));
+                secondaryBadge.applyStyle(surface, primary, 0xFFF5A623, true, dark, settingsCardTransparency);
+            }
+        }
+        boolean allShown = !sectionHidden && visibleItems == totalItems;
+        summaryBadge.setText(LocaleController.formatString(R.string.LumaMenuCount, visibleItems, totalItems));
+        summaryBadge.applyStyle(surface, primary, allShown ? accent : 0xFFF5A623, !allShown || totalItems > 0, dark, settingsCardTransparency);
     }
 
     private void refreshChoices() {
@@ -417,6 +523,11 @@ final class LumaVisibilitySettingsActivity extends BaseFragment {
         // Every count and filtered row in this draw is based on the same preference snapshot.
         hiddenChoices = ModSettingsVisibility.hiddenWithin(knownScope);
         for (Runnable action : states) action.run();
+        int surface = getThemedColor(Theme.key_windowBackgroundWhite);
+        int primary = getThemedColor(Theme.key_windowBackgroundWhiteBlackText);
+        int accent = CustomUiConfig.getEffectiveAccent(getThemedColor(Theme.key_featuredStickers_addButton));
+        refreshStatusBadges(surface, primary, accent, SettingsWallpaperStyle.isDarkSurface(
+                SettingsWallpaperStyle.resolveCardSurface(surface, settingsCardTransparency)));
         if (focused != null && !focused.isShown()) focusWhenReady(filterRow, assistive);
     }
 }

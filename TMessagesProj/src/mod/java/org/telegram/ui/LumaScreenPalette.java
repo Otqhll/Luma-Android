@@ -1,5 +1,6 @@
 package org.telegram.ui;
 
+import android.graphics.Color;
 import android.view.View;
 
 import org.telegram.messenger.forkgram.CustomUiConfig;
@@ -29,14 +30,35 @@ public record LumaScreenPalette(int page, int surface, int text, int secondary, 
     }
 
     static LumaScreenPalette resolve(int page, int surface, int text, int secondary, int accent, int selector) {
-        page = ColorUtils.setAlphaComponent(page, 255);
-        surface = ColorUtils.setAlphaComponent(surface, 255);
+        int rawSurface = surface;
+        int rawPage = page;
+        int surfaceAlpha = Color.alpha(rawSurface);
+        int pageAlpha = Color.alpha(rawPage);
+        if (surfaceAlpha == 255) {
+            surface = rawSurface;
+        } else if (surfaceAlpha > 0 && pageAlpha == 255) {
+            surface = ColorUtils.compositeColors(rawSurface, rawPage);
+        } else {
+            surface = ColorUtils.setAlphaComponent(rawSurface, 255);
+        }
+        if (pageAlpha == 255) {
+            page = rawPage;
+        } else if (pageAlpha > 0) {
+            page = ColorUtils.compositeColors(rawPage, surface);
+        } else {
+            page = surface;
+        }
+        int safeAccent = ColorUtils.setAlphaComponent(accent, 255);
+        int safeSelector = Color.alpha(selector) == 0
+                ? (ColorUtils.calculateLuminance(surface) < 0.45 ? 0x1AFFFFFF : 0x14000000)
+                : selector;
         // Keep the fill distinct from adjacent panels even with a white-on-white custom accent.
-        int fill = CustomUiDrawHelper.ensureContrast(accent, surface, 3.0);
+        int fill = CustomUiDrawHelper.ensureContrast(safeAccent, surface, 3.0);
         return new LumaScreenPalette(page, surface, CustomUiDrawHelper.readableText(text, page),
-                CustomUiDrawHelper.readableText(secondary, page), CustomUiDrawHelper.readableText(accent, page),
+                CustomUiDrawHelper.readableText(secondary, page), CustomUiDrawHelper.readableText(safeAccent, page),
                 CustomUiDrawHelper.readableText(text, surface), CustomUiDrawHelper.readableText(secondary, surface),
-                CustomUiDrawHelper.readableText(accent, surface), fill, CustomUiDrawHelper.contrastText(fill), selector, ColorUtils.setAlphaComponent(accent, 255));
+                CustomUiDrawHelper.readableText(safeAccent, surface), fill, CustomUiDrawHelper.contrastText(fill),
+                safeSelector, safeAccent);
     }
 
     /** One painter per view, no tags (some music views store track identity there) and no
