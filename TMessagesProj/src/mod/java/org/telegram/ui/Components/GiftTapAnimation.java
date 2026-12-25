@@ -149,7 +149,7 @@ public final class GiftTapAnimation {
                     dismissing[0] = true;
                     ValueAnimator fadeOut = ValueAnimator.ofFloat(layer.dismissAlpha, 0f);
                     fadeOut.setDuration(190);
-                    fadeOut.setInterpolator(CubicBezierInterpolator.EASE_OUT_CUBIC);
+                    fadeOut.setInterpolator(CubicBezierInterpolator.EASE_OUT);
                     fadeOut.addUpdateListener(a -> {
                         layer.dismissAlpha = (float) a.getAnimatedValue();
                         layer.invalidate();

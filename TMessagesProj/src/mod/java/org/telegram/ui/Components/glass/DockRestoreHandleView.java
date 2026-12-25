@@ -118,7 +118,7 @@ public final class DockRestoreHandleView extends View {
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(AndroidUtilities.dpf2(0.75f));
         detentRimPaint.setStyle(Paint.Style.STROKE);
-        detentRimPaint.setStrokeWidth(AndroidUtilities.dpf2(1.05f));
+        detentRimPaint.setStrokeWidth(AndroidUtilities.dpf2(0.75f));
         innerLipPaint.setStyle(Paint.Style.STROKE);
         innerLipPaint.setStrokeWidth(AndroidUtilities.dpf2(0.70f));
         chevEmbossPaint.setStyle(Paint.Style.STROKE);

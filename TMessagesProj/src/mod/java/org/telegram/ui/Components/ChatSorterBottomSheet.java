@@ -402,7 +402,7 @@ public class ChatSorterBottomSheet extends BottomSheet {
 
         TextView emptyTitle = new TextView(context);
         emptyTitle.setText(LocaleController.getString(R.string.ChatSorterEmptySub));
-        emptyTitle.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+        emptyTitle.setTextColor(CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextBlack), innerFill));
         emptyTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         emptyTitle.setTypeface(AndroidUtilities.bold());
         emptyTitle.setGravity(Gravity.CENTER);

@@ -950,7 +950,8 @@ public class MainScreenBackground {
                 options.inPreferredConfig = Bitmap.Config.ARGB_8888;
                 Bitmap region = decoder.decodeRegion(new Rect(left, top, left + cropW, top + cropH), options);
                 if (region == null) throw new IOException("Unable to decode wallpaper region");
-                Bitmap output;
+                Bitmap output = null;
+                boolean complete = false;
                 try {
                     output = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888);
                     Canvas canvas = new Canvas(output);
@@ -965,8 +966,10 @@ public class MainScreenBackground {
                             new float[]{0f, 0.24f, 0.74f, 1f}, Shader.TileMode.CLAMP));
                     canvas.drawRect(0f, 0f, safeW, safeH, glaze);
                     GlassMaterial.drawDitherGrain(canvas, safeW, safeH);
+                    complete = true;
                 } finally {
                     if (!region.isRecycled()) region.recycle();
+                    if (!complete && output != null && !output.isRecycled()) output.recycle();
                 }
                 return output;
             } finally {

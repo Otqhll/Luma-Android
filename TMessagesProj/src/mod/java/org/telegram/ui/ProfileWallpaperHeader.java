@@ -25,7 +25,6 @@ final class ProfileWallpaperHeader {
     private LinearGradient tint;
     private LinearGradient glint;
     private int tintColor;
-    private boolean tintDark;
     private float oldHeight = Float.NaN;
     private float oldGlintHeight = Float.NaN;
 
@@ -45,7 +44,7 @@ final class ProfileWallpaperHeader {
         if (color >>> 24 != 255 || !(width > 0 && height >= 1f && bottom - top >= 1f)) return false;
         if (tint == null || color != tintColor) {
             tintColor = color;
-            tintDark = HomeReadingLane.isDark(color);
+            final boolean tintDark = HomeReadingLane.isDark(color);
             final int rgb = color & 0x00ffffff;
             final int[] alphas = tintDark ? DARK_ALPHAS : LIGHT_ALPHAS;
             for (int i = 0; i < STOPS.length; i++) {

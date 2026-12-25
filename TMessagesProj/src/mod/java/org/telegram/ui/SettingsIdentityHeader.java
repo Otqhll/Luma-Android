@@ -275,21 +275,20 @@ final class SettingsIdentityHeader extends LinearLayout {
             if (CustomUiConfig.isEffectiveGlassSheen()) {
                 sheenPaint.setAlpha(isPressed() ? 255 : 215);
                 canvas.drawRoundRect(cardRect, radius, radius, sheenPaint);
+                // Whisper top specular crown glint balanced for OLED black and pure-white light surfaces.
+                final float crownW = cardRect.width() * CROWN_WIDTH_FRACTION;
+                final float crownL = cardRect.centerX() - crownW * 0.5f;
+                final float glintH = Math.max(1f, dpf2(1.05f));
+                final float glintTop = cardRect.top + (dark ? dpf2(0.7f) : dpf2(0.95f));
+                crownRect.set(crownL, glintTop, crownL + crownW, glintTop + glintH);
+                crownPaint.setAlpha(isPressed() ? 255 : 215);
+                canvas.drawRoundRect(crownRect, glintH * 0.5f, glintH * 0.5f, crownPaint);
             }
 
             if (isPressed()) {
                 fillPaint.setColor(lightInk ? 0x18FFFFFF : 0x10000000);
                 canvas.drawRoundRect(cardRect, radius, radius, fillPaint);
             }
-
-            // Whisper top specular crown glint balanced for OLED black and pure-white light surfaces.
-            final float crownW = cardRect.width() * CROWN_WIDTH_FRACTION;
-            final float crownL = cardRect.centerX() - crownW * 0.5f;
-            final float glintH = Math.max(1f, dpf2(1.05f));
-            final float glintTop = cardRect.top + (dark ? dpf2(0.7f) : dpf2(0.95f));
-            crownRect.set(crownL, glintTop, crownL + crownW, glintTop + glintH);
-            crownPaint.setAlpha(isPressed() ? 255 : 215);
-            canvas.drawRoundRect(crownRect, glintH * 0.5f, glintH * 0.5f, crownPaint);
 
             if (!dark) {
                 float outerSw = Math.max(1f, dpf2(0.6f));

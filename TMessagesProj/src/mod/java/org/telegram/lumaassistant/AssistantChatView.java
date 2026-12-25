@@ -149,7 +149,7 @@ final class AssistantChatView extends LinearLayout {
         // Telegram renders its own app language with android:supportsRtl="false" in release.
         boolean reverseRows = LocaleController.isRTL && (context.getApplicationInfo().flags
                 & android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL) == 0;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             setImportantForContentCapture(IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
         }
 

@@ -301,7 +301,7 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
                     final RecyclerListView list = sections;
                     sectionRimPaint.setStyle(Paint.Style.STROKE);
                     list.setSectionsBackgroundDrawer(percent == 0 ? null : (canvas, rect, top, bottom, alpha) -> {
-                        if (rect == null || Float.isNaN(alpha) || alpha <= 0f) return;
+                        if (rect == null || Float.isNaN(alpha) || Float.isInfinite(alpha) || alpha <= 0f) return;
                         float safeAlpha = Math.min(1f, alpha);
                         final Theme.ResourcesProvider provider = fragment.getResourceProvider();
                         final int surface = Theme.getColor(Theme.key_windowBackgroundWhite, provider);
@@ -330,7 +330,8 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
                             if (top <= 0 && bottom <= 0) {
                                 canvas.drawRect(sectionRimRect, sectionRimPaint);
                             } else if (top == bottom) {
-                                canvas.drawRoundRect(sectionRimRect, top, top, sectionRimPaint);
+                                final float r = Math.max(0f, top - sw * 0.5f);
+                                canvas.drawRoundRect(sectionRimRect, r, r, sectionRimPaint);
                             } else {
                                 sectionRimPath.rewind();
                                 sectionRimRadii[0] = sectionRimRadii[1] = sectionRimRadii[2] = sectionRimRadii[3] = Math.max(0f, top - sw * 0.5f);
