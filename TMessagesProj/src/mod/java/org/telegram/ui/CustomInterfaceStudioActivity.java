@@ -2746,7 +2746,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         }
     }
 
-    private static final class SlotRowFrame extends FrameLayout {
+    private static class SlotRowFrame extends FrameLayout {
         SlotRowFrame(Context context) {
             super(context);
         }
