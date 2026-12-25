@@ -5,7 +5,7 @@ final class ContactsRowTypography {
     private ContactsRowTypography() {}
 
     static int largerDp(float pixels, float density, int originalDp) {
-        if (!Float.isFinite(density) || density <= 0f || !Float.isFinite(pixels)) return originalDp;
+        if ((Float.isNaN(density) || Float.isInfinite(density)) || density <= 0f || (Float.isNaN(pixels) || Float.isInfinite(pixels))) return originalDp;
         return Math.max(originalDp, Math.min(34, Math.round(pixels / density)));
     }
 

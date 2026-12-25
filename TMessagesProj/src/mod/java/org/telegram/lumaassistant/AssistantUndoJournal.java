@@ -11,6 +11,9 @@ import com.google.gson.stream.JsonToken;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -20,9 +23,11 @@ final class AssistantUndoJournal {
     private static final String VERSION = "1";
     private static final Pattern LOCAL_INT = Pattern.compile("-?[0-9]{1,9}");
     private static final Pattern PROFILE_INT = Pattern.compile("-?(0|[1-9][0-9]{0,9})");
-    private static final Set<String> NUMBERS = Set.of("settingsTransparency", "wallpaper", "homeBlur",
-            "homeTransparency", "homeGlass", "chatBlur", "chatGlass", "chatTransparency");
-    private static final Set<String> BOOLEANS = Set.of("hideDock", "wallpaperZoom", "folderCarousel", "autoHideBars");
+    private static final Set<String> NUMBERS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "settingsTransparency", "wallpaper", "homeBlur",
+            "homeTransparency", "homeGlass", "chatBlur", "chatGlass", "chatTransparency")));
+    private static final Set<String> BOOLEANS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "hideDock", "wallpaperZoom", "folderCarousel", "autoHideBars")));
 
     record State(JsonObject profile, JsonObject local) {}
     record Entry(State before, State after) {}

@@ -2,9 +2,9 @@ package org.telegram.messenger.forkgram;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -108,7 +108,7 @@ public final class LumaCacheAnalyzer {
         for (File child : children) {
             if (visited[0] >= MAX_FILES) return;
             try {
-                if (Files.isSymbolicLink(child.toPath())) continue;
+                if (isSymbolicLink(child)) continue;
                 String canonical = child.getCanonicalPath();
                 if (!isInside(canonical, rootCanonical)) continue;
             } catch (IOException | SecurityException ignored) {
@@ -153,7 +153,7 @@ public final class LumaCacheAnalyzer {
         List<CanonicalRoot> roots = canonicalizeRoots(allowedRoots);
         if (roots.isEmpty()) return false;
         try {
-            if (Files.isSymbolicLink(target.toPath())) return false;
+            if (isSymbolicLink(target)) return false;
             String canonicalTarget = target.getCanonicalPath();
             for (CanonicalRoot root : roots) {
                 if (isAllowedTarget(target, canonicalTarget, root)) {
@@ -189,7 +189,7 @@ public final class LumaCacheAnalyzer {
         for (File child : children) {
             if (visited[0] >= MAX_FILES) break;
             try {
-                if (Files.isSymbolicLink(child.toPath())) continue;
+                if (isSymbolicLink(child)) continue;
                 if (!isInside(child.getCanonicalPath(), rootCanonical)) continue;
             } catch (IOException | SecurityException ignored) {
                 continue;
@@ -212,13 +212,13 @@ public final class LumaCacheAnalyzer {
     private record CanonicalRoot(File file, String canonical) {}
 
     private static List<CanonicalRoot> canonicalizeRoots(Collection<File> roots) {
-        if (roots == null || roots.isEmpty()) return List.of();
+        if (roots == null || roots.isEmpty()) return Collections.emptyList();
         ArrayList<CanonicalRoot> candidates = new ArrayList<>();
         HashSet<String> seen = new HashSet<>();
         for (File root : roots) {
             if (root == null) continue;
             try {
-                if (!root.isDirectory() || Files.isSymbolicLink(root.toPath())) continue;
+                if (!root.isDirectory() || isSymbolicLink(root)) continue;
                 if (isAccountDirectoryName(root.getName())) continue;
                 String canonical = root.getCanonicalPath();
                 if (seen.add(canonical)) {
@@ -261,10 +261,18 @@ public final class LumaCacheAnalyzer {
         while (parent != null) {
             String parentCanonical = parent.getCanonicalPath();
             if (!isInside(parentCanonical, root.canonical)) break;
-            if (Files.isSymbolicLink(parent.toPath())) return false;
+            if (isSymbolicLink(parent)) return false;
             parent = parent.getParentFile();
         }
         return true;
+    }
+
+    /** API 23-safe symlink check without java.nio.file (unavailable in coreLibraryDesugaring). */
+    private static boolean isSymbolicLink(File file) throws IOException {
+        if (file == null) return false;
+        File parent = file.getParentFile();
+        File canon = parent == null ? file : new File(parent.getCanonicalFile(), file.getName());
+        return !canon.getCanonicalFile().equals(canon.getAbsoluteFile());
     }
 
     private static boolean isAccountDirectoryName(String name) {

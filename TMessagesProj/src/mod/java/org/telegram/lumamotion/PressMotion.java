@@ -27,10 +27,10 @@ public final class PressMotion implements View.OnAttachStateChangeListener {
         spring.setSpring(new SpringForce(SCALE_PRECISION));
         spring.addUpdateListener((animation, value, velocity) -> {
             float scale = value / SCALE_PRECISION;
-            if (!Float.isFinite(scale) || scale <= 0.1f) return;
+            if ((Float.isNaN(scale) || Float.isInfinite(scale)) || scale <= 0.1f) return;
             float sx = initialX * scale;
             float sy = initialY * scale;
-            if (Float.isFinite(sx) && Float.isFinite(sy)) {
+            if ((!Float.isNaN(sx) && !Float.isInfinite(sx)) && (!Float.isNaN(sy) && !Float.isInfinite(sy))) {
                 view.setScaleX(sx);
                 view.setScaleY(sy);
             }
@@ -48,7 +48,7 @@ public final class PressMotion implements View.OnAttachStateChangeListener {
         if (!pressed && motion == null) return;
         float sizeDp = Math.max(view.getWidth(), view.getHeight()) / view.getResources().getDisplayMetrics().density;
         float target = MotionCurves.pressScale(CustomUiConfig.getEffectivePressScale(), sizeDp);
-        if (target == 1f || !LumaMotion.canAnimateInteraction()) {
+        if (target == 1f || !view.isAttachedToWindow() || !LumaMotion.canAnimateInteraction()) {
             if (motion != null) {
                 motion.spring.cancel();
                 motion.reset();
@@ -58,7 +58,7 @@ public final class PressMotion implements View.OnAttachStateChangeListener {
         if (motion == null) {
             float sx = view.getScaleX();
             float sy = view.getScaleY();
-            if (!Float.isFinite(sx) || !Float.isFinite(sy) || sx == 0f || sy == 0f) return;
+            if ((Float.isNaN(sx) || Float.isInfinite(sx)) || (Float.isNaN(sy) || Float.isInfinite(sy)) || sx == 0f || sy == 0f) return;
             motion = new PressMotion(view);
             view.setTag(R.id.luma_press_motion, motion);
         }
@@ -68,7 +68,7 @@ public final class PressMotion implements View.OnAttachStateChangeListener {
     private void animate(boolean down, float target) {
         pressed = down;
         float from = initialX == 0f ? 1f : view.getScaleX() / initialX;
-        if (!Float.isFinite(from) || from <= 0f || !Float.isFinite(target) || target <= 0.1f
+        if ((Float.isNaN(from) || Float.isInfinite(from)) || from <= 0f || (Float.isNaN(target) || Float.isInfinite(target)) || target <= 0.1f
                 || (!down && !spring.isRunning() && Math.abs(from - 1f) < .001f)) {
             spring.cancel();
             reset();

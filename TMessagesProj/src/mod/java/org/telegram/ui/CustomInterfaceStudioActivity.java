@@ -2265,6 +2265,11 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             };
             frame.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             frame.setPadding(dp(4), dp(4), dp(4), dp(4));
+            GradientDrawable idleBorder = new GradientDrawable();
+            idleBorder.setColor(Color.TRANSPARENT);
+            idleBorder.setCornerRadius(dp(16));
+            idleBorder.setStroke(Math.max(1, dp(0.75f)), ColorUtils.setAlphaComponent(normal, 28));
+            frame.setBackground(idleBorder);
             frame.addView(artwork[i], LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             option.addView(frame, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 90));
 
@@ -2296,7 +2301,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 clearPresetSelection = () -> {
                     option.setSelected(false);
                     caption.setTextColor(normal);
-                    frame.setBackground(null);
+                    frame.setBackground(idleBorder);
                     check.setVisibility(View.GONE);
                 };
             }

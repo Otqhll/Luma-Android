@@ -34,10 +34,13 @@ public class CustomUiDrawHelper {
     private static final Path tempPath = new Path();
     private static final RectF tempRect = new RectF();
     private static final Matrix shaderMatrix = new Matrix();
+    private static final float[] tempHsl = new float[3];
     private static final LinearGradient sheen = new LinearGradient(
-            0, 0, 0, .32f, Color.WHITE, 0x00FFFFFF, Shader.TileMode.CLAMP);
+            0, 0, 0, .48f, new int[]{Color.WHITE, 0x38FFFFFF, 0x00FFFFFF},
+            new float[]{0f, .42f, 1f}, Shader.TileMode.CLAMP);
     private static LinearGradient prism, buttonGradient;
     private static int prismAccent, buttonAccent;
+    private static boolean prismDark;
     private static int iconSurface, iconTint, iconInk;
 
     static {
@@ -69,18 +72,21 @@ public class CustomUiDrawHelper {
                     Math.round((dark ? 36 : 22) * alpha)));
             return;
         }
-        if (prism == null || prismAccent != accent) {
+        if (prism == null || prismAccent != accent || prismDark != dark) {
             prismAccent = accent;
-            prism = new LinearGradient(0, 0, 1, 1, new int[]{
-                    Color.WHITE, accent, shiftHue(accent, 48f)
-            }, null, Shader.TileMode.CLAMP);
+            prismDark = dark;
+            int spec = dark ? Color.WHITE : ColorUtils.blendARGB(Color.WHITE, accent, .28f);
+            int mid = ColorUtils.setAlphaComponent(accent, dark ? 110 : 140);
+            int tail = ColorUtils.setAlphaComponent(shiftHue(accent, 48f), dark ? 190 : 210);
+            prism = new LinearGradient(0, 0, 1, 1, new int[]{spec, mid, mid, tail},
+                    new float[]{0f, .3f, .7f, 1f}, Shader.TileMode.CLAMP);
         }
-        gradient(strokePaint, prism, bounds, Math.round((dark ? 62 : 76) * alpha));
+        gradient(strokePaint, prism, bounds, Math.round((dark ? 66 : 78) * alpha));
     }
 
     private static void drawGlassFinish(Canvas canvas, RectF bounds, float radius, int accent, boolean dark, float alpha) {
         if (CustomUiConfig.isEffectiveGlassSheen()) {
-            gradient(fillPaint, sheen, bounds, Math.round((dark ? 18 : 30) * alpha));
+            gradient(fillPaint, sheen, bounds, Math.round((dark ? 24 : 22) * alpha));
             canvas.drawRoundRect(bounds, radius, radius, fillPaint);
         }
         glassEdge(bounds, accent, dark, alpha);
@@ -109,20 +115,24 @@ public class CustomUiDrawHelper {
      * just enough for crisp white badge digits at WCAG AA 4.5:1. Very bright yellows/cyans/mints stay bright
      * so contrastText() picks deep navy ink cleanly.
      */
+    private static int blendToContrast(int color, int target, int against, double ratio, float maxBlend) {
+        float low = 0f, high = maxBlend;
+        for (int i = 0; i < 8; i++) {
+            float mid = (low + high) * 0.5f;
+            int candidate = ColorUtils.blendARGB(color, target, mid);
+            if (ColorUtils.calculateContrast(candidate, against) >= ratio) high = mid;
+            else low = mid;
+        }
+        return ColorUtils.blendARGB(color, target, high);
+    }
+
     public static int badgeFill(int accent) {
         int base = ColorUtils.setAlphaComponent(accent, 255);
         double whiteRatio = ColorUtils.calculateContrast(Color.WHITE, base);
         if (whiteRatio >= 4.5 || whiteRatio < 2.65) {
             return base;
         }
-        float low = 0f, high = 0.45f;
-        for (int i = 0; i < 8; i++) {
-            float mid = (low + high) * 0.5f;
-            int candidate = ColorUtils.blendARGB(base, Color.BLACK, mid);
-            if (ColorUtils.calculateContrast(Color.WHITE, candidate) >= 4.5) high = mid;
-            else low = mid;
-        }
-        return ColorUtils.blendARGB(base, Color.BLACK, high);
+        return blendToContrast(base, Color.BLACK, Color.WHITE, 4.5, 0.45f);
     }
 
     public static int readableText(int color, int surface) {
@@ -135,14 +145,7 @@ public class CustomUiDrawHelper {
         if (ColorUtils.calculateContrast(solid, base) >= ratio) return solid;
         int target = contrastText(base);
         // Keep as much of the original hue as possible.
-        float low = 0, high = 1;
-        for (int i = 0; i < 8; i++) {
-            float mid = (low + high) * 0.5f;
-            int candidate = ColorUtils.blendARGB(solid, target, mid);
-            if (ColorUtils.calculateContrast(candidate, base) >= ratio) high = mid;
-            else low = mid;
-        }
-        return ColorUtils.blendARGB(solid, target, high);
+        return blendToContrast(solid, target, base, ratio, 1f);
     }
 
     /** Preserve custom accents. Use a deeper shade for light theme buttons with white labels. */
@@ -161,9 +164,6 @@ public class CustomUiDrawHelper {
         float minDim = Math.min(bounds.width(), bounds.height());
         float half = minDim * 0.5f;
         switch (shapeType) {
-            case CustomUiConfig.SHAPE_CIRCLE:
-            case CustomUiConfig.SHAPE_SOFT_PILL:
-                return half;
             case CustomUiConfig.SHAPE_SQUIRCLE:
                 return Math.min(half, Math.max(minDim * 0.34f, CustomUiConfig.scaleRadiusPx(customRadiusDp)));
             case CustomUiConfig.SHAPE_ROUNDED_SQUARE:
@@ -201,21 +201,12 @@ public class CustomUiDrawHelper {
         }
     }
 
-    public static int shiftLuminance(int color, float delta) {
-        float[] hsl = new float[3];
-        ColorUtils.colorToHSL(color, hsl);
-        hsl[2] = Math.max(0.08f, Math.min(0.92f, hsl[2] + delta));
-        hsl[0] = (hsl[0] + (delta > 0 ? -12f : 14f) + 360f) % 360f;
-        return ColorUtils.setAlphaComponent(ColorUtils.HSLToColor(hsl), Color.alpha(color));
-    }
-
     public static int shiftHue(int color, float hueDeltaDeg) {
-        float[] hsl = new float[3];
-        ColorUtils.colorToHSL(color, hsl);
-        hsl[0] = (hsl[0] + hueDeltaDeg + 360f) % 360f;
-        hsl[1] = Math.max(0.45f, Math.min(0.95f, hsl[1] + 0.08f));
-        hsl[2] = Math.max(0.48f, Math.min(0.80f, hsl[2] + 0.06f));
-        return ColorUtils.setAlphaComponent(ColorUtils.HSLToColor(hsl), Color.alpha(color));
+        ColorUtils.colorToHSL(color, tempHsl);
+        tempHsl[0] = (tempHsl[0] + hueDeltaDeg + 360f) % 360f;
+        tempHsl[1] = Math.max(0.45f, Math.min(0.95f, tempHsl[1] + 0.08f));
+        tempHsl[2] = Math.max(0.48f, Math.min(0.80f, tempHsl[2] + 0.06f));
+        return ColorUtils.setAlphaComponent(ColorUtils.HSLToColor(tempHsl), Color.alpha(color));
     }
 
     private static int buttonSurface(int style, int accent, boolean dark) {
@@ -246,9 +237,14 @@ public class CustomUiDrawHelper {
 
         if (btnStyle == CustomUiConfig.BTN_STYLE_GLOWING) {
             tempRect.set(bounds);
-            tempRect.inset(-dpf2(2.5f), -dpf2(2.5f));
-            buildShapePath(tempPath, tempRect, shapeType, cornerRadiusDp + 2.5f);
-            shadowPaint.setColor(ColorUtils.setAlphaComponent(accent, isDark ? 48 : 34));
+            tempRect.inset(-dpf2(4f), -dpf2(4f));
+            buildShapePath(tempPath, tempRect, shapeType, cornerRadiusDp + 4f);
+            shadowPaint.setColor(ColorUtils.setAlphaComponent(accent, isDark ? 24 : 16));
+            canvas.drawPath(tempPath, shadowPaint);
+            tempRect.set(bounds);
+            tempRect.inset(-dpf2(1.8f), -dpf2(1.8f));
+            buildShapePath(tempPath, tempRect, shapeType, cornerRadiusDp + 1.8f);
+            shadowPaint.setColor(ColorUtils.setAlphaComponent(accent, isDark ? 44 : 30));
             canvas.drawPath(tempPath, shadowPaint);
         }
 
@@ -267,8 +263,8 @@ public class CustomUiDrawHelper {
         }
         canvas.drawPath(tempPath, fillPaint);
 
-        if (CustomUiConfig.isEffectiveGlassSheen()) {
-            gradient(fillPaint, sheen, bounds, isDark ? 30 : 46);
+        if (CustomUiConfig.isEffectiveGlassSheen() && alpha > 0) {
+            gradient(fillPaint, sheen, bounds, Math.round((isDark ? 30 : 34) * (alpha / 255f)));
             canvas.drawPath(tempPath, fillPaint);
         }
         if (pressed) {
@@ -347,7 +343,7 @@ public class CustomUiDrawHelper {
         }
         boolean outlined = iconBtnStyle == CustomUiConfig.ICON_BTN_OUTLINED_PILL;
         int alpha = outlined ? (isDark ? 80 : 120) : (isDark ? 105 : 155);
-        solid(fillPaint, ColorUtils.setAlphaComponent(surface, alpha + (pressed ? 42 : 0)));
+        solid(fillPaint, ColorUtils.setAlphaComponent(surface, Math.min(255, alpha + (pressed ? 42 : 0))));
         canvas.drawRoundRect(tempRect, rad, rad, fillPaint);
         if (outlined) {
             solid(strokePaint, ColorUtils.setAlphaComponent(effAccent, isDark ? 148 : 128));
@@ -361,7 +357,7 @@ public class CustomUiDrawHelper {
                                       int accent, boolean dark, float scale) {
         if (avatar.isEmpty() || (!unread && CustomUiConfig.isRingUnreadOnly())) return;
         int color = unread ? accent : (dark ? Color.WHITE : Color.BLACK);
-        int alpha = unread ? (dark ? 128 : 110) : (dark ? 34 : 24);
+        int alpha = unread ? (dark ? 175 : 150) : (dark ? 34 : 24);
         solid(strokePaint, ColorUtils.setAlphaComponent(color, alpha));
         float width = dpf2(CustomUiConfig.getRingWidthDp()) * scale;
         strokePaint.setStrokeWidth(width);
@@ -386,8 +382,8 @@ public class CustomUiDrawHelper {
     ) {
         if (rect.isEmpty()) return;
         if (CustomUiConfig.isChatRowShadow()) {
-            float offset = dpf2(1.25f);
-            shadowPaint.setColor(isDark ? 0x19000000 : 0x0D000000);
+            float offset = dpf2(0.9f);
+            shadowPaint.setColor(isDark ? 0x16000000 : 0x0B000000);
             canvas.drawRoundRect(rect.left, rect.top + offset, rect.right, rect.bottom + offset,
                     radiusPx, radiusPx, shadowPaint);
         }

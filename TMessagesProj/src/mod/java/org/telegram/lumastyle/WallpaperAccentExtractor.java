@@ -118,9 +118,9 @@ public final class WallpaperAccentExtractor {
     }
 
     static int hslToRgb(double h, double s, double l) {
-        double safeH = Double.isFinite(h) ? (((h % 360.0) + 360.0) % 360.0) : 0.0;
-        double safeS = Double.isFinite(s) ? clamp(s, 0.0, 1.0) : 0.0;
-        double safeL = Double.isFinite(l) ? clamp(l, 0.0, 1.0) : 0.5;
+        double safeH = (!Double.isNaN(h) && !Double.isInfinite(h)) ? (((h % 360.0) + 360.0) % 360.0) : 0.0;
+        double safeS = (!Double.isNaN(s) && !Double.isInfinite(s)) ? clamp(s, 0.0, 1.0) : 0.0;
+        double safeL = (!Double.isNaN(l) && !Double.isInfinite(l)) ? clamp(l, 0.0, 1.0) : 0.5;
         double c = (1.0 - Math.abs(2.0 * safeL - 1.0)) * safeS;
         double x = c * (1.0 - Math.abs((safeH / 60.0) % 2.0 - 1.0));
         double m = safeL - c * 0.5;

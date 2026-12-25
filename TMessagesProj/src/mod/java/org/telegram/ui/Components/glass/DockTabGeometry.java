@@ -8,13 +8,13 @@ public final class DockTabGeometry {
 
     public void measure(float width, float height, float requestedIcon, float labelHeight,
                         float labelVisibility, float markerHeight, float gap) {
-        float w = Float.isFinite(width) ? Math.max(0f, width) : 0f;
-        float h = Float.isFinite(height) ? Math.max(0f, height) : 0f;
-        float req = Float.isFinite(requestedIcon) ? Math.max(0f, requestedIcon) : 0f;
-        float lbl = Float.isFinite(labelHeight) ? Math.max(0f, labelHeight) : 0f;
-        float vis = Float.isFinite(labelVisibility) ? Math.max(0f, Math.min(1f, labelVisibility)) : 0f;
-        float marker = Float.isFinite(markerHeight) ? Math.max(0f, markerHeight) : 0f;
-        float g = Float.isFinite(gap) ? Math.max(0f, gap) : 0f;
+        float w = (!Float.isNaN(width) && !Float.isInfinite(width)) ? Math.max(0f, width) : 0f;
+        float h = (!Float.isNaN(height) && !Float.isInfinite(height)) ? Math.max(0f, height) : 0f;
+        float req = (!Float.isNaN(requestedIcon) && !Float.isInfinite(requestedIcon)) ? Math.max(0f, requestedIcon) : 0f;
+        float lbl = (!Float.isNaN(labelHeight) && !Float.isInfinite(labelHeight)) ? Math.max(0f, labelHeight) : 0f;
+        float vis = (!Float.isNaN(labelVisibility) && !Float.isInfinite(labelVisibility)) ? Math.max(0f, Math.min(1f, labelVisibility)) : 0f;
+        float marker = (!Float.isNaN(markerHeight) && !Float.isInfinite(markerHeight)) ? Math.max(0f, markerHeight) : 0f;
+        float g = (!Float.isNaN(gap) && !Float.isInfinite(gap)) ? Math.max(0f, gap) : 0f;
 
         float usable = Math.max(0f, h - marker);
         float maxIcon = Math.max(0f, Math.min(w, usable) - 2f * g);
@@ -38,7 +38,7 @@ public final class DockTabGeometry {
         for (int i = 0; i < n; i++) {
             pixels[i] = 0;
             float w = preferred[i];
-            if (Float.isFinite(w) && w > 0f) {
+            if ((!Float.isNaN(w) && !Float.isInfinite(w)) && w > 0f) {
                 total += w;
                 visible++;
             }
@@ -50,13 +50,13 @@ public final class DockTabGeometry {
         double weights = 0;
         for (int i = 0; i < n; i++) {
             float w = preferred[i];
-            if (Float.isFinite(w) && w > floor) weights += w - floor;
+            if ((!Float.isNaN(w) && !Float.isInfinite(w)) && w > floor) weights += w - floor;
         }
         double cursor = 0;
         int previous = 0;
         for (int i = 0; i < n; i++) {
             float w = preferred[i];
-            if (!Float.isFinite(w) || w <= 0f) continue;
+            if ((Float.isNaN(w) || Float.isInfinite(w)) || w <= 0f) continue;
             cursor += weights > 0 ? extra * (Math.max(0d, w - floor) / weights)
                     : extra / (double) visible;
             int edge = (int) Math.round(cursor);

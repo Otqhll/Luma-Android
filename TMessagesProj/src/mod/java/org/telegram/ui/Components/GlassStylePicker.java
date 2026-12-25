@@ -34,6 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** The caller decides whether a texture is applied immediately or kept in a draft. */
 public final class GlassStylePicker extends HorizontalScrollView {
+    private static final int[] FOCUSED_STATE = {android.R.attr.state_focused};
     // Indexed by MainScreenBackground.STYLE_*.
     private static final int[] LABELS = {
             R.string.MainBgStyleNormal, R.string.MainBgStyleNarrowStripes,
@@ -115,7 +116,8 @@ public final class GlassStylePicker extends HorizontalScrollView {
                     super.setSelected(value);
                     check.setVisibility(value ? VISIBLE : INVISIBLE);
                     label.setTextColor(value ? active : idle);
-                    border.setStroke(dp(2), value ? ring : Color.TRANSPARENT);
+                    border.setStroke(value ? dp(2) : Math.max(1, dp(.75f)),
+                            value ? ring : (idle & 0x00FFFFFF) | 0x26000000);
                 }
             };
             tile.setOrientation(LinearLayout.VERTICAL);
@@ -131,7 +133,7 @@ public final class GlassStylePicker extends HorizontalScrollView {
             GradientDrawable outline = focusRings[i] = new GradientDrawable();
             outline.setCornerRadius(dp(17));
             StateListDrawable states = new StateListDrawable();
-            states.addState(new int[]{android.R.attr.state_focused}, new InsetDrawable(outline, dp(1)));
+            states.addState(FOCUSED_STATE, new InsetDrawable(outline, dp(1)));
             tile.setForeground(states);
             tile.setOnFocusChangeListener((v, focused) -> {
                 if (focused) center(v, false);
@@ -173,9 +175,12 @@ public final class GlassStylePicker extends HorizontalScrollView {
         focus = outline;
         placeholder = sampleBackground;
         colored = true;
+        int markInk = CustomUiDrawHelper.contrastText(ring);
+        int markBorder = Math.max(1, dp(1f));
         for (int i = 0; i < tiles.length; i++) {
-            marks[i].setColorFilter(CustomUiDrawHelper.contrastText(ring), PorterDuff.Mode.SRC_IN);
+            marks[i].setColorFilter(markInk, PorterDuff.Mode.SRC_IN);
             markFills[i].setColor(ring);
+            markFills[i].setStroke(markBorder, surface);
             sampleFills[i].setColor(placeholder);
             focusRings[i].setStroke(dp(2), focus);
             tiles[i].setSelected(i == selected);

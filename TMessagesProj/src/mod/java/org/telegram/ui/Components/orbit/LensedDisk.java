@@ -57,7 +57,7 @@ final class LensedDisk {
 
     void project(float tilt, float scale) {
         tilt = Float.isNaN(tilt) ? 0f : Math.max(0f, Math.min(1f, tilt));
-        if (!Float.isFinite(scale) || scale < 0f) scale = 0f;
+        if ((Float.isNaN(scale) || Float.isInfinite(scale)) || scale < 0f) scale = 0f;
         for (int i = 0; i < xy.length; i++) xy[i] = scale * (low[i] + tilt * delta[i]);
     }
 }

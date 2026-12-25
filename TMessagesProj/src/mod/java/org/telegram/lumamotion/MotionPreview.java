@@ -51,7 +51,9 @@ public final class MotionPreview extends LinearLayout {
         label.setTextColor(CustomUiDrawHelper.readableText(accent, surface));
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        addView(label, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        LayoutParams labelParams = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
+        labelParams.setMarginEnd(dp(12));
+        addView(label, labelParams);
 
         rail = new View(context) {
             private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -65,7 +67,9 @@ public final class MotionPreview extends LinearLayout {
             private final Drawable selectedCalls = icon(R.drawable.msg_calls, ink);
 
             private Drawable icon(int resource, int tint) {
-                Drawable icon = getContext().getDrawable(resource).mutate();
+                Drawable raw = getContext().getDrawable(resource);
+                if (raw == null) return null;
+                Drawable icon = raw.mutate();
                 icon.setTint(tint);
                 return icon;
             }
@@ -74,32 +78,41 @@ public final class MotionPreview extends LinearLayout {
                 int r = dp(10);
                 int first = LocaleController.isRTL ? 3 * w / 4 : w / 4;
                 int second = w - first;
-                contacts.setBounds(first - r, h / 2 - r, first + r, h / 2 + r);
-                calls.setBounds(second - r, h / 2 - r, second + r, h / 2 + r);
-                selectedContacts.setBounds(contacts.getBounds());
-                selectedCalls.setBounds(calls.getBounds());
+                if (contacts != null) contacts.setBounds(first - r, h / 2 - r, first + r, h / 2 + r);
+                if (calls != null) calls.setBounds(second - r, h / 2 - r, second + r, h / 2 + r);
+                if (selectedContacts != null && contacts != null) selectedContacts.setBounds(contacts.getBounds());
+                if (selectedCalls != null && calls != null) selectedCalls.setBounds(calls.getBounds());
             }
 
             @Override protected void onDraw(Canvas canvas) {
                 float w = getWidth(), h = getHeight(), y = h / 2f;
                 if (w < h) return;
+                p.setStyle(Paint.Style.FILL);
                 p.setColor(track);
                 canvas.drawRoundRect(0, 0, w, h, y, y, p);
-                contacts.draw(canvas);
-                calls.draw(canvas);
+                float stroke = Math.max(1f, dp(.6f));
+                float inset = stroke * 0.5f;
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(stroke);
+                p.setColor(ColorUtils.setAlphaComponent(muted, 34));
+                canvas.drawRoundRect(inset, inset, w - inset, h - inset, Math.max(0f, y - inset), Math.max(0f, y - inset), p);
+                p.setStyle(Paint.Style.FILL);
+                if (contacts != null) contacts.draw(canvas);
+                if (calls != null) calls.draw(canvas);
 
                 float t = LocaleController.isRTL ? 1f - position : position;
                 float x = w * (.25f + .5f * t);
-                float half = w * .19f;
-                float radius = y - dp(3);
+                float pad = dp(3);
+                float half = w * .25f - pad;
+                float radius = y - pad;
                 indicator.rewind();
                 indicator.addRoundRect(x - half, y - radius, x + half, y + radius, radius, radius, Path.Direction.CW);
                 p.setColor(color);
                 canvas.drawPath(indicator, p);
                 canvas.save();
                 canvas.clipPath(indicator);
-                selectedContacts.draw(canvas);
-                selectedCalls.draw(canvas);
+                if (selectedContacts != null) selectedContacts.draw(canvas);
+                if (selectedCalls != null) selectedCalls.draw(canvas);
                 canvas.restore();
             }
         };

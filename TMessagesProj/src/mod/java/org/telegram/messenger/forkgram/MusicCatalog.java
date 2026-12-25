@@ -97,7 +97,7 @@ public final class MusicCatalog {
         int[] offsets = null;
         int found = 0, index = 0;
         for (Track track : queue) {
-            if ((!folded && matches(track, words)) || (folded && matches(track.folded, words))) {
+            if (track != null && ((!folded && matches(track, words)) || (folded && matches(track.folded, words)))) {
                 if (offsets == null && index != found) {
                     // Consecutive hits at the start do not need to store their indices.
                     offsets = new int[Math.min(count, Math.max(16, found + 1))];
@@ -254,6 +254,7 @@ public final class MusicCatalog {
         if (tracks == null || order == null || order == Sort.ORIGINAL || tracks.size() < 2) return;
         if (order == Sort.LONGEST || order == Sort.SHORTEST) {
             tracks.sort((a, b) -> {
+                if (a == null || b == null) return Boolean.compare(a == null, b == null);
                 if (a.duration <= 0 || b.duration <= 0) return Boolean.compare(a.duration <= 0, b.duration <= 0);
                 return order == Sort.LONGEST ? Integer.compare(b.duration, a.duration) : Integer.compare(a.duration, b.duration);
             });
@@ -261,6 +262,7 @@ public final class MusicCatalog {
             Collator collator = Collator.getInstance();
             collator.setStrength(Collator.SECONDARY);
             tracks.sort((a, b) -> {
+                if (a == null || b == null) return Boolean.compare(a == null, b == null);
                 String left = order == Sort.ARTIST ? a.artist : a.title;
                 String right = order == Sort.ARTIST ? b.artist : b.title;
                 if (left.isEmpty() || right.isEmpty()) return Boolean.compare(left.isEmpty(), right.isEmpty());

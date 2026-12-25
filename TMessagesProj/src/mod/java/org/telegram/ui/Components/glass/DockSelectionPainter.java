@@ -4,6 +4,7 @@ import static org.telegram.messenger.AndroidUtilities.dpf2;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -19,6 +20,9 @@ final class DockSelectionPainter {
     private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    private final Path clipPath = new Path();
+    private final int[] haloColors = new int[3];
+    private final float[] haloStops = {0f, .52f, 1f};
     private int haloColor;
     private boolean hasHalo;
 
@@ -31,9 +35,10 @@ final class DockSelectionPainter {
         hasHalo = true;
         haloColor = color;
         // A unit shader can be scaled to any dot/capsule. Progress and layout never recreate it.
-        halo.setShader(new RadialGradient(0f, 0f, 1f,
-                new int[]{color | 0xff000000, (color & 0x00ffffff) | 0x61000000, color & 0x00ffffff},
-                new float[]{0f, .52f, 1f}, Shader.TileMode.CLAMP));
+        haloColors[0] = color | 0xff000000;
+        haloColors[1] = (color & 0x00ffffff) | 0x61000000;
+        haloColors[2] = color & 0x00ffffff;
+        halo.setShader(new RadialGradient(0f, 0f, 1f, haloColors, haloStops, Shader.TileMode.CLAMP));
     }
 
     private static boolean isPositiveFinite(float value) {
@@ -93,17 +98,27 @@ final class DockSelectionPainter {
         final float s = (.90f + .10f * progress) * clamp01(attachScale);
         c.save();
         c.scale(s, s, rect.centerX(), rect.centerY());
-        fill.setColor(Theme.multAlpha(color, alpha * (dark ? .14f : .10f)));
+        fill.setColor(Theme.multAlpha(color, alpha * (glow ? (dark ? .26f : .18f) : (dark ? .16f : .11f))));
         c.drawRoundRect(rect, r, r, fill);
         if (glow) {
-            // Keep the tonal pool inside the rounded surface, including custom square/small corners.
-            drawHalo(c, rect.centerX(), rect.centerY(), rect.width() * .46f, rect.height() * .46f,
-                    alpha * (dark ? .16f : .10f), color);
+            // Clip the tonal pool strictly inside the rounded pill and bias slightly toward the icon.
+            clipPath.rewind();
+            clipPath.addRoundRect(rect, r, r, Path.Direction.CW);
+            c.save();
+            c.clipPath(clipPath);
+            drawHalo(c, rect.centerX(), rect.centerY() - rect.height() * .08f,
+                    rect.width() * .48f, rect.height() * .50f,
+                    alpha * (dark ? .18f : .12f), color);
+            c.restore();
         }
         if (outline || (glow && CustomUiConfig.isEffectiveGlassSheen())) {
-            rim.setStrokeWidth(dpf2(outline ? 1.15f : .65f));
-            rim.setColor(Theme.multAlpha(color, alpha * (outline ? .64f : dark ? .30f : .22f)));
-            c.drawRoundRect(rect, r, r, rim);
+            float stroke = dpf2(outline ? 1.15f : .65f);
+            float inset = stroke * .5f;
+            rim.setStrokeWidth(stroke);
+            rim.setColor(Theme.multAlpha(color, alpha * (outline ? .64f : dark ? .34f : .24f)));
+            c.drawRoundRect(rect.left + inset, rect.top + inset,
+                    rect.right - inset, rect.bottom - inset,
+                    Math.max(0f, r - inset), Math.max(0f, r - inset), rim);
         }
         c.restore();
     }

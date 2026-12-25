@@ -1415,14 +1415,16 @@ public class FolderCarouselView extends View {
         float compactCy = dp(21);
         float cy = isCenterSlot ? lerp(expandedCy, compactCy, morph) : lerp(expandedCy, compactCy, morph * 0.6f);
 
-        float focus = Math.max(0f, 1f - absDiff);
+        float linearFocus = Math.max(0f, 1f - absDiff);
+        float focus = linearFocus * linearFocus * (3f - 2f * linearFocus);
         final boolean selected = isSelectedFolder(index);
         boolean showingPress = item == feedbackCard && touchGlowProgress > 0.01f && dragAxis == 0;
         float pressDip = isCenterSlot && showingPress ? 1f - 0.025f * touchGlowProgress : 1f;
         float scale = (isCenterSlot
                 ? lerp(0.94f + 0.06f * focus, 1f, morph)
                 : (0.94f + 0.06f * focus) * (1f - morph * 0.18f)) * pressDip;
-        float alphaFactor = Math.max(0.52f, 1f - absDiff * 0.18f) * layerAlpha;
+        float decay = Math.max(0f, 1f - absDiff * 0.35f);
+        float alphaFactor = (0.52f + 0.48f * (float) Math.pow(decay, 1.6)) * layerAlpha;
         float tiltMul = CustomUiConfig.isCustomMode() ? (CustomUiConfig.getFolderTiltPct() / 100f) : 1f;
         float rotY = FolderProjection.tilt(diff, LumaMotion.isActive() ? scrollVelocity : 0f, tiltMul, morph);
         float foldRotX = isCenterSlot ? (float) Math.sin(morph * Math.PI) * 14f * Math.min(1.2f, Math.max(0.3f, tiltMul)) : morph * 22f;
@@ -1456,9 +1458,13 @@ public class FolderCarouselView extends View {
             cardTouchTransform.mapRect(pillTouchRect);
         }
 
-        // Soft ambient shadow separates the floating glass rail without stacking heavy slabs.
-        shadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK, Math.round((dark ? 28 : 14) * alphaFactor)));
-        badgeRect.set(left + dp(1), top + dp(2), right - dp(1), bottom + dp(2.5f));
+        // Two-pass ambient + contact shadow scales with focus and settles when pressed.
+        float lift = (0.45f + 0.55f * focus) * (showingPress ? 0.5f : 1f);
+        shadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK, Math.round((dark ? 16 : 8) * alphaFactor * lift)));
+        badgeRect.set(left - dp(1), top + dpf2(2.6f * lift), right + dp(1), bottom + dpf2(4.2f * lift));
+        canvas.drawRoundRect(badgeRect, radius + dp(1), radius + dp(1), shadowPaint);
+        shadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK, Math.round((dark ? 26 : 13) * alphaFactor * lift)));
+        badgeRect.set(left + dp(1), top + dpf2(1.2f * lift), right - dp(1), bottom + dpf2(1.8f * lift));
         canvas.drawRoundRect(badgeRect, radius, radius, shadowPaint);
 
         // Clip rounded glass prism interior
@@ -1651,14 +1657,15 @@ public class FolderCarouselView extends View {
             float iconCx = rtl ? right - dp(10) - iconR : left + dp(10) + iconR;
             float iconCy = top + dp(23);
             int iconTint = item.accentColor != 0 ? item.accentColor : glowColor;
-            iconBgPaint.setColor(ColorUtils.setAlphaComponent(iconTint, Math.round((focus > 0.52f ? 49 : 32) * alpha)));
+            iconBgPaint.setColor(ColorUtils.setAlphaComponent(iconTint, Math.round(lerp(32f, 49f, focus) * alpha)));
             canvas.drawCircle(iconCx, iconCy, iconR, iconBgPaint);
-            iconRingPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.round((focus > 0.52f ? (dark ? 44 : 74) : (dark ? 24 : 38)) * alpha)));
+            iconRingPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE,
+                    Math.round(lerp(dark ? 24f : 38f, dark ? 44f : 74f, focus) * alpha)));
             canvas.drawCircle(iconCx, iconCy, iconR, iconRingPaint);
 
             if (item.cachedIcon != null) {
                 int tint = ColorUtils.blendARGB(iconTint, Theme.getColor(Theme.key_windowBackgroundWhiteBlackText), dark ? 0.55f : 0.36f);
-                applyIconFilter(item, ColorUtils.setAlphaComponent(tint, Math.round(255 * alpha)));
+                applyIconFilter(item, tint, alpha);
                 int half = (int) Math.min(dp(8.5f), iconR * 0.67f);
                 item.cachedIcon.setBounds((int) (iconCx - half), (int) (iconCy - half), (int) (iconCx + half), (int) (iconCy + half));
                 item.cachedIcon.draw(canvas);
@@ -1751,7 +1758,7 @@ public class FolderCarouselView extends View {
         float minLabel = Math.min(item.titleWidth, 3.5f * titlePaint.getTextSize());
         if (item.cachedIcon != null && end - start >= dp(22) + minLabel) {
             int tint = dark ? ColorUtils.blendARGB(glowColor, Color.WHITE, 0.55f) : ColorUtils.blendARGB(glowColor, 0xFF0F172A, 0.45f);
-            applyIconFilter(item, ColorUtils.setAlphaComponent(tint, Math.round(255 * alpha)));
+            applyIconFilter(item, tint, alpha);
             int sz = dp(15);
             float cursorX = rtl ? end - sz : start;
             item.cachedIcon.setBounds((int) cursorX, (int) (cy - sz * 0.5f), (int) (cursorX + sz), (int) (cy + sz * 0.5f));
@@ -1764,11 +1771,13 @@ public class FolderCarouselView extends View {
         item.compactTitle.draw(canvas, title, start, end, cy - (titlePaint.ascent() + titlePaint.descent()) * 0.5f, titlePaint);
     }
 
-    private static void applyIconFilter(CardItem item, int color) {
-        if (item.iconFilter == null || item.iconFilterColor != color) {
-            item.iconFilterColor = color;
-            item.iconFilter = new PorterDuffColorFilter(color, PorterDuff.Mode.MULTIPLY);
+    private static void applyIconFilter(CardItem item, int color, float alpha) {
+        int opaque = color | 0xFF000000;
+        if (item.iconFilter == null || item.iconFilterColor != opaque) {
+            item.iconFilterColor = opaque;
+            item.iconFilter = new PorterDuffColorFilter(opaque, PorterDuff.Mode.MULTIPLY);
         }
         item.cachedIcon.setColorFilter(item.iconFilter);
+        item.cachedIcon.setAlpha(Math.max(0, Math.min(255, Math.round(255f * alpha))));
     }
 }

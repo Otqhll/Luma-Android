@@ -83,7 +83,7 @@ public final class LumaMotion {
         // View animations, unlike ValueAnimator, don't apply the system duration scale.
         float systemScale = Build.VERSION.SDK_INT >= 33
                 ? ValueAnimator.getDurationScale() : AndroidUtilities.getAnimatorDurationScale();
-        if (!Float.isFinite(systemScale) || systemScale <= 0f) return;
+        if ((Float.isNaN(systemScale) || Float.isInfinite(systemScale)) || systemScale <= 0f) return;
         int style = CustomUiConfig.getMotionStyle();
         int transitionMs = Math.round(systemScale * MotionCurves.duration(style, true, CustomUiConfig.getUiAnimDurationScale()));
         if (transitionMs == 0) return;

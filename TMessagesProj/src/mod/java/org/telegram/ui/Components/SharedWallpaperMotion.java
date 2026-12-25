@@ -30,7 +30,7 @@ public final class SharedWallpaperMotion {
         }
         if (lastFrameMs > 0L && nowMs > lastFrameMs) {
             float dt = Math.min(MAX_GAP_SECONDS, (nowMs - lastFrameMs) * 0.001f);
-            float scale = Float.isFinite(speedScale) ? Math.max(0f, Math.min(3f, speedScale)) : 1f;
+            float scale = (!Float.isNaN(speedScale) && !Float.isInfinite(speedScale)) ? Math.max(0f, Math.min(3f, speedScale)) : 1f;
             timeSec += (double) dt * scale;
         }
         lastFrameMs = nowMs;
@@ -38,14 +38,14 @@ public final class SharedWallpaperMotion {
     }
 
     public static synchronized void publish(long nowMs, float currentTime, float px, float py) {
-        if (Float.isFinite(currentTime) && currentTime >= 0f) {
+        if ((!Float.isNaN(currentTime) && !Float.isInfinite(currentTime)) && currentTime >= 0f) {
             timeSec = currentTime;
         }
         if (nowMs > 0L && nowMs >= lastFrameMs) {
             lastFrameMs = nowMs;
         }
-        parallaxX = Float.isFinite(px) ? Math.max(-1f, Math.min(1f, px)) : 0f;
-        parallaxY = Float.isFinite(py) ? Math.max(-1f, Math.min(1f, py)) : 0f;
+        parallaxX = (!Float.isNaN(px) && !Float.isInfinite(px)) ? Math.max(-1f, Math.min(1f, px)) : 0f;
+        parallaxY = (!Float.isNaN(py) && !Float.isInfinite(py)) ? Math.max(-1f, Math.min(1f, py)) : 0f;
     }
 
     public static synchronized void resetForTest() {

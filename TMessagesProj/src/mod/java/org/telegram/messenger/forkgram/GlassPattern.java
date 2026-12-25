@@ -55,8 +55,8 @@ enum GlassPattern {
         if (count <= 0) return new int[0];
         int[] result = new int[count];
         if (!horizontal && (this == NARROW || this == WIDE)) return result;
-        if (!Float.isFinite(period) || period <= 0f) period = 1f;
-        if (!Float.isFinite(pixelCenter)) pixelCenter = .5f;
+        if ((Float.isNaN(period) || Float.isInfinite(period)) || period <= 0f) period = 1f;
+        if ((Float.isNaN(pixelCenter) || Float.isInfinite(pixelCenter))) pixelCenter = .5f;
         for (int i = 0; i < count; i++) {
             double phase = (i + pixelCenter) / period;
             double offset;

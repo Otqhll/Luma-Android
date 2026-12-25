@@ -29,7 +29,7 @@ final class WallpaperBlurGeometry {
         stackRadius = safeStep == 0 ? 0 : Math.max(2, Math.round(safeStep * .0065f * Math.max(width, height)));
         // A triangular stack kernel has sigma ≈ 0.41r. Android's radius gives sigma ≈ 0.58r.
         // Chat already had its own RenderEffect strength in screen pixels.
-        float safeChatRadius = Float.isFinite(chatRadius) ? chatRadius : 0f;
+        float safeChatRadius = (!Float.isNaN(chatRadius) && !Float.isInfinite(chatRadius)) ? chatRadius : 0f;
         effectRadius = safeChatRadius > 0 ? Math.max(.5f, safeChatRadius * scale) : stackRadius * .71f;
     }
 }

@@ -43,9 +43,9 @@ final class PlanetMesh {
     /** Orthographic projection followed by back face culling on the convex planet.
      * Saturn's annulus is double-sided. Its halves straddle the globe in draw order. */
     void project(float yaw, float elevation, float radius, boolean saturn) {
-        if (!Float.isFinite(yaw)) yaw = 0f;
-        if (!Float.isFinite(elevation)) elevation = 0f;
-        if (!Float.isFinite(radius) || radius < 0f) radius = 0f;
+        if ((Float.isNaN(yaw) || Float.isInfinite(yaw))) yaw = 0f;
+        if ((Float.isNaN(elevation) || Float.isInfinite(elevation))) elevation = 0f;
+        if ((Float.isNaN(radius) || Float.isInfinite(radius)) || radius < 0f) radius = 0f;
         float c = (float) Math.cos(yaw), s = (float) Math.sin(yaw);
         float tilt = (float) Math.sin(elevation), up = (float) Math.cos(elevation);
         final boolean rings = back != null;

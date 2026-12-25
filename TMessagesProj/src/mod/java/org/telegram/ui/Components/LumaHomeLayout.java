@@ -5,13 +5,13 @@ public final class LumaHomeLayout {
     private LumaHomeLayout() {}
 
     public static float cardWidth(float width, float density) {
-        if (!Float.isFinite(width) || !Float.isFinite(density) || width <= 0f || density <= 0f) return 0f;
+        if ((Float.isNaN(width) || Float.isInfinite(width)) || (Float.isNaN(density) || Float.isInfinite(density)) || width <= 0f || density <= 0f) return 0f;
         return Math.min(196f * density, width * 0.58f);
     }
 
     public static float pitch(float width, float density, float morph) {
-        final float safeDensity = Float.isFinite(density) && density > 0f ? density : 0f;
-        final float progress = Float.isFinite(morph) ? Math.max(0f, Math.min(1f, morph)) : 0f;
+        final float safeDensity = (!Float.isNaN(density) && !Float.isInfinite(density)) && density > 0f ? density : 0f;
+        final float progress = (!Float.isNaN(morph) && !Float.isInfinite(morph)) ? Math.max(0f, Math.min(1f, morph)) : 0f;
         return Math.max(1f, (cardWidth(width, safeDensity) + 10f * safeDensity) * (1f - 0.5f * progress));
     }
 
@@ -20,13 +20,13 @@ public final class LumaHomeLayout {
     }
 
     public static float center(float width, float density, float position, int index, float morph, boolean rtl) {
-        float w = Float.isFinite(width) ? width : 0f;
-        float pos = Float.isFinite(position) ? position : 0f;
+        float w = (!Float.isNaN(width) && !Float.isInfinite(width)) ? width : 0f;
+        float pos = (!Float.isNaN(position) && !Float.isInfinite(position)) ? position : 0f;
         return w * 0.5f + (index - pos) * direction(rtl) * pitch(w, density, morph);
     }
 
     public static int visibleNeighbours(float width, float density, float morph, int count) {
-        if (!Float.isFinite(width) || !Float.isFinite(density) || width <= 0f || density <= 0f || count <= 1) return 0;
+        if ((Float.isNaN(width) || Float.isInfinite(width)) || (Float.isNaN(density) || Float.isInfinite(density)) || width <= 0f || density <= 0f || count <= 1) return 0;
         // Allow for fractional scroll and a little projection bleed.
         final float reach = (width + cardWidth(width, density)) * 0.5f + 8f * density;
         return Math.min(count - 1, (int) Math.ceil(reach / pitch(width, density, morph) + 0.5f));
@@ -38,7 +38,7 @@ public final class LumaHomeLayout {
     }
 
     public static int indicatorCount(int count, float width, float density) {
-        if (count < 2 || !Float.isFinite(width) || !Float.isFinite(density) || density <= 0f || width < 40f * density) return 0;
+        if (count < 2 || (Float.isNaN(width) || Float.isInfinite(width)) || (Float.isNaN(density) || Float.isInfinite(density)) || density <= 0f || width < 40f * density) return 0;
         final int fit = 1 + (int) ((width / density - 36f) / 9.5f);
         return Math.max(0, Math.min(Math.min(count, 9), fit));
     }

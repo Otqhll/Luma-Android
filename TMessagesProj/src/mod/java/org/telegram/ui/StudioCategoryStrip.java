@@ -24,7 +24,7 @@ final class StudioCategoryStrip extends LinearLayout {
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
         slide.addUpdateListener(value -> {
             progress = (float) value.getAnimatedValue();
-            invalidate();
+            invalidate(0, Math.max(0, getHeight() - dp(6)), getWidth(), getHeight());
         });
     }
 
@@ -62,9 +62,15 @@ final class StudioCategoryStrip extends LinearLayout {
     @Override protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
         if (selected == null || selected.getWidth() == 0) return;
-        ink.setColor(selected.getCurrentTextColor());
-        canvas.drawRoundRect(left() + dp(10), getHeight() - dp(4), right() - dp(10), getHeight() - dp(1),
-                dp(1.5f), dp(1.5f), ink);
+        int color = selected.getCurrentTextColor();
+        int h = getHeight();
+        ink.setColor((color & 0x00FFFFFF) | 0x1A000000);
+        canvas.drawRect(0, h - Math.max(1f, dp(.7f)), getWidth(), h, ink);
+        float l = left();
+        float r = right();
+        float inset = Math.min(dp(11), (r - l) * 0.25f);
+        ink.setColor(color);
+        canvas.drawRoundRect(l + inset, h - dp(4), r - inset, h - dp(1), dp(1.5f), dp(1.5f), ink);
     }
 
     @Override protected void onDetachedFromWindow() {

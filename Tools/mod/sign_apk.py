@@ -55,11 +55,9 @@ def sign(unsigned, signed, password, repo_id):
         aligned = Path(temp) / "aligned.apk"
         staged_signed = Path(temp) / "signed.apk"
         fd = os.open(private, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            os.write(fd, key.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(key.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
                                            serialization.NoEncryption()))
-        finally:
-            os.close(fd)
         public.write_bytes(cert.public_bytes(serialization.Encoding.DER))
         subprocess.run([sdk / "zipalign", "-P", "16", "4", unsigned, aligned],
                        stdin=subprocess.DEVNULL, env=env, check=True)

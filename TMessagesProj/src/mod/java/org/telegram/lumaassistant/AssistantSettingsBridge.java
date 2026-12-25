@@ -100,8 +100,8 @@ final class AssistantSettingsBridge {
             } else if (before.profile.has(key)) {
                 if ("preset".equals(key)) {
                     if (!value.isNumber()) return null;
-                    presetId = StyleCatalog.idAt(value.getAsInt());
-                    if (presetId < 0) return null;
+                    presetId = value.getAsInt();
+                    if (StyleCatalog.indexOf(presetId) < 0) return null;
                 }
                 patch.add(key, value);
                 if (!key.startsWith("wp") && !"lumaMotion".equals(key) && !"motionStyle".equals(key)

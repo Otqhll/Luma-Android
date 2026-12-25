@@ -36,7 +36,7 @@ public final class ConversationContrast {
 
     public static int readableAlpha(int fill, int text, int requested, double ratio) {
         requested = Math.max(0, Math.min(255, requested));
-        if (requested == 255 || !Double.isFinite(ratio) || ratio <= 1.0) return requested;
+        if (requested == 255 || (Double.isNaN(ratio) || Double.isInfinite(ratio)) || ratio <= 1.0) return requested;
         int solid = fill | 0xff000000;
         // Don't increase opacity to chase a ratio that even the user's opaque theme cannot reach.
         if (contrast(over(text, solid), solid) < ratio) return requested;

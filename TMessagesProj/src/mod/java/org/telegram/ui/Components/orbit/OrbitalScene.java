@@ -222,9 +222,9 @@ public final class OrbitalScene {
         }
 
         void draw(Canvas canvas, int w, int h, float time, float px, float py) {
-            if (!Float.isFinite(time)) time = 0f;
-            if (!Float.isFinite(px)) px = 0f;
-            if (!Float.isFinite(py)) py = 0f;
+            if ((Float.isNaN(time) || Float.isInfinite(time))) time = 0f;
+            if ((Float.isNaN(px) || Float.isInfinite(px))) px = 0f;
+            if ((Float.isNaN(py) || Float.isInfinite(py))) py = 0f;
             float side = Math.min(w, h);
             float span = Math.max(w, h) * 1.14f;
             float dx = (w - span) * .5f - span * px * .025f;

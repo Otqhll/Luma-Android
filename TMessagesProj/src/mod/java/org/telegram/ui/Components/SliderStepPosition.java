@@ -15,7 +15,7 @@ final class SliderStepPosition {
     }
 
     static int adjacent(float position, boolean backward) {
-        if (!Float.isFinite(position)) return 0;
+        if ((Float.isNaN(position) || Float.isInfinite(position))) return 0;
         return backward ? (int) Math.ceil(position) - 1 : (int) Math.floor(position) + 1;
     }
 }
