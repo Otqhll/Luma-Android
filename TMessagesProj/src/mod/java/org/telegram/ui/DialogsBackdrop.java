@@ -221,6 +221,34 @@ final class DialogsBackdrop {
                 surfaceColor, scrimAlpha255 / 255f, Float.NaN, Float.NaN);
     }
 
+    /**
+     * Computes vignette height for top or bottom edge, tightening smoothly on landscape and
+     * ultra-wide split panes so top/bottom bands never collide or squeeze the center viewport.
+     */
+    static float computeVignetteBandHeight(int width, int height, int statusBarHeight,
+                                           int navBarHeight, float density, boolean top) {
+        if (width <= 0 || height <= 0 || Float.isNaN(density) || Float.isInfinite(density) || density <= 0f) {
+            return 0f;
+        }
+        final float aspect = width / (float) height;
+        final float wideT = Math.max(0f, Math.min(1f, (aspect - 1.0f) / 1.4f));
+        final float topCapFrac = 0.20f - 0.08f * wideT;
+        final float bottomCapFrac = 0.22f - 0.09f * wideT;
+        final float combinedCapFrac = 0.36f - 0.12f * wideT;
+        final float rawTop = Math.max(80f * density, Math.max(0, statusBarHeight) + 64f * density);
+        final float rawBottom = Math.max(92f * density, Math.max(0, navBarHeight) + 80f * density);
+        float topBand = Math.min(height * topCapFrac, rawTop);
+        float bottomBand = Math.min(height * bottomCapFrac, rawBottom);
+        final float maxCombined = height * combinedCapFrac;
+        final float sum = topBand + bottomBand;
+        if (sum > maxCombined && sum > 0f) {
+            final float scale = maxCombined / sum;
+            topBand *= scale;
+            bottomBand *= scale;
+        }
+        return top ? topBand : bottomBand;
+    }
+
     static void drawEdgeVignette(Canvas canvas, int width, int height, int surfaceColor,
                                  boolean darkTheme, int transparencyStep,
                                  int scrimColor, float scrimAlpha,
@@ -253,8 +281,11 @@ final class DialogsBackdrop {
                     bottomShaderColors, EDGE_STOPS, Shader.TileMode.CLAMP);
         }
 
-        final float topBand = Math.min(height * 0.20f, Math.max(dp(80), AndroidUtilities.statusBarHeight + dp(64)));
-        final float bottomBand = Math.min(height * 0.22f, Math.max(dp(92), AndroidUtilities.navigationBarHeight + dp(80)));
+        final float density = AndroidUtilities.density;
+        final float topBand = computeVignetteBandHeight(
+                width, height, AndroidUtilities.statusBarHeight, AndroidUtilities.navigationBarHeight, density, true);
+        final float bottomBand = computeVignetteBandHeight(
+                width, height, AndroidUtilities.statusBarHeight, AndroidUtilities.navigationBarHeight, density, false);
         if (topAlpha > 2 && topBand > 1f) {
             edgeVignetteMatrix.setScale(1f, topBand);
             topEdgeShader.setLocalMatrix(edgeVignetteMatrix);

@@ -69,10 +69,10 @@ final class WallpaperGallery extends LinearLayout {
     /** The winter shortcut has the same draft callback and selected semantics as the main gallery. */
     WallpaperGallery(Context context, int selected, int accent, Utilities.Callback<Integer> onSelect, boolean winterOnly) {
         super(context);
-        this.surface = ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_dialogBackground), 255);
+        this.surface = resolveSolidSurface(Theme.getColor(Theme.key_dialogBackground));
         this.darkSurface = ColorUtils.calculateLuminance(surface) <= 0.45;
         this.sectionTextColor = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextBlack), surface);
-        this.accent = CustomUiDrawHelper.ensureContrast(accent, 0xff111625, 3.0);
+        this.accent = CustomUiDrawHelper.ensureContrast(accent, surface, 3.0);
         this.onSelect = onSelect;
         setOrientation(VERTICAL);
         setClipChildren(false);
@@ -109,9 +109,15 @@ final class WallpaperGallery extends LinearLayout {
         }
     }
 
+    private static int resolveSolidSurface(int rawSurface) {
+        if (Color.alpha(rawSurface) == 255) return rawSurface;
+        int fallback = ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_windowBackgroundWhite), 255);
+        return Color.alpha(rawSurface) > 0 ? ColorUtils.compositeColors(rawSurface, fallback) : fallback;
+    }
+
     /** Chrome only: never replace an ImageView, schedule a thumbnail, or select a source. */
     void updateAccent(int requested) {
-        int nextSurface = Theme.getColor(Theme.key_dialogBackground);
+        int nextSurface = resolveSolidSurface(Theme.getColor(Theme.key_dialogBackground));
         int nextText = Theme.getColor(Theme.key_dialogTextBlack);
         updateChrome(requested, nextSurface, nextText);
     }
@@ -119,7 +125,7 @@ final class WallpaperGallery extends LinearLayout {
     /** Theme-aware chrome update for hosts using a local resource palette. */
     void updateChrome(int requested, int nextSurface, int nextText) {
         final int solidSurface = ColorUtils.setAlphaComponent(nextSurface, 255);
-        final int resolvedAccent = CustomUiDrawHelper.ensureContrast(requested, 0xff111625, 3.0);
+        final int resolvedAccent = CustomUiDrawHelper.ensureContrast(requested, solidSurface, 3.0);
         final int resolvedText = CustomUiDrawHelper.readableText(nextText, solidSurface);
         if (accent == resolvedAccent && surface == solidSurface && sectionTextColor == resolvedText) return;
         accent = resolvedAccent;

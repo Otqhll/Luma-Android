@@ -1356,6 +1356,8 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
     private class BackgroundSourcePickerSheet extends BottomSheet {
         private final boolean dark;
         private final int groupFill;
+        private final int rawAccent;
+        private final int activeTintAlpha;
 
         private boolean acceptsSelection() {
             return !isDismissed() && isShowing() && !applying && isWallpaperEditorActive()
@@ -1377,8 +1379,11 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             int titleColor = CustomUiDrawHelper.readableText(rawText, surface);
             int textPrimary = CustomUiDrawHelper.readableText(rawText, groupFill);
             int textSecondary = CustomUiDrawHelper.readableText(getThemedColor(Theme.key_dialogTextGray3), groupFill);
-            int accent = CustomUiDrawHelper.readableText(CustomUiConfig.getEffectiveAccent(
-                    getThemedColor(Theme.key_featuredStickers_addButton)), groupFill);
+            int rawAccentColor = CustomUiConfig.getEffectiveAccent(
+                    getThemedColor(Theme.key_featuredStickers_addButton));
+            rawAccent = ColorUtils.setAlphaComponent(rawAccentColor, 255);
+            activeTintAlpha = dark ? 30 : 18;
+            int accent = CustomUiDrawHelper.readableText(rawAccent, groupFill);
             int iconColor = CustomUiDrawHelper.readableText(getThemedColor(Theme.key_dialogIcon), groupFill);
             int redColor = CustomUiDrawHelper.readableText(getThemedColor(Theme.key_text_RedRegular), groupFill);
             int dividerColor = ColorUtils.setAlphaComponent(textPrimary, dark ? 28 : 18);
@@ -1436,22 +1441,25 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             actionGroup.setClipToOutline(true);
 
             // 1. Choose Photo
+            boolean photoActive = draft.source == MainScreenBackground.SOURCE_CUSTOM_PHOTO;
             actionGroup.addView(createActionRow(context, R.drawable.msg_gallery, iconColor, textPrimary, textSecondary,
-                    false, LocaleController.getString(R.string.MainBgChoosePhoto), null, () -> {
+                    false, photoActive, LocaleController.getString(R.string.MainBgChoosePhoto), null, () -> {
                         dismiss();
                         openGalleryPicker();
                     }));
             actionGroup.addView(createDivider(context, dividerColor));
 
             // 2. Import Video (MP4 / WebM)
+            boolean videoActive = draft.source == MainScreenBackground.SOURCE_LIVE_VIDEO;
             actionGroup.addView(createActionRow(context, R.drawable.msg_video, iconColor, textPrimary, textSecondary,
-                    false, LocaleController.getString(R.string.MainBgImportLiveVideo), null, () -> {
+                    false, videoActive, LocaleController.getString(R.string.MainBgImportLiveVideo), null, () -> {
                         dismiss();
                         openLiveVideoPicker();
                     }));
             actionGroup.addView(createDivider(context, dividerColor));
 
             // 3. System Live Wallpaper + Chooser button
+            boolean sysActive = draft.source == MainScreenBackground.SOURCE_SYSTEM_LIVE;
             ImageView sysIcon = new ImageView(context);
             sysIcon.setImageResource(R.drawable.msg_theme);
             sysIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
@@ -1460,9 +1468,21 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             sysTexts.setOrientation(LinearLayout.VERTICAL);
             TextView sysTitle = new TextView(context);
             sysTitle.setText(LocaleController.getString(R.string.MainBgSystemLiveTitle));
-            sysTitle.setTextColor(draft.source == MainScreenBackground.SOURCE_SYSTEM_LIVE ? accent : textPrimary);
+            sysTitle.setTextColor(sysActive ? accent : textPrimary);
             sysTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-            sysTexts.addView(sysTitle);
+            LinearLayout sysTitleRow = new LinearLayout(context);
+            sysTitleRow.setOrientation(LinearLayout.HORIZONTAL);
+            sysTitleRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            sysTitleRow.addView(sysTitle, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
+            if (sysActive) {
+                int sysRowBase = ColorUtils.compositeColors(
+                        ColorUtils.setAlphaComponent(accent, activeTintAlpha), surface);
+                LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+                dotLp.setMarginStart(dp(8));
+                sysTitleRow.addView(createActiveSourceDot(context,
+                        CustomUiDrawHelper.ensureContrast(rawAccent, sysRowBase, 3.0)), dotLp);
+            }
+            sysTexts.addView(sysTitleRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
             TextView sysSub = new TextView(context);
             sysSub.setText(LocaleController.getString(R.string.MainBgSystemLiveSub));
@@ -1504,7 +1524,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             actionGroup.addView(createDivider(context, dividerColor));
 
             actionGroup.addView(createActionRow(context, R.drawable.msg_delete, redColor, redColor, textSecondary,
-                    true, LocaleController.getString(R.string.MainBgReset), null, () -> {
+                    true, false, LocaleController.getString(R.string.MainBgReset), null, () -> {
                         selectSource(MainScreenBackground.SOURCE_NONE);
                         dismiss();
                     }));
@@ -1531,15 +1551,43 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             return v;
         }
 
+        private View createActiveSourceDot(Context context, int color) {
+            View dot = new View(context);
+            dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            GradientDrawable halo = new GradientDrawable();
+            halo.setShape(GradientDrawable.OVAL);
+            halo.setColor(ColorUtils.setAlphaComponent(color, dark ? 52 : 34));
+            halo.setStroke(Math.max(1, dp(0.75f)), ColorUtils.setAlphaComponent(color, dark ? 96 : 68));
+            GradientDrawable core = new GradientDrawable();
+            core.setShape(GradientDrawable.OVAL);
+            core.setColor(color);
+            LayerDrawable layer = new LayerDrawable(new Drawable[]{halo, core});
+            int inset = dp(3.5f);
+            layer.setLayerInset(1, inset, inset, inset, inset);
+            dot.setBackground(layer);
+            return dot;
+        }
+
         private View createActionRow(Context context, int iconRes, int iconColor, int titleColor, int subColor,
-                                     boolean destructive, String title, String sub, Runnable onClick) {
+                                     boolean destructive, boolean active, String title, String sub, Runnable onClick) {
             LinearLayout row = new LinearLayout(context);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setFocusable(true);
+            row.setSelected(active);
             row.setMinimumHeight(dp(60));
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(14), dp(11), dp(14), dp(11));
-            row.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
+            int rowBase = active
+                    ? ColorUtils.compositeColors(ColorUtils.setAlphaComponent(rawAccent, activeTintAlpha), groupFill)
+                    : groupFill;
+            Drawable selector = Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL);
+            if (active) {
+                GradientDrawable activeTint = new GradientDrawable();
+                activeTint.setColor(ColorUtils.setAlphaComponent(rawAccent, activeTintAlpha));
+                row.setBackground(new LayerDrawable(new Drawable[]{activeTint, selector}));
+            } else {
+                row.setBackground(selector);
+            }
 
             ImageView iv = new ImageView(context);
             iv.setImageResource(iconRes);
@@ -1550,22 +1598,27 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             badgeBg.setCornerRadius(dpf2(11.5f));
             int badgeFill = destructive
                     ? ColorUtils.blendARGB(groupFill, iconColor, dark ? 0.18f : 0.10f)
-                    : ColorUtils.blendARGB(groupFill, dark ? Color.WHITE : Color.BLACK, dark ? 0.08f : 0.045f);
+                    : active
+                            ? ColorUtils.blendARGB(groupFill, rawAccent, dark ? 0.22f : 0.14f)
+                            : ColorUtils.blendARGB(groupFill, dark ? Color.WHITE : Color.BLACK, dark ? 0.08f : 0.045f);
             int badgeRim = destructive
                     ? ColorUtils.setAlphaComponent(iconColor, dark ? 96 : 64)
-                    : ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 38 : 20);
+                    : active
+                            ? ColorUtils.setAlphaComponent(rawAccent, dark ? 116 : 82)
+                            : ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 38 : 20);
             badgeBg.setColor(badgeFill);
             badgeBg.setStroke(Math.max(1, dp(SettingsCardTransparency.CARD_RIM_DP)), badgeRim);
             iv.setBackground(badgeBg);
             iv.setColorFilter(new PorterDuffColorFilter(
-                    CustomUiDrawHelper.readableText(iconColor, badgeFill), PorterDuff.Mode.SRC_IN));
+                    CustomUiDrawHelper.readableText(active && !destructive ? rawAccent : iconColor, badgeFill),
+                    PorterDuff.Mode.SRC_IN));
             row.addView(iv, iconBadgeLayout());
 
             LinearLayout col = new LinearLayout(context);
             col.setOrientation(LinearLayout.VERTICAL);
             TextView tv = new TextView(context);
             tv.setText(title);
-            tv.setTextColor(titleColor);
+            tv.setTextColor(active && !destructive ? CustomUiDrawHelper.readableText(rawAccent, rowBase) : titleColor);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
             tv.setTypeface(AndroidUtilities.bold());
             tv.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
@@ -1582,6 +1635,13 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 col.addView(stv);
             }
             row.addView(col, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
+            if (active && !destructive) {
+                LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(14), dp(14));
+                dotLp.setMarginStart(dp(10));
+                dotLp.setMarginEnd(dp(4));
+                row.addView(createActiveSourceDot(context,
+                        CustomUiDrawHelper.ensureContrast(rawAccent, rowBase, 3.0)), dotLp);
+            }
             row.setOnClickListener(v -> {
                 if (acceptsSelection()) onClick.run();
             });

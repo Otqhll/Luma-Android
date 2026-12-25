@@ -150,14 +150,14 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
         header.addPart(badge, LayoutHelper.createLinear(40, 40, 0, 0, 12, 0));
 
         LinearLayout copy = MusicFolderActivity.column(context);
-        TextView title = MusicFolderActivity.single(context, 17, p.surfaceText());
+        TextView title = MusicFolderActivity.single(context, 17, p.text());
         title.setText(titleText);
         title.setGravity(LayoutHelper.getAbsoluteGravityStart());
         if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
         copy.addView(title, LayoutHelper.createLinear(MATCH, WRAP));
 
         if (!TextUtils.isEmpty(subtitleText)) {
-            TextView sub = MusicFolderActivity.single(context, 13, p.surfaceSecondary());
+            TextView sub = MusicFolderActivity.single(context, 13, p.secondary());
             sub.setText(subtitleText);
             sub.setGravity(LayoutHelper.getAbsoluteGravityStart());
             copy.addView(sub, LayoutHelper.createLinear(MATCH, WRAP, 0, 1, 0, 0));
@@ -473,7 +473,10 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
             ImageView clear = new ImageView(owner);
             clear.setImageResource(R.drawable.msg_clear_input);
             clear.setScaleType(ImageView.ScaleType.CENTER);
-            clear.setColorFilter(p.surfaceSecondary());
+            int searchFill = ColorUtils.compositeColors(
+                    ColorUtils.setAlphaComponent(p.surface(), MusicFolderActivity.isDarkColor(p.surface()) ? 0xEB : 0xF5),
+                    p.page());
+            clear.setColorFilter(CustomUiDrawHelper.ensureContrast(p.surfaceSecondary(), searchFill, 3.0));
             clear.setContentDescription(getString(R.string.ClearButton));
             clear.setBackground(MusicFolderActivity.roundedAction(12, Color.TRANSPARENT, p));
             clear.setFocusable(true);
@@ -484,8 +487,9 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
             root.addView(searchWrap, LayoutHelper.createLinear(MATCH, 48, 14, 0, 14, 6));
 
             LinearLayout noMatches = buildEmptyFilterCard(owner, p, () -> filterField.setText(""));
+            noMatches.setMinimumHeight(dp(Math.min(viewportHeightDp, 164)));
             noMatches.setVisibility(View.GONE);
-            root.addView(noMatches, LayoutHelper.createLinear(MATCH, Math.min(viewportHeightDp, 164), 14, 4, 14, 8));
+            root.addView(noMatches, LayoutHelper.createLinear(MATCH, WRAP, 14, 4, 14, 8));
 
             filterField.addTextChangedListener(new TextWatcher() {
                 @Override public void afterTextChanged(Editable s) {

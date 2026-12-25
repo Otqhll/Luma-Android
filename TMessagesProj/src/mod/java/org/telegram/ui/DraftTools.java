@@ -641,7 +641,7 @@ final class DraftTools {
         option.setSaveEnabled(false);
         option.setButtonTintList(new ColorStateList(
                 new int[][]{{android.R.attr.state_checked}, {}},
-                new int[]{accent, host.getThemedColor(Theme.key_dialogTextGray)}));
+                new int[]{accent, CustomUiDrawHelper.ensureContrast(host.getThemedColor(Theme.key_dialogTextGray), surface, 3.0)}));
         option.setChecked(checked);
         option.setOnClickListener(view -> error.setVisibility(View.GONE));
         ModActionKeys.bind(option);
@@ -699,7 +699,7 @@ final class DraftTools {
 
         TextView label = new TextView(context);
         label.setText(getString(labelId));
-        label.setTextColor(host.getThemedColor(Theme.key_dialogTextGray));
+        label.setTextColor(CustomUiDrawHelper.readableText(host.getThemedColor(Theme.key_dialogTextGray), surface));
         label.setLabelFor(field.getId());
         if (action == null) {
             form.addView(label, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));

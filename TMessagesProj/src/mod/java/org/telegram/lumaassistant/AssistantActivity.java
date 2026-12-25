@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.View;
+import android.view.animation.LinearInterpolator;
 
 import androidx.core.graphics.ColorUtils;
 
@@ -43,8 +44,9 @@ public final class AssistantActivity extends BaseFragment {
     private static final String SETTINGS_UNDO = "luma_qwen_settings_undo_v1";
     private static final int NEW = 1, CHATS = 2, CLEAR = 3, DELETE = 4, FORGET = 5, OWNER_ACCESS = 6;
 
-    private static final long SUBTITLE_TRANSITION_MS = 180L;
-    private static final float SUBTITLE_SWAP_POINT = 0.35f;
+    private static final long SUBTITLE_TRANSITION_MS = 220L;
+    private static final float SUBTITLE_SWAP_POINT = 0.42f;
+    private static final LinearInterpolator LINEAR = new LinearInterpolator();
 
     private final AssistantConversations chats = new AssistantConversations();
     private final AssistantConversations setup = new AssistantConversations();
@@ -115,6 +117,7 @@ public final class AssistantActivity extends BaseFragment {
             screen.setWallpaperVisible(visible);
             styleActionBar(visible, false);
         });
+        cancelSubtitleTransition(false);
         actionBarStyled = false;
         lastSubtitle = null;
         pendingSubtitle = null;
@@ -187,14 +190,24 @@ public final class AssistantActivity extends BaseFragment {
             }
             return;
         }
-        cancelSubtitleTransition(false);
+        if (subtitleAnimator != null && subtitleAnimator.isRunning()) {
+            pendingSubtitle = next;
+            pendingBarSub = targetColor;
+            if (subtitleSwapped) {
+                subtitleSwapped = false;
+                float currentAlpha = subView != null ? subView.getAlpha() : 1f;
+                float clampedAlpha = Math.max(0f, Math.min(1f, currentAlpha));
+                subtitleAnimator.setCurrentFraction((1f - clampedAlpha) * SUBTITLE_SWAP_POINT);
+            }
+            return;
+        }
         pendingSubtitle = next;
         pendingBarSub = targetColor;
         subtitleSwapped = false;
         if (subtitleAnimator == null) {
             subtitleAnimator = ValueAnimator.ofFloat(0f, 1f);
             subtitleAnimator.setDuration(SUBTITLE_TRANSITION_MS);
-            subtitleAnimator.setInterpolator(t -> t);
+            subtitleAnimator.setInterpolator(LINEAR);
             subtitleAnimator.addUpdateListener(anim -> {
                 if (destroyed || actionBar == null) return;
                 View view = actionBar.getSubtitleTextView();
@@ -203,7 +216,7 @@ public final class AssistantActivity extends BaseFragment {
                 if (p < SUBTITLE_SWAP_POINT) {
                     float out = MotionCurves.exit(p / SUBTITLE_SWAP_POINT);
                     view.setAlpha(1f - out);
-                    view.setTranslationY(-AndroidUtilities.dpf2(2f) * out);
+                    view.setTranslationY(-AndroidUtilities.dpf2(2.5f) * out);
                 } else {
                     if (!subtitleSwapped && pendingSubtitle != null) {
                         subtitleSwapped = true;

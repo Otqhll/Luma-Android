@@ -17,6 +17,7 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
+import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -234,6 +235,32 @@ final class MessageReader {
                 darkSurface);
         LinearLayout bar = new LinearLayout(context) {
             private final Paint strip = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint tipGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+            private final Paint tipCorePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Matrix fillMatrix = new Matrix();
+            private final Matrix tipMatrix = new Matrix();
+            private final int solidAccent = ColorUtils.setAlphaComponent(accentColor, 255);
+            private final int tipAccent = ColorUtils.blendARGB(solidAccent, Color.WHITE, darkSurface ? 0.42f : 0.24f);
+            private final int tipCoreColor = ColorUtils.blendARGB(solidAccent, Color.WHITE, darkSurface ? 0.68f : 0.44f);
+            private final LinearGradient fillShader = new LinearGradient(
+                    0f, 0f, 1f, 0f,
+                    new int[]{ColorUtils.setAlphaComponent(solidAccent, darkSurface ? 218 : 228), solidAccent, tipAccent},
+                    new float[]{0f, 0.72f, 1f}, Shader.TileMode.CLAMP);
+            private final RadialGradient tipGlowShader = new RadialGradient(
+                    0f, 0f, 1f,
+                    new int[]{
+                            ColorUtils.setAlphaComponent(tipAccent, darkSurface ? 168 : 124),
+                            ColorUtils.setAlphaComponent(solidAccent, darkSurface ? 68 : 44),
+                            0x00000000
+                    },
+                    new float[]{0f, 0.44f, 1f}, Shader.TileMode.CLAMP);
+
+            {
+                fillPaint.setShader(fillShader);
+                tipGlowPaint.setShader(tipGlowShader);
+                tipCorePaint.setColor(tipCoreColor);
+            }
 
             @Override
             public void onDrawForeground(Canvas canvas) {
@@ -244,20 +271,46 @@ final class MessageReader {
                 int range = scroll.getChildAt(0).getHeight() - visible;
                 if (range <= 0 || visible <= 0) return;
                 float inset = dp(12);
-                float width = getWidth() - 2 * inset;
-                if (width <= 0) return;
+                float width = getWidth() - 2f * inset;
+                if (width <= 0f) return;
                 float fraction = Math.max(0f, Math.min(1f, (float) scroll.getScrollY() / range));
                 float barH = dpf2(2.5f);
                 float r = barH * 0.5f;
-                float top = getHeight() - barH - dpf2(1f);
+                float bottomGap = counterVeryShort ? dpf2(1f) : dpf2(3.5f);
+                float top = getHeight() - barH - bottomGap;
+                float cy = top + r;
                 strip.setColor(progressTrackColor);
                 canvas.drawRoundRect(inset, top, inset + width, top + barH, r, r, strip);
-                float amount = Math.round(fraction * width);
-                if (amount <= 0) return;
-                strip.setColor(accentColor);
+                float amount = fraction * width;
+                if (amount <= 0.05f) return;
+                boolean rtl = LocaleController.isRTL;
                 float fillW = Math.max(barH, amount);
-                float left = LocaleController.isRTL ? inset + width - fillW : inset;
-                canvas.drawRoundRect(left, top, left + fillW, top + barH, r, r, strip);
+                float left = rtl ? inset + width - fillW : inset;
+
+                fillMatrix.setScale(fillW, 1f);
+                if (rtl) {
+                    fillMatrix.postRotate(180f, fillW * 0.5f, 0f);
+                }
+                fillMatrix.postTranslate(left, 0f);
+                fillShader.setLocalMatrix(fillMatrix);
+                canvas.drawRoundRect(left, top, left + fillW, top + barH, r, r, fillPaint);
+
+                float fadeIn = Math.min(1f, amount / dpf2(6f));
+                float endSoften = fraction >= 0.995f ? 0.80f : 1f;
+                float glowStrength = fadeIn * endSoften;
+                float tipX = rtl ? left + r : left + fillW - r;
+                float glowRx = dpf2(counterVeryShort ? 9.5f : 11.8f);
+                float glowRy = Math.min(getHeight() - cy, dpf2(counterVeryShort ? 2.25f : 4.75f));
+                if (glowRy > 0.5f && glowStrength > 0.01f) {
+                    tipMatrix.setScale(glowRx, glowRy);
+                    tipMatrix.postTranslate(tipX, cy);
+                    tipGlowShader.setLocalMatrix(tipMatrix);
+                    tipGlowPaint.setAlpha(Math.round(255f * glowStrength));
+                    canvas.drawOval(tipX - glowRx, cy - glowRy, tipX + glowRx, cy + glowRy, tipGlowPaint);
+                }
+                float coreR = counterVeryShort ? r : r * 1.22f;
+                tipCorePaint.setAlpha(Math.round((darkSurface ? 235f : 210f) * fadeIn));
+                canvas.drawCircle(tipX, cy, coreR, tipCorePaint);
             }
 
             @Override

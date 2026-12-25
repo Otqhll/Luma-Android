@@ -14,6 +14,7 @@ import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Path;
 import android.graphics.Paint;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
@@ -211,8 +212,8 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
             if (skin != null) {
                 skin.update(root);
                 skin.update(bottomBar);
+                if (carouselView != null) skin.update(carouselView);
             }
-            if (carouselView != null) carouselView.invalidate();
         });
         fragmentView = surface;
         return fragmentView;
@@ -293,6 +294,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         ProfileLabel displayName, handle, phone, action;
         int avatarColor;
         LinearGradient cover;
+        RadialGradient ambientGlow;
         float coverWidth, coverHeight;
         boolean isCurrent;
         ImageReceiver avatarReceiver;
@@ -320,6 +322,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         private ValueAnimator dismissSnapAnim;
 
         private final Paint cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint coverPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -327,6 +330,10 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         private final Paint avatarRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Matrix coverMatrix = new Matrix();
+        private final Matrix glowMatrix = new Matrix();
+        private static final float[] GLOW_STOPS = {0f, 0.52f, 1f};
+        private final int[] glowColors = new int[3];
+        private final float[] glowHsl = new float[3];
         private final LinearGradient coverSheen = new LinearGradient(
                 0f, 0f, 0f, 1f,
                 new int[]{0x42FFFFFF, 0x12FFFFFF, 0x00FFFFFF},
@@ -384,11 +391,17 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
             buttonFill = p.accentFill();
             actionText = p.onAccent();
             secondaryText = p.surfaceSecondary();
-            dotActive = CustomUiDrawHelper.ensureContrast(p.accentFill(), p.page(), 3.0);
-            dotInactive = ColorUtils.setAlphaComponent(p.secondary(), darkSurface ? 116 : 96);
-            dotTrayFill = ColorUtils.setAlphaComponent(surface, darkSurface ? 188 : 214);
-            dotTrayRim = ColorUtils.setAlphaComponent(darkSurface ? Color.WHITE : Color.BLACK, darkSurface ? 36 : 22);
-            for (AccountCard card : items) card.cover = null;
+            dotTrayFill = ColorUtils.setAlphaComponent(surface, darkSurface ? 204 : 224);
+            dotTrayRim = ColorUtils.setAlphaComponent(darkSurface ? Color.WHITE : Color.BLACK, darkSurface ? 38 : 24);
+            int trayContrastBg = ColorUtils.compositeColors(dotTrayFill, darkSurface ? Color.WHITE : Color.BLACK);
+            dotActive = CustomUiDrawHelper.ensureContrast(p.accentFill(),
+                    hasBackdropWallpaper ? trayContrastBg : p.page(), 3.0);
+            dotInactive = ColorUtils.setAlphaComponent(
+                    hasBackdropWallpaper ? p.surfaceSecondary() : p.secondary(), darkSurface ? 122 : 100);
+            for (AccountCard card : items) {
+                card.cover = null;
+                card.ambientGlow = null;
+            }
             // Keep the focused card and its receiver: a paint change is not an account reload.
             invalidate();
         }
@@ -736,6 +749,13 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
             }
             int n = items.size();
             int nearest = Math.max(0, Math.min(n - 1, Math.round(scrollPos)));
+            if (nearest - 1 >= 0) {
+                drawAmbientGlow(canvas, nearest - 1);
+            }
+            if (nearest + 1 < n) {
+                drawAmbientGlow(canvas, nearest + 1);
+            }
+            drawAmbientGlow(canvas, nearest);
             for (int d = n; d >= 1; d--) {
                 if (nearest - d >= 0) {
                     drawProfileCard(canvas, nearest - d);
@@ -817,6 +837,50 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
                 }
                 cursorX += dotW + dotGap;
             }
+        }
+
+        private void drawAmbientGlow(Canvas canvas, int idx) {
+            AccountCard card = items.get(idx);
+            float offset = idx - scrollPos;
+            float focus = 1f - Math.abs(offset);
+            if (focus <= 0.02f) return;
+            float dismissFade = Math.max(0f, 1f - dismissOffsetY / Math.max(1f, dp(220)));
+            if (dismissFade <= 0.01f) return;
+            float eased = focus * focus * (3f - 2f * focus) * dismissFade;
+            if (card.ambientGlow == null) {
+                int hue = ColorUtils.blendARGB(card.avatarColor, accent, 0.28f);
+                ColorUtils.colorToHSL(hue, glowHsl);
+                if (glowHsl[1] >= 0.08f) {
+                    glowHsl[1] = Math.max(0.38f, Math.min(0.88f, glowHsl[1]));
+                }
+                glowHsl[2] = darkSurface
+                        ? Math.max(0.46f, Math.min(0.72f, glowHsl[2]))
+                        : Math.max(0.38f, Math.min(0.62f, glowHsl[2]));
+                hue = ColorUtils.HSLToColor(glowHsl);
+                int centerAlpha = darkSurface
+                        ? (hasBackdropWallpaper ? 46 : 56)
+                        : (hasBackdropWallpaper ? 28 : 38);
+                int midAlpha = darkSurface
+                        ? (hasBackdropWallpaper ? 18 : 24)
+                        : (hasBackdropWallpaper ? 10 : 16);
+                glowColors[0] = ColorUtils.setAlphaComponent(hue, centerAlpha);
+                glowColors[1] = ColorUtils.setAlphaComponent(hue, midAlpha);
+                glowColors[2] = ColorUtils.setAlphaComponent(hue, 0);
+                card.ambientGlow = new RadialGradient(0f, 0f, 1f, glowColors, GLOW_STOPS, Shader.TileMode.CLAMP);
+            }
+            float cardW = cardWidth();
+            float cardH = cardHeight();
+            float cx = getWidth() * 0.5f + offset * cardSpacing();
+            float cy = cardCenterY() - cardH * 0.06f;
+            float rx = cardW * 0.72f;
+            float ry = cardH * 0.64f;
+            glowMatrix.setScale(rx, ry);
+            glowMatrix.postTranslate(cx, cy);
+            card.ambientGlow.setLocalMatrix(glowMatrix);
+            glowPaint.setShader(card.ambientGlow);
+            glowPaint.setAlpha(Math.round(255f * eased));
+            tmpRect.set(cx - rx, cy - ry, cx + rx, cy + ry);
+            canvas.drawOval(tmpRect, glowPaint);
         }
 
         private void drawProfileCard(Canvas canvas, int idx) {

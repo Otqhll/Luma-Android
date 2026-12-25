@@ -9,16 +9,23 @@ import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
+import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -530,10 +537,15 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
         return ColorUtils.HSLToColor(hsl);
     }
 
-    private static Drawable dotBadgeBackground(int color, boolean dark, int cornerRadiusPx) {
-        GradientDrawable d = new GradientDrawable();
-        applyDotBadge(d, color, dark, cornerRadiusPx);
-        return d;
+    private static Drawable createClearButtonBackground(int sizePx, int rippleColor, int focusColor, boolean dark) {
+        GradientDrawable focusRing = new GradientDrawable();
+        focusRing.setShape(GradientDrawable.OVAL);
+        focusRing.setColor(ColorUtils.setAlphaComponent(focusColor, dark ? 34 : 22));
+        focusRing.setStroke(Math.max(1, dp(1.4f)), ColorUtils.setAlphaComponent(focusColor, dark ? 225 : 196));
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focusRing);
+        Drawable ripple = Theme.createSimpleSelectorCircleDrawable(sizePx, Color.TRANSPARENT, rippleColor);
+        return new InsetDrawable(new LayerDrawable(new Drawable[]{states, ripple}), dp(4));
     }
 
     /** Interactive pill storage breakdown bar with animated reveal, 180ms segment spotlight, RTL, accessibility, and zero onDraw allocations. */
@@ -917,6 +929,10 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
                 shimmerAnim.setRepeatMode(ValueAnimator.RESTART);
                 shimmerAnim.setInterpolator(SHIMMER_LINEAR);
                 shimmerAnim.addUpdateListener(anim -> {
+                    if (!scanning || !LumaMotion.canAnimateInteraction()) {
+                        cancelShimmer();
+                        return;
+                    }
                     shimmerPhase = (float) anim.getAnimatedValue();
                     invalidate();
                 });
@@ -1133,12 +1149,14 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
         }
     }
 
-    /** Tactile row container with optional inset hairline divider, continuous outer group rim, and animated highlight wash. */
+    /** Tactile row container with optional inset hairline divider, continuous outer group rim, animated highlight wash, and unclipped focus ring. */
     private static final class CategoryRowView extends LinearLayout {
         private final Paint dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint highlightFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint highlightBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint focusHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint focusRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path borderPath = new Path();
         private final RectF borderRect = new RectF();
         private final RectF highlightRect = new RectF();
@@ -1159,6 +1177,11 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
         private final int dividerEndPx;
         private final float barWidthPx;
         private final float barInsetYPx;
+        private final float barEdgeXPx;
+        private final float barCornerPadPx;
+        private final float innerFocusRadiusPx;
+        private final float focusHaloStrokePx;
+        private final float focusRingStrokePx;
 
         CategoryRowView(Context context) {
             super(context);
@@ -1166,10 +1189,28 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
             dividerPaint.setStrokeWidth(sw);
             borderPaint.setStyle(Paint.Style.STROKE);
             borderPaint.setStrokeWidth(sw);
+            focusHaloPaint.setStyle(Paint.Style.STROKE);
+            focusHaloStrokePx = dpf2(2.6f);
+            focusHaloPaint.setStrokeWidth(focusHaloStrokePx);
+            focusRingPaint.setStyle(Paint.Style.STROKE);
+            focusRingStrokePx = Math.max(1.5f, dpf2(1.45f));
+            focusRingPaint.setStrokeWidth(focusRingStrokePx);
             dividerStartPx = dp(56);
             dividerEndPx = dp(14);
             barWidthPx = dpf2(3.2f);
             barInsetYPx = dp(9);
+            barEdgeXPx = dpf2(2.5f);
+            barCornerPadPx = dpf2(2f);
+            innerFocusRadiusPx = dp(2);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setDefaultFocusHighlightEnabled(false);
+            }
+        }
+
+        private static float cornerClearance(float radius, float edgeX) {
+            if (radius <= 0f || edgeX >= radius) return 0f;
+            float dx = radius - edgeX;
+            return radius - (float) Math.sqrt(Math.max(0f, radius * radius - dx * dx));
         }
 
         void setChrome(boolean showDivider, boolean isFirst, boolean isLast,
@@ -1219,6 +1260,18 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
         }
 
         @Override
+        protected void onFocusChanged(boolean gainFocus, int direction, @Nullable Rect previouslyFocusedRect) {
+            super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+            invalidate();
+        }
+
+        @Override
+        protected void drawableStateChanged() {
+            super.drawableStateChanged();
+            if (isFocused()) invalidate();
+        }
+
+        @Override
         protected void onDetachedFromWindow() {
             cancelHighlight();
             animate().cancel();
@@ -1229,6 +1282,20 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
         public void setPressed(boolean pressed) {
             super.setPressed(pressed);
             CustomUiDrawHelper.applyPressBounce(this, pressed);
+        }
+
+        private void drawContourStroke(Canvas canvas, float w, float h, float inset,
+                                       float topR, float bottomR, Paint paint) {
+            highlightRect.set(inset, inset, w - inset, h - inset);
+            if (highlightRect.width() <= 0f || highlightRect.height() <= 0f) return;
+            float maxR = Math.min(highlightRect.width(), highlightRect.height()) * 0.5f;
+            float tr = Math.min(maxR, Math.max(0f, topR - inset));
+            float br = Math.min(maxR, Math.max(0f, bottomR - inset));
+            highlightRadii[0] = highlightRadii[1] = highlightRadii[2] = highlightRadii[3] = tr;
+            highlightRadii[4] = highlightRadii[5] = highlightRadii[6] = highlightRadii[7] = br;
+            borderPath.rewind();
+            borderPath.addRoundRect(highlightRect, highlightRadii, Path.Direction.CW);
+            canvas.drawPath(borderPath, paint);
         }
 
         @Override
@@ -1250,13 +1317,16 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
                 } else {
                     canvas.drawRect(highlightRect, highlightFillPaint);
                 }
-                float insetY = Math.min(barInsetYPx, h * 0.25f);
-                float edgeX = dpf2(1.5f);
-                float barL = LocaleController.isRTL ? (w - edgeX - barWidthPx) : edgeX;
+                float maxInsetY = h * 0.30f;
+                float topClear = cornerClearance(tr, barEdgeXPx);
+                float bottomClear = cornerClearance(br, barEdgeXPx);
+                float insetTop = Math.min(maxInsetY, Math.max(barInsetYPx, topClear + barCornerPadPx));
+                float insetBottom = Math.min(maxInsetY, Math.max(barInsetYPx, bottomClear + barCornerPadPx));
+                float barL = LocaleController.isRTL ? (w - barEdgeXPx - barWidthPx) : barEdgeXPx;
                 highlightBarPaint.setColor(highlightColor);
                 highlightBarPaint.setAlpha(Math.round((highlightDark ? 235f : 215f) * highlightAmount));
                 float r = barWidthPx * 0.5f;
-                canvas.drawRoundRect(barL, insetY, barL + barWidthPx, h - insetY, r, r, highlightBarPaint);
+                canvas.drawRoundRect(barL, insetTop, barL + barWidthPx, h - insetBottom, r, r, highlightBarPaint);
             }
             super.dispatchDraw(canvas);
             if (w <= 0f || h <= 0f) return;
@@ -1300,7 +1370,311 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
                     canvas.drawLine(w - half, 0f, w - half, h, borderPaint);
                 }
             }
+            if (isFocused() && !isInTouchMode()) {
+                int focusColor = highlightColor != 0 ? highlightColor : borderPaint.getColor();
+                float topR = groupFirst ? outerRadius : innerFocusRadiusPx;
+                float bottomR = groupLast ? outerRadius : innerFocusRadiusPx;
+                focusHaloPaint.setColor(focusColor);
+                focusHaloPaint.setAlpha(highlightDark ? 66 : 42);
+                drawContourStroke(canvas, w, h, focusHaloStrokePx * 0.5f + dpf2(0.5f), topR, bottomR, focusHaloPaint);
+                focusRingPaint.setColor(focusColor);
+                focusRingPaint.setAlpha(highlightDark ? 236 : 210);
+                drawContourStroke(canvas, w, h, focusRingStrokePx * 0.5f + dpf2(1.0f), topR, bottomR, focusRingPaint);
+            }
         }
+    }
+
+    /** Celebratory static emerald glass card for the clean-cache state; zero onDraw allocations and zero idle shimmer. */
+    private static final class CleanCacheCardView extends LinearLayout {
+        private static final float[] HALO_STOPS = {0f, 0.45f, 1f};
+        private static final float[] SHEEN_STOPS = {0f, 0.50f, 1f};
+        private static final float[] CROWN_STOPS = {0f, 0.5f, 1f};
+        private static final float[] RIM_STOPS = {0f, 0.46f, 1f};
+        private static final float CROWN_WIDTH_FRACTION = 0.52f;
+
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint haloGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+        private final Paint haloRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint crownPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint outerRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF cardRect = new RectF();
+        private final RectF rimRect = new RectF();
+        private final RectF crownRect = new RectF();
+        private final Path cardPath = new Path();
+        private final Matrix haloMatrix = new Matrix();
+        private final Matrix sheenMatrix = new Matrix();
+        private final Matrix crownMatrix = new Matrix();
+        private final Matrix rimMatrix = new Matrix();
+        private final int[] tmp3 = new int[3];
+        private RadialGradient haloShader;
+        private LinearGradient sheenShader;
+        private LinearGradient crownShader;
+        private LinearGradient rimShader;
+        private View badgeAnchor;
+        private float cornerRadius;
+        private int cachedSurface;
+        private int cachedEmerald;
+        private boolean cachedDark;
+        private boolean cachedOled;
+        private boolean shaderDirty = true;
+        private float cachedW = Float.NaN;
+        private float cachedH = Float.NaN;
+        private float cachedHaloCx = Float.NaN;
+        private float cachedHaloCy = Float.NaN;
+        private float cachedHaloR = Float.NaN;
+        private int innerRingColor;
+        private int outerRingColor;
+        private int cardCompositeColor;
+
+        CleanCacheCardView(Context context) {
+            super(context);
+            setWillNotDraw(false);
+            haloRingPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStyle(Paint.Style.STROKE);
+            outerRimPaint.setStyle(Paint.Style.STROKE);
+        }
+
+        void setBadgeAnchor(View anchor) {
+            this.badgeAnchor = anchor;
+        }
+
+        int getCardCompositeColor() {
+            return cardCompositeColor;
+        }
+
+        void configure(int surface, int emerald, boolean dark, boolean oled, float radiusPx) {
+            int solidSurface = ColorUtils.setAlphaComponent(surface, 255);
+            int tinted = ColorUtils.blendARGB(solidSurface, emerald, oled ? 0.065f : dark ? 0.075f : 0.048f);
+            int fillAlpha = dark ? 224 : 242;
+            fillPaint.setColor(ColorUtils.setAlphaComponent(tinted, fillAlpha));
+            cardCompositeColor = ColorUtils.compositeColors(
+                    ColorUtils.setAlphaComponent(tinted, fillAlpha), solidSurface);
+            cornerRadius = radiusPx;
+            innerRingColor = ColorUtils.setAlphaComponent(emerald, oled ? 76 : dark ? 86 : 64);
+            outerRingColor = ColorUtils.setAlphaComponent(emerald, oled ? 36 : dark ? 42 : 30);
+
+            if (shaderDirty || cachedSurface != solidSurface || cachedEmerald != emerald
+                    || cachedDark != dark || cachedOled != oled) {
+                cachedSurface = solidSurface;
+                cachedEmerald = emerald;
+                cachedDark = dark;
+                cachedOled = oled;
+                shaderDirty = false;
+
+                tmp3[0] = ColorUtils.setAlphaComponent(emerald, oled ? 68 : dark ? 76 : 44);
+                tmp3[1] = ColorUtils.setAlphaComponent(emerald, oled ? 22 : dark ? 26 : 16);
+                tmp3[2] = 0x00000000;
+                haloShader = new RadialGradient(0f, 0f, 1f, tmp3, HALO_STOPS, Shader.TileMode.CLAMP);
+                haloGlowPaint.setShader(haloShader);
+
+                tmp3[0] = ColorUtils.setAlphaComponent(Color.WHITE, oled ? 22 : dark ? 26 : 54);
+                tmp3[1] = ColorUtils.setAlphaComponent(Color.WHITE, oled ? 7 : dark ? 9 : 16);
+                tmp3[2] = 0x00FFFFFF;
+                sheenShader = new LinearGradient(0f, 0f, 0f, 0.44f, tmp3, SHEEN_STOPS, Shader.TileMode.CLAMP);
+                sheenPaint.setShader(sheenShader);
+
+                tmp3[0] = 0x00FFFFFF;
+                tmp3[1] = ColorUtils.setAlphaComponent(
+                        ColorUtils.blendARGB(emerald, Color.WHITE, dark ? 0.65f : 0.78f),
+                        oled ? 92 : dark ? 104 : 150);
+                tmp3[2] = 0x00FFFFFF;
+                crownShader = new LinearGradient(0f, 0f, 1f, 0f, tmp3, CROWN_STOPS, Shader.TileMode.CLAMP);
+                crownPaint.setShader(crownShader);
+
+                int rimTop = ColorUtils.blendARGB(emerald, Color.WHITE, dark ? 0.48f : 0.30f);
+                tmp3[0] = ColorUtils.setAlphaComponent(rimTop, oled ? 116 : dark ? 128 : 98);
+                tmp3[1] = ColorUtils.setAlphaComponent(emerald, oled ? 44 : dark ? 52 : 36);
+                tmp3[2] = ColorUtils.setAlphaComponent(emerald, oled ? 68 : dark ? 76 : 54);
+                rimShader = new LinearGradient(0f, 0f, 0f, 1f, tmp3, RIM_STOPS, Shader.TileMode.CLAMP);
+                rimPaint.setShader(rimShader);
+
+                cachedW = Float.NaN;
+                cachedHaloR = Float.NaN;
+            }
+            invalidate();
+        }
+
+        private void updateBounds(float w, float h, float r) {
+            if (w == cachedW && h == cachedH) return;
+            cachedW = w;
+            cachedH = h;
+            cardPath.rewind();
+            cardPath.addRoundRect(cardRect, r, r, Path.Direction.CW);
+            if (sheenShader != null) {
+                sheenMatrix.setScale(w, h);
+                sheenShader.setLocalMatrix(sheenMatrix);
+            }
+            if (rimShader != null) {
+                rimMatrix.setScale(w, h);
+                rimShader.setLocalMatrix(rimMatrix);
+            }
+            if (crownShader != null) {
+                float crownW = w * CROWN_WIDTH_FRACTION;
+                float crownL = (w - crownW) * 0.5f;
+                crownMatrix.setScale(Math.max(1f, crownW), 1f);
+                crownMatrix.postTranslate(crownL, 0f);
+                crownShader.setLocalMatrix(crownMatrix);
+            }
+        }
+
+        @Override
+        protected void onDraw(@NonNull Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0f || h <= 0f) return;
+            cardRect.set(0f, 0f, w, h);
+            float r = Math.min(cornerRadius, Math.min(w, h) * 0.5f);
+            updateBounds(w, h, r);
+
+            canvas.drawRoundRect(cardRect, r, r, fillPaint);
+
+            float badgeCx = w * 0.5f;
+            float badgeCy = dp(66);
+            float badgeR = dp(30);
+            if (badgeAnchor != null && badgeAnchor.getWidth() > 0 && badgeAnchor.getHeight() > 0) {
+                badgeCx = badgeAnchor.getLeft() + badgeAnchor.getWidth() * 0.5f;
+                badgeCy = badgeAnchor.getTop() + badgeAnchor.getHeight() * 0.5f;
+                badgeR = Math.min(badgeAnchor.getWidth(), badgeAnchor.getHeight()) * 0.5f;
+            }
+            float haloR = Math.max(badgeR * 2.85f, dp(88));
+
+            int save = canvas.save();
+            canvas.clipPath(cardPath);
+            if (haloShader != null) {
+                if (badgeCx != cachedHaloCx || badgeCy != cachedHaloCy || haloR != cachedHaloR) {
+                    cachedHaloCx = badgeCx;
+                    cachedHaloCy = badgeCy;
+                    cachedHaloR = haloR;
+                    haloMatrix.setScale(haloR, haloR);
+                    haloMatrix.postTranslate(badgeCx, badgeCy);
+                    haloShader.setLocalMatrix(haloMatrix);
+                }
+                canvas.drawRect(cardRect, haloGlowPaint);
+            }
+            haloRingPaint.setStrokeWidth(Math.max(1f, dpf2(1.0f)));
+            haloRingPaint.setColor(innerRingColor);
+            canvas.drawCircle(badgeCx, badgeCy, badgeR + dp(10.5f), haloRingPaint);
+            haloRingPaint.setStrokeWidth(Math.max(1f, dpf2(0.75f)));
+            haloRingPaint.setColor(outerRingColor);
+            canvas.drawCircle(badgeCx, badgeCy, badgeR + dp(22f), haloRingPaint);
+
+            if (sheenShader != null && CustomUiConfig.isEffectiveGlassSheen()) {
+                canvas.drawRect(cardRect, sheenPaint);
+            }
+            canvas.restoreToCount(save);
+
+            if (crownShader != null) {
+                float crownW = w * CROWN_WIDTH_FRACTION;
+                float crownL = (w - crownW) * 0.5f;
+                float glintH = Math.max(1f, dpf2(1.05f));
+                float glintTop = cachedDark ? dpf2(0.7f) : dpf2(0.95f);
+                crownRect.set(crownL, glintTop, crownL + crownW, glintTop + glintH);
+                canvas.drawRoundRect(crownRect, glintH * 0.5f, glintH * 0.5f, crownPaint);
+            }
+
+            if (!cachedDark) {
+                float outerSw = Math.max(1f, dpf2(0.6f));
+                outerRimPaint.setStrokeWidth(outerSw);
+                outerRimPaint.setColor(0x16000000);
+                rimRect.set(cardRect);
+                rimRect.inset(outerSw * 0.5f, outerSw * 0.5f);
+                canvas.drawRoundRect(rimRect, Math.max(0f, r - outerSw * 0.5f),
+                        Math.max(0f, r - outerSw * 0.5f), outerRimPaint);
+            }
+
+            if (rimShader != null) {
+                float rimSw = Math.max(1f, dpf2(0.85f));
+                float inset = cachedDark ? rimSw * 0.5f : rimSw * 1.15f;
+                rimPaint.setStrokeWidth(rimSw);
+                rimRect.set(cardRect);
+                rimRect.inset(inset, inset);
+                canvas.drawRoundRect(rimRect, Math.max(0f, r - inset),
+                        Math.max(0f, r - inset), rimPaint);
+            }
+        }
+    }
+
+    /** Layered emerald glass circular check badge with zero draw allocations. */
+    private static final class CheckBadgeDrawable extends Drawable {
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint innerGlintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix matrix = new Matrix();
+        private final int[] fillColors = new int[2];
+        private final int[] glintColors = new int[3];
+        private final float[] glintStops = {0f, 0.5f, 1f};
+        private LinearGradient fillShader;
+        private LinearGradient glintShader;
+        private int cachedEmerald;
+        private boolean cachedDark;
+        private boolean dirty = true;
+        private int badgeComposite;
+        private float cachedCx = Float.NaN, cachedCy = Float.NaN, cachedR = Float.NaN;
+
+        CheckBadgeDrawable() {
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(Math.max(1.2f, dpf2(1.15f)));
+        }
+
+        int getBadgeComposite() {
+            return badgeComposite;
+        }
+
+        void update(int emerald, int cardComposite, boolean dark) {
+            int topFill = ColorUtils.setAlphaComponent(emerald, dark ? 72 : 46);
+            int bottomFill = ColorUtils.setAlphaComponent(emerald, dark ? 34 : 20);
+            badgeComposite = ColorUtils.compositeColors(
+                    ColorUtils.setAlphaComponent(emerald, dark ? 52 : 34),
+                    ColorUtils.setAlphaComponent(cardComposite, 255));
+            if (dirty || cachedEmerald != emerald || cachedDark != dark) {
+                dirty = false;
+                cachedEmerald = emerald;
+                cachedDark = dark;
+                fillColors[0] = topFill;
+                fillColors[1] = bottomFill;
+                fillShader = new LinearGradient(0f, 0f, 0f, 1f, fillColors, null, Shader.TileMode.CLAMP);
+                fillPaint.setShader(fillShader);
+                glintColors[0] = ColorUtils.setAlphaComponent(Color.WHITE, dark ? 86 : 140);
+                glintColors[1] = ColorUtils.setAlphaComponent(Color.WHITE, dark ? 18 : 34);
+                glintColors[2] = 0x00FFFFFF;
+                glintShader = new LinearGradient(0f, 0f, 0f, 0.56f, glintColors, glintStops, Shader.TileMode.CLAMP);
+                innerGlintPaint.setShader(glintShader);
+                rimPaint.setColor(ColorUtils.setAlphaComponent(
+                        ColorUtils.blendARGB(emerald, Color.WHITE, dark ? 0.30f : 0.08f),
+                        dark ? 168 : 124));
+                cachedR = Float.NaN;
+                invalidateSelf();
+            }
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty() || fillShader == null) return;
+            float cx = b.exactCenterX();
+            float cy = b.exactCenterY();
+            float r = Math.min(b.width(), b.height()) * 0.5f;
+            if (r <= 0f) return;
+            if (cx != cachedCx || cy != cachedCy || r != cachedR) {
+                cachedCx = cx;
+                cachedCy = cy;
+                cachedR = r;
+                matrix.setScale(1f, r * 2f);
+                matrix.postTranslate(0f, cy - r);
+                fillShader.setLocalMatrix(matrix);
+                glintShader.setLocalMatrix(matrix);
+            }
+            canvas.drawCircle(cx, cy, r, fillPaint);
+            canvas.drawCircle(cx, cy, r, innerGlintPaint);
+            float sw = rimPaint.getStrokeWidth();
+            canvas.drawCircle(cx, cy, Math.max(0f, r - sw * 0.5f), rimPaint);
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(@Nullable ColorFilter colorFilter) {}
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     /** Rounded swipeable file card with subtle tactile press bounce. */
@@ -1496,7 +1870,7 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
             card = (CategoryRowView) itemView;
             card.setOrientation(LinearLayout.HORIZONTAL);
             card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setPaddingRelative(dp(14), dp(12), dp(2), dp(12));
+            card.setPaddingRelative(dp(14), dp(12), dp(4), dp(12));
             card.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
             card.setLayoutParams(new RecyclerView.LayoutParams(
                     LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
@@ -1593,6 +1967,9 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
             clearBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             clearBtn.setClickable(true);
             clearBtn.setFocusable(true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                clearBtn.setDefaultFocusHighlightEnabled(false);
+            }
             clearBtn.setOnClickListener(v -> {
                 if (boundSummary != null) {
                     CustomUiDrawHelper.performHaptic(v, false);
@@ -1669,38 +2046,63 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
     }
 
     private final class EmptyHolder extends RecyclerView.ViewHolder {
+        final CleanCacheCardView card;
         final FrameLayout iconCircle;
+        final CheckBadgeDrawable badgeDrawable;
         final ImageView icon;
+        final TextView zeroPill;
+        final GradientDrawable zeroPillBg;
         final TextView title;
         final TextView subtitle;
 
         EmptyHolder(Context c) {
-            super(new LinearLayout(c));
-            LinearLayout card = (LinearLayout) itemView;
+            super(new CleanCacheCardView(c));
+            card = (CleanCacheCardView) itemView;
             card.setOrientation(LinearLayout.VERTICAL);
             card.setGravity(Gravity.CENTER_HORIZONTAL);
-            card.setPadding(dp(24), dp(32), dp(24), dp(32));
+            card.setPadding(dp(24), dp(36), dp(24), dp(32));
+            card.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
                     LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT);
             lp.topMargin = dp(8);
             card.setLayoutParams(lp);
 
             iconCircle = new FrameLayout(c);
+            badgeDrawable = new CheckBadgeDrawable();
+            iconCircle.setBackground(badgeDrawable);
             icon = new ImageView(c);
             icon.setImageResource(R.drawable.ic_ab_done);
             icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            iconCircle.addView(icon, LayoutHelper.createFrame(26, 26, Gravity.CENTER));
-            card.addView(iconCircle, LayoutHelper.createLinear(56, 56, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 14));
+            iconCircle.addView(icon, LayoutHelper.createFrame(28, 28, Gravity.CENTER));
+            card.addView(iconCircle, LayoutHelper.createLinear(60, 60, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 16));
+            card.setBadgeAnchor(iconCircle);
+
+            zeroPill = new TextView(c);
+            zeroPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            zeroPill.setTypeface(AndroidUtilities.bold());
+            zeroPill.setFontFeatureSettings("tnum");
+            zeroPill.setLetterSpacing(0.03f);
+            zeroPill.setIncludeFontPadding(false);
+            zeroPill.setMaxLines(1);
+            zeroPill.setText(LumaCacheAnalyzer.formatBytes(0L));
+            zeroPill.setPadding(dp(11), dp(3.5f), dp(11), dp(3.5f));
+            zeroPillBg = new GradientDrawable();
+            zeroPillBg.setCornerRadius(dp(12));
+            zeroPill.setBackground(zeroPillBg);
+            card.addView(zeroPill, LayoutHelper.createLinear(
+                    LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 10));
 
             title = new TextView(c);
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
             title.setTypeface(AndroidUtilities.bold());
+            title.setLetterSpacing(-0.01f);
             title.setGravity(Gravity.CENTER);
             title.setText(getString(R.string.LumaCacheEmpty));
             card.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
             subtitle = new TextView(c);
-            subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            subtitle.setLineSpacing(dpf2(2f), 1.15f);
             subtitle.setGravity(Gravity.CENTER);
             subtitle.setText(getString(R.string.LumaCacheAnalyzerHint));
             card.addView(subtitle, LayoutHelper.createLinear(
@@ -1840,13 +2242,23 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
                 }
             } else if (type == TYPE_EMPTY) {
                 EmptyHolder h = (EmptyHolder) holder;
-                float r = dp(18);
+                float r = dp(20);
                 int emerald = categoryColor(LumaCacheAnalyzer.Category.PHOTO, dark);
-                h.itemView.setBackground(roundedCardBackground(surface, dark, r, r, false, true));
-                h.iconCircle.setBackground(dotBadgeBackground(emerald, dark, dp(28)));
-                h.icon.setColorFilter(emerald, PorterDuff.Mode.SRC_IN);
-                h.title.setTextColor(ink);
-                h.subtitle.setTextColor(muted);
+                boolean oled = dark && ColorUtils.calculateLuminance(ColorUtils.setAlphaComponent(surface, 255)) <= 0.012;
+                h.card.configure(surface, emerald, dark, oled, r);
+                int cardComposite = h.card.getCardCompositeColor();
+                h.badgeDrawable.update(emerald, cardComposite, dark);
+                int badgeComposite = h.badgeDrawable.getBadgeComposite();
+                h.icon.setColorFilter(
+                        CustomUiDrawHelper.ensureContrast(emerald, badgeComposite, 4.5), PorterDuff.Mode.SRC_IN);
+                int pillFill = ColorUtils.setAlphaComponent(emerald, dark ? 44 : 26);
+                int pillComposite = ColorUtils.compositeColors(pillFill, cardComposite);
+                h.zeroPillBg.setColor(pillFill);
+                h.zeroPillBg.setStroke(Math.max(1, dp(0.6f)),
+                        ColorUtils.setAlphaComponent(emerald, dark ? 116 : 82));
+                h.zeroPill.setTextColor(CustomUiDrawHelper.readableText(emerald, pillComposite));
+                h.title.setTextColor(CustomUiDrawHelper.readableText(ink, cardComposite));
+                h.subtitle.setTextColor(CustomUiDrawHelper.readableText(muted, cardComposite));
             } else if (type == TYPE_FILE_HEADER) {
                 TextView tv = (TextView) holder.itemView;
                 int bgBase = Theme.getColor(Theme.key_windowBackgroundGray, provider);
@@ -1882,7 +2294,7 @@ public class LumaCacheAnalyzerActivity extends BaseFragment {
                 int clearTint = CustomUiDrawHelper.ensureContrast(muted, surface, 3.0);
                 int clearRipple = ColorUtils.setAlphaComponent(SWIPE_DELETE_COLOR, dark ? 52 : 34);
                 h.clearBtn.setColorFilter(clearTint, PorterDuff.Mode.SRC_IN);
-                h.clearBtn.setBackground(Theme.createSimpleSelectorCircleDrawable(dp(48), Color.TRANSPARENT, clearRipple));
+                h.clearBtn.setBackground(createClearButtonBackground(dp(40), clearRipple, catColor, dark));
                 h.clearBtn.setContentDescription(LocaleController.formatString(R.string.LumaCacheClearCategoryTitle, catName));
                 syncCategoryRow(h, cs.category(), active, dark, false);
             } else {

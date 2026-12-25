@@ -17,6 +17,7 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -34,6 +35,7 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.LeadingMarginSpan;
+import android.text.style.LineBackgroundSpan;
 import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 import android.util.TypedValue;
@@ -74,8 +76,10 @@ import java.util.List;
 final class AssistantChatView extends LinearLayout {
     private static final int SEND_STATE_NONE = -1, SEND_STATE_DISABLED = 0, SEND_STATE_READY = 1, SEND_STATE_BUSY = 2;
     private static final long ENTRANCE_MS = 190L;
+    private static final long SEND_MORPH_MS = 185L;
     private static final float ENTRANCE_ALPHA_START = 0.78f;
     private static final TimeInterpolator ENTRANCE_EASE = MotionCurves::enter;
+    private static final LinearInterpolator LINEAR = new LinearInterpolator();
 
     private static final class BubbleSlot {
         final TextView speaker, body;
@@ -97,7 +101,9 @@ final class AssistantChatView extends LinearLayout {
     private final View topDivider;
     private final ScrollView scroll;
     private final LinearLayout column, modes, thread, composer, scrollContent, notices, undoCard, readingPane;
+    private final View undoDivider;
     private final TextView chat, setup, status, undo, diffSummary, catchUp, ideas;
+    private final Paint receiptSpanPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final ArrayList<TextView> starters = new ArrayList<>(2);
     private final ArrayList<BubbleSlot> bubbleSlots = new ArrayList<>();
     private final View[] settlingViews = new View[4];
@@ -118,7 +124,7 @@ final class AssistantChatView extends LinearLayout {
     private ThinkingDotsView thinkingView;
     private String chosenStarter; // Only the localized preset, never a copy of user input.
     private long shownIdentity, shownConversation;
-    private final ImageButton send;
+    private final SendMorphButton send;
     private final EditText prompt;
     private final ArrayList<Runnable> colors = new ArrayList<>();
     private final AssistantViewport viewport = new AssistantViewport();
@@ -139,6 +145,7 @@ final class AssistantChatView extends LinearLayout {
         setOrientation(VERTICAL);
         setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
         setSaveEnabled(false);
+        receiptSpanPaint.setStrokeCap(Paint.Cap.ROUND);
         // Telegram renders its own app language with android:supportsRtl="false" in release.
         boolean reverseRows = LocaleController.isRTL && (context.getApplicationInfo().flags
                 & android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL) == 0;
@@ -242,14 +249,22 @@ final class AssistantChatView extends LinearLayout {
         // Group diff preview and Undo action inside one crisp accent-rimmed proposal/undo card.
         undoCard = new LinearLayout(context);
         undoCard.setOrientation(VERTICAL);
-        undoCard.setPaddingRelative(dp(18), dp(10), dp(12), dp(10));
+        undoCard.setPaddingRelative(dp(18), dp(12), dp(14), dp(11));
         undoCard.setVisibility(GONE);
         diffSummary = text(12.5f);
         diffSummary.setMaxLines(2);
         diffSummary.setLineSpacing(dp(2), 1f);
         diffSummary.setEllipsize(TextUtils.TruncateAt.END);
+        diffSummary.setCompoundDrawablePadding(dp(8));
+        diffSummary.setGravity(Gravity.CENTER_VERTICAL | startEdge());
         diffSummary.setVisibility(GONE);
-        undoCard.addView(diffSummary, margins(MATCH_PARENT, 0, 0, 0, 8));
+        undoCard.addView(diffSummary, margins(MATCH_PARENT, 0, 0, 0, 9));
+        undoDivider = new View(context);
+        undoDivider.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        undoDivider.setVisibility(GONE);
+        LayoutParams undoDivLp = margins(MATCH_PARENT, 0, 0, 0, 9);
+        undoDivLp.height = Math.max(1, dp(0.75f));
+        undoCard.addView(undoDivider, undoDivLp);
         undo = button(R.string.LumaCloudAssistantUndo, host::undo);
         undo.setVisibility(GONE);
         undo.setMinHeight(dp(40));
@@ -299,7 +314,7 @@ final class AssistantChatView extends LinearLayout {
         ideas.setPadding(dp(14), dp(6), dp(14), dp(6));
         attachPressBounce(ideas);
         composer.addView(ideas, reverseRows ? 0 : composer.getChildCount(), new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-        send = new ImageButton(context);
+        send = new SendMorphButton(context);
         send.setPadding(dp(12), dp(12), dp(12), dp(12));
         send.setOnClickListener(v -> host.sendOrStop());
         attachPressBounce(send);
@@ -598,15 +613,35 @@ final class AssistantChatView extends LinearLayout {
         int fillEnd = ColorUtils.blendARGB(panel, page, darkTheme ? 0.16f : 0.08f);
         int rim = ColorUtils.blendARGB(panel, accent, darkTheme ? 0.34f : 0.26f);
         int rail = ColorUtils.blendARGB(accent, surfaceText, darkTheme ? 0.12f : 0.0f);
+        int accentInk = CustomUiDrawHelper.readableText(accent, fillStart);
         undoCard.setBackground(railCard(fillStart, fillEnd, 16, rim, 0.85f, rail, sheenAlpha(0.75f)));
+        undoDivider.setBackgroundColor(ColorUtils.setAlphaComponent(accentInk, darkTheme ? 62 : 44));
         diffSummary.setTextColor(CustomUiDrawHelper.readableText(ink, fillStart));
+        GradientDrawable checkDot = new GradientDrawable();
+        checkDot.setShape(GradientDrawable.OVAL);
+        checkDot.setColor(ColorUtils.setAlphaComponent(accentInk, 230));
+        Drawable checkGlyph = icon(R.drawable.msg_check_s, 8, CustomUiDrawHelper.contrastText(accentInk));
+        if (checkGlyph != null) {
+            LayerDrawable badge = new LayerDrawable(new Drawable[]{checkDot, checkGlyph});
+            int inset = dp(3);
+            badge.setLayerInset(1, inset, inset, inset, inset);
+            badge.setBounds(0, 0, dp(14), dp(14));
+            inlineIcons(diffSummary, badge, null);
+        } else {
+            checkDot.setBounds(0, 0, dp(7), dp(7));
+            inlineIcons(diffSummary, checkDot, null);
+        }
     }
 
     private void syncUndoCardVisibility() {
         boolean showDiff = diffSummary.getVisibility() == VISIBLE;
         boolean showUndo = undo.getVisibility() == VISIBLE;
+        boolean both = showDiff && showUndo;
         LayoutParams diffLp = (LayoutParams) diffSummary.getLayoutParams();
-        diffLp.bottomMargin = showUndo ? dp(8) : 0;
+        diffLp.bottomMargin = both ? dp(9) : 0;
+        undoDivider.setVisibility(both ? VISIBLE : GONE);
+        LayoutParams divLp = (LayoutParams) undoDivider.getLayoutParams();
+        divLp.bottomMargin = both ? dp(9) : 0;
         int next = (showDiff || showUndo) ? VISIBLE : GONE;
         if (undoCard.getVisibility() != next) undoCard.setVisibility(next);
     }
@@ -626,34 +661,42 @@ final class AssistantChatView extends LinearLayout {
     private void paintSendButton(boolean force) {
         int state = busy ? SEND_STATE_BUSY
                 : AssistantConversations.hasPromptContent(prompt.getText()) ? SEND_STATE_READY : SEND_STATE_DISABLED;
-        if (!force && state == lastSendState) return;
+        boolean stateChanged = state != lastSendState;
+        if (!force && !stateChanged) return;
+        int prevState = lastSendState;
         lastSendState = state;
-        send.setAlpha(1f);
+        Drawable background;
+        int iconRes;
+        int iconInk;
         if (state == SEND_STATE_BUSY) {
             int stopFill = ColorUtils.blendARGB(panel, 0xFFD94A53, darkTheme ? 0.28f : 0.14f);
             int stopEnd = ColorUtils.blendARGB(stopFill, 0xFFB02A37, darkTheme ? 0.18f : 0.06f);
             int stopRim = ColorUtils.blendARGB(stopFill, 0xFFD94A53, darkTheme ? 0.56f : 0.42f);
-            int stopInk = CustomUiDrawHelper.readableText(darkTheme ? 0xFFFF868D : 0xFFB4232C, stopFill);
-            send.setBackground(new RippleDrawable(
-                    ColorStateList.valueOf(ColorUtils.setAlphaComponent(stopInk, 48)),
+            iconInk = CustomUiDrawHelper.readableText(darkTheme ? 0xFFFF868D : 0xFFB4232C, stopFill);
+            background = new RippleDrawable(
+                    ColorStateList.valueOf(ColorUtils.setAlphaComponent(iconInk, 48)),
                     frostedCard(stopFill, stopEnd, 24, stopRim, 0.85f, sheenAlpha(0.7f)),
-                    pill(Color.WHITE, 24)));
-            send.setColorFilter(stopInk);
+                    pill(Color.WHITE, 24));
+            iconRes = R.drawable.msg_close;
         } else if (state == SEND_STATE_READY) {
             int start = ColorUtils.blendARGB(accentFill, Color.WHITE, darkTheme ? 0.10f : 0.14f);
             int end = ColorUtils.blendARGB(accentFill, Color.BLACK, darkTheme ? 0.10f : 0.08f);
             int rim = ColorUtils.blendARGB(start, Color.WHITE, darkTheme ? 0.24f : 0.18f);
-            send.setBackground(new RippleDrawable(
+            iconInk = onAccent;
+            background = new RippleDrawable(
                     ColorStateList.valueOf(ColorUtils.setAlphaComponent(onAccent, 56)),
                     frostedCard(start, end, 24, rim, 0.7f, sheenAlpha(0.9f)),
-                    pill(Color.WHITE, 24)));
-            send.setColorFilter(onAccent);
+                    pill(Color.WHITE, 24));
+            iconRes = R.drawable.msg_send;
         } else {
             int idleFill = ColorUtils.blendARGB(panel, surfaceText, darkTheme ? 0.08f : 0.06f);
             int idleRim = ColorUtils.blendARGB(panel, surfaceText, darkTheme ? 0.14f : 0.10f);
-            send.setBackground(frostedCard(idleFill, idleFill, 24, idleRim, 0.65f, 0));
-            send.setColorFilter(ColorUtils.setAlphaComponent(surfaceSecondary, 160));
+            iconInk = ColorUtils.setAlphaComponent(surfaceSecondary, 160);
+            background = frostedCard(idleFill, idleFill, 24, idleRim, 0.65f, 0);
+            iconRes = R.drawable.msg_send;
         }
+        send.setMorphState(prevState, state, background, icon(iconRes, 24, iconInk),
+                stateChanged && prevState != SEND_STATE_NONE);
     }
 
     private void styleTab(TextView tab, boolean active) {
@@ -704,7 +747,6 @@ final class AssistantChatView extends LinearLayout {
         syncUndoCardVisibility();
         updatePromptHint();
         prompt.setEnabled(!busy);
-        send.setImageResource(busy ? R.drawable.msg_close : R.drawable.msg_send);
         String sendAction = getString(busy ? R.string.LumaCloudAssistantStop : R.string.LumaCloudAssistantSend);
         send.setContentDescription(sendAction);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) send.setTooltipText(sendAction);
@@ -950,7 +992,9 @@ final class AssistantChatView extends LinearLayout {
                 inlineIcons(slot.speaker, null, null);
             } else {
                 slot.speaker.setTextColor(floatingAccent);
-                inlineIcons(slot.speaker, icon(settings ? R.drawable.msg_theme : R.drawable.msg_msgbubble, 13, floatingAccent), null);
+                int speakerIcon = slot.receipt ? R.drawable.msg_check_s
+                        : (settings ? R.drawable.msg_theme : R.drawable.msg_msgbubble);
+                inlineIcons(slot.speaker, icon(speakerIcon, 13, floatingAccent), null);
             }
             if (slot.receipt) {
                 int fillStart = ColorUtils.blendARGB(panel, accent, darkTheme ? 0.09f : 0.045f);
@@ -959,10 +1003,15 @@ final class AssistantChatView extends LinearLayout {
                 int rail = ColorUtils.blendARGB(accent, surfaceText, darkTheme ? 0.14f : 0.0f);
                 slot.body.setBackground(railCard(fillStart, fillEnd, 18, rim, 0.9f, rail, sheenAlpha(0.85f)));
                 int bodyInk = CustomUiDrawHelper.readableText(ink, fillStart);
+                int accentInk = CustomUiDrawHelper.readableText(accent, fillStart);
+                int headingInk = CustomUiDrawHelper.readableText(
+                        ColorUtils.blendARGB(bodyInk, accent, darkTheme ? 0.36f : 0.28f), fillStart);
+                int dividerColor = ColorUtils.setAlphaComponent(accentInk, darkTheme ? 64 : 46);
+                int checkInk = CustomUiDrawHelper.contrastText(accentInk);
                 slot.body.setTextColor(bodyInk);
-                recolorReceiptSpans(slot.body, slot.receiptHeadingEnd,
-                        CustomUiDrawHelper.readableText(muted, fillStart),
-                        CustomUiDrawHelper.readableText(accent, fillStart));
+                recolorReceiptSpans(slot.body, slot.receiptHeadingEnd, headingInk,
+                        CustomUiDrawHelper.readableText(muted, fillStart), accentInk, dividerColor, checkInk,
+                        LocaleController.isRTL);
                 continue;
             }
             float outer = dp(20);
@@ -1287,6 +1336,9 @@ final class AssistantChatView extends LinearLayout {
         int flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
         text.setSpan(new StyleSpan(Typeface.BOLD), 0, headingEnd, flags);
         text.setSpan(new RelativeSizeSpan(1.04f), 0, headingEnd, flags);
+        text.setSpan(new LeadingMarginSpan.Standard(dp(15), dp(15)), 0, headingEnd, flags);
+        text.setSpan(new ReceiptHeaderSpan(receiptSpanPaint, headingEnd, dpf2(4.5f), Math.max(1f, dpf2(0.75f))),
+                0, headingEnd, flags);
         int start = headingEnd + 1, count = 0;
         while (start < message.length() && message.startsWith("• ", start)) {
             count++;
@@ -1308,20 +1360,29 @@ final class AssistantChatView extends LinearLayout {
         body.setText(text);
         body.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
         body.setLineSpacing(dp(5), 1f);
-        body.setPaddingRelative(dp(18), dp(13), dp(15), dp(13));
+        body.setPaddingRelative(dp(19), dp(14), dp(15), dp(14));
         body.setLayoutParams(margins(MATCH_PARENT, 0, 4, 0, 6));
         return count;
     }
 
-    private static void recolorReceiptSpans(TextView body, int headingEnd, int mutedInk, int accentInk) {
+    private static void recolorReceiptSpans(TextView body, int headingEnd, int headingInk, int mutedInk,
+                                            int accentInk, int dividerColor, int checkInk, boolean rtl) {
         CharSequence raw = body.getText();
         if (!(raw instanceof SpannableString text)) return;
         ForegroundColorSpan[] old = text.getSpans(0, text.length(), ForegroundColorSpan.class);
         for (ForegroundColorSpan span : old) text.removeSpan(span);
+        ReceiptHeaderSpan[] headers = text.getSpans(0, Math.min(headingEnd, text.length()), ReceiptHeaderSpan.class);
+        for (ReceiptHeaderSpan header : headers) {
+            header.update(dividerColor, accentInk, checkInk, rtl);
+        }
         String message = text.toString();
         int flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
+        if (headingEnd > 0 && headingEnd <= message.length()) {
+            text.setSpan(new ForegroundColorSpan(headingInk), 0, headingEnd, flags);
+        }
         int start = headingEnd + 1;
         while (start < message.length() && message.startsWith("• ", start)) {
+            text.setSpan(new ForegroundColorSpan(accentInk), start, start + 1, flags);
             int end = message.indexOf('\n', start);
             if (end < 0) end = message.length();
             int arrow = message.indexOf(" → ", start);
@@ -1335,6 +1396,64 @@ final class AssistantChatView extends LinearLayout {
             start = end + 1;
         }
         body.invalidate();
+    }
+
+    /** Zero-allocation accent check dot and crisp hairline under receipt card headings. */
+    private static final class ReceiptHeaderSpan implements LineBackgroundSpan {
+        private final Paint paint;
+        private final int headingEnd;
+        private final float dotRadius, hairlineStroke, checkStroke, haloRadius;
+        private int dividerColor, dotColor, checkColor;
+        private boolean rtl;
+
+        ReceiptHeaderSpan(Paint sharedPaint, int headingEnd, float dotRadius, float hairlineStroke) {
+            this.paint = sharedPaint;
+            this.headingEnd = headingEnd;
+            this.dotRadius = dotRadius;
+            this.hairlineStroke = hairlineStroke;
+            this.checkStroke = Math.max(1f, dpf2(1.25f));
+            this.haloRadius = dotRadius * 1.55f;
+        }
+
+        void update(int divider, int dot, int check, boolean isRtl) {
+            dividerColor = divider;
+            dotColor = dot;
+            checkColor = check;
+            rtl = isRtl;
+        }
+
+        @Override
+        public void drawBackground(Canvas canvas, Paint textPaint, int left, int right, int top,
+                                   int baseline, int bottom, CharSequence text, int start, int end, int lineNumber) {
+            if (start == 0) {
+                float cx = rtl ? right - dotRadius - dpf2(0.5f) : left + dotRadius + dpf2(0.5f);
+                float cy = baseline + textPaint.ascent() * 0.36f;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(dotColor);
+                paint.setAlpha(Math.min(255, Math.round(Color.alpha(dotColor) * 0.22f)));
+                canvas.drawCircle(cx, cy, haloRadius, paint);
+                paint.setColor(dotColor);
+                canvas.drawCircle(cx, cy, dotRadius, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(checkStroke);
+                paint.setColor(checkColor);
+                float r = dotRadius;
+                float x1 = cx - r * 0.44f, y1 = cy + r * 0.04f;
+                float x2 = cx - r * 0.12f, y2 = cy + r * 0.38f;
+                float x3 = cx + r * 0.46f, y3 = cy - r * 0.32f;
+                canvas.drawLine(x1, y1, x2, y2, paint);
+                canvas.drawLine(x2, y2, x3, y3, paint);
+            }
+            if (start < headingEnd && end >= headingEnd) {
+                float textBottom = baseline + textPaint.descent();
+                float y = Math.min(bottom - hairlineStroke * 0.5f,
+                        Math.max(textBottom + dpf2(0.5f), (textBottom + bottom) * 0.5f));
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(hairlineStroke);
+                paint.setColor(dividerColor);
+                canvas.drawLine(left, y, right, y, paint);
+            }
+        }
     }
 
     private void bubble(boolean user, String message) {
@@ -1362,29 +1481,275 @@ final class AssistantChatView extends LinearLayout {
         });
     }
 
-    /** Zero-allocation pulsing reply indicator cleanly canceled on completion or detach. */
+    /** Zero-allocation background/icon scale-and-rotation morph that leaves View scale free for PressMotion. */
+    private static final class SendMorphButton extends ImageButton {
+        private final int maxIconPx;
+        private Drawable prevBackground, currBackground;
+        private Drawable prevIcon, currIcon;
+        private ValueAnimator morphAnimator;
+        private float morphProgress = 1f;
+        private int fromState = SEND_STATE_NONE, toState = SEND_STATE_NONE;
+
+        SendMorphButton(Context context) {
+            super(context);
+            maxIconPx = dp(24);
+            // Clear ImageButton's default framework background; currBackground is drawn in onDraw.
+            setBackground(null);
+        }
+
+        void setMorphState(int prevState, int nextState, Drawable nextBg, Drawable nextGlyph, boolean animate) {
+            Drawable preparedBg = prepareBackground(nextBg);
+            Drawable preparedIcon = prepareIcon(nextGlyph);
+            boolean canRun = animate && getVisibility() == VISIBLE && isAttachedToWindow()
+                    && getWindowVisibility() == VISIBLE && LumaMotion.canAnimateInteraction();
+            if (!canRun) {
+                // On theme/wallpaper repaints during a running transition, swap destinations in place.
+                if (morphAnimator != null && morphAnimator.isRunning()) {
+                    detachBackground(currBackground);
+                    currBackground = preparedBg;
+                    currIcon = preparedIcon;
+                    toState = nextState;
+                    invalidate();
+                    return;
+                }
+                detachBackground(prevBackground);
+                detachBackground(currBackground);
+                prevBackground = null;
+                prevIcon = null;
+                currBackground = preparedBg;
+                currIcon = preparedIcon;
+                fromState = nextState;
+                toState = nextState;
+                morphProgress = 1f;
+                invalidate();
+                return;
+            }
+            if (morphAnimator != null && morphAnimator.isRunning()) {
+                morphAnimator.cancel();
+            }
+            detachBackground(prevBackground);
+            prevBackground = currBackground;
+            prevIcon = currIcon;
+            currBackground = preparedBg;
+            currIcon = preparedIcon;
+            fromState = prevState;
+            toState = nextState;
+            morphProgress = 0f;
+            if (morphAnimator == null) {
+                morphAnimator = ValueAnimator.ofFloat(0f, 1f);
+                morphAnimator.setDuration(SEND_MORPH_MS);
+                morphAnimator.setInterpolator(LINEAR);
+                morphAnimator.addUpdateListener(anim -> {
+                    morphProgress = (float) anim.getAnimatedValue();
+                    invalidate();
+                });
+                morphAnimator.addListener(new AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(Animator animation) { finishMorph(); }
+                    @Override public void onAnimationCancel(Animator animation) { finishMorph(); }
+                });
+            }
+            morphAnimator.start();
+            invalidate();
+        }
+
+        private Drawable prepareBackground(Drawable drawable) {
+            if (drawable == null) return null;
+            drawable.setCallback(this);
+            drawable.setState(getDrawableState());
+            drawable.setBounds(0, 0, getWidth(), getHeight());
+            drawable.setAlpha(255);
+            return drawable;
+        }
+
+        private Drawable prepareIcon(Drawable drawable) {
+            if (drawable == null) return null;
+            int iw = drawable.getIntrinsicWidth();
+            int ih = drawable.getIntrinsicHeight();
+            if (iw > 0 && ih > 0) {
+                float scale = maxIconPx / (float) Math.max(iw, ih);
+                drawable.setBounds(0, 0, Math.max(1, Math.round(iw * scale)), Math.max(1, Math.round(ih * scale)));
+            } else {
+                drawable.setBounds(0, 0, maxIconPx, maxIconPx);
+            }
+            drawable.setAlpha(255);
+            return drawable;
+        }
+
+        private void detachBackground(Drawable drawable) {
+            if (drawable != null && drawable.getCallback() == this) {
+                drawable.setCallback(null);
+            }
+        }
+
+        private void finishMorph() {
+            detachBackground(prevBackground);
+            prevBackground = null;
+            prevIcon = null;
+            fromState = toState;
+            morphProgress = 1f;
+            if (currBackground != null) currBackground.setAlpha(255);
+            if (currIcon != null) currIcon.setAlpha(255);
+            invalidate();
+        }
+
+        private void cancelMorph() {
+            if (morphAnimator != null && morphAnimator.isRunning()) {
+                morphAnimator.cancel();
+            } else {
+                finishMorph();
+            }
+        }
+
+        private static float clampUnit(float v) {
+            return v <= 0f ? 0f : (v >= 1f ? 1f : v);
+        }
+
+        private void drawBackgroundLayer(Canvas canvas, Drawable bg, float cx, float cy, float scale, int alpha) {
+            if (bg == null || alpha <= 0) return;
+            bg.setAlpha(alpha);
+            if (scale == 1f) {
+                bg.draw(canvas);
+                return;
+            }
+            int save = canvas.save();
+            canvas.translate(cx, cy);
+            canvas.scale(scale, scale);
+            canvas.translate(-cx, -cy);
+            bg.draw(canvas);
+            canvas.restoreToCount(save);
+        }
+
+        private void drawIconLayer(Canvas canvas, Drawable icon, float cx, float cy,
+                                   float scale, float rotation, int alpha) {
+            if (icon == null || alpha == 0) return;
+            if (alpha > 0) icon.setAlpha(alpha);
+            float halfW = icon.getBounds().width() * 0.5f;
+            float halfH = icon.getBounds().height() * 0.5f;
+            int save = canvas.save();
+            canvas.translate(cx, cy);
+            if (rotation != 0f) canvas.rotate(rotation);
+            if (scale != 1f) canvas.scale(scale, scale);
+            canvas.translate(-halfW, -halfH);
+            icon.draw(canvas);
+            canvas.restoreToCount(save);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+            float p = morphProgress;
+            if (p >= 1f || (prevBackground == null && prevIcon == null)) {
+                if (currBackground != null) currBackground.draw(canvas);
+                drawIconLayer(canvas, currIcon, cx, cy, 1f, 0f, -1);
+                return;
+            }
+            boolean toIdle = toState == SEND_STATE_DISABLED;
+            boolean toBusy = toState == SEND_STATE_BUSY;
+            boolean iconSwap = (fromState == SEND_STATE_BUSY) != toBusy;
+            float outBgT = MotionCurves.exit(clampUnit(p / 0.58f));
+            float inBgAlphaT = MotionCurves.enter(clampUnit(p / 0.65f));
+            float inBgScaleT = MotionCurves.settle(p);
+            float outBgScale = 1f - (toIdle ? 0.06f : 0.10f) * outBgT;
+            float inBgStart = toIdle ? 0.92f : (toBusy ? 0.82f : 0.86f);
+            float inBgScale = inBgStart + (1f - inBgStart) * inBgScaleT;
+            drawBackgroundLayer(canvas, prevBackground, cx, cy, outBgScale, Math.round((1f - outBgT) * 255f));
+            drawBackgroundLayer(canvas, currBackground, cx, cy, inBgScale, Math.round(inBgAlphaT * 255f));
+
+            if (iconSwap) {
+                float dir = (toBusy ? 1f : -1f) * (LocaleController.isRTL ? -1f : 1f);
+                float outT = MotionCurves.exit(clampUnit(p / 0.46f));
+                float inRaw = clampUnit((p - 0.20f) / 0.80f);
+                float inAlphaT = MotionCurves.enter(clampUnit((p - 0.20f) / 0.55f));
+                float inScaleT = toIdle ? MotionCurves.enter(inRaw) : MotionCurves.elastic(inRaw);
+                float inRotT = MotionCurves.enter(inRaw);
+                drawIconLayer(canvas, prevIcon, cx, cy, 1f - 0.48f * outT, dir * 40f * outT,
+                        Math.round((1f - outT) * 255f));
+                drawIconLayer(canvas, currIcon, cx, cy, 0.48f + 0.52f * inScaleT, -dir * 40f * (1f - inRotT),
+                        Math.round(inAlphaT * 255f));
+            } else {
+                float outT = MotionCurves.exit(clampUnit(p / 0.48f));
+                float inAlphaT = MotionCurves.enter(clampUnit(p / 0.60f));
+                float inScaleT = toIdle ? MotionCurves.enter(p) : MotionCurves.elastic(p);
+                float outScale = toIdle ? (1f - 0.10f * outT) : (1f + 0.08f * outT);
+                float inStart = toIdle ? 1.08f : 0.78f;
+                drawIconLayer(canvas, prevIcon, cx, cy, outScale, 0f, Math.round((1f - outT) * 255f));
+                drawIconLayer(canvas, currIcon, cx, cy, inStart + (1f - inStart) * inScaleT, 0f,
+                        Math.round(inAlphaT * 255f));
+            }
+        }
+
+        @Override protected boolean verifyDrawable(Drawable who) {
+            return super.verifyDrawable(who) || who == currBackground || who == prevBackground;
+        }
+
+        @Override protected void drawableStateChanged() {
+            super.drawableStateChanged();
+            int[] state = getDrawableState();
+            if (currBackground != null && currBackground.isStateful()) currBackground.setState(state);
+            if (prevBackground != null && prevBackground.isStateful()) prevBackground.setState(state);
+        }
+
+        @Override public void drawableHotspotChanged(float x, float y) {
+            super.drawableHotspotChanged(x, y);
+            if (currBackground != null) currBackground.setHotspot(x, y);
+        }
+
+        @Override public void jumpDrawablesToCurrentState() {
+            super.jumpDrawablesToCurrentState();
+            if (currBackground != null) currBackground.jumpToCurrentState();
+            if (prevBackground != null) prevBackground.jumpToCurrentState();
+        }
+
+        @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (currBackground != null) currBackground.setBounds(0, 0, w, h);
+            if (prevBackground != null) prevBackground.setBounds(0, 0, w, h);
+        }
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (visibility != VISIBLE) cancelMorph();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            cancelMorph();
+            super.onDetachedFromWindow();
+        }
+    }
+
+    /** Zero-allocation pulsing reply indicator with luminous radial halo bloom. */
     private static final class ThinkingDotsView extends View {
         private static final int CYCLE_MS = 1080;
+        private static final float[] HALO_STOPS = {0f, 0.42f, 1f};
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint corePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF cardRect = new RectF();
         private final RectF sheenRect = new RectF();
         private final Path cardPath = new Path();
         private final Path sheenPath = new Path();
         private final float[] outerRadii = new float[8];
         private final float[] sheenRadii = new float[8];
+        private final int[] haloColors = new int[3];
+        private final float haloRadius;
         private LinearGradient fillShader, sheenShader;
+        private RadialGradient haloShader;
         private ValueAnimator animator;
         private float phase;
         private int fillStart, fillEnd, rimColor, dotColor, sheenTop;
-        private boolean rtl, shaderDirty = true;
+        private boolean rtl, darkSurface, shaderDirty = true;
 
         ThinkingDotsView(Context context) {
             super(context);
+            haloRadius = Math.max(1f, dpf2(8.8f));
             strokePaint.setStyle(Paint.Style.STROKE);
             strokePaint.setStrokeWidth(Math.max(1f, dpf2(0.75f)));
+            corePaint.setColor(Color.WHITE);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
@@ -1399,6 +1764,7 @@ final class AssistantChatView extends LinearLayout {
             dotColor = dot;
             sheenTop = sheenAlpha;
             rtl = isRtl;
+            darkSurface = ColorUtils.calculateLuminance(fillStart) < 0.25;
             strokePaint.setColor(rimColor);
             shaderDirty = true;
             rebuildShaders();
@@ -1435,13 +1801,18 @@ final class AssistantChatView extends LinearLayout {
             sheenShader = sheenTop > 0 ? new LinearGradient(0f, stroke, 0f, h * 0.58f,
                     Color.argb(sheenTop, 255, 255, 255), 0x00FFFFFF, Shader.TileMode.CLAMP) : null;
             sheenPaint.setShader(sheenShader);
+            haloColors[0] = ColorUtils.setAlphaComponent(dotColor, darkSurface ? 115 : 88);
+            haloColors[1] = ColorUtils.setAlphaComponent(dotColor, darkSurface ? 44 : 30);
+            haloColors[2] = ColorUtils.setAlphaComponent(dotColor, 0);
+            haloShader = new RadialGradient(0f, 0f, haloRadius, haloColors, HALO_STOPS, Shader.TileMode.CLAMP);
+            haloPaint.setShader(haloShader);
             shaderDirty = false;
         }
 
         void start() {
             if (!isAttachedToWindow() || getWindowVisibility() != VISIBLE || !LumaMotion.canAnimateInteraction()) {
                 stop();
-                phase = 0.25f;
+                phase = 0.67f;
                 invalidate();
                 return;
             }
@@ -1450,7 +1821,7 @@ final class AssistantChatView extends LinearLayout {
                 animator = ValueAnimator.ofFloat(0f, 1f);
                 animator.setDuration(CYCLE_MS);
                 animator.setRepeatCount(ValueAnimator.INFINITE);
-                animator.setInterpolator(new LinearInterpolator());
+                animator.setInterpolator(LINEAR);
                 animator.addUpdateListener(anim -> {
                     phase = (float) anim.getAnimatedValue();
                     invalidate();
@@ -1487,16 +1858,34 @@ final class AssistantChatView extends LinearLayout {
             float spacing = dpf2(12f);
             float baseRadius = dpf2(3.4f);
             float lift = dpf2(2.6f);
+            float coreMaxAlpha = darkSurface ? 120f : 140f;
+            dotPaint.setColor(dotColor);
             for (int i = 0; i < 3; i++) {
                 float p = phase - i * 0.17f;
                 p -= (float) Math.floor(p);
                 float wave = (float) (0.5 - 0.5 * Math.cos(p * Math.PI * 2.0));
-                float alpha = 0.34f + 0.66f * wave;
+                float alpha = 0.36f + 0.64f * wave;
                 float radius = baseRadius * (0.86f + 0.18f * wave);
-                dotPaint.setColor(dotColor);
-                dotPaint.setAlpha(Math.round(alpha * 255f));
                 int index = rtl ? (2 - i) : i;
-                canvas.drawCircle(cx + (index - 1) * spacing, cy - lift * (wave - 0.35f), radius, dotPaint);
+                float dotX = cx + (index - 1) * spacing;
+                float dotY = cy - lift * (wave - 0.35f);
+                if (haloShader != null) {
+                    float bloom = 0.16f + 0.84f * wave * wave;
+                    float haloScale = 0.72f + 0.36f * wave;
+                    haloPaint.setAlpha(Math.round(bloom * 255f));
+                    int save = canvas.save();
+                    canvas.translate(dotX, dotY);
+                    canvas.scale(haloScale, haloScale);
+                    canvas.drawCircle(0f, 0f, haloRadius, haloPaint);
+                    canvas.restoreToCount(save);
+                }
+                dotPaint.setAlpha(Math.round(alpha * 255f));
+                canvas.drawCircle(dotX, dotY, radius, dotPaint);
+                if (wave > 0.25f) {
+                    float coreStrength = (wave - 0.25f) / 0.75f;
+                    corePaint.setAlpha(Math.round(coreStrength * coreMaxAlpha));
+                    canvas.drawCircle(dotX - radius * 0.22f, dotY - radius * 0.24f, radius * 0.38f, corePaint);
+                }
             }
         }
 

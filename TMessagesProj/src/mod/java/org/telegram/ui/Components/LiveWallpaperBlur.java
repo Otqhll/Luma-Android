@@ -113,18 +113,20 @@ final class LiveWallpaperBlur {
                 uniform float period;
                 uniform float2 bend;
                 half4 main(float2 p) {
+                    float safePeriod = max(1.0, period);
+                    float2 safeBounds = max(float2(1.0), bounds);
                     float2 shift;
                     float dispFade = 1.0;
                     if (bend.x == 0.0) {
-                        float angX = 6.2831853 * p.x / (.42 * period);
-                        float angY = 6.2831853 * p.y / (.28 * period);
+                        float angX = 6.2831853 * p.x / (.42 * safePeriod);
+                        float angY = 6.2831853 * p.y / (.28 * safePeriod);
                         float waveX = .03125 * cos(angX);
                         float waveY = .036 * sin(angY);
                         float micro = .0085 * sin(angX * 2.0 + angY);
-                        shift = period * float2(waveY + .5 * waveX + micro, waveX - .65 * micro);
+                        shift = safePeriod * float2(waveY + .5 * waveX + micro, waveX - .65 * micro);
                     } else {
-                        float2 cell = fract(p / period);
-                        float seam = clamp(1.35 / period, 0.055, 0.14);
+                        float2 cell = clamp(fract(p / safePeriod), float2(0.0), float2(1.0));
+                        float seam = clamp(1.35 / safePeriod, 0.055, 0.14);
                         float edgeX = smoothstep(0.0, seam, cell.x) * smoothstep(0.0, seam, 1.0 - cell.x);
                         float edgeY = bend.y > 0.0
                                 ? smoothstep(0.0, seam, cell.y) * smoothstep(0.0, seam, 1.0 - cell.y)
@@ -133,15 +135,15 @@ final class LiveWallpaperBlur {
                         float2 curved = u * (1.0 - 0.72 * u * u);
                         float maskX = bend.y > 0.0 ? edgeX * mix(0.35, 1.0, edgeY) : edgeX;
                         float maskY = bend.y > 0.0 ? edgeY * mix(0.35, 1.0, edgeX) : 0.0;
-                        shift = curved * period * float2(bend.x * maskX, bend.y * maskY);
+                        shift = curved * safePeriod * float2(bend.x * maskX, bend.y * maskY);
                         dispFade = edgeX * edgeY;
                     }
                     float2 lo = float2(.5);
-                    float2 hi = max(lo, bounds - .5);
+                    float2 hi = safeBounds - .5;
                     float dispScale = bend.x == 0.0 ? 0.14 : 0.075;
                     float2 disp = shift * (dispScale * dispFade);
                     float dispLen = length(disp);
-                    float maxDisp = min(2.6, period * 0.055);
+                    float maxDisp = max(0.0, min(2.6, safePeriod * 0.055));
                     if (dispLen > maxDisp) disp *= maxDisp / dispLen;
                     half4 cG = wallpaper.eval(clamp(p + shift, lo, hi));
                     half4 cR = wallpaper.eval(clamp(p + shift + disp, lo, hi));
@@ -177,12 +179,12 @@ final class LiveWallpaperBlur {
         private final int[] src, band;
 
         SoftwareLens(int width, int height, int style) {
-            w = width;
-            h = height;
+            w = Math.max(1, width);
+            h = Math.max(1, height);
             rows = Math.min(32, h);
             liquid = style == MainScreenBackground.STYLE_LIQUID;
             grid = style == MainScreenBackground.STYLE_GRID;
-            period = Math.max(1f, GlassMaterial.period(style, width, height));
+            period = Math.max(1f, GlassMaterial.period(style, w, h));
             bendX = liquid ? 0f : grid ? .48f : .82f;
             bendY = grid ? bendX : 0f;
             seam = Math.max(0.055f, Math.min(0.14f, 1.35f / period));
@@ -214,6 +216,8 @@ final class LiveWallpaperBlur {
                 for (int x = 0; x < w; x++) {
                     float p = (x + 0.5f) / period;
                     float cell = p - (float) Math.floor(p);
+                    if (cell < 0f) cell = 0f;
+                    else if (cell > 1f) cell = 1f;
                     float ex = smoothstep(seam, cell) * smoothstep(seam, 1f - cell);
                     float u = cell - 0.5f;
                     edgeX[x] = ex;
@@ -225,6 +229,8 @@ final class LiveWallpaperBlur {
                     for (int y = 0; y < h; y++) {
                         float p = (y + 0.5f) / period;
                         float cell = p - (float) Math.floor(p);
+                        if (cell < 0f) cell = 0f;
+                        else if (cell > 1f) cell = 1f;
                         float ey = smoothstep(seam, cell) * smoothstep(seam, 1f - cell);
                         float u = cell - 0.5f;
                         edgeY[y] = ey;
@@ -237,22 +243,21 @@ final class LiveWallpaperBlur {
         }
 
         private static float smoothstep(float edge, float x) {
+            if (edge <= 0f) return x > 0f ? 1f : 0f;
             float t = Math.max(0f, Math.min(1f, x / edge));
             return t * t * (3f - 2f * t);
         }
 
-        private static int clampCoord(int v, int max) {
-            return v < 0 ? 0 : (v > max ? max : v);
-        }
-
         private int sampleHorizontal(int rowOff, float x) {
-            float cx = x < 0f ? 0f : (x > w - 1f ? w - 1f : x);
+            float maxX = w - 1;
+            float cx = !(x > 0f) ? 0f : (x >= maxX ? maxX : x);
             int x0 = (int) cx;
             int x1 = x0 + 1 < w ? x0 + 1 : x0;
             float fx = cx - x0;
             int c0 = src[rowOff + x0];
             if (x0 == x1 || fx <= 0.001f) return c0;
             int c1 = src[rowOff + x1];
+            if (fx >= 0.999f) return c1;
             int a = Math.round(((c0 >>> 24) & 0xFF) + (((c1 >>> 24) & 0xFF) - ((c0 >>> 24) & 0xFF)) * fx);
             int r = Math.round(((c0 >>> 16) & 0xFF) + (((c1 >>> 16) & 0xFF) - ((c0 >>> 16) & 0xFF)) * fx);
             int g = Math.round(((c0 >>> 8) & 0xFF) + (((c1 >>> 8) & 0xFF) - ((c0 >>> 8) & 0xFF)) * fx);
@@ -261,17 +266,21 @@ final class LiveWallpaperBlur {
         }
 
         private int sampleBilinear(float x, float y) {
-            float cx = x < 0f ? 0f : (x > w - 1f ? w - 1f : x);
-            float cy = y < 0f ? 0f : (y > h - 1f ? h - 1f : y);
+            float maxX = w - 1;
+            float maxY = h - 1;
+            float cx = !(x > 0f) ? 0f : (x >= maxX ? maxX : x);
+            float cy = !(y > 0f) ? 0f : (y >= maxY ? maxY : y);
             int x0 = (int) cx;
             int y0 = (int) cy;
             int x1 = x0 + 1 < w ? x0 + 1 : x0;
             int y1 = y0 + 1 < h ? y0 + 1 : y0;
+            int r0 = y0 * w;
+            int c00 = src[r0 + x0];
+            if (x0 == x1 && y0 == y1) return c00;
             float fx = cx - x0;
             float fy = cy - y0;
-            int r0 = y0 * w;
+            if (fx <= 0.001f && fy <= 0.001f) return c00;
             int r1 = y1 * w;
-            int c00 = src[r0 + x0];
             int c10 = src[r0 + x1];
             int c01 = src[r1 + x0];
             int c11 = src[r1 + x1];
@@ -294,8 +303,6 @@ final class LiveWallpaperBlur {
                 return;
             }
             bitmap.getPixels(src, 0, w, 0, 0, w, h);
-            final int maxX = w - 1;
-            final int maxY = h - 1;
             for (int top = 0; top < h; top += rows) {
                 int bandH = Math.min(rows, h - top);
                 int out = 0;
@@ -346,8 +353,8 @@ final class LiveWallpaperBlur {
                             int g = (cG >>> 8) & 0xFF;
                             int r, b;
                             if (dispLen > 0.15f) {
-                                r = (src[clampCoord(Math.round(py + dy), maxY) * w + clampCoord(Math.round(px + dx), maxX)] >>> 16) & 0xFF;
-                                b = src[clampCoord(Math.round(py - dy), maxY) * w + clampCoord(Math.round(px - dx), maxX)] & 0xFF;
+                                r = (sampleBilinear(px + dx, py + dy) >>> 16) & 0xFF;
+                                b = sampleBilinear(px - dx, py - dy) & 0xFF;
                             } else {
                                 r = (cG >>> 16) & 0xFF;
                                 b = cG & 0xFF;
@@ -380,8 +387,8 @@ final class LiveWallpaperBlur {
                             int g = (cG >>> 8) & 0xFF;
                             int r, b;
                             if (dispLen > 0.15f) {
-                                r = (src[clampCoord(Math.round(py + dy), maxY) * w + clampCoord(Math.round(px + dx), maxX)] >>> 16) & 0xFF;
-                                b = src[clampCoord(Math.round(py - dy), maxY) * w + clampCoord(Math.round(px - dx), maxX)] & 0xFF;
+                                r = (sampleBilinear(px + dx, py + dy) >>> 16) & 0xFF;
+                                b = sampleBilinear(px - dx, py - dy) & 0xFF;
                             } else {
                                 r = (cG >>> 16) & 0xFF;
                                 b = cG & 0xFF;

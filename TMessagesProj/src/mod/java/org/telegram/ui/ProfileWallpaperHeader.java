@@ -63,14 +63,18 @@ final class ProfileWallpaperHeader {
             glintPaint.setShader(glint);
             oldGlintHeight = Float.NaN;
         }
-        if (height != oldHeight) {
-            oldHeight = height;
-            transform.setScale(1f, height);
+        final float aspect = width / height;
+        final float wideT = Math.max(0f, Math.min(1f, (aspect - 1.6f) / 2.2f));
+        final float tintHeight = Math.max(1f, height * (1f - 0.26f * wideT));
+        if (tintHeight != oldHeight) {
+            oldHeight = tintHeight;
+            transform.setScale(1f, tintHeight);
             tint.setLocalMatrix(transform);
         }
         canvas.drawRect(0, 0, width, height, paint);
 
-        final float glintHeight = Math.min(height * 0.28f, width * 0.22f);
+        final float glintCapFrac = 0.24f - 0.10f * wideT;
+        final float glintHeight = Math.min(height * glintCapFrac, width * 0.18f);
         if (glintHeight >= 1f) {
             if (glintHeight != oldGlintHeight) {
                 oldGlintHeight = glintHeight;

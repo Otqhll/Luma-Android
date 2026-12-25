@@ -177,6 +177,25 @@ final class ChatShortcuts {
         for (int i = 0, n = pickers.size(); i < n; i++) {
             pickers.get(i).addOnLayoutChangeListener(listener);
         }
+        Runnable cleanup = new Runnable() {
+            private boolean done;
+            @Override
+            public void run() {
+                if (done) return;
+                done = true;
+                wheelRow.removeOnLayoutChangeListener(listener);
+                for (int i = 0, n = pickers.size(); i < n; i++) {
+                    pickers.get(i).removeOnLayoutChangeListener(listener);
+                }
+            }
+        };
+        wheelRow.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(@NonNull View v) {}
+            @Override public void onViewDetachedFromWindow(@NonNull View v) {
+                wheelRow.removeOnAttachStateChangeListener(this);
+                cleanup.run();
+            }
+        });
         lens.sync();
     }
 
@@ -481,18 +500,19 @@ final class ChatShortcuts {
             float lineW = lineRight - lineLeft;
             if (lineW > dp(8)) {
                 float lineStroke = Math.max(1f, dpf2(0.95f));
+                float lineHalf = lineStroke * 0.5f;
                 hairlinePaint.setStrokeWidth(lineStroke);
 
                 matrix.setScale(lineW, 1f);
                 matrix.postTranslate(lineLeft, 0f);
                 lens.topSpecularShader.setLocalMatrix(matrix);
                 hairlinePaint.setShader(lens.topSpecularShader);
-                float topY = b.top + (lens.dark ? rimStroke * 0.55f : rimStroke * 1.45f);
+                float topY = b.top + (lens.dark ? lineHalf : rimStroke + lineHalf);
                 canvas.drawLine(lineLeft, topY, lineRight, topY, hairlinePaint);
 
                 lens.bottomSpecularShader.setLocalMatrix(matrix);
                 hairlinePaint.setShader(lens.bottomSpecularShader);
-                float botY = b.bottom - rimStroke * 0.55f;
+                float botY = b.bottom - lineHalf;
                 canvas.drawLine(lineLeft, botY, lineRight, botY, hairlinePaint);
             }
         }
@@ -577,7 +597,10 @@ final class ChatShortcuts {
         DestinationField field = new DestinationField();
         field.setTextColor(host.getThemedColor(Theme.key_dialogTextBlack));
         field.setHintTextColor(host.getThemedColor(Theme.key_dialogTextGray));
-        int fieldSurface = ColorUtils.setAlphaComponent(host.getThemedColor(Theme.key_dialogBackground), 255);
+        int rawBg = host.getThemedColor(Theme.key_dialogBackground);
+        int fieldSurface = Color.alpha(rawBg) == 255 ? rawBg
+                : ColorUtils.compositeColors(rawBg,
+                        ColorUtils.setAlphaComponent(host.getThemedColor(Theme.key_windowBackgroundWhite), 255));
         int fieldAccent = CustomUiDrawHelper.ensureContrast(
                 CustomUiConfig.getEffectiveAccent(host.getThemedColor(Theme.key_dialogInputFieldActivated)), fieldSurface, 3.0);
         field.setBackgroundTintList(new ColorStateList(

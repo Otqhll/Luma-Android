@@ -2,6 +2,7 @@ package org.telegram.ui;
 
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Shader;
 
@@ -11,8 +12,10 @@ final class HomeReadingLane {
     private static final float[] WEIGHTS = {0f, 0.18f, 0.55f, 0.90f, 1f};
 
     private final Paint fill = new Paint(Paint.DITHER_FLAG);
+    private final Matrix laneMatrix = new Matrix();
     private final int[] rampColors = new int[STOPS.length];
-    private int oldWidth, oldRgb, oldAlpha;
+    private LinearGradient laneShader;
+    private int oldWidth, oldHeight, oldRgb = -1, oldAlpha = -1;
     private float oldDensity;
     private boolean oldRtl;
 
@@ -37,18 +40,32 @@ final class HomeReadingLane {
         final float peak = isDark(rgb) ? 26f : 22f;
         final int alpha = Math.round((1f - clamped) * peak);
         if (alpha <= 0) return;
-        if (oldWidth != width || oldDensity != density || oldRgb != rgb || oldRtl != rtl || oldAlpha != alpha) {
-            final float end = Math.min(width * 0.34f, 128f * density);
+        if (laneShader == null || oldRgb != rgb || oldAlpha != alpha) {
             for (int i = 0; i < STOPS.length; i++) {
                 rampColors[i] = (Math.round(alpha * WEIGHTS[i]) << 24) | rgb;
             }
-            fill.setShader(new LinearGradient(rtl ? width : 0f, 0f,
-                    rtl ? width - end : end, 0f, rampColors, STOPS, Shader.TileMode.CLAMP));
-            oldWidth = width;
-            oldDensity = density;
+            laneShader = new LinearGradient(0f, 0f, 1f, 0f, rampColors, STOPS, Shader.TileMode.CLAMP);
+            fill.setShader(laneShader);
             oldRgb = rgb;
-            oldRtl = rtl;
             oldAlpha = alpha;
+            oldWidth = -1;
+        }
+        if (oldWidth != width || oldHeight != height || oldDensity != density || oldRtl != rtl) {
+            final float aspect = width / (float) height;
+            final float wideT = Math.max(0f, Math.min(1f, (aspect - 1.2f) / 1.4f));
+            final float capFrac = 0.34f - 0.12f * wideT;
+            final float dpCap = 128f - 24f * wideT;
+            final float end = Math.max(1f, Math.min(width * capFrac, dpCap * density));
+            laneMatrix.setScale(end, 1f);
+            if (rtl) {
+                laneMatrix.postRotate(180f, end * 0.5f, 0f);
+                laneMatrix.postTranslate(width - end, 0f);
+            }
+            laneShader.setLocalMatrix(laneMatrix);
+            oldWidth = width;
+            oldHeight = height;
+            oldDensity = density;
+            oldRtl = rtl;
         }
         canvas.drawRect(0, 0, width, height, fill);
     }

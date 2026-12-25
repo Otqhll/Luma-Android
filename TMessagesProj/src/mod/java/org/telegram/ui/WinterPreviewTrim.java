@@ -60,11 +60,7 @@ final class WinterPreviewTrim {
         canvas.drawArc(bounds, 264f, 32f, false, stroke);
         drawStar(canvas, x - radius * 0.44f, y - radius * 0.89f, 3.2f * unit, true);
         drawStar(canvas, x + radius * 0.40f, y - radius * 0.91f, 2.3f * unit, false);
-        fill.setShader(null);
-        fill.setColor(ICE_GLOW);
-        canvas.drawCircle(x - radius * 0.04f, y - radius * 0.99f, 1.55f * unit, fill);
-        fill.setColor(FROST_CORE);
-        canvas.drawCircle(x - radius * 0.04f, y - radius * 0.99f, 0.72f * unit, fill);
+        drawIceDot(canvas, x - radius * 0.04f, y - radius * 0.99f, 0.72f * unit);
     }
 
     void card(Canvas canvas, int width, int height) {
@@ -84,26 +80,42 @@ final class WinterPreviewTrim {
         stroke.setShader(null);
 
         final int save = canvas.save();
-        canvas.clipRect(0, 0, width, 11 * unit);
-        // Delicate frosted icy sheen wash along the upper crown lip.
-        shaderMatrix.setScale(1f, 10f * unit);
-        shaderMatrix.postTranslate(0f, inset);
-        sheenShader.setLocalMatrix(shaderMatrix);
-        fill.setShader(sheenShader);
-        fill.setColor(0xffffffff);
-        canvas.drawRoundRect(bounds, corner, corner, fill);
-        fill.setShader(null);
+        try {
+            canvas.clipRect(0, 0, width, 11 * unit);
+            // Delicate frosted icy sheen wash along the upper crown lip.
+            shaderMatrix.setScale(1f, 10f * unit);
+            shaderMatrix.postTranslate(0f, inset);
+            sheenShader.setLocalMatrix(shaderMatrix);
+            fill.setShader(sheenShader);
+            fill.setColor(0xffffffff);
+            canvas.drawRoundRect(bounds, corner, corner, fill);
+            fill.setShader(null);
 
-        paint(4.4f * unit, ICE_BLOOM);
-        canvas.drawRoundRect(bounds, corner, corner, stroke);
-        paint(2.4f * unit, ICE_GLOW);
-        canvas.drawRoundRect(bounds, corner, corner, stroke);
-        paint(1.05f * unit, FROST);
-        canvas.drawRoundRect(bounds, corner, corner, stroke);
-        drawStar(canvas, inset + 16f * unit, inset + 1.8f * unit, 2.4f * unit, false);
-        drawStar(canvas, width - inset - 16f * unit, inset + 1.8f * unit, 2.4f * unit, false);
-        drawStar(canvas, width * 0.5f, inset + 1.1f * unit, 1.7f * unit, false);
-        canvas.restoreToCount(save);
+            paint(4.4f * unit, ICE_BLOOM);
+            canvas.drawRoundRect(bounds, corner, corner, stroke);
+            paint(2.4f * unit, ICE_GLOW);
+            canvas.drawRoundRect(bounds, corner, corner, stroke);
+            paint(1.05f * unit, FROST);
+            canvas.drawRoundRect(bounds, corner, corner, stroke);
+            drawStar(canvas, inset + 16f * unit, inset + 1.8f * unit, 2.4f * unit, false);
+            drawStar(canvas, width - inset - 16f * unit, inset + 1.8f * unit, 2.4f * unit, false);
+            // Subtle secondary corner curve sparkles and inner lip micro-glints kept inside the 11dp clip.
+            drawStar(canvas, inset + 7.5f * unit, inset + 2.9f * unit, 1.45f * unit, false);
+            drawStar(canvas, width - inset - 7.5f * unit, inset + 2.9f * unit, 1.45f * unit, false);
+            drawIceDot(canvas, inset + 27f * unit, inset + 0.55f * unit, 0.68f * unit);
+            drawIceDot(canvas, width - inset - 27f * unit, inset + 0.55f * unit, 0.68f * unit);
+            drawStar(canvas, width * 0.5f, inset + 1.1f * unit, 1.7f * unit, false);
+        } finally {
+            canvas.restoreToCount(save);
+        }
+    }
+
+    private void drawIceDot(Canvas canvas, float cx, float cy, float coreRadius) {
+        fill.setShader(null);
+        fill.setColor(ICE_GLOW);
+        canvas.drawCircle(cx, cy, coreRadius * 2.15f, fill);
+        fill.setColor(FROST_CORE);
+        canvas.drawCircle(cx, cy, coreRadius, fill);
     }
 
     private void drawStar(Canvas canvas, float cx, float cy, float r, boolean crossGlint) {

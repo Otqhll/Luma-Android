@@ -178,7 +178,12 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
     private FrameLayout previewStage;
     private LinearLayout previewMetaRow;
     private LinearLayout presetPillBox;
+    private FrameLayout statePillBox;
     private TextView previewPresetPill, previewStatePill;
+    private CharSequence lastPresetPillText, lastStatePillText;
+    private CharSequence pendingPresetPillText, pendingStatePillText;
+    private final Runnable swapPresetPillText = () -> finishBadgeSwap(previewPresetPill, true);
+    private final Runnable swapStatePillText = () -> finishBadgeSwap(previewStatePill, false);
     private View previewPresetDot;
     private PresetStatusDotDrawable presetDotDrawable;
     private ValueAnimator compareAnimator;
@@ -273,6 +278,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             compareAnimator.cancel();
             compareAnimator = null;
         }
+        flushBadgeTransitions();
         if (previewView != null) {
             previewView.setAnimating(false);
         }
@@ -301,6 +307,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         if (activePreviewSlider != null) activePreviewSlider.cancelPendingInputEvents();
         else finishSliderGesture();
         if (previewView != null && previewCompareBasic) setComparing(false);
+        flushBadgeTransitions();
         if (previewView != null) {
             previewView.setAnimating(false);
         }
@@ -417,7 +424,8 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         presetPillBox = new LinearLayout(context);
         presetPillBox.setOrientation(LinearLayout.HORIZONTAL);
         presetPillBox.setGravity(Gravity.CENTER_VERTICAL);
-        presetPillBox.setPadding(dp(8), dp(2.5f), dp(9), dp(2.5f));
+        presetPillBox.setMinimumHeight(dp(22));
+        presetPillBox.setPadding(dp(LocaleController.isRTL ? 9 : 8), dp(2.5f), dp(LocaleController.isRTL ? 8 : 9), dp(2.5f));
         previewPresetDot = new View(context);
         previewPresetDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         presetDotDrawable = new PresetStatusDotDrawable();
@@ -427,6 +435,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         previewPresetPill.setTypeface(AndroidUtilities.bold());
         previewPresetPill.setMaxLines(1);
         previewPresetPill.setEllipsize(TextUtils.TruncateAt.END);
+        lastPresetPillText = pendingPresetPillText = null;
         if (LocaleController.isRTL) {
             presetPillBox.addView(previewPresetPill, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 0, 5, 0));
             presetPillBox.addView(previewPresetDot, LayoutHelper.createLinear(8, 8));
@@ -439,26 +448,31 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             applyCompareVisuals(compareTransition);
         });
 
+        statePillBox = new FrameLayout(context);
+        statePillBox.setMinimumHeight(dp(22));
+        statePillBox.setPadding(dp(9), dp(2.5f), dp(9), dp(2.5f));
         previewStatePill = new TextView(context);
         previewStatePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         previewStatePill.setTypeface(AndroidUtilities.bold());
+        previewStatePill.setGravity(Gravity.CENTER);
         previewStatePill.setMaxLines(1);
         previewStatePill.setEllipsize(TextUtils.TruncateAt.END);
-        previewStatePill.setPadding(dp(9), dp(2.5f), dp(9), dp(2.5f));
-        chrome.bind(previewStatePill, (v, palette) -> {
+        lastStatePillText = pendingStatePillText = null;
+        statePillBox.addView(previewStatePill, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+        chrome.bind(statePillBox, (v, palette) -> {
             cacheComparePalette(palette);
             applyCompareVisuals(compareTransition);
         });
 
         View metaSpacer = new View(context);
         if (LocaleController.isRTL) {
-            previewMetaRow.addView(previewStatePill, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+            previewMetaRow.addView(statePillBox, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
             previewMetaRow.addView(metaSpacer, new LinearLayout.LayoutParams(0, 0, 1f));
             previewMetaRow.addView(presetPillBox, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
         } else {
             previewMetaRow.addView(presetPillBox, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
             previewMetaRow.addView(metaSpacer, new LinearLayout.LayoutParams(0, 0, 1f));
-            previewMetaRow.addView(previewStatePill, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+            previewMetaRow.addView(statePillBox, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
         }
         previewPane.addView(previewMetaRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 2, 0, 2, 6));
 
@@ -686,13 +700,128 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         }
     }
 
+    private static final float[] EDGE_FADE_STOPS = {0f, 0.36f, 0.72f, 1f};
+
+    /** Draws theme-matched edge fades strictly while content lies off-screen in either direction. */
+    private static class EdgeFadeHorizontalScrollView extends HorizontalScrollView {
+        private final Paint leftFadePaint = new Paint();
+        private final Paint rightFadePaint = new Paint();
+        private final int[] leftColors = new int[4];
+        private final int[] rightColors = new int[4];
+        private final float maxFadeWidth;
+        private final float rampPx;
+        private LinearGradient leftShader;
+        private LinearGradient rightShader;
+        private int fadeColor;
+        private float cachedFadeWidth = -1f;
+        private boolean lastFadeActive;
+
+        EdgeFadeHorizontalScrollView(Context context, float maxFadeWidth, float rampPx) {
+            super(context);
+            this.maxFadeWidth = Math.max(1f, maxFadeWidth);
+            this.rampPx = Math.max(1f, rampPx);
+        }
+
+        void setFadeColor(int color) {
+            int next = Color.alpha(color) == 0 ? 0 : ColorUtils.setAlphaComponent(color, 255);
+            if (fadeColor == next) return;
+            fadeColor = next;
+            cachedFadeWidth = -1f;
+            invalidate();
+        }
+
+        private float edgeFactor(float offscreenPx) {
+            if (offscreenPx <= 0.5f) return 0f;
+            float t = Math.min(1f, offscreenPx / rampPx);
+            return t * t * (3f - 2f * t);
+        }
+
+        private void ensureShaders(float fadeW) {
+            if (leftShader != null && rightShader != null && Math.abs(cachedFadeWidth - fadeW) < 0.5f) {
+                return;
+            }
+            cachedFadeWidth = fadeW;
+            int rgb = fadeColor & 0x00FFFFFF;
+            leftColors[0] = rgb | 0xFF000000;
+            leftColors[1] = rgb | 0x98000000;
+            leftColors[2] = rgb | 0x2E000000;
+            leftColors[3] = rgb;
+            rightColors[0] = rgb;
+            rightColors[1] = rgb | 0x2E000000;
+            rightColors[2] = rgb | 0x98000000;
+            rightColors[3] = rgb | 0xFF000000;
+            leftShader = new LinearGradient(0f, 0f, fadeW, 0f, leftColors, EDGE_FADE_STOPS, Shader.TileMode.CLAMP);
+            rightShader = new LinearGradient(0f, 0f, fadeW, 0f, rightColors, EDGE_FADE_STOPS, Shader.TileMode.CLAMP);
+            leftFadePaint.setShader(leftShader);
+            rightFadePaint.setShader(rightShader);
+        }
+
+        @Override
+        protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+            super.onScrollChanged(l, t, oldl, oldt);
+            if (l != oldl && getChildCount() > 0) {
+                View child = getChildAt(0);
+                boolean active = (l - child.getLeft() > 0.5f)
+                        || (child.getRight() - l - getWidth() > 0.5f);
+                if (active || lastFadeActive) {
+                    lastFadeActive = active;
+                    invalidate();
+                }
+            }
+        }
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            super.dispatchDraw(canvas);
+            if (getChildCount() == 0 || Color.alpha(fadeColor) == 0) {
+                lastFadeActive = false;
+                return;
+            }
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            View child = getChildAt(0);
+            int scrollX = getScrollX();
+            float leftFactor = edgeFactor(scrollX - child.getLeft());
+            float rightFactor = edgeFactor(child.getRight() - scrollX - w);
+            lastFadeActive = leftFactor > 0f || rightFactor > 0f;
+            if (!lastFadeActive) return;
+
+            float fadeW = Math.min(maxFadeWidth, w * 0.16f);
+            if (fadeW <= 1f) return;
+            ensureShaders(fadeW);
+
+            if (leftFactor > 0f) {
+                leftFadePaint.setAlpha(Math.round(255f * leftFactor));
+                int save = canvas.save();
+                canvas.translate(scrollX, 0f);
+                canvas.drawRect(0f, 0f, fadeW, h, leftFadePaint);
+                canvas.restoreToCount(save);
+            }
+            if (rightFactor > 0f) {
+                rightFadePaint.setAlpha(Math.round(255f * rightFactor));
+                int save = canvas.save();
+                canvas.translate(scrollX + w - fadeW, 0f);
+                canvas.drawRect(0f, 0f, fadeW, h, rightFadePaint);
+                canvas.restoreToCount(save);
+            }
+        }
+    }
+
     private HorizontalScrollView createCategoryBar(Context context) {
-        HorizontalScrollView scroll = new HorizontalScrollView(context);
+        EdgeFadeHorizontalScrollView scroll = new EdgeFadeHorizontalScrollView(context, dp(28), dp(20));
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.setClipToPadding(false);
         scroll.setPadding(dp(12), 0, dp(12), 0);
         categoryStrip = new StudioCategoryStrip(context);
-        chrome.bind(scroll, (view, palette) -> view.setBackgroundColor(palette.page()));
+        chrome.bind(categoryStrip, (strip, palette) -> {
+            boolean dark = ColorUtils.calculateLuminance(palette.surface()) < 0.45;
+            strip.setHairlineColor(dark ? 0x1EFFFFFF : 0x14000000);
+        });
+        chrome.bind(scroll, (view, palette) -> {
+            view.setBackgroundColor(palette.page());
+            view.setFadeColor(palette.page());
+        });
         boolean rtl = LocaleController.isRTL;
         int[] titles = StudioEntry.CATEGORY_TITLES;
         categoryTabs = new TextView[titles.length];
@@ -1441,16 +1570,18 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             float customFactor = CustomUiConfig.isCustomMode() ? (1f - p) : 0f;
             presetDotDrawable.setState(cmpDotAccent, cmpDotIdle, customFactor);
         }
-        if (previewStatePill != null) {
-            GradientDrawable bg = previewStatePill.getBackground() instanceof GradientDrawable
-                    ? (GradientDrawable) previewStatePill.getBackground() : new GradientDrawable();
+        if (statePillBox != null) {
+            GradientDrawable bg = statePillBox.getBackground() instanceof GradientDrawable
+                    ? (GradientDrawable) statePillBox.getBackground() : new GradientDrawable();
             bg.setCornerRadius(dp(99));
             bg.setColor(ColorUtils.blendARGB(cmpStateIdleBg, cmpStateActiveBg, p));
             bg.setStroke(Math.max(1, Math.round(dpf2(0.75f))),
                     ColorUtils.blendARGB(cmpStateIdleStroke, cmpStateActiveStroke, p));
-            if (previewStatePill.getBackground() != bg) previewStatePill.setBackground(bg);
+            if (statePillBox.getBackground() != bg) statePillBox.setBackground(bg);
+            statePillBox.setElevation(dpf2((cmpDark ? 1.8f : 1.2f) * p));
+        }
+        if (previewStatePill != null) {
             previewStatePill.setTextColor(ColorUtils.blendARGB(cmpStateIdleText, cmpStateActiveText, p));
-            previewStatePill.setElevation(dpf2((cmpDark ? 1.8f : 1.2f) * p));
         }
         if (compareButton != null && compareButton.getBackground() instanceof RippleDrawable ripple
                 && ripple.getNumberOfLayers() > 0
@@ -1464,18 +1595,98 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         }
     }
 
+    private static void resetBadgeTransform(TextView pill) {
+        pill.setAlpha(1f);
+        pill.setScaleX(1f);
+        pill.setScaleY(1f);
+        pill.setTranslationY(0f);
+    }
+
+    private void finishBadgeSwap(TextView pill, boolean isPreset) {
+        CharSequence pending = isPreset ? pendingPresetPillText : pendingStatePillText;
+        if (isPreset) pendingPresetPillText = null;
+        else pendingStatePillText = null;
+        if (pill == null || pending == null) return;
+        pill.setText(pending);
+        if (pill.isShown() && !isPaused() && LumaMotion.canAnimateInteraction()) {
+            pill.setTranslationY(dpf2(1.5f));
+            pill.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setDuration(LumaMotion.tabDuration(135))
+                    .setInterpolator(LumaMotion.transition(MotionCurves::standard, true))
+                    .withEndAction(null)
+                    .start();
+        } else {
+            resetBadgeTransform(pill);
+        }
+    }
+
+    private void flushBadgeTransitions() {
+        if (previewPresetPill != null) {
+            previewPresetPill.animate().cancel();
+            if (pendingPresetPillText != null) {
+                previewPresetPill.setText(pendingPresetPillText);
+                pendingPresetPillText = null;
+            }
+            resetBadgeTransform(previewPresetPill);
+        }
+        if (previewStatePill != null) {
+            previewStatePill.animate().cancel();
+            if (pendingStatePillText != null) {
+                previewStatePill.setText(pendingStatePillText);
+                pendingStatePillText = null;
+            }
+            resetBadgeTransform(previewStatePill);
+        }
+    }
+
+    private void updateBadgePillText(TextView pill, CharSequence next, boolean isPreset) {
+        if (pill == null) return;
+        CharSequence last = isPreset ? lastPresetPillText : lastStatePillText;
+        if (TextUtils.equals(last, next)) return;
+        if (isPreset) lastPresetPillText = next;
+        else lastStatePillText = next;
+        pill.setContentDescription(next);
+        boolean animate = !TextUtils.isEmpty(pill.getText()) && pill.isShown()
+                && !isPaused() && LumaMotion.canAnimateInteraction();
+        pill.animate().cancel();
+        if (!animate) {
+            if (isPreset) pendingPresetPillText = null;
+            else pendingStatePillText = null;
+            pill.setText(next);
+            resetBadgeTransform(pill);
+            return;
+        }
+        if (TextUtils.equals(pill.getText(), next)) {
+            if (isPreset) pendingPresetPillText = null;
+            else pendingStatePillText = null;
+            pill.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setDuration(LumaMotion.tabDuration(120))
+                    .setInterpolator(LumaMotion.transition(MotionCurves::standard, true))
+                    .withEndAction(null)
+                    .start();
+            return;
+        }
+        if (isPreset) pendingPresetPillText = next;
+        else pendingStatePillText = next;
+        pill.animate().alpha(0f).scaleX(0.95f).scaleY(0.95f).translationY(-dpf2(1.5f))
+                .setDuration(LumaMotion.tabDuration(65))
+                .setInterpolator(LumaMotion.transition(MotionCurves::standard, false))
+                .withEndAction(isPreset ? swapPresetPillText : swapStatePillText)
+                .start();
+    }
+
     private void updatePreviewMeta() {
         if (previewPresetPill == null || previewStatePill == null) return;
         boolean customMode = CustomUiConfig.isCustomMode();
         boolean comparing = previewCompareBasic && customMode;
         boolean showingCustom = customMode && !comparing;
-        previewPresetPill.setText(showingCustom ? presetName(CustomUiConfig.getActivePreset())
-                : LocaleController.getString(R.string.CustomStudioModeBasicShort));
+        updateBadgePillText(previewPresetPill, showingCustom ? presetName(CustomUiConfig.getActivePreset())
+                : LocaleController.getString(R.string.CustomStudioModeBasicShort), true);
         int sceneTitle = previewMode == 1 ? R.string.CustomStudioPreviewChat
                 : previewMode == 2 ? R.string.CustomStudioPreviewMenu : R.string.CustomStudioPreviewChats;
-        previewStatePill.setText(comparing
+        updateBadgePillText(previewStatePill, comparing
                 ? LocaleController.getString(R.string.CustomStudioCompare)
-                : LocaleController.getString(sceneTitle));
+                : LocaleController.getString(sceneTitle), false);
         LumaScreenPalette palette = chrome.colors();
         cacheComparePalette(palette);
         applyCompareVisuals(compareTransition);
@@ -3177,7 +3388,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         row.setPadding(0, dp(2), 0, dp(4));
         int preferred = Math.max(dp(110), Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_SP, 12.5f, context.getResources().getDisplayMetrics()) * 7f));
-        HorizontalScrollView scroll = new HorizontalScrollView(context) {
+        EdgeFadeHorizontalScrollView scroll = new EdgeFadeHorizontalScrollView(context, dp(26), dp(20)) {
             @Override
             protected void onMeasure(int widthSpec, int heightSpec) {
                 int width = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED ? preferred
@@ -3193,6 +3404,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 super.onMeasure(widthSpec, heightSpec);
             }
         };
+        chrome.bind(scroll, (view, palette) -> view.setFadeColor(palette.surface()));
         scroll.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         scroll.setFocusable(false);
         // Keep platform focus scrolling from overriding the newly measured tile's position.
@@ -3912,6 +4124,8 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
         private final RectF samplePosition = new RectF();
         private LinearGradient emptyBgShader;
         private LinearGradient bezelSheenShader;
+        private final int[] emptyBgColors = new int[3];
+        private final int[] bezelSheenColors = new int[3];
         private int emptyBgW, emptyBgH, emptyBgBase, emptyBgAccent;
         private boolean emptyBgDark;
         private int bezelSheenW;
@@ -4056,8 +4270,11 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                     int bottom = dark
                             ? ColorUtils.blendARGB(ColorUtils.blendARGB(base, 0xFF090E16, 0.55f), accent, 0.07f)
                             : ColorUtils.blendARGB(ColorUtils.blendARGB(base, 0xFFDCE4EF, 0.40f), accent, 0.10f);
+                    emptyBgColors[0] = top;
+                    emptyBgColors[1] = mid;
+                    emptyBgColors[2] = bottom;
                     emptyBgShader = new LinearGradient(0f, 0f, w * 0.35f, h,
-                            new int[]{top, mid, bottom}, EMPTY_BG_STOPS, Shader.TileMode.CLAMP);
+                            emptyBgColors, EMPTY_BG_STOPS, Shader.TileMode.CLAMP);
                     emptyBgPaint.setShader(emptyBgShader);
                 }
                 canvas.drawRect(0, 0, w, h, emptyBgPaint);
@@ -4098,16 +4315,18 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             bezelPaint.setStrokeWidth(bezelW);
             bezelPaint.setColor(dark ? 0x36FFFFFF : 0x20000000);
             canvas.drawRoundRect(bezelRect, r, r, bezelPaint);
-            if (w > dp(44)) {
-                float edgeStart = dp(16);
-                float edgeEnd = w - dp(16);
+            if (w > dp(52)) {
+                float edgeStart = dp(20);
+                float edgeEnd = w - dp(20);
                 if (bezelSheenShader == null || bezelSheenW != w || bezelSheenDark != dark) {
                     bezelSheenW = w;
                     bezelSheenDark = dark;
                     int peak = dark ? 0x46FFFFFF : 0x8CFFFFFF;
+                    bezelSheenColors[0] = 0x00FFFFFF;
+                    bezelSheenColors[1] = peak;
+                    bezelSheenColors[2] = 0x00FFFFFF;
                     bezelSheenShader = new LinearGradient(edgeStart, 0f, edgeEnd, 0f,
-                            new int[]{0x00FFFFFF, peak, 0x00FFFFFF},
-                            SHEEN_STOPS, Shader.TileMode.CLAMP);
+                            bezelSheenColors, SHEEN_STOPS, Shader.TileMode.CLAMP);
                     bezelSheenPaint.setShader(bezelSheenShader);
                 }
                 bezelSheenPaint.setStrokeWidth(Math.max(1f, dpf2(1f)));
@@ -4397,27 +4616,28 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 canvas.drawRect(0, 0, w, hdrH, paint);
             }
 
-            if (custom && CustomUiConfig.isHeaderHairline()) {
+            if (custom && CustomUiConfig.isHeaderHairline() && hdrStyle != CustomUiConfig.HEADER_STYLE_FLOATING_ISLAND) {
                 paint.setColor(ColorUtils.setAlphaComponent(textPrimary, 32));
-                canvas.drawRect(0, hdrH, w, hdrH + dpf2(.6f), paint);
+                canvas.drawRect(0, hdrH - dpf2(0.6f), w, hdrH, paint);
             }
 
             // Mini Header Button (Menu/Search)
+            float hdrCy = hdrStyle == CustomUiConfig.HEADER_STYLE_FLOATING_ISLAND ? dp(20) : hdrH * 0.5f;
             if (custom && CustomUiConfig.getHeaderButtonStyle() != CustomUiConfig.ICON_BTN_BARE) {
-                CustomUiDrawHelper.drawIconButtonBackdrop(canvas, dp(22), dp(20), dp(22),
+                CustomUiDrawHelper.drawIconButtonBackdrop(canvas, dp(22), hdrCy, dp(22),
                         CustomUiConfig.getHeaderButtonStyle(), CustomUiConfig.getHeaderButtonRadiusDp() * 0.65f,
                         accent, isDark, false);
             }
             paint.setShader(null);
             paint.setColor(textPrimary);
-            canvas.drawRect(dp(17), dp(17), dp(27), dp(18.5f), paint);
-            canvas.drawRect(dp(17), dp(20), dp(27), dp(21.5f), paint);
-            canvas.drawRect(dp(17), dp(23), dp(27), dp(24.5f), paint);
+            canvas.drawRect(dp(17), hdrCy - dpf2(3.75f), dp(27), hdrCy - dpf2(2.25f), paint);
+            canvas.drawRect(dp(17), hdrCy - dpf2(0.75f), dp(27), hdrCy + dpf2(0.75f), paint);
+            canvas.drawRect(dp(17), hdrCy + dpf2(2.25f), dp(27), hdrCy + dpf2(3.75f), paint);
 
             boolean centered = custom && CustomUiConfig.isHeaderTitleCenter();
-            label(canvas, title, textPrimary, 13, centered ? w * 0.5f : dp(41), dp(20),
+            label(canvas, title, textPrimary, 13, centered ? w * 0.5f : dp(41), hdrCy,
                     w - dp(82), centered ? Paint.Align.CENTER : Paint.Align.LEFT);
-            icon(canvas, R.drawable.msg_search, w - dp(23), dp(20), dp(17), textPrimary);
+            icon(canvas, R.drawable.msg_search, w - dp(23), hdrCy, dp(17), textPrimary);
             if (LumaWinterLights.isEnabled()) {
                 float gw = Math.min(dp(136), w * 0.58f);
                 float gh = dp(9);
@@ -4522,7 +4742,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 label(canvas, examples[i + 2], ColorUtils.setAlphaComponent(textPrimary, 196),
                         10, textX, avT + dp(20), textWidth, Paint.Align.LEFT);
                 label(canvas, i == 0 ? "14:25" : "12:04", ColorUtils.setAlphaComponent(textPrimary, 192),
-                        9, rTmp.right - dp(12), avT + dp(5.5f), dp(36), Paint.Align.RIGHT);
+                        9, rTmp.right - dp(12), avT + dp(6), dp(36), Paint.Align.RIGHT);
 
                 // Unread Badge on row 0
                 if (i == 0) {
@@ -4530,7 +4750,8 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                     String count = sampleCount ? (custom && CustomUiConfig.isCompactUnreadBadges() ? shortCount : fullCount) : "5";
                     float bw = dp(sampleCount ? 27 : 17);
                     float bh = dp(13);
-                    rTmp2.set(rTmp.right - bw - dp(12), avT + dp(14), rTmp.right - dp(12), avT + dp(14) + bh);
+                    float badgeTop = avT + dp(20) - bh * 0.5f;
+                    rTmp2.set(rTmp.right - bw - dp(12), badgeTop, rTmp.right - dp(12), badgeTop + bh);
                     int badgeText;
                     if (custom) {
                         badgeText = unreadBadge.draw(canvas, rTmp2, CustomUiConfig.effectiveBadgeColor(
@@ -4612,9 +4833,12 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             canvas.drawRoundRect(rTmp, dockR, dockR, paint);
             if (border > 0) {
                 boolean contour = CustomUiConfig.getDockStyle() == CustomUiConfig.DOCK_STYLE_CONTOUR_GLASS;
+                float strokeW = dpf2(0.65f);
+                float inset = strokeW * 0.5f;
+                rTmp2.set(rTmp.left + inset, rTmp.top + inset, rTmp.right - inset, rTmp.bottom - inset);
                 strokePaint.setColor(ColorUtils.setAlphaComponent(contour ? accent : textPrimary, border * (contour ? 30 : 12)));
-                strokePaint.setStrokeWidth(dpf2(.65f));
-                canvas.drawRoundRect(rTmp, dockR, dockR, strokePaint);
+                strokePaint.setStrokeWidth(strokeW);
+                canvas.drawRoundRect(rTmp2, Math.max(0f, dockR - inset), Math.max(0f, dockR - inset), strokePaint);
             }
 
             // 4 Mini Dock Tabs + Active Indicator
@@ -4638,9 +4862,13 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 paint.setColor(ColorUtils.setAlphaComponent(accent, ind == CustomUiConfig.TAB_IND_ACCENT_GLOW ? 64 : 32));
                 canvas.drawRoundRect(rTmp2, dockR * 0.8f, dockR * 0.8f, paint);
                 if (ind == CustomUiConfig.TAB_IND_OUTLINED_RING) {
-                    strokePaint.setStrokeWidth(dpf2(1f));
+                    float ringW = dpf2(1f);
+                    float ringInset = ringW * 0.5f;
+                    rTmp2.inset(ringInset, ringInset);
+                    float ringR = Math.max(0f, dockR * 0.8f - ringInset);
+                    strokePaint.setStrokeWidth(ringW);
                     strokePaint.setColor(accent);
-                    canvas.drawRoundRect(rTmp2, dockR * 0.8f, dockR * 0.8f, strokePaint);
+                    canvas.drawRoundRect(rTmp2, ringR, ringR, strokePaint);
                 }
             }
             int labels = custom ? CustomUiConfig.getDockLabelMode() : CustomUiConfig.DOCK_LABELS_ALWAYS;
@@ -4672,23 +4900,23 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
 
         private void drawChatPreview(Canvas canvas, int w, int h, boolean custom, boolean isDark, int accent, int surface, int textPrimary) {
             // Mini Date / Service Pill at top center
-            float dpW = dp(52);
+            float dpW = dp(56);
             float dpH = dp(16);
-            rTmp.set(w * 0.5f - dpW * 0.5f, dp(12), w * 0.5f + dpW * 0.5f, dp(12) + dpH);
+            rTmp.set(w * 0.5f - dpW * 0.5f, dp(11), w * 0.5f + dpW * 0.5f, dp(11) + dpH);
             paint.setShader(null);
             paint.setColor(isDark ? 0x99091223 : 0xA0233D58);
             canvas.drawRoundRect(rTmp, dpH * 0.5f, dpH * 0.5f, paint);
             if (custom && CustomUiConfig.getServicePillStyle() != CustomUiConfig.SERVICE_PILL_NATIVE) {
                 CustomUiDrawHelper.drawSurfaceRimOverlay(canvas, rTmp, dpH * 0.5f, CustomUiConfig.getServicePillStyle(), accent, isDark, 0.9f);
             }
-            label(canvas, dayLabel, Color.WHITE, 9.5f, rTmp.centerX(), rTmp.centerY(), dpW - dp(6), Paint.Align.CENTER);
+            label(canvas, dayLabel, Color.WHITE, 9.5f, rTmp.centerX(), rTmp.centerY(), dpW - dp(8), Paint.Align.CENTER);
 
             // Mini Incoming Bubble
             float bubRad = custom ? Math.min(dp(18), CustomUiConfig.scaleRadiusPx(CustomUiConfig.getBubbleRadiusDp() * 0.78f)) : dp(12);
             int inAlpha = custom ? Math.round(255 * CustomUiConfig.getEffectiveBubbleAlphaFactor(false)) : 235;
             int outAlpha = custom ? Math.round(255 * CustomUiConfig.getEffectiveBubbleAlphaFactor(true)) : 240;
 
-            rTmp.set(dp(14), dp(34), w * 0.62f, dp(72));
+            rTmp.set(dp(14), dp(36), w * 0.62f, dp(74));
             paint.setShader(null);
             paint.setColor(ColorUtils.setAlphaComponent(surface, inAlpha));
             canvas.drawRoundRect(rTmp, bubRad, bubRad, paint);
@@ -4703,7 +4931,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             // Mini Reaction Pill below incoming bubble
             float rxW = dp(32);
             float rxH = dp(14);
-            rTmp2.set(dp(18), dp(74), dp(18) + rxW, dp(74) + rxH);
+            rTmp2.set(dp(18), dp(78), dp(18) + rxW, dp(78) + rxH);
             int rStyle = custom ? CustomUiConfig.getReactionPillStyle() : CustomUiConfig.REACTION_NATIVE;
             float rxRad = rStyle == CustomUiConfig.REACTION_SQUIRCLE ? dp(4.5f) : rxH * 0.5f;
             paint.setColor(ColorUtils.blendARGB(surface, accent, isDark ? 0.32f : 0.16f));
@@ -4715,7 +4943,7 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             label(canvas, "1", textPrimary, 9, rTmp2.right - dp(10), rTmp2.centerY(), dp(10), Paint.Align.CENTER);
 
             // A voice reply keeps the line and waveform settings visible at the same time.
-            rTmp.set(w * .36f, dp(94), w - dp(14), dp(154));
+            rTmp.set(w * .36f, dp(102), w - dp(14), dp(162));
             int outColor = isDark ? ColorUtils.blendARGB(surface, accent, 0.55f) : ColorUtils.blendARGB(Color.WHITE, accent, 0.25f);
             paint.setColor(ColorUtils.setAlphaComponent(outColor, outAlpha));
             canvas.drawRoundRect(rTmp, bubRad, bubRad, paint);
@@ -4737,20 +4965,22 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
             float lineWidth = dpf2(replyStyle == CustomUiConfig.REPLY_BAR_BOLD_CAPSULE ? 3.2f : 2f);
             canvas.drawRoundRect(rTmp2.left, rTmp2.top, rTmp2.left + lineWidth, rTmp2.bottom, dp(2), dp(2), paint);
             label(canvas, examples[2], replyInk, 9, rTmp2.left + dp(7), rTmp2.centerY(), rTmp2.width() - dp(12), Paint.Align.LEFT);
-            rTmp.top += dp(24);
+            rTmp.top += dp(25);
             int wfStyle = custom ? CustomUiConfig.getWaveformStyle() : CustomUiConfig.WAVEFORM_NATIVE;
             float barW = wfStyle == CustomUiConfig.WAVEFORM_PILL_BOLD ? dp(2.7f)
                     : (wfStyle == CustomUiConfig.WAVEFORM_SLIM_NEON ? dp(1.4f) : dp(2.1f));
             int playedCol = wfStyle == CustomUiConfig.WAVEFORM_ACCENT_GLOW
                     ? replyInk : CustomUiDrawHelper.readableText(textPrimary, outColor);
             int restCol = ColorUtils.setAlphaComponent(isDark ? Color.WHITE : textPrimary, 95);
-            // Play circle
+            // Play circle aligned flush with the reply box left edge
+            float playCx = rTmp.left + dp(18);
             paint.setColor(playedCol);
-            canvas.drawCircle(rTmp.left + dp(16), rTmp.centerY(), dp(8), paint);
-            icon(canvas, R.drawable.ic_play, rTmp.left + dp(16), rTmp.centerY(), dp(11),
+            canvas.drawCircle(playCx, rTmp.centerY(), dp(8), paint);
+            icon(canvas, R.drawable.ic_play, playCx, rTmp.centerY(), dp(11),
                     CustomUiDrawHelper.contrastText(playedCol));
-            float wx = rTmp.left + dp(29);
-            float stepX = Math.max(dp(4.2f), (rTmp.right - dp(12) - wx) / waveHeights.length);
+            float wx = playCx + dp(13);
+            float rightEnd = rTmp.right - dp(10) - barW;
+            float stepX = Math.max(0f, rightEnd - wx) / Math.max(1, waveHeights.length - 1);
             for (int k = 0; k < waveHeights.length; k++) {
                 float bh = dp(waveHeights[k] * (wfStyle == CustomUiConfig.WAVEFORM_SLIM_NEON ? 1.12f : 0.95f));
                 paint.setColor(k < 8 ? playedCol : restCol);
@@ -4809,13 +5039,20 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
 
         private void drawMenuPreview(Canvas canvas, int w, int h, boolean custom, boolean isDark, int accent, int surface, int textPrimary) {
             // Mini Settings Card with 2 rows (Icon Tiles + Switch + Accent Value)
-            rTmp.set(dp(12), dp(36), w - dp(12), dp(112));
+            rTmp.set(dp(12), dp(30), w - dp(12), dp(106));
             float cardRad = custom ? Math.min(dp(20), CustomUiConfig.scaleRadiusPx(16f)) : dp(12);
             drawPreviewPanel(canvas, cardRad, surface, custom ? 68 : 88, false, accent, isDark, custom);
 
+            // Inset hairline between the two rows aligned with label start and right gutter
+            float hairH = dpf2(0.6f);
+            paint.setShader(null);
+            paint.setColor(ColorUtils.setAlphaComponent(textPrimary, isDark ? 28 : 22));
+            canvas.drawRect(rTmp.left + dp(41), rTmp.centerY() - hairH * 0.5f,
+                    rTmp.right - dp(12), rTmp.centerY() + hairH * 0.5f, paint);
+
             int iconTile = custom ? CustomUiConfig.getSettingsIconStyle() : CustomUiConfig.SETTINGS_ICON_NATIVE;
             for (int rIdx = 0; rIdx < 2; rIdx++) {
-                float cy = rTmp.top + dp(19) + rIdx * dp(36);
+                float cy = rTmp.top + rTmp.height() * (rIdx == 0 ? 0.25f : 0.75f);
                 float icx = rTmp.left + dp(22);
                 if (iconTile != CustomUiConfig.SETTINGS_ICON_NATIVE) {
                     int mapped = iconTile == CustomUiConfig.SETTINGS_ICON_CIRCLE ? CustomUiConfig.ICON_BTN_CIRCLE_GLASS
@@ -4851,22 +5088,26 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                 }
             }
 
-            // Mini Dialog Action Buttons Row (reflecting alertBtnStyle)
+            // Mini Dialog Action Buttons Row (aligned flush with card right edge)
             int alertStyle = custom ? CustomUiConfig.getAlertBtnStyle() : CustomUiConfig.ALERT_BTN_NATIVE;
-            float btnTop = dp(120);
-            float btnH = dp(24);
+            float btnTop = dp(118);
+            float btnH = dp(26);
             float btnR = custom ? CustomUiConfig.scaleRadiusPx(alertStyle == CustomUiConfig.ALERT_BTN_OUTLINED ? 8f : 12f) : dp(12);
             // Positive button
-            rTmp2.set(w - dp(86), btnTop, w - dp(14), btnTop + btnH);
+            rTmp2.set(w - dp(86), btnTop, w - dp(12), btnTop + btnH);
             if (alertStyle == CustomUiConfig.ALERT_BTN_FILLED_PILL) {
                 paint.setColor(accent);
                 canvas.drawRoundRect(rTmp2, btnR, btnR, paint);
             } else if (alertStyle == CustomUiConfig.ALERT_BTN_OUTLINED) {
                 paint.setColor(ColorUtils.setAlphaComponent(accent, 34));
                 canvas.drawRoundRect(rTmp2, btnR, btnR, paint);
-                strokePaint.setStrokeWidth(dpf2(1.1f));
+                float outW = dpf2(1.1f);
+                float outInset = outW * 0.5f;
+                rTmp2.inset(outInset, outInset);
+                strokePaint.setStrokeWidth(outW);
                 strokePaint.setColor(accent);
-                canvas.drawRoundRect(rTmp2, btnR, btnR, strokePaint);
+                canvas.drawRoundRect(rTmp2, Math.max(0f, btnR - outInset), Math.max(0f, btnR - outInset), strokePaint);
+                rTmp2.inset(-outInset, -outInset);
             } else if (alertStyle == CustomUiConfig.ALERT_BTN_SOFT_TINT) {
                 paint.setColor(ColorUtils.setAlphaComponent(accent, isDark ? 56 : 36));
                 canvas.drawRoundRect(rTmp2, btnR, btnR, paint);
@@ -4875,8 +5116,8 @@ public class CustomInterfaceStudioActivity extends BaseFragment implements Notif
                     ? CustomUiDrawHelper.contrastText(accent) : CustomUiDrawHelper.readableText(accent, surface);
             label(canvas, applyLabel, actionColor, 10.5f, rTmp2.centerX(), rTmp2.centerY(), rTmp2.width() - dp(8), Paint.Align.CENTER);
 
-            // Mini Floating Bulletin Toast at bottom (reflecting bulletinStyle)
-            rTmp.set(dp(16), h - dp(36), w - dp(16), h - dp(10));
+            // Mini Floating Bulletin Toast at bottom (aligned flush with card edges)
+            rTmp.set(dp(12), h - dp(38), w - dp(12), h - dp(12));
             paint.setColor(isDark ? 0xDD1A2232 : 0xE6222B3B);
             float bulR = custom ? Math.min(dp(13), CustomUiConfig.scaleRadiusPx(11f)) : dp(10);
             canvas.drawRoundRect(rTmp, bulR, bulR, paint);

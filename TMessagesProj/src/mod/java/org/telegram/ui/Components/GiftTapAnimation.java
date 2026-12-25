@@ -207,6 +207,8 @@ public final class GiftTapAnimation {
     private static final class Reveal extends View {
         private static final int PARTICLE_STRIDE = 6;
         private static final int WARM_GOLD_RGB = 0xFFE9A6;
+        private static final int WARM_AMBER_RGB = 0xFFB86C;
+        private static final int WARM_ROSE_RGB = 0xFF987A;
         private static final float TAU = 6.2831853f;
 
         private Bitmap sprite;
@@ -220,6 +222,7 @@ public final class GiftTapAnimation {
         private final int rayCount;
         private final ImageReceiver animation;
         private final int primaryRgb, secondaryRgb;
+        private final int primarySheenRgb, secondarySheenRgb;
         private final int pattern;
         private final RadialGradient scrimShader;
         private final RadialGradient halo;
@@ -260,6 +263,8 @@ public final class GiftTapAnimation {
             int secondary = Color.HSVToColor(new float[]{(hue + 58f) % 360f, 0.56f, 1f});
             primaryRgb = primary & 0x00FFFFFF;
             secondaryRgb = secondary & 0x00FFFFFF;
+            primarySheenRgb = blendTowardWhite(primaryRgb, 0.68f);
+            secondarySheenRgb = blendTowardWhite(secondaryRgb, 0.68f);
 
             int primaryCore = blendTowardWhite(primaryRgb, 0.52f);
             scrimShader = new RadialGradient(0f, 0f, 1f,
@@ -353,14 +358,19 @@ public final class GiftTapAnimation {
             return u * u * (3f - 2f * u);
         }
 
-        private static int blendTowardWhite(int rgb, float amount) {
-            int r = (rgb >>> 16) & 0xFF;
-            int g = (rgb >>> 8) & 0xFF;
-            int b = rgb & 0xFF;
-            r = Math.min(255, Math.round(r + (255 - r) * amount));
-            g = Math.min(255, Math.round(g + (255 - g) * amount));
-            b = Math.min(255, Math.round(b + (255 - b) * amount));
+        private static int blendRgb(int rgb0, int rgb1, float amount) {
+            float t = clamp(amount);
+            int r0 = (rgb0 >>> 16) & 0xFF;
+            int g0 = (rgb0 >>> 8) & 0xFF;
+            int b0 = rgb0 & 0xFF;
+            int r = Math.min(255, Math.round(r0 + (((rgb1 >>> 16) & 0xFF) - r0) * t));
+            int g = Math.min(255, Math.round(g0 + (((rgb1 >>> 8) & 0xFF) - g0) * t));
+            int b = Math.min(255, Math.round(b0 + ((rgb1 & 0xFF) - b0) * t));
             return (r << 16) | (g << 8) | b;
+        }
+
+        private static int blendTowardWhite(int rgb, float amount) {
+            return blendRgb(rgb, 0xFFFFFF, amount);
         }
 
         private static int withAlpha(int rgb, float alpha01) {
@@ -449,7 +459,7 @@ public final class GiftTapAnimation {
                 c.drawCircle(0f, 0f, r2 * 0.92f, ringPaint);
             }
 
-            // Soft tilted orbital ribbons with dual glow + filament pass.
+            // Soft tilted orbital ribbons with glow, filament, and delicate inner specular sheen.
             for (int i = 0; i < 3; i++) {
                 float r = unit * (0.21f + i * 0.056f + 0.14f * easeOutCubic(t));
                 oval.set(-r, -r * 0.64f, r, r * 0.64f);
@@ -458,12 +468,22 @@ public final class GiftTapAnimation {
                 float start = t * (i == 1 ? -400f : 350f);
                 float sweep = 96f + 22f * breath;
                 int rgb = i == 1 ? 0xFFFFFF : i == 0 ? primaryRgb : secondaryRgb;
-                ringPaint.setStrokeWidth(dp(3.8f));
-                ringPaint.setColor(withAlpha(rgb, 0.19f * fade));
+                ringPaint.setStrokeWidth(dp(4.0f));
+                ringPaint.setColor(withAlpha(rgb, 0.18f * fade));
                 c.drawArc(oval, start, sweep, false, ringPaint);
                 ringPaint.setStrokeWidth(dp(i == 1 ? 1.5f : 1.15f));
-                ringPaint.setColor(withAlpha(rgb, (i == 1 ? 0.64f : 0.48f) * fade));
+                ringPaint.setColor(withAlpha(rgb, (i == 1 ? 0.60f : 0.46f) * fade));
                 c.drawArc(oval, start, sweep, false, ringPaint);
+                if (fade > 0.02f) {
+                    float ir = r * 0.945f;
+                    oval.set(-ir, -ir * 0.64f, ir, ir * 0.64f);
+                    float sheenStart = start + sweep * (i == 1 ? 0.16f : 0.42f);
+                    float sheenSweep = sweep * 0.46f;
+                    int sheenRgb = i == 1 ? WARM_GOLD_RGB : i == 0 ? primarySheenRgb : secondarySheenRgb;
+                    ringPaint.setStrokeWidth(dp(i == 1 ? 0.85f : 0.65f));
+                    ringPaint.setColor(withAlpha(sheenRgb, (i == 1 ? 0.72f : 0.56f) * (0.72f + 0.28f * breath) * fade));
+                    c.drawArc(oval, sheenStart, sheenSweep, false, ringPaint);
+                }
                 c.restore();
             }
 
@@ -511,6 +531,16 @@ public final class GiftTapAnimation {
                 int rgb = idx % 5 == 0 ? 0xFFFFFF
                         : idx % 5 == 1 ? WARM_GOLD_RGB
                         : idx % 2 == 0 ? primaryRgb : secondaryRgb;
+                if (micro) {
+                    float outerHeat = smoothstep(0.42f, 0.96f, radial);
+                    if (outerHeat > 0.01f) {
+                        float warmthBias = ((idx * 37) & 15) / 15f;
+                        int emberRgb = warmthBias < 0.5f
+                                ? blendRgb(WARM_GOLD_RGB, WARM_AMBER_RGB, warmthBias * 2f)
+                                : blendRgb(WARM_AMBER_RGB, WARM_ROSE_RGB, (warmthBias - 0.5f) * 2f);
+                        rgb = blendRgb(rgb, emberRgb, outerHeat * (0.28f + 0.34f * age));
+                    }
+                }
 
                 float size = (dp(micro ? 2.4f : hero ? 5.2f : 3.4f) + particles[base + 3] * dp(hero ? 8.5f : 5.5f))
                         * (0.45f + 0.72f * smoothstep(0f, 0.22f, age)) * (1f - 0.35f * age);

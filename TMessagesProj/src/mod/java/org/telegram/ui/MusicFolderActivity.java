@@ -3,6 +3,9 @@ package org.telegram.ui;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
@@ -11,10 +14,16 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
+import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
@@ -35,7 +44,9 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
+import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -93,6 +104,8 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     private final EnumMap<Shelf, TextView> chips = new EnumMap<>(Shelf.class);
     private final Shelf mode = Shelf.ALL;
     private ListView list;
+    private StickyHeaderLayout stickyHeader;
+    private float headerScrollProgress;
     private String query = "";
     private record SearchView(String literal, String hint) {}
     private SearchView searchView;
@@ -127,6 +140,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     private int lastPlayIcon, lastRepeatIcon;
     private Sort order = Sort.ORIGINAL, playlistOrder = Sort.ORIGINAL;
     private SeekBar seek;
+    private SeekThumbDrawable seekThumb;
     private final MusicSeekGesture seekGesture = new MusicSeekGesture();
     private boolean loading, destroyed, picking;
 
@@ -156,6 +170,11 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
 
         // ListView may detach or steal focus from an editable header on every filter pass.
         list = new ListView(context) {
+            private final Paint topShadowPaint = new Paint();
+            private final Matrix topShadowMatrix = new Matrix();
+            private LinearGradient topShadowShader;
+            private int lastShadowDark = -1;
+
             @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
                 // A resize can snap the partially visible first track to the top. Do not disturb
                 // a new search, keyboard navigation or a row replaced while the view was relaid out.
@@ -165,12 +184,42 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
                 super.onLayout(changed, left, top, right, bottom);
                 if (offset < 0 && !hasFocus() && getChildAt(0) instanceof TrackRow row && row.item == item
                         && row.getTop() != offset) scrollListBy(row.getTop() - offset);
+                updateHeaderScroll();
+            }
+
+            @Override protected void dispatchDraw(Canvas canvas) {
+                super.dispatchDraw(canvas);
+                if (headerScrollProgress <= 0.004f || getWidth() <= 0 || getHeight() <= 0) return;
+                boolean dark = isDarkColor(skin.colors().page());
+                int darkFlag = dark ? 1 : 0;
+                if (topShadowShader == null || lastShadowDark != darkFlag) {
+                    lastShadowDark = darkFlag;
+                    topShadowShader = new LinearGradient(0f, 0f, 0f, 1f,
+                            dark ? 0x3A000000 : 0x16000000,
+                            0x00000000, Shader.TileMode.CLAMP);
+                    topShadowPaint.setShader(topShadowShader);
+                }
+                float fadeH = Math.min(getHeight(), AndroidUtilities.dpf2(12f));
+                topShadowMatrix.setScale(1f, fadeH);
+                topShadowShader.setLocalMatrix(topShadowMatrix);
+                topShadowPaint.setAlpha(Math.round(headerScrollProgress * 255f));
+                canvas.drawRect(0f, 0f, getWidth(), fadeH, topShadowPaint);
             }
         };
         list.setItemsCanFocus(true);
         list.setDivider(null);
         list.setSelector(android.R.color.transparent);
         list.setVerticalScrollBarEnabled(false);
+        list.setOnScrollListener(new AbsListView.OnScrollListener() {
+            @Override public void onScrollStateChanged(AbsListView view, int scrollState) {
+                updateHeaderScroll();
+            }
+
+            @Override public void onScroll(AbsListView view, int firstVisibleItem,
+                                           int visibleItemCount, int totalItemCount) {
+                updateHeaderScroll();
+            }
+        });
         LinearLayout head = header(context);
         LinearLayout filters = browse(context);
         View modes = head.getChildAt(0);
@@ -203,6 +252,28 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         beginCatalogChange();
         store.load(result -> update(result, false));
         return surface;
+    }
+
+    private float computeHeaderScrollProgress() {
+        if (list == null || list.getChildCount() == 0) return 0f;
+        if (list.getFirstVisiblePosition() > 0) return 1f;
+        View topChild = list.getChildAt(0);
+        if (topChild == null) return 0f;
+        int scrolled = Math.max(0, list.getPaddingTop() - topChild.getTop());
+        float range = Math.max(1f, AndroidUtilities.dpf2(28f));
+        float raw = Math.min(1f, scrolled / range);
+        return raw * raw * (3f - 2f * raw);
+    }
+
+    private void updateHeaderScroll() {
+        float next = computeHeaderScrollProgress();
+        if (Math.abs(next - headerScrollProgress) < 0.004f
+                && ((next != 0f && next != 1f) || next == headerScrollProgress)) {
+            return;
+        }
+        headerScrollProgress = next;
+        if (stickyHeader != null) stickyHeader.setScrollProgress(next);
+        if (list != null) list.invalidate();
     }
 
     private static void arrangeMusicRows(LinearLayout head, LinearLayout filters, View modes,
@@ -285,12 +356,11 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     }
 
     private LinearLayout header(Context context) {
-        LinearLayout head = column(context);
+        StickyHeaderLayout head = new StickyHeaderLayout(context);
+        stickyHeader = head;
         head.setFocusableInTouchMode(true);
         head.setPadding(dp(16), dp(8), dp(16), dp(4));
-        skin.bind(head, (v, p) -> v.setBackground(new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{ColorUtils.setAlphaComponent(p.page(), 0xB0), ColorUtils.setAlphaComponent(p.page(), 0x00)})));
+        skin.bind(head, StickyHeaderLayout::updatePalette);
 
         LinearLayout searchBar = new LinearLayout(context);
         searchBar.setBaselineAligned(false);
@@ -1251,6 +1321,12 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         details.addView(info, LayoutHelper.createLinear(MATCH, WRAP));
         seek = new SeekBar(context);
         seek.setSplitTrack(false);
+        seekThumb = new SeekThumbDrawable(seek);
+        seek.setThumb(seekThumb);
+        int halfThumb = seekThumb.getIntrinsicWidth() / 2;
+        seek.setThumbOffset(halfThumb);
+        seek.setPadding(Math.max(seek.getPaddingLeft(), halfThumb), seek.getPaddingTop(),
+                Math.max(seek.getPaddingRight(), halfThumb), seek.getPaddingBottom());
         seek.setContentDescription(getString(R.string.ModMusicVisualSeek));
         seek.setAccessibilityDelegate(new View.AccessibilityDelegate() {
             @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
@@ -1262,12 +1338,13 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             }
         });
         skin.bind(seek, (v, p) -> {
-            ColorStateList active = ColorStateList.valueOf(p.surfaceAccent());
-            v.setProgressTintList(active);
-            v.setThumbTintList(active);
+            int accent = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), p.surface(), 3.0);
+            int secondary = CustomUiDrawHelper.ensureContrast(p.surfaceSecondary(), p.surface(), 3.0);
+            v.setProgressTintList(ColorStateList.valueOf(accent));
+            v.setThumbTintList(null);
             v.setSecondaryProgressTintList(ColorStateList.valueOf(p.surfaceSecondary()));
-            v.setProgressBackgroundTintList(ColorStateList.valueOf(
-                    CustomUiDrawHelper.ensureContrast(p.surfaceSecondary(), p.surface(), 3.0)));
+            v.setProgressBackgroundTintList(ColorStateList.valueOf(secondary));
+            if (seekThumb != null) seekThumb.updatePalette(accent, p.surface(), secondary, isDarkColor(p.surface()));
         });
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {
@@ -1281,9 +1358,12 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
                 }
             }
             @Override public void onStartTrackingTouch(SeekBar bar) {
-                seekGesture.begin(acceptsPlayerInput(bar) ? player.current() : null);
+                boolean accepted = acceptsPlayerInput(bar);
+                seekGesture.begin(accepted ? player.current() : null);
+                if (accepted && seekThumb != null) seekThumb.setScrubbing(true);
             }
             @Override public void onStopTrackingTouch(SeekBar bar) {
+                if (seekThumb != null) seekThumb.setScrubbing(false);
                 if (seekGesture.end(player.current()) && acceptsPlayerInput(bar)) player.seek(bar.getProgress());
                 updateProgress();
             }
@@ -2549,6 +2629,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         interruptedChange = catalogChange;
         appendRequest++;
         if (titleGesture != null) titleGesture.interrupt();
+        if (seekThumb != null) seekThumb.resetScrubbing();
         seekGesture.interrupt();
         // Drop posted taps even if the same screen is resumed before the callback runs.
         if (controls != null) controls.cancelPendingInputEvents();
@@ -2568,6 +2649,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         pendingRemoval = null;
         if (visibleQueue != null && visibleQueue.dialog != null) visibleQueue.dialog.dismiss();
         AndroidUtilities.cancelRunOnUIThread(tick);
+        if (seekThumb != null) seekThumb.resetScrubbing();
         if (bot != null) bot.close();
         if (player != null) player.close();
         super.onFragmentDestroy();
@@ -2727,6 +2809,286 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             button.setOutlineAmbientShadowColor(ColorUtils.setAlphaComponent(fill, dark ? 0x5E : 0x34));
         }
         button.setColorFilter(p.onAccent());
+    }
+
+    /** Sticky search bar host with scroll-linked depth fade and bottom hairline. Zero draw allocations. */
+    private static final class StickyHeaderLayout extends LinearLayout {
+        private final Paint baseFadePaint = new Paint();
+        private final Paint scrollFadePaint = new Paint();
+        private final Paint hairlinePaint = new Paint();
+        private final Matrix fadeMatrix = new Matrix();
+        private LinearGradient baseFadeShader;
+        private LinearGradient scrollFadeShader;
+        private int lastPageColor = Integer.MIN_VALUE;
+        private int lastAccentColor = Integer.MIN_VALUE;
+        private int hairlineColor;
+        private float scrollProgress;
+
+        StickyHeaderLayout(Context context) {
+            super(context);
+            setWillNotDraw(false);
+            setOrientation(VERTICAL);
+            setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        }
+
+        void updatePalette(LumaScreenPalette p) {
+            int page = p.page();
+            int accent = p.surfaceAccent();
+            if (baseFadeShader != null && lastPageColor == page && lastAccentColor == accent) return;
+            lastPageColor = page;
+            lastAccentColor = accent;
+            boolean dark = isDarkColor(page);
+            baseFadeShader = new LinearGradient(0f, 0f, 0f, 1f,
+                    ColorUtils.setAlphaComponent(page, 0xB0),
+                    ColorUtils.setAlphaComponent(page, 0x00),
+                    Shader.TileMode.CLAMP);
+            scrollFadeShader = new LinearGradient(0f, 0f, 0f, 1f,
+                    ColorUtils.setAlphaComponent(page, dark ? 0xCE : 0xD2),
+                    ColorUtils.setAlphaComponent(page, dark ? 0xDE : 0xE2),
+                    Shader.TileMode.CLAMP);
+            baseFadePaint.setShader(baseFadeShader);
+            scrollFadePaint.setShader(scrollFadeShader);
+            int neutralRule = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 44 : 30);
+            hairlineColor = ColorUtils.blendARGB(neutralRule, accent, dark ? 0.16f : 0.10f);
+            invalidate();
+        }
+
+        void setScrollProgress(float progress) {
+            if (scrollProgress == progress) return;
+            scrollProgress = progress;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0 || baseFadeShader == null) return;
+            fadeMatrix.setScale(1f, h);
+            baseFadeShader.setLocalMatrix(fadeMatrix);
+            canvas.drawRect(0f, 0f, w, h, baseFadePaint);
+            if (scrollProgress > 0.004f && scrollFadeShader != null) {
+                scrollFadeShader.setLocalMatrix(fadeMatrix);
+                scrollFadePaint.setAlpha(Math.round(scrollProgress * 255f));
+                canvas.drawRect(0f, 0f, w, h, scrollFadePaint);
+            }
+        }
+
+        @Override protected void dispatchDraw(Canvas canvas) {
+            super.dispatchDraw(canvas);
+            if (scrollProgress <= 0.004f) return;
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float ruleH = Math.max(1f, AndroidUtilities.dpf2(0.8f));
+            int alpha = Math.round(Color.alpha(hairlineColor) * scrollProgress);
+            if (alpha > 0) {
+                hairlinePaint.setColor(ColorUtils.setAlphaComponent(hairlineColor, alpha));
+                canvas.drawRect(0f, h - ruleH, w, h, hairlinePaint);
+            }
+        }
+    }
+
+    /** Crisp tactile seek thumb with contact shadow, rim highlight, focus ring, and scrub halo glow. */
+    private static final class SeekThumbDrawable extends Drawable {
+        static final int INTRINSIC_DP = 28;
+        private static final float REST_RADIUS_DP = 6.0f;
+        private static final float SCRUB_RADIUS_DP = 7.4f;
+        private static final float DISABLED_RADIUS_DP = 4.6f;
+        private static final float HALO_MAX_RADIUS_DP = 13.8f;
+        private static final DecelerateInterpolator EASE_OUT = new DecelerateInterpolator(1.8f);
+
+        private final View host;
+        private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint haloRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint corePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix haloMatrix = new Matrix();
+        private final int sizePx = dp(INTRINSIC_DP);
+        private RadialGradient haloShader;
+        private int accentColor = 0xFF3390EC;
+        private int surfaceColor = Color.WHITE;
+        private int rimColor = Color.WHITE;
+        private int disabledColor = 0x99888888;
+        private boolean dark;
+        private boolean enabled = true;
+        private boolean focused;
+        private boolean scrubbing;
+        private int drawableAlpha = 255;
+        private float scrubProgress;
+        private ValueAnimator animator;
+
+        SeekThumbDrawable(View host) {
+            this.host = host;
+            haloRingPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStyle(Paint.Style.STROKE);
+        }
+
+        void updatePalette(int accent, int surface, int secondary, boolean dark) {
+            boolean rebuildHalo = haloShader == null || accentColor != accent || this.dark != dark;
+            accentColor = accent;
+            surfaceColor = surface;
+            this.dark = dark;
+            rimColor = ColorUtils.blendARGB(surface, Color.WHITE, dark ? 0.34f : 0.72f);
+            disabledColor = ColorUtils.setAlphaComponent(secondary, 0x99);
+            if (rebuildHalo) {
+                haloShader = new RadialGradient(0f, 0f, 1f,
+                        new int[]{
+                                ColorUtils.setAlphaComponent(accent, dark ? 0x64 : 0x46),
+                                ColorUtils.setAlphaComponent(accent, dark ? 0x26 : 0x1A),
+                                0x00000000
+                        },
+                        new float[]{0f, 0.58f, 1f},
+                        Shader.TileMode.CLAMP);
+                haloPaint.setShader(haloShader);
+            }
+            invalidateSelf();
+        }
+
+        void setScrubbing(boolean active) {
+            if (scrubbing == active) return;
+            scrubbing = active;
+            float target = active && enabled ? 1f : 0f;
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+            if (!host.isAttachedToWindow() || !LiveWallpaperRenderer.areMotionAnimationsEnabled()
+                    || Math.abs(scrubProgress - target) < 0.005f) {
+                if (scrubProgress != target) {
+                    scrubProgress = target;
+                    invalidateSelf();
+                }
+                return;
+            }
+            ValueAnimator next = ValueAnimator.ofFloat(scrubProgress, target);
+            next.setDuration(active ? 150L : 210L);
+            next.setInterpolator(EASE_OUT);
+            next.addUpdateListener(anim -> {
+                float value = (float) anim.getAnimatedValue();
+                if (!Float.isNaN(value) && !Float.isInfinite(value)) {
+                    scrubProgress = value;
+                    invalidateSelf();
+                }
+            });
+            next.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    if (animator == animation) animator = null;
+                }
+            });
+            animator = next;
+            next.start();
+        }
+
+        void resetScrubbing() {
+            scrubbing = false;
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+            if (scrubProgress != 0f) {
+                scrubProgress = 0f;
+                invalidateSelf();
+            }
+        }
+
+        @Override public int getIntrinsicWidth() { return sizePx; }
+        @Override public int getIntrinsicHeight() { return sizePx; }
+        @Override public boolean isStateful() { return true; }
+
+        @Override protected boolean onStateChange(int[] state) {
+            boolean nextEnabled = false;
+            boolean nextFocused = false;
+            if (state != null) {
+                for (int s : state) {
+                    if (s == android.R.attr.state_enabled) nextEnabled = true;
+                    else if (s == android.R.attr.state_focused) nextFocused = true;
+                }
+            }
+            boolean changed = nextEnabled != enabled || nextFocused != focused;
+            enabled = nextEnabled;
+            focused = nextFocused;
+            if (!enabled && (scrubbing || scrubProgress != 0f)) {
+                resetScrubbing();
+                changed = true;
+            }
+            if (changed) invalidateSelf();
+            return changed;
+        }
+
+        @Override public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            float cx = b.exactCenterX();
+            float cy = b.exactCenterY();
+            float alphaScale = drawableAlpha / 255f;
+            if (!enabled) {
+                float r = AndroidUtilities.dpf2(DISABLED_RADIUS_DP);
+                corePaint.setColor(disabledColor);
+                corePaint.setAlpha(Math.round(Color.alpha(disabledColor) * alphaScale));
+                canvas.drawCircle(cx, cy, r, corePaint);
+                rimPaint.setStrokeWidth(Math.max(1f, AndroidUtilities.dpf2(1.0f)));
+                rimPaint.setColor(surfaceColor);
+                rimPaint.setAlpha(Math.round(200f * alphaScale));
+                canvas.drawCircle(cx, cy, r, rimPaint);
+                return;
+            }
+
+            float p = scrubProgress;
+            if (p > 0.005f && haloShader != null) {
+                float haloR = AndroidUtilities.dpf2(8.4f + (HALO_MAX_RADIUS_DP - 8.4f) * p);
+                haloMatrix.setScale(haloR, haloR);
+                haloMatrix.postTranslate(cx, cy);
+                haloShader.setLocalMatrix(haloMatrix);
+                haloPaint.setAlpha(Math.round(255f * p * alphaScale));
+                canvas.drawCircle(cx, cy, haloR, haloPaint);
+
+                float ringR = AndroidUtilities.dpf2(9.6f + 3.4f * p);
+                haloRingPaint.setStrokeWidth(Math.max(1f, AndroidUtilities.dpf2(0.85f)));
+                haloRingPaint.setColor(accentColor);
+                haloRingPaint.setAlpha(Math.round((dark ? 118f : 86f) * p * alphaScale));
+                canvas.drawCircle(cx, cy, ringR, haloRingPaint);
+            } else if (focused) {
+                float ringR = AndroidUtilities.dpf2(10.6f);
+                haloRingPaint.setStrokeWidth(Math.max(1.5f, AndroidUtilities.dpf2(1.6f)));
+                haloRingPaint.setColor(accentColor);
+                haloRingPaint.setAlpha(Math.round(215f * alphaScale));
+                canvas.drawCircle(cx, cy, ringR, haloRingPaint);
+            }
+
+            float coreR = AndroidUtilities.dpf2(REST_RADIUS_DP + (SCRUB_RADIUS_DP - REST_RADIUS_DP) * p);
+            float shadowDy = AndroidUtilities.dpf2(1.2f + 1.3f * p);
+            float shadowR = coreR + AndroidUtilities.dpf2(0.35f + 1.15f * p);
+            shadowPaint.setColor(Color.BLACK);
+            shadowPaint.setAlpha(Math.round((dark ? (82f + 46f * p) : (40f + 30f * p)) * alphaScale));
+            canvas.drawCircle(cx, cy + shadowDy, shadowR, shadowPaint);
+
+            corePaint.setColor(accentColor);
+            corePaint.setAlpha(Math.round(255f * alphaScale));
+            canvas.drawCircle(cx, cy, coreR, corePaint);
+
+            glintPaint.setColor(Color.WHITE);
+            glintPaint.setAlpha(Math.round((dark ? (56f + 30f * p) : (68f + 32f * p)) * alphaScale));
+            canvas.drawCircle(cx - coreR * 0.24f, cy - coreR * 0.26f, coreR * 0.34f, glintPaint);
+
+            rimPaint.setStrokeWidth(Math.max(1f, AndroidUtilities.dpf2(1.1f + 0.45f * p)));
+            rimPaint.setColor(p > 0.05f ? ColorUtils.blendARGB(rimColor, Color.WHITE, 0.45f * p) : rimColor);
+            rimPaint.setAlpha(Math.round((224f + 31f * p) * alphaScale));
+            canvas.drawCircle(cx, cy, coreR, rimPaint);
+        }
+
+        @Override public void setAlpha(int alpha) {
+            int clamped = Math.max(0, Math.min(255, alpha));
+            if (drawableAlpha != clamped) {
+                drawableAlpha = clamped;
+                invalidateSelf();
+            }
+        }
+
+        @Override public void setColorFilter(ColorFilter colorFilter) {}
+
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     /** Multi-bar harmonic mini equalizer with luminance-aware floating peak caps. Zero per-frame allocations. */

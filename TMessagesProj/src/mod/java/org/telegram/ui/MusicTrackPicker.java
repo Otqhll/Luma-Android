@@ -52,6 +52,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.forkgram.MusicCatalog.Shelf;
 import org.telegram.messenger.forkgram.MusicCatalog.Track;
 import org.telegram.messenger.forkgram.MusicTrackSelection;
+import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.LayoutHelper;
 
@@ -104,7 +105,6 @@ final class MusicTrackPicker extends Dialog {
             @Override protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
                 int backing = skin.colors().surface();
-                boolean dark = isDark(backing);
                 headerRule.setColor(hairline(backing, true));
                 float h = Math.max(1f, AndroidUtilities.dpf2(0.8f));
                 canvas.drawRect(0f, getHeight() - h, getWidth(), getHeight(), headerRule);
@@ -114,10 +114,14 @@ final class MusicTrackPicker extends Dialog {
         bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBaselineAligned(false);
-        bar.setPadding(dp(4), dp(4), dp(10), dp(4));
+        bar.setPadding(dp(LocaleController.isRTL ? 10 : 4), dp(4), dp(LocaleController.isRTL ? 4 : 10), dp(4));
         skin.bind(bar, (v, p) -> v.setBackgroundColor(p.surface()));
 
         back = MusicFolderActivity.icon(activity, R.drawable.ic_ab_back, R.string.Cancel, v -> goBack(), skin);
+        skin.bind(back, (v, p) -> {
+            v.setColorFilter(CustomUiDrawHelper.ensureContrast(p.surfaceText(), p.surface(), 3.0));
+            v.setBackground(Theme.createSelectorDrawable(p.selector(), Theme.RIPPLE_MASK_ALL));
+        });
         back.setFocusable(true);
         back.setScaleX(LocaleController.isRTL ? -1 : 1);
         bar.addView(back, LayoutHelper.createLinear(48, 48));
@@ -233,11 +237,16 @@ final class MusicTrackPicker extends Dialog {
                 stronger ? (dark ? 46 : 34) : (dark ? 30 : 24));
     }
 
-    private static Drawable elevatedCard(int radiusDp, LumaScreenPalette p, boolean active, boolean ripple) {
+    private static int cardFill(LumaScreenPalette p, boolean active) {
         boolean dark = isDark(p.surface());
-        int fill = active
+        return active
                 ? ColorUtils.blendARGB(p.surface(), p.rawAccent(), dark ? 0.16f : 0.10f)
                 : p.surface();
+    }
+
+    private static Drawable elevatedCard(int radiusDp, LumaScreenPalette p, boolean active, boolean ripple) {
+        boolean dark = isDark(p.surface());
+        int fill = cardFill(p, active);
         int topFill = dark ? ColorUtils.blendARGB(fill, Color.WHITE, active ? 0.06f : 0.04f) : fill;
         int focusEdge = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0);
         int idleEdge = active
@@ -300,7 +309,8 @@ final class MusicTrackPicker extends Dialog {
         bg.setColor(fill);
         bg.setStroke(Math.max(1, dp(0.7f)), edge);
         v.setBackground(bg);
-        v.setTextColor(active ? CustomUiDrawHelper.readableText(p.surfaceAccent(), fill) : p.surfaceSecondary());
+        int backing = ColorUtils.compositeColors(fill, p.surface());
+        v.setTextColor(CustomUiDrawHelper.readableText(active ? p.surfaceAccent() : p.surfaceSecondary(), backing));
     }
 
     private static void setBackgroundKeepPadding(View v, Drawable bg) {
@@ -390,11 +400,12 @@ final class MusicTrackPicker extends Dialog {
         states.addState(new int[]{android.R.attr.state_focused}, focused);
         states.addState(new int[0], idle);
         field.setBackground(states);
-        field.setTextColor(p.surfaceText());
-        field.setHintTextColor(p.surfaceSecondary());
+        field.setTextColor(CustomUiDrawHelper.readableText(p.surfaceText(), fill));
+        field.setHintTextColor(CustomUiDrawHelper.readableText(p.surfaceSecondary(), fill));
+        int iconColor = CustomUiDrawHelper.ensureContrast(p.surfaceSecondary(), fill, 3.0);
         Drawable[] icons = field.getCompoundDrawables();
-        if (icons[0] != null) icons[0].mutate().setTint(p.surfaceSecondary());
-        if (icons[2] != null) icons[2].mutate().setTint(p.surfaceSecondary());
+        if (icons[0] != null) icons[0].mutate().setTint(iconColor);
+        if (icons[2] != null) icons[2].mutate().setTint(iconColor);
     }
 
     private static TextView styledSingle(Context context, float sizeSp, boolean bold) {
@@ -407,22 +418,22 @@ final class MusicTrackPicker extends Dialog {
         return view;
     }
 
-    private static void styleChip(TextView chip, LumaScreenPalette p, boolean accentTint) {
-        boolean dark = isDark(p.surface());
+    private static void styleChip(TextView chip, LumaScreenPalette p, boolean accentTint, int baseSurface) {
+        boolean dark = isDark(baseSurface);
         int fill = accentTint
-                ? ColorUtils.blendARGB(p.surface(), p.rawAccent(), dark ? 0.20f : 0.12f)
+                ? ColorUtils.blendARGB(baseSurface, p.rawAccent(), dark ? 0.20f : 0.12f)
                 : ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 18 : 10);
         int edge = accentTint
                 ? ColorUtils.setAlphaComponent(CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0), dark ? 96 : 66)
-                : hairline(p.surface(), false);
+                : hairline(baseSurface, false);
         GradientDrawable pill = new GradientDrawable();
         pill.setCornerRadius(dp(8));
         pill.setColor(fill);
         pill.setStroke(Math.max(1, dp(0.65f)), edge);
         chip.setBackground(pill);
-        chip.setTextColor(accentTint
-                ? CustomUiDrawHelper.readableText(p.surfaceAccent(), fill)
-                : p.surfaceSecondary());
+        int backing = ColorUtils.compositeColors(fill, baseSurface);
+        chip.setTextColor(CustomUiDrawHelper.readableText(
+                accentTint ? p.surfaceAccent() : p.surfaceSecondary(), backing));
     }
 
     private static final class BounceTextView extends TextView {
@@ -619,9 +630,7 @@ final class MusicTrackPicker extends Dialog {
             title.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             skin.bind(title, (v, p) -> {
                 if (v.isActivated()) {
-                    boolean dark = isDark(p.surface());
-                    int cardFill = ColorUtils.blendARGB(p.surface(), p.rawAccent(), dark ? 0.16f : 0.10f);
-                    v.setTextColor(CustomUiDrawHelper.readableText(p.surfaceAccent(), cardFill));
+                    v.setTextColor(CustomUiDrawHelper.readableText(p.surfaceAccent(), cardFill(p, true)));
                 } else {
                     v.setTextColor(p.surfaceText());
                 }
@@ -634,20 +643,21 @@ final class MusicTrackPicker extends Dialog {
             artist.setLetterSpacing(0.01f);
             artist.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
             artist.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            skin.bind(artist, (v, p) -> v.setTextColor(p.surfaceSecondary()));
+            skin.bind(artist, (v, p) -> v.setTextColor(
+                    CustomUiDrawHelper.readableText(p.surfaceSecondary(), cardFill(p, Choice.this.isActivated()))));
             metaRow.addPart(artist, LayoutHelper.createLinear(0, WRAP_CONTENT, 1f, 0, 0, 6, 0));
 
             durationChip = styledSingle(getContext(), 11f, true);
             durationChip.setFontFeatureSettings("tnum");
             durationChip.setPadding(dp(7), dp(2), dp(7), dp(2));
             durationChip.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            skin.bind(durationChip, (v, p) -> styleChip(v, p, false));
+            skin.bind(durationChip, (v, p) -> styleChip(v, p, false, cardFill(p, Choice.this.isActivated())));
             metaRow.addPart(durationChip, LayoutHelper.createLinear(WRAP_CONTENT, WRAP_CONTENT, 0, 0, 4, 0));
 
             sourceChip = styledSingle(getContext(), 11f, true);
             sourceChip.setPadding(dp(7), dp(2), dp(7), dp(2));
             sourceChip.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            skin.bind(sourceChip, (v, p) -> styleChip(v, p, v.isActivated()));
+            skin.bind(sourceChip, (v, p) -> styleChip(v, p, v.isActivated(), cardFill(p, Choice.this.isActivated())));
             metaRow.addPart(sourceChip, LayoutHelper.createLinear(WRAP_CONTENT, WRAP_CONTENT));
 
             labels.addView(metaRow, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, 5, 0, 0));
@@ -730,6 +740,9 @@ final class MusicTrackPicker extends Dialog {
             setActivated(active);
             skin.update(number);
             skin.update(title);
+            skin.update(artist);
+            skin.update(durationChip);
+            skin.update(sourceChip);
             skin.update(this);
             if (animate && (changed || reordered) && LumaMotion.canAnimateInteraction() && isAttachedToWindow()) {
                 number.animate().cancel();

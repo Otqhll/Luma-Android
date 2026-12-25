@@ -33,6 +33,8 @@ final class StudioCategoryStrip extends LinearLayout {
     private LinearGradient glowShader;
     private int glowColor;
     private int glowHeight = -1;
+    private int hairlineColor;
+    private boolean hasHairlineColor;
     private TextView selected;
     private TextView cachedTab;
     private CharSequence cachedText;
@@ -128,6 +130,13 @@ final class StudioCategoryStrip extends LinearLayout {
         return startRight + (targetRight - startRight) * progress;
     }
 
+    void setHairlineColor(int color) {
+        if (hasHairlineColor && hairlineColor == color) return;
+        hasHairlineColor = true;
+        hairlineColor = color;
+        invalidate(0, Math.max(0, getHeight() - dp(3)), getWidth(), getHeight());
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
@@ -143,14 +152,14 @@ final class StudioCategoryStrip extends LinearLayout {
         int color = selected.getCurrentTextColor();
         int h = getHeight();
         float hairlineH = Math.max(1f, dpf2(0.7f));
-        ink.setColor((color & 0x00FFFFFF) | 0x18000000);
+        ink.setColor(hasHairlineColor ? hairlineColor : ((color & 0x00FFFFFF) | 0x18000000));
         canvas.drawRect(0, h - hairlineH, getWidth(), h, ink);
 
         float l = currentLeft();
         float r = currentRight();
         if (r <= l) return;
 
-        float capBottom = h - dpf2(1f);
+        float capBottom = h - Math.max(dpf2(1f), hairlineH);
         float capTop = capBottom - dpf2(3.2f);
         float capRadius = (capBottom - capTop) * 0.5f;
 

@@ -45,7 +45,9 @@ public class LiveProceduralBackdropView extends View {
 
     private RadialGradient primaryNebula;
     private RadialGradient secondaryNebula;
+    private RadialGradient horizonGlow;
     private LinearGradient axisBand;
+    private LinearGradient horizonHaze;
     private LinearGradient causticBloomShader;
     private LinearGradient causticCoreShader;
     private Bitmap ditherBitmap;
@@ -56,6 +58,8 @@ public class LiveProceduralBackdropView extends View {
     private float axisAngleDeg = -24f;
     private float axisOffsetX;
     private float axisOffsetY;
+    private float horizonTopRatio = 0.50f;
+    private float horizonGlowYRatio = 0.66f;
     private float causticRadiusRatio = 0.48f;
     private float causticSpanDeg = 116f;
 
@@ -103,7 +107,8 @@ public class LiveProceduralBackdropView extends View {
             ditherPaint.setAlpha(DITHER_ALPHA);
         }
         if (shaderSource == source && primaryNebula != null && secondaryNebula != null
-                && axisBand != null && causticBloomShader != null && causticCoreShader != null) {
+                && horizonGlow != null && axisBand != null && horizonHaze != null
+                && causticBloomShader != null && causticCoreShader != null) {
             return;
         }
         shaderSource = source;
@@ -117,6 +122,12 @@ public class LiveProceduralBackdropView extends View {
             axisBand = new LinearGradient(0f, -1f, 0f, 1f,
                     new int[]{0x00000000, 0x12D46A42, 0x20FFC999, 0x0E7B3038, 0x00000000},
                     new float[]{0f, 0.28f, 0.50f, 0.74f, 1f}, Shader.TileMode.CLAMP);
+            horizonHaze = new LinearGradient(0f, 0f, 0f, 1f,
+                    new int[]{0x00000000, 0x106E281C, 0x19AA4B2E, 0x20160705, 0x3A000000},
+                    new float[]{0f, 0.28f, 0.52f, 0.78f, 1f}, Shader.TileMode.CLAMP);
+            horizonGlow = new RadialGradient(0f, 0f, 1f,
+                    new int[]{0x1ED86E3E, 0x0D7A2F22, 0x00000000},
+                    new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP);
             causticBloomShader = new LinearGradient(-1f, 0f, 1f, 0f,
                     new int[]{0x00000000, 0x22A24558, 0x36F28D58, 0x20D85A3A, 0x00000000},
                     new float[]{0f, 0.24f, 0.50f, 0.78f, 1f}, Shader.TileMode.CLAMP);
@@ -128,6 +139,8 @@ public class LiveProceduralBackdropView extends View {
             axisAngleDeg = 14f;
             axisOffsetX = -0.04f;
             axisOffsetY = -0.03f;
+            horizonTopRatio = 0.48f;
+            horizonGlowYRatio = 0.64f;
             causticRadiusRatio = 0.42f;
             causticSpanDeg = 112f;
         } else if (source == MainScreenBackground.SOURCE_LIVE_BLACK_HOLE) {
@@ -140,6 +153,12 @@ public class LiveProceduralBackdropView extends View {
             axisBand = new LinearGradient(0f, -1f, 0f, 1f,
                     new int[]{0x00000000, 0x16B8461C, 0x26FFDC9E, 0x12A03F1B, 0x00000000},
                     new float[]{0f, 0.28f, 0.50f, 0.72f, 1f}, Shader.TileMode.CLAMP);
+            horizonHaze = new LinearGradient(0f, 0f, 0f, 1f,
+                    new int[]{0x00000000, 0x0E522014, 0x168A3E24, 0x2407040B, 0x42000000},
+                    new float[]{0f, 0.30f, 0.54f, 0.78f, 1f}, Shader.TileMode.CLAMP);
+            horizonGlow = new RadialGradient(0f, 0f, 1f,
+                    new int[]{0x1AE0702A, 0x0D4E2368, 0x00000000},
+                    new float[]{0f, 0.50f, 1f}, Shader.TileMode.CLAMP);
             causticBloomShader = new LinearGradient(-1f, 0f, 1f, 0f,
                     new int[]{0x00000000, 0x28C84C18, 0x3EFFBA58, 0x26E06420, 0x00000000},
                     new float[]{0f, 0.22f, 0.50f, 0.78f, 1f}, Shader.TileMode.CLAMP);
@@ -151,6 +170,8 @@ public class LiveProceduralBackdropView extends View {
             axisAngleDeg = -12f;
             axisOffsetX = -0.05f;
             axisOffsetY = -0.01f;
+            horizonTopRatio = 0.52f;
+            horizonGlowYRatio = 0.68f;
             causticRadiusRatio = 0.78f;
             causticSpanDeg = 128f;
         } else {
@@ -164,6 +185,12 @@ public class LiveProceduralBackdropView extends View {
             axisBand = new LinearGradient(0f, -1f, 0f, 1f,
                     new int[]{0x00000000, 0x129CC6FF, 0x1EFFF0D2, 0x0F6B93D6, 0x00000000},
                     new float[]{0f, 0.28f, 0.50f, 0.74f, 1f}, Shader.TileMode.CLAMP);
+            horizonHaze = new LinearGradient(0f, 0f, 0f, 1f,
+                    new int[]{0x00000000, 0x102A4B88, 0x18486FB0, 0x1E070D1A, 0x3A000000},
+                    new float[]{0f, 0.28f, 0.52f, 0.78f, 1f}, Shader.TileMode.CLAMP);
+            horizonGlow = new RadialGradient(0f, 0f, 1f,
+                    new int[]{0x1B5C96E8, 0x0C345E9E, 0x00000000},
+                    new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP);
             causticBloomShader = new LinearGradient(-1f, 0f, 1f, 0f,
                     new int[]{0x00000000, 0x226CC4FF, 0x34FFE6A8, 0x247BD8FF, 0x00000000},
                     new float[]{0f, 0.24f, 0.50f, 0.76f, 1f}, Shader.TileMode.CLAMP);
@@ -175,6 +202,8 @@ public class LiveProceduralBackdropView extends View {
             axisAngleDeg = -24f;
             axisOffsetX = 0f;
             axisOffsetY = -0.02f;
+            horizonTopRatio = 0.50f;
+            horizonGlowYRatio = 0.66f;
             causticRadiusRatio = 0.50f;
             causticSpanDeg = 118f;
         }
@@ -303,6 +332,26 @@ public class LiveProceduralBackdropView extends View {
 
         // Multi-plane parallax cosmic dust (softens gracefully to dreamy bokeh when blurred/refracted).
         boolean glass = style != MainScreenBackground.STYLE_NORMAL;
+
+        // Horizon atmospheric haze band anchors the lower chat-list plane while keeping OLED blacks intact.
+        float horizonTop = h * Math.max(0.38f, Math.min(0.62f, horizonTopRatio - py * 0.022f));
+        float horizonH = Math.max(1f, h - horizonTop);
+        bandPaint.setShader(horizonHaze);
+        bandPaint.setAlpha(clampAlpha((0.76f + 0.24f * clarity) * (glass ? 0.78f : 1f)));
+        canvas.save();
+        canvas.translate(0f, horizonTop);
+        canvas.scale(w, horizonH);
+        canvas.drawRect(0f, 0f, 1f, 1f, bandPaint);
+        canvas.restore();
+
+        glowPaint.setShader(horizonGlow);
+        glowPaint.setAlpha(clampAlpha(Math.min(1f, (0.90f + 0.10f * driftB) * clarity * (1f + energy * 0.25f) * (glass ? 0.72f : 1f))));
+        canvas.save();
+        canvas.translate(w * (0.5f - px * 0.04f + 0.025f * driftA), h * (horizonGlowYRatio - py * 0.028f));
+        canvas.scale(w * 0.78f * zoomScale, h * 0.16f * (1f + 0.06f * energy));
+        canvas.drawCircle(0f, 0f, 1f, glowPaint);
+        canvas.restore();
+
         if (energy > 0.005f) {
             drawCausticArc(canvas, w, h, minDim, time, px, py, vx, vy, energy, clarity, blurFactor, zoomScale, glass);
         }
