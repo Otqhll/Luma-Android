@@ -5,8 +5,10 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.SystemClock;
 import android.view.View;
@@ -28,8 +30,11 @@ public class LiveProceduralBackdropView extends View {
     private final Runnable sceneReady = this::invalidate;
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final Paint bandPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+    private final Paint causticPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final Paint motePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ditherPaint = new Paint();
+    private final RectF causticOval = new RectF();
+    private final Matrix causticMatrix = new Matrix();
 
     private final float[] moteX = new float[MOTE_COUNT];
     private final float[] moteY = new float[MOTE_COUNT];
@@ -41,6 +46,8 @@ public class LiveProceduralBackdropView extends View {
     private RadialGradient primaryNebula;
     private RadialGradient secondaryNebula;
     private LinearGradient axisBand;
+    private LinearGradient causticBloomShader;
+    private LinearGradient causticCoreShader;
     private Bitmap ditherBitmap;
     private BitmapShader ditherShader;
     private int shaderSource = Integer.MIN_VALUE;
@@ -49,6 +56,8 @@ public class LiveProceduralBackdropView extends View {
     private float axisAngleDeg = -24f;
     private float axisOffsetX;
     private float axisOffsetY;
+    private float causticRadiusRatio = 0.48f;
+    private float causticSpanDeg = 116f;
 
     private float smoothedEnergy;
     private long lastEnergyFrameMs;
@@ -62,6 +71,8 @@ public class LiveProceduralBackdropView extends View {
     public LiveProceduralBackdropView(@NonNull Context context, @NonNull LiveWallpaperRenderer renderer) {
         super(context);
         this.renderer = renderer;
+        causticPaint.setStyle(Paint.Style.STROKE);
+        causticPaint.setStrokeCap(Paint.Cap.ROUND);
         motePaint.setStrokeCap(Paint.Cap.ROUND);
         Random rng = new Random(0x5A7B10E3L);
         for (int i = 0; i < MOTE_COUNT; i++) {
@@ -91,7 +102,8 @@ public class LiveProceduralBackdropView extends View {
             ditherPaint.setShader(ditherShader);
             ditherPaint.setAlpha(DITHER_ALPHA);
         }
-        if (shaderSource == source && primaryNebula != null && secondaryNebula != null && axisBand != null) {
+        if (shaderSource == source && primaryNebula != null && secondaryNebula != null
+                && axisBand != null && causticBloomShader != null && causticCoreShader != null) {
             return;
         }
         shaderSource = source;
@@ -105,11 +117,19 @@ public class LiveProceduralBackdropView extends View {
             axisBand = new LinearGradient(0f, -1f, 0f, 1f,
                     new int[]{0x00000000, 0x12D46A42, 0x20FFC999, 0x0E7B3038, 0x00000000},
                     new float[]{0f, 0.28f, 0.50f, 0.74f, 1f}, Shader.TileMode.CLAMP);
+            causticBloomShader = new LinearGradient(-1f, 0f, 1f, 0f,
+                    new int[]{0x00000000, 0x22A24558, 0x36F28D58, 0x20D85A3A, 0x00000000},
+                    new float[]{0f, 0.24f, 0.50f, 0.78f, 1f}, Shader.TileMode.CLAMP);
+            causticCoreShader = new LinearGradient(-1f, 0f, 1f, 0f,
+                    new int[]{0x00000000, 0x2EC95E56, 0x58FFD2AE, 0x2CE07A4E, 0x00000000},
+                    new float[]{0f, 0.24f, 0.50f, 0.78f, 1f}, Shader.TileMode.CLAMP);
             primaryMoteRgb = 0xFFD2B0;
             secondaryMoteRgb = 0xE6957E;
             axisAngleDeg = 14f;
             axisOffsetX = -0.04f;
             axisOffsetY = -0.03f;
+            causticRadiusRatio = 0.42f;
+            causticSpanDeg = 112f;
         } else if (source == MainScreenBackground.SOURCE_LIVE_BLACK_HOLE) {
             primaryNebula = new RadialGradient(0f, 0f, 1f,
                     new int[]{0x38FFB357, 0x1CD45A21, 0x085B1A11, 0x00000000},
@@ -120,11 +140,19 @@ public class LiveProceduralBackdropView extends View {
             axisBand = new LinearGradient(0f, -1f, 0f, 1f,
                     new int[]{0x00000000, 0x16B8461C, 0x26FFDC9E, 0x12A03F1B, 0x00000000},
                     new float[]{0f, 0.28f, 0.50f, 0.72f, 1f}, Shader.TileMode.CLAMP);
+            causticBloomShader = new LinearGradient(-1f, 0f, 1f, 0f,
+                    new int[]{0x00000000, 0x28C84C18, 0x3EFFBA58, 0x26E06420, 0x00000000},
+                    new float[]{0f, 0.22f, 0.50f, 0.78f, 1f}, Shader.TileMode.CLAMP);
+            causticCoreShader = new LinearGradient(-1f, 0f, 1f, 0f,
+                    new int[]{0x00000000, 0x34FF8A38, 0x64FFE8B6, 0x34FF7E30, 0x00000000},
+                    new float[]{0f, 0.22f, 0.50f, 0.78f, 1f}, Shader.TileMode.CLAMP);
             primaryMoteRgb = 0xFFE5B4;
             secondaryMoteRgb = 0xF5A86E;
             axisAngleDeg = -12f;
             axisOffsetX = -0.05f;
             axisOffsetY = -0.01f;
+            causticRadiusRatio = 0.78f;
+            causticSpanDeg = 128f;
         } else {
             // Super Saturn and fallback cosmic deep-space palette.
             primaryNebula = new RadialGradient(0f, 0f, 1f,
@@ -136,15 +164,84 @@ public class LiveProceduralBackdropView extends View {
             axisBand = new LinearGradient(0f, -1f, 0f, 1f,
                     new int[]{0x00000000, 0x129CC6FF, 0x1EFFF0D2, 0x0F6B93D6, 0x00000000},
                     new float[]{0f, 0.28f, 0.50f, 0.74f, 1f}, Shader.TileMode.CLAMP);
+            causticBloomShader = new LinearGradient(-1f, 0f, 1f, 0f,
+                    new int[]{0x00000000, 0x226CC4FF, 0x34FFE6A8, 0x247BD8FF, 0x00000000},
+                    new float[]{0f, 0.24f, 0.50f, 0.76f, 1f}, Shader.TileMode.CLAMP);
+            causticCoreShader = new LinearGradient(-1f, 0f, 1f, 0f,
+                    new int[]{0x00000000, 0x2E8AD8FF, 0x5AFFF4D8, 0x2E95E0FF, 0x00000000},
+                    new float[]{0f, 0.24f, 0.50f, 0.76f, 1f}, Shader.TileMode.CLAMP);
             primaryMoteRgb = 0xFFF0D4;
             secondaryMoteRgb = 0xA8D2FF;
             axisAngleDeg = -24f;
             axisOffsetX = 0f;
             axisOffsetY = -0.02f;
+            causticRadiusRatio = 0.50f;
+            causticSpanDeg = 118f;
         }
     }
 
-    private void drawAtmosphere(Canvas canvas, int w, int h, float time, float px, float py, float energy) {
+    private void drawCausticArc(Canvas canvas, int w, int h, float minDim, float time, float px, float py,
+                                float vx, float vy, float energy, float clarity, float blurFactor,
+                                float zoomScale, boolean glass) {
+        if (energy <= 0.005f) return;
+        float u = Math.min(1f, (energy - 0.005f) / 0.85f);
+        float lift = u * u * (3f - 2f * u);
+        float glassScale = glass ? 0.72f : 1f;
+        float clampedVx = Math.max(-2f, Math.min(2f, vx));
+        float clampedVy = Math.max(-2f, Math.min(2f, vy));
+        boolean blackHole = source == MainScreenBackground.SOURCE_LIVE_BLACK_HOLE;
+
+        float rx = minDim * (blackHole ? 0.36f : 0.48f) * zoomScale * (0.94f + 0.14f * lift);
+        float ry = rx * causticRadiusRatio;
+        float sweep = causticSpanDeg * (0.86f + 0.18f * lift);
+        float halfChord = Math.max(1f, rx * (float) Math.sin(Math.toRadians(sweep * 0.5f)));
+        float cx = w * (0.5f + axisOffsetX - px * 0.085f + clampedVx * 0.018f);
+        float cy = h * ((blackHole ? 0.48f : 0.45f) + axisOffsetY - py * 0.068f + clampedVy * 0.014f);
+        float angle = axisAngleDeg + px * 6.5f + clampedVx * 3.8f + (float) Math.sin(time * 0.45f) * 1.4f;
+
+        causticOval.set(-rx, -ry, rx, ry);
+        causticMatrix.setScale(halfChord, 1f);
+        causticBloomShader.setLocalMatrix(causticMatrix);
+
+        canvas.save();
+        canvas.translate(cx, cy);
+        canvas.rotate(angle);
+
+        // Wide ambient caustic bloom crest
+        causticPaint.setShader(causticBloomShader);
+        causticPaint.setStrokeWidth(minDim * (0.044f + 0.022f * lift) * (1f + blurFactor * 0.65f));
+        causticPaint.setAlpha(clampAlpha(lift * (0.82f - blurFactor * 0.22f) * glassScale));
+        canvas.drawArc(causticOval, -90f - sweep * 0.5f, sweep, false, causticPaint);
+
+        // Crisp specular filament crest feathered cleanly to zero at both tips
+        float coreSweep = sweep * 0.72f;
+        float coreHalfChord = Math.max(1f, rx * (float) Math.sin(Math.toRadians(coreSweep * 0.5f)));
+        causticMatrix.setScale(coreHalfChord, 1f);
+        causticCoreShader.setLocalMatrix(causticMatrix);
+        causticPaint.setShader(causticCoreShader);
+        causticPaint.setStrokeWidth(Math.max(1f, minDim * (0.0042f + 0.0028f * lift) * (1f + blurFactor * 1.4f)));
+        causticPaint.setAlpha(clampAlpha(lift * clarity * 0.92f * glassScale));
+        canvas.drawArc(causticOval, -90f - coreSweep * 0.5f, coreSweep, false, causticPaint);
+
+        // Subtle gravitationally lensed counter-arc echo for Black Hole during energetic swipes
+        if (blackHole && energy > 0.08f) {
+            float echoScale = 0.84f;
+            causticOval.set(-rx * echoScale, -ry * echoScale, rx * echoScale, ry * echoScale);
+            float echoSweep = sweep * 0.68f;
+            float echoHalfChord = Math.max(1f, rx * echoScale * (float) Math.sin(Math.toRadians(echoSweep * 0.5f)));
+            causticMatrix.setScale(echoHalfChord, 1f);
+            causticBloomShader.setLocalMatrix(causticMatrix);
+            causticPaint.setShader(causticBloomShader);
+            causticPaint.setStrokeWidth(minDim * (0.028f + 0.014f * lift) * (1f + blurFactor * 0.65f));
+            causticPaint.setAlpha(clampAlpha(lift * 0.44f * glassScale));
+            canvas.drawArc(causticOval, 90f - echoSweep * 0.5f, echoSweep, false, causticPaint);
+        }
+
+        canvas.restore();
+    }
+
+    private void drawAtmosphere(Canvas canvas, int w, int h, float time, float px, float py,
+                                float vx, float vy, float energy) {
         if (source <= 0) return;
         ensureSceneShaders();
 
@@ -206,6 +303,9 @@ public class LiveProceduralBackdropView extends View {
 
         // Multi-plane parallax cosmic dust (softens gracefully to dreamy bokeh when blurred/refracted).
         boolean glass = style != MainScreenBackground.STYLE_NORMAL;
+        if (energy > 0.005f) {
+            drawCausticArc(canvas, w, h, minDim, time, px, py, vx, vy, energy, clarity, blurFactor, zoomScale, glass);
+        }
         float moteAlphaScale = (1f - blurFactor * 0.72f) * (glass ? 0.52f : 1f);
         if (moteAlphaScale > 0.08f) {
             float unit = Math.max(1f, minDim / 360f);
@@ -288,12 +388,14 @@ public class LiveProceduralBackdropView extends View {
         renderer.drawProceduralBaseOnly(canvas, w, h, source, blurStep, style, zoom, 0, active, sceneReady);
 
         float energy = 0f;
+        float vx = 0f;
+        float vy = 0f;
         if (active) {
             long now = SystemClock.uptimeMillis();
             float dt = lastEnergyFrameMs == 0L ? 0.016f : Math.min(0.08f, Math.max(0f, (now - lastEnergyFrameMs) * 0.001f));
             lastEnergyFrameMs = now;
-            float vx = finiteOrZero(renderer.getVelocityX());
-            float vy = finiteOrZero(renderer.getVelocityY());
+            vx = finiteOrZero(renderer.getVelocityX());
+            vy = finiteOrZero(renderer.getVelocityY());
             float targetEnergy = Math.min(1f, (float) Math.hypot(vx, vy) * 0.42f);
             float follow = 1f - (float) Math.exp(-dt * (targetEnergy > smoothedEnergy ? 10f : 3.2f));
             smoothedEnergy += (targetEnergy - smoothedEnergy) * follow;
@@ -309,6 +411,8 @@ public class LiveProceduralBackdropView extends View {
                 finiteOrZero(SharedWallpaperMotion.currentTimeSec()),
                 finiteOrZero(renderer.cameraX()),
                 finiteOrZero(renderer.cameraY()),
+                vx,
+                vy,
                 energy
         );
 

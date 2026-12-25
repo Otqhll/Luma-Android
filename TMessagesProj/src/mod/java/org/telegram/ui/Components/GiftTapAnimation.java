@@ -137,24 +137,54 @@ public final class GiftTapAnimation {
                 window.setWindowAnimations(0);
                 Reveal layer = new Reveal(activity, sprite, seed, account, document);
                 layer.setContentDescription(getString(R.string.Close));
-                layer.setOnClickListener(v -> dialog.dismiss());
                 dialog.setContentView(layer);
                 ValueAnimator clock = ValueAnimator.ofFloat(0f, 1f);
                 clock.setDuration(1760);
                 clock.setInterpolator(new LinearInterpolator());
+                ValueAnimator[] dismissFade = new ValueAnimator[1];
+                boolean[] dismissing = new boolean[1];
+                boolean[] dialogClosed = new boolean[1];
+                layer.setOnClickListener(v -> {
+                    if (dismissing[0] || dialogClosed[0] || !dialog.isShowing()) return;
+                    dismissing[0] = true;
+                    ValueAnimator fadeOut = ValueAnimator.ofFloat(layer.dismissAlpha, 0f);
+                    fadeOut.setDuration(190);
+                    fadeOut.setInterpolator(CubicBezierInterpolator.EASE_OUT_CUBIC);
+                    fadeOut.addUpdateListener(a -> {
+                        layer.dismissAlpha = (float) a.getAnimatedValue();
+                        layer.invalidate();
+                    });
+                    fadeOut.addListener(new AnimatorListenerAdapter() {
+                        @Override public void onAnimationEnd(Animator animation) {
+                            if (!dialogClosed[0] && dialog.isShowing() && !activity.isFinishing() && !activity.isDestroyed()) {
+                                dialog.dismiss();
+                            }
+                        }
+                    });
+                    dismissFade[0] = fadeOut;
+                    fadeOut.start();
+                });
                 clock.addUpdateListener(a -> {
                     layer.phase = a.getAnimatedFraction();
                     layer.invalidate();
                 });
                 clock.addListener(new AnimatorListenerAdapter() {
                     @Override public void onAnimationEnd(Animator animation) {
-                        if (dialog.isShowing()) dialog.dismiss();
+                        if (!dialogClosed[0] && dialog.isShowing()) dialog.dismiss();
                     }
                 });
                 dialog.setOnDismissListener(d -> {
+                    dialogClosed[0] = true;
+                    if (dismissFade[0] != null) {
+                        dismissFade[0].removeAllUpdateListeners();
+                        dismissFade[0].removeAllListeners();
+                        dismissFade[0].cancel();
+                        dismissFade[0] = null;
+                    }
                     clock.removeAllUpdateListeners();
                     clock.removeAllListeners();
                     clock.cancel();
+                    layer.releaseResources();
                     if (active.get() == dialog) active.clear();
                 });
                 try {
@@ -162,6 +192,7 @@ public final class GiftTapAnimation {
                     active = new WeakReference<>(dialog);
                     clock.start();
                 } catch (WindowManager.BadTokenException ignored) {
+                    dialogClosed[0] = true;
                     clock.removeAllUpdateListeners();
                     clock.removeAllListeners();
                     clock.cancel();
@@ -196,6 +227,7 @@ public final class GiftTapAnimation {
         private final RadialGradient focalHalo;
         private boolean released;
         private float phase;
+        private float dismissAlpha = 1f;
 
         Reveal(Activity activity, Bitmap sprite, int seed, int account, TLRPC.Document document) {
             super(activity);
@@ -344,7 +376,8 @@ public final class GiftTapAnimation {
             final float t = phase;
             final float enterFade = easeOutCubic(clamp(t * 7.5f));
             final float exitFade = easeOutCubic(clamp((1f - t) * 4.5f));
-            final float fade = enterFade * exitFade;
+            final float dismiss = clamp(dismissAlpha);
+            final float fade = enterFade * exitFade * dismiss;
             final float unit = Math.min(w, h);
             final float cx = w * 0.5f;
             final float cy = h * 0.48f;
@@ -404,12 +437,14 @@ public final class GiftTapAnimation {
             float wave2 = clamp((t - 0.08f) * 1.65f);
             if (wave2 > 0f && wave2 < 1f) {
                 float e2 = easeOutQuart(wave2);
-                float fade2 = (1f - wave2) * (1f - wave2) * fade;
+                float tail2 = 1f - wave2;
+                float endTaper2 = 1f - smoothstep(0.64f, 1f, wave2);
+                float fade2 = smoothstep(0f, 0.08f, wave2) * tail2 * tail2 * endTaper2 * fade;
                 float r2 = unit * (0.06f + 0.44f * e2);
                 ringPaint.setStrokeWidth(dp(7f * (1f - 0.6f * e2) + 1.5f));
                 ringPaint.setColor(withAlpha(secondaryRgb, 0.28f * fade2));
                 c.drawCircle(0f, 0f, r2, ringPaint);
-                ringPaint.setStrokeWidth(dp(1.4f));
+                ringPaint.setStrokeWidth(dp(1.4f * (1f - 0.55f * e2) + 0.45f));
                 ringPaint.setColor(withAlpha(WARM_GOLD_RGB, 0.55f * fade2));
                 c.drawCircle(0f, 0f, r2 * 0.92f, ringPaint);
             }
@@ -502,7 +537,7 @@ public final class GiftTapAnimation {
             // 6. Gift focal reveal with elastic ease-out-back pop and blended levitation settle.
             float enter = clamp(t * 3.1f);
             float pop = 0.54f + 0.46f * easeOutBack(enter);
-            float exitScale = 1f - 0.12f * (1f - exitFade);
+            float exitScale = (1f - 0.12f * (1f - exitFade)) * (1f - 0.08f * (1f - dismiss));
             float floatBlend = smoothstep(0.20f, 0.52f, t);
             c.rotate((1f - easeOutCubic(enter)) * -22f + 2.8f * floatBlend * (float) Math.sin(t * 8.5f));
             c.translate(0f, dp(6.5f) * floatBlend * (float) Math.sin(t * 9.5f));

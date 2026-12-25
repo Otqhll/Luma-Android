@@ -6,6 +6,9 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.LocaleController.getString;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
@@ -54,6 +57,7 @@ import android.widget.TextView;
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.lumamotion.LumaMotion;
+import org.telegram.lumamotion.MotionCurves;
 import org.telegram.lumamotion.PressMotion;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
@@ -69,6 +73,9 @@ import java.util.List;
 /** A single scrolling conversation with a fixed, keyboard-aware composer. */
 final class AssistantChatView extends LinearLayout {
     private static final int SEND_STATE_NONE = -1, SEND_STATE_DISABLED = 0, SEND_STATE_READY = 1, SEND_STATE_BUSY = 2;
+    private static final long ENTRANCE_MS = 190L;
+    private static final float ENTRANCE_ALPHA_START = 0.78f;
+    private static final TimeInterpolator ENTRANCE_EASE = MotionCurves::enter;
 
     private static final class BubbleSlot {
         final TextView speaker, body;
@@ -93,6 +100,13 @@ final class AssistantChatView extends LinearLayout {
     private final TextView chat, setup, status, undo, diffSummary, catchUp, ideas;
     private final ArrayList<TextView> starters = new ArrayList<>(2);
     private final ArrayList<BubbleSlot> bubbleSlots = new ArrayList<>();
+    private final View[] settlingViews = new View[4];
+    private ValueAnimator entranceAnimator;
+    private int settlingCount;
+    private float entranceProgress = 1f;
+    private boolean hasRenderedState, prevBusy;
+    private String prevPending;
+    private WorkerAssistantClient.Message prevTail;
     // View-only state; no prompts or settings are persisted.
     private View lastSpeaker, lastReply;
     private LinearLayout welcomeCard;
@@ -176,7 +190,25 @@ final class AssistantChatView extends LinearLayout {
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipToPadding(false);
-        thread = new LinearLayout(context);
+        thread = new LinearLayout(context) {
+            @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                if (entranceProgress >= 1f || settlingCount == 0 || !isSettlingChild(child)) {
+                    return super.drawChild(canvas, child, drawingTime);
+                }
+                float eased = entranceProgress;
+                float dy = dpf2(6f) * (1f - eased);
+                int alpha = Math.max(0, Math.min(255, Math.round(
+                        (ENTRANCE_ALPHA_START + (1f - ENTRANCE_ALPHA_START) * eased) * 255f)));
+                int save = canvas.save();
+                canvas.translate(0f, dy);
+                if (alpha < 255 && child.getRight() > child.getLeft() && child.getBottom() > child.getTop()) {
+                    canvas.saveLayerAlpha(child.getLeft(), child.getTop(), child.getRight(), child.getBottom(), alpha);
+                }
+                boolean result = super.drawChild(canvas, child, drawingTime);
+                canvas.restoreToCount(save);
+                return result;
+            }
+        };
         thread.setOrientation(VERTICAL);
         thread.setPadding(dp(16), dp(12), dp(16), dp(14));
         scrollContent = new LinearLayout(context);
@@ -642,7 +674,12 @@ final class AssistantChatView extends LinearLayout {
                 String pending, boolean canUndo) {
         // Do not pull a person out of an older turn they chose to read while Qwen was working.
         // Never carry this scroll target across an account, chat or mode switch.
-        boolean keepReading = this.settings == settings && identity == shownIdentity && conversationId == shownConversation
+        boolean sameContext = hasRenderedState && this.settings == settings
+                && identity == shownIdentity && conversationId == shownConversation;
+        boolean wasBusy = prevBusy;
+        String oldPending = prevPending;
+        WorkerAssistantClient.Message oldTail = prevTail;
+        boolean keepReading = sameContext
                 && busy && pending == null && !messages.isEmpty() && belowVisiblePane(lastSpeaker);
         int readingY = scroll.getScrollY();
         if (keepReading) {
@@ -685,6 +722,11 @@ final class AssistantChatView extends LinearLayout {
             return;
         }
         Integer restore = keepReading ? Integer.valueOf(readingY) : viewportChange.restoreY();
+        hasRenderedState = true;
+        prevBusy = busy;
+        prevPending = pending;
+        prevTail = messages.isEmpty() ? null : messages.get(messages.size() - 1);
+        stopEntrance();
         stopThinking();
         lastSpeaker = lastReply = null;
         catchUp.setVisibility(GONE);
@@ -747,7 +789,36 @@ final class AssistantChatView extends LinearLayout {
                 appendThinkingBubble();
             }
         }
+        boolean animatePending = false;
+        int animateFromMessage = -1;
+        if (sameContext && !empty) {
+            if (busy && !wasBusy) {
+                animatePending = true;
+            } else if (!busy && !keepReading && !messages.isEmpty()) {
+                int size = messages.size();
+                WorkerAssistantClient.Message tail = messages.get(size - 1);
+                if (tail != oldTail) {
+                    boolean matchedPending = wasBusy && oldPending != null && size >= 2
+                            && "user".equals(messages.get(size - 2).role())
+                            && oldPending.equals(messages.get(size - 2).content());
+                    if (matchedPending) {
+                        animateFromMessage = size - 1;
+                    } else if (oldTail != null && size >= 2 && messages.get(size - 2) == oldTail) {
+                        animateFromMessage = size - 1;
+                    } else if (oldTail != null && size >= 3 && messages.get(size - 3) == oldTail) {
+                        animateFromMessage = size - 2;
+                    } else if (oldTail == null && size <= 2) {
+                        animateFromMessage = 0;
+                    }
+                }
+            }
+        }
         repaint();
+        if (animatePending) {
+            startEntranceRange(thread.getChildCount() - 4);
+        } else if (animateFromMessage >= 0) {
+            startEntranceRange(animateFromMessage * 2);
+        }
         // Anchor long replies at their speaker label rather than halfway through the text.
         View anchor = thread.getChildAt(empty ? 0 : thread.getChildCount() - 2);
         if (!empty) lastSpeaker = anchor;
@@ -779,7 +850,7 @@ final class AssistantChatView extends LinearLayout {
 
         welcomeCard = new LinearLayout(getContext());
         welcomeCard.setOrientation(VERTICAL);
-        welcomeCard.setPadding(dp(20), dp(22), dp(20), dp(18));
+        welcomeCard.setPadding(dp(20), dp(22), dp(20), dp(20));
 
         welcomeBadge = new FrameLayout(getContext());
         welcomeBadge.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -801,9 +872,10 @@ final class AssistantChatView extends LinearLayout {
         divLp.height = Math.max(1, dp(0.75f));
         welcomeCard.addView(welcomeDivider, divLp);
 
-        welcomeCard.addView(welcomeExamples, margins(MATCH_PARENT, 0, 0, 0, 6));
+        welcomeExamples.setCompoundDrawablePadding(dp(7));
+        welcomeCard.addView(welcomeExamples, margins(MATCH_PARENT, 0, 0, 0, 4));
         for (int i = 3; i < count; i++) {
-            welcomeCard.addView(created[i], margins(MATCH_PARENT, 0, 7, 0, 0));
+            welcomeCard.addView(created[i], margins(MATCH_PARENT, 0, i == 3 ? 5 : 9, 0, 0));
         }
         thread.addView(welcomeCard, margins(MATCH_PARENT, 2, 10, 2, 10));
     }
@@ -826,7 +898,13 @@ final class AssistantChatView extends LinearLayout {
         inlineIcons(welcomeTitle, null, null);
         welcomeSubtitle.setTextColor(CustomUiDrawHelper.readableText(muted, fillStart));
         welcomeDivider.setBackgroundColor(ColorUtils.blendARGB(fillStart, surfaceText, darkTheme ? 0.12f : 0.08f));
-        welcomeExamples.setTextColor(CustomUiDrawHelper.readableText(accent, fillEnd));
+        int examplesInk = CustomUiDrawHelper.readableText(accent, fillEnd);
+        welcomeExamples.setTextColor(examplesInk);
+        GradientDrawable examplesDot = new GradientDrawable();
+        examplesDot.setShape(GradientDrawable.OVAL);
+        examplesDot.setColor(ColorUtils.setAlphaComponent(examplesInk, 210));
+        examplesDot.setBounds(0, 0, dp(6), dp(6));
+        inlineIcons(welcomeExamples, examplesDot, null);
     }
 
     private void appendThinkingBubble() {
@@ -954,6 +1032,69 @@ final class AssistantChatView extends LinearLayout {
         if (catchUp.getVisibility() != visibility) catchUp.setVisibility(visibility);
     }
 
+    private boolean isSettlingChild(View child) {
+        for (int i = 0; i < settlingCount; i++) {
+            if (settlingViews[i] == child) return true;
+        }
+        return false;
+    }
+
+    private void startEntranceRange(int firstChild) {
+        if (!isAttachedToWindow() || getWindowVisibility() != VISIBLE || !LumaMotion.canAnimateInteraction()) {
+            return;
+        }
+        int total = thread.getChildCount();
+        int start = Math.max(0, firstChild);
+        if (start >= total) return;
+        stopEntrance();
+        int count = 0;
+        for (int i = start; i < total && count < settlingViews.length; i++) {
+            settlingViews[count++] = thread.getChildAt(i);
+        }
+        if (count == 0) return;
+        settlingCount = count;
+        entranceProgress = 0f;
+        if (entranceAnimator == null) {
+            entranceAnimator = ValueAnimator.ofFloat(0f, 1f);
+            entranceAnimator.setDuration(ENTRANCE_MS);
+            entranceAnimator.setInterpolator(ENTRANCE_EASE);
+            entranceAnimator.addUpdateListener(anim -> {
+                entranceProgress = (float) anim.getAnimatedValue();
+                thread.invalidate();
+            });
+            entranceAnimator.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    clearEntrance();
+                }
+
+                @Override public void onAnimationCancel(Animator animation) {
+                    clearEntrance();
+                }
+            });
+        }
+        entranceAnimator.start();
+    }
+
+    private void stopEntrance() {
+        if (entranceAnimator != null && entranceAnimator.isRunning()) {
+            entranceAnimator.cancel();
+        } else {
+            clearEntrance();
+        }
+    }
+
+    private void clearEntrance() {
+        for (int i = 0; i < settlingCount; i++) settlingViews[i] = null;
+        settlingCount = 0;
+        entranceProgress = 1f;
+        thread.invalidate();
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility != VISIBLE) stopEntrance();
+    }
+
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         if (busy && thinkingView != null) thinkingView.start();
@@ -962,6 +1103,7 @@ final class AssistantChatView extends LinearLayout {
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(catchUpTask);
         catchUpQueued = false;
+        stopEntrance();
         stopThinking();
         super.onDetachedFromWindow();
     }
@@ -1088,8 +1230,10 @@ final class AssistantChatView extends LinearLayout {
         suggestion.setSelected(chosenStarter != null && TextUtils.equals(chosenStarter, suggestion.getText()));
         suggestion.setGravity(startEdge() | Gravity.CENTER_VERTICAL);
         suggestion.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
-        suggestion.setPaddingRelative(dp(15), dp(11), dp(14), dp(11));
-        suggestion.setCompoundDrawablePadding(dp(12));
+        suggestion.setMinHeight(dp(50));
+        suggestion.setLineSpacing(dp(2.5f), 1f);
+        suggestion.setPaddingRelative(dp(15), dp(12), dp(12), dp(12));
+        suggestion.setCompoundDrawablePadding(dp(11));
         attachPressBounce(suggestion);
         thread.addView(suggestion, margins(MATCH_PARENT, 0, 6, 0, 0));
         colors.add(() -> paintStarter(suggestion));
@@ -1102,13 +1246,39 @@ final class AssistantChatView extends LinearLayout {
         int fillEnd = ColorUtils.blendARGB(fill, page, darkTheme ? 0.16f : 0.06f);
         int stroke = chosen ? ColorUtils.blendARGB(panel, accent, darkTheme ? 0.48f : 0.36f)
                 : ColorUtils.blendARGB(edge, accent, darkTheme ? 0.12f : 0.08f);
-        Drawable card = frostedCard(fill, fillEnd, 15, stroke, chosen ? 1.1f : 0.75f, sheenAlpha(0.75f));
+        Drawable card = frostedCard(fill, fillEnd, 16, stroke, chosen ? 1.1f : 0.75f, sheenAlpha(0.75f));
         suggestion.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 44)), card, pill(Color.WHITE, 15)));
+                ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 44)), card, pill(Color.WHITE, 16)));
         suggestion.setTextColor(CustomUiDrawHelper.readableText(enabled ? ink : muted, fill));
-        Drawable mark = enabled ? icon(chosen ? R.drawable.msg_edit : R.drawable.msg_add, 18,
-                CustomUiDrawHelper.readableText(accent, fill)) : null;
-        inlineIcons(suggestion, null, mark);
+        int accentInk = CustomUiDrawHelper.readableText(accent, fill);
+        int dotColor = enabled
+                ? ColorUtils.setAlphaComponent(accentInk, chosen ? 235 : 155)
+                : ColorUtils.setAlphaComponent(muted, 76);
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(dotColor);
+        dot.setBounds(0, 0, dp(6), dp(6));
+
+        int haloColor = chosen
+                ? ColorUtils.setAlphaComponent(accent, darkTheme ? 64 : 44)
+                : enabled
+                ? ColorUtils.setAlphaComponent(accent, darkTheme ? 34 : 22)
+                : ColorUtils.setAlphaComponent(surfaceText, darkTheme ? 16 : 12);
+        int haloSurface = ColorUtils.compositeColors(haloColor, fill);
+        int badgeInk = enabled ? CustomUiDrawHelper.readableText(accent, haloSurface)
+                : ColorUtils.setAlphaComponent(muted, 115);
+        Drawable glyph = icon(chosen ? R.drawable.msg_edit : R.drawable.msg_add, 15, badgeInk);
+        Drawable trailing = null;
+        if (glyph != null) {
+            GradientDrawable halo = new GradientDrawable();
+            halo.setShape(GradientDrawable.OVAL);
+            halo.setColor(haloColor);
+            LayerDrawable badge = new LayerDrawable(new Drawable[]{halo, glyph});
+            badge.setLayerInset(1, dp(6), dp(6), dp(6), dp(6));
+            badge.setBounds(0, 0, dp(27), dp(27));
+            trailing = badge;
+        }
+        inlineIcons(suggestion, dot, trailing);
     }
 
     /** Format a locally generated setup diff inside a glass card. Copied and spoken text remains identical. */

@@ -212,6 +212,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
                 skin.update(root);
                 skin.update(bottomBar);
             }
+            if (carouselView != null) carouselView.invalidate();
         });
         fragmentView = surface;
         return fragmentView;
@@ -302,6 +303,7 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
         private final ArrayList<AccountCard> items = new ArrayList<>();
         private boolean attached;
         private int accent, surface, activeFill, activeText, buttonFill, actionText, secondaryText;
+        private int dotActive, dotInactive, dotTrayFill, dotTrayRim;
         private boolean darkSurface;
         private float scrollPos = 0f;
         private int activeIdx = 0;
@@ -382,6 +384,10 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
             buttonFill = p.accentFill();
             actionText = p.onAccent();
             secondaryText = p.surfaceSecondary();
+            dotActive = CustomUiDrawHelper.ensureContrast(p.accentFill(), p.page(), 3.0);
+            dotInactive = ColorUtils.setAlphaComponent(p.secondary(), darkSurface ? 116 : 96);
+            dotTrayFill = ColorUtils.setAlphaComponent(surface, darkSurface ? 188 : 214);
+            dotTrayRim = ColorUtils.setAlphaComponent(darkSurface ? Color.WHITE : Color.BLACK, darkSurface ? 36 : 22);
             for (AccountCard card : items) card.cover = null;
             // Keep the focused card and its receiver: a paint change is not an account reload.
             invalidate();
@@ -741,22 +747,75 @@ public class AccountGalleryActivity extends BaseFragment implements Notification
             drawProfileCard(canvas, nearest);
 
             if (showDots()) {
-                int gray = skin.colors().secondary();
-                float dotY = cardCenterY() + cardHeight() * 0.5f + dp(22);
-                float totalW = (n - 1) * dp(6);
-                for (int i = 0; i < n; i++) {
-                    float f = Math.max(0f, 1f - Math.abs(i - scrollPos));
-                    totalW += lerp(dp(6), dp(18), f);
+                drawPaginationDots(canvas, n);
+            }
+        }
+
+        private void drawPaginationDots(Canvas canvas, int n) {
+            final float dotMinW = dpf2(6f);
+            final float dotMaxW = dpf2(18f);
+            final float dotGap = dpf2(6f);
+            final float halfH = dpf2(3f);
+            final float dotY = cardCenterY() + cardHeight() * 0.5f + dpf2(22f);
+
+            float totalW = (n - 1) * dotGap;
+            for (int i = 0; i < n; i++) {
+                float raw = Math.max(0f, 1f - Math.abs(i - scrollPos));
+                float f = raw * raw * (3f - 2f * raw);
+                totalW += lerp(dotMinW, dotMaxW, f);
+            }
+            float startX = (getWidth() - totalW) * 0.5f;
+
+            if (hasBackdropWallpaper) {
+                float padH = dpf2(8f);
+                float padV = dpf2(4.5f);
+                float trayR = halfH + padV;
+                tmpRect.set(startX - padH, dotY - trayR, startX + totalW + padH, dotY + trayR);
+                dotPaint.setColor(dotTrayFill);
+                canvas.drawRoundRect(tmpRect, trayR, trayR, dotPaint);
+                float rimW = Math.max(1f, dpf2(0.75f));
+                float rimHalf = rimW * 0.5f;
+                borderPaint.setStrokeWidth(rimW);
+                borderPaint.setColor(dotTrayRim);
+                tmpRect.inset(rimHalf, rimHalf);
+                canvas.drawRoundRect(tmpRect, Math.max(0f, trayR - rimHalf), Math.max(0f, trayR - rimHalf), borderPaint);
+            }
+
+            float cursorX = startX;
+            final float glowOuter = dpf2(3.2f);
+            final float glowInner = dpf2(1.4f);
+            final float glintInset = dpf2(2.2f);
+            final float glintH = Math.max(1f, dpf2(1f));
+            for (int i = 0; i < n; i++) {
+                float raw = Math.max(0f, 1f - Math.abs(i - scrollPos));
+                float f = raw * raw * (3f - 2f * raw);
+                float dotW = lerp(dotMinW, dotMaxW, f);
+
+                if (f > 0.01f) {
+                    dotPaint.setColor(ColorUtils.setAlphaComponent(dotActive,
+                            Math.round((darkSurface ? 46 : 30) * f)));
+                    tmpRect.set(cursorX - glowOuter, dotY - halfH - glowOuter,
+                            cursorX + dotW + glowOuter, dotY + halfH + glowOuter);
+                    canvas.drawRoundRect(tmpRect, halfH + glowOuter, halfH + glowOuter, dotPaint);
+
+                    dotPaint.setColor(ColorUtils.setAlphaComponent(dotActive,
+                            Math.round((darkSurface ? 60 : 40) * f)));
+                    tmpRect.set(cursorX - glowInner, dotY - halfH - glowInner,
+                            cursorX + dotW + glowInner, dotY + halfH + glowInner);
+                    canvas.drawRoundRect(tmpRect, halfH + glowInner, halfH + glowInner, dotPaint);
                 }
-                float cursorX = (getWidth() - totalW) * 0.5f;
-                for (int i = 0; i < n; i++) {
-                    float f = Math.max(0f, 1f - Math.abs(i - scrollPos));
-                    float dotW = lerp(dp(6), dp(18), f);
-                    dotPaint.setColor(ColorUtils.blendARGB(gray, accent, f));
-                    tmpRect.set(cursorX, dotY - dp(3), cursorX + dotW, dotY + dp(3));
-                    canvas.drawRoundRect(tmpRect, dp(3), dp(3), dotPaint);
-                    cursorX += dotW + dp(6);
+
+                dotPaint.setColor(ColorUtils.blendARGB(dotInactive, dotActive, f));
+                tmpRect.set(cursorX, dotY - halfH, cursorX + dotW, dotY + halfH);
+                canvas.drawRoundRect(tmpRect, halfH, halfH, dotPaint);
+
+                if (f > 0.25f && dotW > glintInset * 2f + dpf2(2f)) {
+                    float glintTop = dotY - halfH + dpf2(0.9f);
+                    dotPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.round(70 * f)));
+                    tmpRect.set(cursorX + glintInset, glintTop, cursorX + dotW - glintInset, glintTop + glintH);
+                    canvas.drawRoundRect(tmpRect, glintH * 0.5f, glintH * 0.5f, dotPaint);
                 }
+                cursorX += dotW + dotGap;
             }
         }
 

@@ -90,6 +90,12 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
         }
     };
     private Drawable nativeWallpaper;
+    private WeakReference<Bitmap> nativeLumBitmapRef = new WeakReference<>(null);
+    private int nativeLumGenId = -1;
+    private int nativeLumColor;
+    private boolean nativeLumIsColor;
+    private float nativeTopLum = Float.NaN;
+    private float nativeBottomLum = Float.NaN;
     private int source = MainScreenBackground.SOURCE_NONE;
     private int scope = MainScreenBackground.SCOPE_SETTINGS;
     private boolean foreground;
@@ -391,7 +397,8 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
             canvas.drawColor((surface & 0x00ffffff) | 0xb8000000);
             final Theme.ResourcesProvider provider = fragment.getResourceProvider();
             DialogsBackdrop.drawEdgeVignette(canvas, width, height, tintSurface,
-                    provider != null ? provider.isDark() : Theme.isCurrentThemeDark(), 2);
+                    provider != null ? provider.isDark() : Theme.isCurrentThemeDark(), 2,
+                    surface, 0xb8 / 255f, nativeTopLum, nativeBottomLum);
         } else if (playing || (allowLive && backdrop != null
                 && MainScreenBackground.isProceduralLive(source) && backdrop.configuredSource() == source)) {
             backdrop.draw(canvas, source, false);
@@ -406,16 +413,28 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
             final Theme.ResourcesProvider provider = fragment.getResourceProvider();
             final boolean dark = provider != null ? provider.isDark() : Theme.isCurrentThemeDark();
             final int transparencyStep = MainScreenBackground.getTransparencyStep();
+            final int blurStep = MainScreenBackground.getBlurStep();
             MainScreenBackground.drawWallpaperFinish(canvas, getContext(), width, height, tintSurface,
-                    dark, transparencyStep, MainScreenBackground.getBlurStep(),
-                    source, MainScreenBackground.getStyle(), 0f, scroll);
-            DialogsBackdrop.drawEdgeVignette(canvas, width, height, tintSurface, dark, transparencyStep);
+                    dark, transparencyStep, blurStep, source, MainScreenBackground.getStyle(), 0f, scroll);
+            DialogsBackdrop.sampleSourceLuminance(source, backdropReady);
+            final float scrimAlpha = MainScreenBackground.getAdaptiveScrimAlpha(
+                    getContext(), dark, transparencyStep, blurStep, false) / 255f;
+            DialogsBackdrop.drawEdgeVignette(canvas, width, height, tintSurface, dark, transparencyStep,
+                    tintSurface, scrimAlpha,
+                    DialogsBackdrop.sampledTopLumFor(source), DialogsBackdrop.sampledBottomLumFor(source));
         }
     }
 
     private boolean drawNativeWallpaper(Canvas canvas, int width, int height, float scroll, boolean scrollAllowed) {
         if (nativeWallpaper instanceof ColorDrawable) {
-            canvas.drawColor(((ColorDrawable) nativeWallpaper).getColor());
+            final int color = ((ColorDrawable) nativeWallpaper).getColor();
+            canvas.drawColor(color);
+            if (!nativeLumIsColor || nativeLumColor != color) {
+                nativeLumIsColor = true;
+                nativeLumColor = color;
+                nativeLumGenId = -1;
+                nativeTopLum = nativeBottomLum = DialogsBackdrop.colorLuminance(color);
+            }
             return true;
         }
         final Bitmap bitmap;
@@ -427,6 +446,14 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
         if (bitmap == null || bitmap.isRecycled() || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0
                 || !canvas.isHardwareAccelerated() && android.os.Build.VERSION.SDK_INT >= 26
                 && bitmap.getConfig() == Bitmap.Config.HARDWARE) return false;
+        final int genId = bitmap.getGenerationId();
+        if (nativeLumIsColor || nativeLumBitmapRef.get() != bitmap || nativeLumGenId != genId) {
+            nativeLumIsColor = false;
+            nativeLumGenId = genId;
+            nativeLumBitmapRef = new WeakReference<>(bitmap);
+            nativeTopLum = DialogsBackdrop.sampleBitmapBandLuminance(bitmap, true);
+            nativeBottomLum = DialogsBackdrop.sampleBitmapBandLuminance(bitmap, false);
+        }
         final float overscan = scrollAllowed ? .025f : 0f;
         final float scale = Math.max(width / (float) bitmap.getWidth(), height / (float) bitmap.getHeight()) * (1f + 2f * overscan);
         final float scaledW = bitmap.getWidth() * scale, scaledH = bitmap.getHeight() * scale;

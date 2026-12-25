@@ -105,7 +105,8 @@ final class LiveWallpaperBlur {
 
     @RequiresApi(33)
     private static final class Lens {
-        // Match GlassPattern in the worker path, with smoothed rib seams and bounded optical dispersion.
+        // Matches SoftwareLens on API 23-30: period-aware seam feather, curved lens profile,
+        // 2D corner cushion on Grid panes, and seam-attenuated chromatic dispersion.
         private static final String CODE = """
                 uniform shader wallpaper;
                 uniform float2 bounds;
@@ -113,21 +114,32 @@ final class LiveWallpaperBlur {
                 uniform float2 bend;
                 half4 main(float2 p) {
                     float2 shift;
+                    float dispFade = 1.0;
                     if (bend.x == 0.0) {
-                        float v = .03125 * cos(6.2831853 * p.x / (.42 * period));
-                        shift = period * float2(.036 * sin(6.2831853 * p.y / (.28 * period)) + .5 * v, v);
+                        float angX = 6.2831853 * p.x / (.42 * period);
+                        float angY = 6.2831853 * p.y / (.28 * period);
+                        float waveX = .03125 * cos(angX);
+                        float waveY = .036 * sin(angY);
+                        float micro = .0085 * sin(angX * 2.0 + angY);
+                        shift = period * float2(waveY + .5 * waveX + micro, waveX - .65 * micro);
                     } else {
                         float2 cell = fract(p / period);
-                        float edgeX = smoothstep(0.0, 0.04, cell.x) * smoothstep(0.0, 0.04, 1.0 - cell.x);
+                        float seam = clamp(1.35 / period, 0.055, 0.14);
+                        float edgeX = smoothstep(0.0, seam, cell.x) * smoothstep(0.0, seam, 1.0 - cell.x);
                         float edgeY = bend.y > 0.0
-                                ? smoothstep(0.0, 0.04, cell.y) * smoothstep(0.0, 0.04, 1.0 - cell.y)
+                                ? smoothstep(0.0, seam, cell.y) * smoothstep(0.0, seam, 1.0 - cell.y)
                                 : 1.0;
-                        shift = (cell - .5) * period * float2(bend.x * edgeX, bend.y * edgeY);
+                        float2 u = cell - 0.5;
+                        float2 curved = u * (1.0 - 0.72 * u * u);
+                        float maskX = bend.y > 0.0 ? edgeX * mix(0.35, 1.0, edgeY) : edgeX;
+                        float maskY = bend.y > 0.0 ? edgeY * mix(0.35, 1.0, edgeX) : 0.0;
+                        shift = curved * period * float2(bend.x * maskX, bend.y * maskY);
+                        dispFade = edgeX * edgeY;
                     }
                     float2 lo = float2(.5);
                     float2 hi = max(lo, bounds - .5);
                     float dispScale = bend.x == 0.0 ? 0.14 : 0.075;
-                    float2 disp = shift * dispScale;
+                    float2 disp = shift * (dispScale * dispFade);
                     float dispLen = length(disp);
                     float maxDisp = min(2.6, period * 0.055);
                     if (dispLen > maxDisp) disp *= maxDisp / dispLen;
@@ -154,6 +166,238 @@ final class LiveWallpaperBlur {
         }
     }
 
+    /** Software parity for the AGSL Lens shader on API 23-30 (precomputed lookup, zero per-frame allocs). */
+    private static final class SoftwareLens {
+        private static final double TAU = 6.283185307179586;
+
+        private final int w, h, rows;
+        private final boolean liquid, grid;
+        private final float period, bendX, bendY, seam, dispScale, maxDisp;
+        private final float[] edgeX, edgeY, shiftX, shiftY, waveX, waveY, angX, angY;
+        private final int[] src, band;
+
+        SoftwareLens(int width, int height, int style) {
+            w = width;
+            h = height;
+            rows = Math.min(32, h);
+            liquid = style == MainScreenBackground.STYLE_LIQUID;
+            grid = style == MainScreenBackground.STYLE_GRID;
+            period = Math.max(1f, GlassMaterial.period(style, width, height));
+            bendX = liquid ? 0f : grid ? .48f : .82f;
+            bendY = grid ? bendX : 0f;
+            seam = Math.max(0.055f, Math.min(0.14f, 1.35f / period));
+            dispScale = liquid ? 0.14f : 0.075f;
+            maxDisp = Math.min(2.6f, period * 0.055f);
+
+            src = new int[w * h];
+            band = new int[w * rows];
+            if (liquid) {
+                edgeX = edgeY = shiftX = shiftY = null;
+                waveX = new float[w];
+                waveY = new float[h];
+                angX = new float[w];
+                angY = new float[h];
+                for (int x = 0; x < w; x++) {
+                    float ax = (float) (TAU * (x + 0.5) / (0.42 * period));
+                    angX[x] = ax;
+                    waveX[x] = 0.03125f * (float) Math.cos(ax);
+                }
+                for (int y = 0; y < h; y++) {
+                    float ay = (float) (TAU * (y + 0.5) / (0.28 * period));
+                    angY[y] = ay;
+                    waveY[y] = 0.036f * (float) Math.sin(ay);
+                }
+            } else {
+                waveX = waveY = angX = angY = null;
+                edgeX = new float[w];
+                shiftX = new float[w];
+                for (int x = 0; x < w; x++) {
+                    float p = (x + 0.5f) / period;
+                    float cell = p - (float) Math.floor(p);
+                    float ex = smoothstep(seam, cell) * smoothstep(seam, 1f - cell);
+                    float u = cell - 0.5f;
+                    edgeX[x] = ex;
+                    shiftX[x] = u * (1f - 0.72f * u * u) * period * bendX * ex;
+                }
+                if (grid) {
+                    edgeY = new float[h];
+                    shiftY = new float[h];
+                    for (int y = 0; y < h; y++) {
+                        float p = (y + 0.5f) / period;
+                        float cell = p - (float) Math.floor(p);
+                        float ey = smoothstep(seam, cell) * smoothstep(seam, 1f - cell);
+                        float u = cell - 0.5f;
+                        edgeY[y] = ey;
+                        shiftY[y] = u * (1f - 0.72f * u * u) * period * bendY * ey;
+                    }
+                } else {
+                    edgeY = shiftY = null;
+                }
+            }
+        }
+
+        private static float smoothstep(float edge, float x) {
+            float t = Math.max(0f, Math.min(1f, x / edge));
+            return t * t * (3f - 2f * t);
+        }
+
+        private static int clampCoord(int v, int max) {
+            return v < 0 ? 0 : (v > max ? max : v);
+        }
+
+        private int sampleHorizontal(int rowOff, float x) {
+            float cx = x < 0f ? 0f : (x > w - 1f ? w - 1f : x);
+            int x0 = (int) cx;
+            int x1 = x0 + 1 < w ? x0 + 1 : x0;
+            float fx = cx - x0;
+            int c0 = src[rowOff + x0];
+            if (x0 == x1 || fx <= 0.001f) return c0;
+            int c1 = src[rowOff + x1];
+            int a = Math.round(((c0 >>> 24) & 0xFF) + (((c1 >>> 24) & 0xFF) - ((c0 >>> 24) & 0xFF)) * fx);
+            int r = Math.round(((c0 >>> 16) & 0xFF) + (((c1 >>> 16) & 0xFF) - ((c0 >>> 16) & 0xFF)) * fx);
+            int g = Math.round(((c0 >>> 8) & 0xFF) + (((c1 >>> 8) & 0xFF) - ((c0 >>> 8) & 0xFF)) * fx);
+            int b = Math.round((c0 & 0xFF) + ((c1 & 0xFF) - (c0 & 0xFF)) * fx);
+            return (a << 24) | (r << 16) | (g << 8) | b;
+        }
+
+        private int sampleBilinear(float x, float y) {
+            float cx = x < 0f ? 0f : (x > w - 1f ? w - 1f : x);
+            float cy = y < 0f ? 0f : (y > h - 1f ? h - 1f : y);
+            int x0 = (int) cx;
+            int y0 = (int) cy;
+            int x1 = x0 + 1 < w ? x0 + 1 : x0;
+            int y1 = y0 + 1 < h ? y0 + 1 : y0;
+            float fx = cx - x0;
+            float fy = cy - y0;
+            int r0 = y0 * w;
+            int r1 = y1 * w;
+            int c00 = src[r0 + x0];
+            int c10 = src[r0 + x1];
+            int c01 = src[r1 + x0];
+            int c11 = src[r1 + x1];
+            float invX = 1f - fx;
+            float invY = 1f - fy;
+            float w00 = invX * invY;
+            float w10 = fx * invY;
+            float w01 = invX * fy;
+            float w11 = fx * fy;
+            int a = Math.round(((c00 >>> 24) & 0xFF) * w00 + ((c10 >>> 24) & 0xFF) * w10 + ((c01 >>> 24) & 0xFF) * w01 + ((c11 >>> 24) & 0xFF) * w11);
+            int r = Math.round(((c00 >>> 16) & 0xFF) * w00 + ((c10 >>> 16) & 0xFF) * w10 + ((c01 >>> 16) & 0xFF) * w01 + ((c11 >>> 16) & 0xFF) * w11);
+            int g = Math.round(((c00 >>> 8) & 0xFF) * w00 + ((c10 >>> 8) & 0xFF) * w10 + ((c01 >>> 8) & 0xFF) * w01 + ((c11 >>> 8) & 0xFF) * w11);
+            int b = Math.round((c00 & 0xFF) * w00 + (c10 & 0xFF) * w10 + (c01 & 0xFF) * w01 + (c11 & 0xFF) * w11);
+            return (a << 24) | (r << 16) | (g << 8) | b;
+        }
+
+        void apply(Bitmap bitmap) {
+            if (bitmap == null || bitmap.isRecycled() || !bitmap.isMutable()
+                    || bitmap.getWidth() != w || bitmap.getHeight() != h) {
+                return;
+            }
+            bitmap.getPixels(src, 0, w, 0, 0, w, h);
+            final int maxX = w - 1;
+            final int maxY = h - 1;
+            for (int top = 0; top < h; top += rows) {
+                int bandH = Math.min(rows, h - top);
+                int out = 0;
+                for (int y = top; y < top + bandH; y++) {
+                    int rowOff = y * w;
+                    if (!liquid && !grid) {
+                        for (int x = 0; x < w; x++) {
+                            float sx = shiftX[x];
+                            float dx = sx * (dispScale * edgeX[x]);
+                            if (dx > maxDisp) dx = maxDisp;
+                            else if (dx < -maxDisp) dx = -maxDisp;
+                            float px = x + sx;
+                            int cG = sampleHorizontal(rowOff, px);
+                            int a = (cG >>> 24) & 0xFF;
+                            int g = (cG >>> 8) & 0xFF;
+                            int r = Math.abs(dx) > 0.15f
+                                    ? (sampleHorizontal(rowOff, px + dx) >>> 16) & 0xFF
+                                    : (cG >>> 16) & 0xFF;
+                            int b = Math.abs(dx) > 0.15f
+                                    ? sampleHorizontal(rowOff, px - dx) & 0xFF
+                                    : cG & 0xFF;
+                            if (r > a) r = a;
+                            if (g > a) g = a;
+                            if (b > a) b = a;
+                            band[out++] = (a << 24) | (r << 16) | (g << 8) | b;
+                        }
+                    } else if (grid) {
+                        float ey = edgeY[y];
+                        float syBase = shiftY[y];
+                        float mxFromY = 0.35f + 0.65f * ey;
+                        for (int x = 0; x < w; x++) {
+                            float ex = edgeX[x];
+                            float sx = shiftX[x] * mxFromY;
+                            float sy = syBase * (0.35f + 0.65f * ex);
+                            float fade = dispScale * ex * ey;
+                            float dx = sx * fade;
+                            float dy = sy * fade;
+                            float dispLen = (float) Math.hypot(dx, dy);
+                            if (dispLen > maxDisp) {
+                                float k = maxDisp / dispLen;
+                                dx *= k;
+                                dy *= k;
+                            }
+                            float px = x + sx;
+                            float py = y + sy;
+                            int cG = sampleBilinear(px, py);
+                            int a = (cG >>> 24) & 0xFF;
+                            int g = (cG >>> 8) & 0xFF;
+                            int r, b;
+                            if (dispLen > 0.15f) {
+                                r = (src[clampCoord(Math.round(py + dy), maxY) * w + clampCoord(Math.round(px + dx), maxX)] >>> 16) & 0xFF;
+                                b = src[clampCoord(Math.round(py - dy), maxY) * w + clampCoord(Math.round(px - dx), maxX)] & 0xFF;
+                            } else {
+                                r = (cG >>> 16) & 0xFF;
+                                b = cG & 0xFF;
+                            }
+                            if (r > a) r = a;
+                            if (g > a) g = a;
+                            if (b > a) b = a;
+                            band[out++] = (a << 24) | (r << 16) | (g << 8) | b;
+                        }
+                    } else {
+                        float wy = waveY[y];
+                        float ay = angY[y];
+                        for (int x = 0; x < w; x++) {
+                            float wx = waveX[x];
+                            float micro = 0.0085f * (float) Math.sin(angX[x] * 2f + ay);
+                            float sx = period * (wy + 0.5f * wx + micro);
+                            float sy = period * (wx - 0.65f * micro);
+                            float dx = sx * dispScale;
+                            float dy = sy * dispScale;
+                            float dispLen = (float) Math.hypot(dx, dy);
+                            if (dispLen > maxDisp) {
+                                float k = maxDisp / dispLen;
+                                dx *= k;
+                                dy *= k;
+                            }
+                            float px = x + sx;
+                            float py = y + sy;
+                            int cG = sampleBilinear(px, py);
+                            int a = (cG >>> 24) & 0xFF;
+                            int g = (cG >>> 8) & 0xFF;
+                            int r, b;
+                            if (dispLen > 0.15f) {
+                                r = (src[clampCoord(Math.round(py + dy), maxY) * w + clampCoord(Math.round(px + dx), maxX)] >>> 16) & 0xFF;
+                                b = src[clampCoord(Math.round(py - dy), maxY) * w + clampCoord(Math.round(px - dx), maxX)] & 0xFF;
+                            } else {
+                                r = (cG >>> 16) & 0xFF;
+                                b = cG & 0xFF;
+                            }
+                            if (r > a) r = a;
+                            if (g > a) g = a;
+                            if (b > a) b = a;
+                            band[out++] = (a << 24) | (r << 16) | (g << 8) | b;
+                        }
+                    }
+                }
+                bitmap.setPixels(band, 0, w, 0, top, w, bandH);
+            }
+        }
+    }
+
     private static final class Software implements Runnable {
         private static final DispatchQueue2 queue = new DispatchQueue2(
                 "wallpaperBlur", true, Process.THREAD_PRIORITY_BACKGROUND);
@@ -166,7 +410,7 @@ final class LiveWallpaperBlur {
         private Bitmap front, back;
         private Canvas target;
         private WallpaperBlurGeometry requested, rendering, mapped;
-        private GlassMaterial.Refraction refraction;
+        private SoftwareLens refraction;
         private int source;
         private boolean zoom;
         private boolean inFlight, refresh;
@@ -235,7 +479,7 @@ final class LiveWallpaperBlur {
                         if (rendering.stackRadius > 0) Utilities.stackBlurBitmap(back, rendering.stackRadius);
                         if (mapped != rendering) {
                             refraction = GlassMaterial.refracts(rendering.style)
-                                    ? new GlassMaterial.Refraction(w, h, rendering.style) : null;
+                                    ? new SoftwareLens(w, h, rendering.style) : null;
                             mapped = rendering;
                         }
                         if (refraction != null) refraction.apply(back);

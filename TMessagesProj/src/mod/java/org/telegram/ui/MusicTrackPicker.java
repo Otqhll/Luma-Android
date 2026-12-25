@@ -62,7 +62,7 @@ import java.util.function.Consumer;
 
 /** Local-only draft. The ordinary playlist flow still confirms the destination and owns the write. */
 final class MusicTrackPicker extends Dialog {
-    private static final OvershootInterpolator CHECK_POP = new OvershootInterpolator(2.1f);
+    private static final OvershootInterpolator CHECK_POP = new OvershootInterpolator(1.85f);
 
     private final LumaScreenPalette.Bindings skin;
     private final MusicTrackSelection draft;
@@ -76,7 +76,7 @@ final class MusicTrackPicker extends Dialog {
     private final Rows adapter = new Rows();
     private List<Track> rows;
     private boolean review, closed, restoreSearch;
-    private int first, offset;
+    private int first, offset, lastCount = -1;
 
     MusicTrackPicker(Activity activity, LumaScreenPalette.Bindings skin, MusicTrackSelection selection,
                     BooleanSupplier valid, Consumer<List<Track>> done) {
@@ -105,8 +105,8 @@ final class MusicTrackPicker extends Dialog {
                 super.dispatchDraw(canvas);
                 int backing = skin.colors().surface();
                 boolean dark = isDark(backing);
-                headerRule.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 26 : 18));
-                float h = Math.max(1f, AndroidUtilities.dpf2(0.7f));
+                headerRule.setColor(hairline(backing, true));
+                float h = Math.max(1f, AndroidUtilities.dpf2(0.8f));
                 canvas.drawRect(0f, getHeight() - h, getWidth(), getHeight(), headerRule);
             }
         };
@@ -125,6 +125,7 @@ final class MusicTrackPicker extends Dialog {
         LinearLayout countWrap = new LinearLayout(activity);
         countWrap.setGravity(Gravity.CENTER);
         count = skin.bind(styledSingle(activity, 13.5f, true), MusicTrackPicker::styleCountBadge);
+        count.setFontFeatureSettings("tnum");
         count.setGravity(Gravity.CENTER);
         count.setPadding(dp(12), dp(5), dp(12), dp(5));
         count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -186,6 +187,7 @@ final class MusicTrackPicker extends Dialog {
         empty.setText(getString(R.string.ModMusicQueueClear));
         empty.setGravity(Gravity.CENTER);
         empty.setPadding(dp(20), 0, dp(20), 0);
+        empty.setMinWidth(dp(88));
         empty.setMinHeight(dp(48));
         empty.setFocusable(true);
         empty.setOnClickListener(v -> {
@@ -228,7 +230,7 @@ final class MusicTrackPicker extends Dialog {
     private static int hairline(int backing, boolean stronger) {
         boolean dark = isDark(backing);
         return ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK,
-                stronger ? (dark ? 36 : 24) : (dark ? 24 : 16));
+                stronger ? (dark ? 46 : 34) : (dark ? 30 : 24));
     }
 
     private static Drawable elevatedCard(int radiusDp, LumaScreenPalette p, boolean active, boolean ripple) {
@@ -239,20 +241,38 @@ final class MusicTrackPicker extends Dialog {
         int topFill = dark ? ColorUtils.blendARGB(fill, Color.WHITE, active ? 0.06f : 0.04f) : fill;
         int focusEdge = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0);
         int idleEdge = active
-                ? ColorUtils.setAlphaComponent(focusEdge, dark ? 148 : 118)
+                ? ColorUtils.setAlphaComponent(focusEdge, dark ? 156 : 128)
                 : hairline(p.surface(), false);
-        int idleStroke = Math.max(1, dp(active ? 1.0f : 0.7f));
+        int idleStroke = Math.max(1, dp(active ? 1.0f : 0.8f));
         float radiusPx = dp(radiusDp);
+        int shadowColor = active
+                ? ColorUtils.setAlphaComponent(focusEdge, dark ? 56 : 34)
+                : (dark ? 0x42000000 : 0x16000000);
+        int lift = Math.max(1, dp(1.2f));
 
-        GradientDrawable idle = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{topFill, fill});
-        idle.setCornerRadius(radiusPx);
-        idle.setStroke(idleStroke, idleEdge);
+        GradientDrawable shadow = new GradientDrawable();
+        shadow.setCornerRadius(radiusPx + dp(1));
+        shadow.setColor(shadowColor);
 
-        GradientDrawable focused = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        GradientDrawable face = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{topFill, fill});
-        focused.setCornerRadius(radiusPx);
-        focused.setStroke(dp(2), focusEdge);
+        face.setCornerRadius(radiusPx);
+        face.setStroke(idleStroke, idleEdge);
+
+        LayerDrawable idle = new LayerDrawable(new Drawable[]{shadow, face});
+        idle.setLayerInset(0, 0, lift, 0, 0);
+        idle.setLayerInset(1, 0, 0, 0, lift);
+
+        GradientDrawable focusedShadow = new GradientDrawable();
+        focusedShadow.setCornerRadius(radiusPx + dp(1));
+        focusedShadow.setColor(shadowColor);
+        GradientDrawable focusedFace = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{topFill, fill});
+        focusedFace.setCornerRadius(radiusPx);
+        focusedFace.setStroke(dp(2), focusEdge);
+        LayerDrawable focused = new LayerDrawable(new Drawable[]{focusedShadow, focusedFace});
+        focused.setLayerInset(0, 0, lift, 0, 0);
+        focused.setLayerInset(1, 0, 0, 0, lift);
 
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_focused}, focused);
@@ -262,7 +282,8 @@ final class MusicTrackPicker extends Dialog {
         GradientDrawable mask = new GradientDrawable();
         mask.setCornerRadius(radiusPx);
         mask.setColor(Color.WHITE);
-        return new RippleDrawable(ColorStateList.valueOf(p.selector()), states, mask);
+        return new RippleDrawable(ColorStateList.valueOf(p.selector()), states,
+                new InsetDrawable(mask, 0, 0, 0, lift));
     }
 
     private static void styleCountBadge(TextView v, LumaScreenPalette p) {
@@ -282,19 +303,26 @@ final class MusicTrackPicker extends Dialog {
         v.setTextColor(active ? CustomUiDrawHelper.readableText(p.surfaceAccent(), fill) : p.surfaceSecondary());
     }
 
+    private static void setBackgroundKeepPadding(View v, Drawable bg) {
+        int pl = v.getPaddingLeft(), pt = v.getPaddingTop(), pr = v.getPaddingRight(), pb = v.getPaddingBottom();
+        v.setBackground(bg);
+        v.setPadding(pl, pt, pr, pb);
+    }
+
     private static void styleAdvancePill(TextView v, LumaScreenPalette p) {
         boolean enabled = v.isEnabled();
         boolean dark = isDark(p.surface());
         int fill = enabled ? p.accentFill() : ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 16 : 10);
         int textColor = enabled ? p.onAccent() : p.surfaceSecondary();
-        float radiusPx = dp(20);
+        float radiusPx = dp(18);
         GradientDrawable idle = enabled
                 ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{ColorUtils.blendARGB(fill, Color.WHITE, 0.14f), ColorUtils.blendARGB(fill, Color.BLACK, 0.08f)})
                 : new GradientDrawable();
         if (!enabled) idle.setColor(fill);
         idle.setCornerRadius(radiusPx);
-        idle.setStroke(Math.max(1, dp(0.7f)), enabled ? 0x3CFFFFFF : hairline(p.surface(), false));
+        idle.setStroke(Math.max(1, dp(0.75f)),
+                enabled ? ColorUtils.setAlphaComponent(p.onAccent(), 0x42) : hairline(p.surface(), false));
 
         int focusEdge = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), p.surface(), 3.0);
         GradientDrawable focused = new GradientDrawable();
@@ -309,7 +337,9 @@ final class MusicTrackPicker extends Dialog {
         GradientDrawable mask = new GradientDrawable();
         mask.setCornerRadius(radiusPx);
         mask.setColor(Color.WHITE);
-        v.setBackground(enabled ? new RippleDrawable(ColorStateList.valueOf(p.selector()), states, mask) : states);
+        Drawable body = enabled ? new RippleDrawable(ColorStateList.valueOf(p.selector()), states, mask) : states;
+        // Keep the full 48dp touch target while rendering a sleek 36dp pill.
+        setBackgroundKeepPadding(v, new InsetDrawable(body, 0, dp(6), 0, dp(6)));
         v.setTextColor(textColor);
     }
 
@@ -317,11 +347,11 @@ final class MusicTrackPicker extends Dialog {
         boolean dark = isDark(p.surface());
         int fill = ColorUtils.blendARGB(p.surface(), p.rawAccent(), dark ? 0.20f : 0.12f);
         int edge = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0);
-        float radiusPx = dp(20);
+        float radiusPx = dp(19);
         GradientDrawable idle = new GradientDrawable();
         idle.setColor(fill);
         idle.setCornerRadius(radiusPx);
-        idle.setStroke(Math.max(1, dp(0.8f)), ColorUtils.setAlphaComponent(edge, dark ? 110 : 80));
+        idle.setStroke(Math.max(1, dp(0.8f)), ColorUtils.setAlphaComponent(edge, dark ? 116 : 88));
 
         GradientDrawable focused = new GradientDrawable();
         focused.setColor(fill);
@@ -336,7 +366,9 @@ final class MusicTrackPicker extends Dialog {
         mask.setCornerRadius(radiusPx);
         mask.setColor(Color.WHITE);
         v.setTextColor(CustomUiDrawHelper.readableText(p.surfaceAccent(), fill));
-        v.setBackground(new RippleDrawable(ColorStateList.valueOf(p.selector()), states, mask));
+        // Keep the full 48dp touch target while rendering a sleek 38dp pill.
+        setBackgroundKeepPadding(v, new InsetDrawable(
+                new RippleDrawable(ColorStateList.valueOf(p.selector()), states, mask), 0, dp(5), 0, dp(5)));
     }
 
     private static void styleSearchField(EditText field, LumaScreenPalette p) {
@@ -347,7 +379,7 @@ final class MusicTrackPicker extends Dialog {
         GradientDrawable idle = new GradientDrawable();
         idle.setColor(fill);
         idle.setCornerRadius(radiusPx);
-        idle.setStroke(Math.max(1, dp(0.75f)), hairline(p.surface(), false));
+        idle.setStroke(Math.max(1, dp(0.8f)), hairline(p.surface(), false));
 
         GradientDrawable focused = new GradientDrawable();
         focused.setColor(fill);
@@ -386,7 +418,7 @@ final class MusicTrackPicker extends Dialog {
         GradientDrawable pill = new GradientDrawable();
         pill.setCornerRadius(dp(8));
         pill.setColor(fill);
-        pill.setStroke(Math.max(1, dp(0.6f)), edge);
+        pill.setStroke(Math.max(1, dp(0.65f)), edge);
         chip.setBackground(pill);
         chip.setTextColor(accentTint
                 ? CustomUiDrawHelper.readableText(p.surfaceAccent(), fill)
@@ -436,14 +468,25 @@ final class MusicTrackPicker extends Dialog {
 
     @Override public void dismiss() {
         closed = true;
+        count.animate().cancel();
+        count.setScaleX(1f);
+        count.setScaleY(1f);
         super.dismiss();
     }
 
     private void updateBar() {
         int selected = draft.count();
+        boolean countChanged = lastCount >= 0 && lastCount != selected;
+        lastCount = selected;
         count.setText(selected + "/" + draft.limit());
         count.setActivated(selected != 0);
         skin.update(count);
+        if (countChanged && LumaMotion.canAnimateInteraction() && count.isAttachedToWindow()) {
+            count.animate().cancel();
+            count.setScaleX(0.90f);
+            count.setScaleY(0.90f);
+            count.animate().scaleX(1f).scaleY(1f).setDuration(190L).setInterpolator(CHECK_POP).start();
+        }
         count.setContentDescription(LocaleController.formatString(R.string.ModMusicPickCount, selected, draft.limit()));
         back.setContentDescription(getString(review ? R.string.Edit : R.string.Cancel));
         advance.setText(getString(review ? R.string.Next : R.string.ModMusicPickReview));
@@ -531,12 +574,12 @@ final class MusicTrackPicker extends Dialog {
                     int glow = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), p.surface(), 3.0);
                     GradientDrawable halo = new GradientDrawable();
                     halo.setShape(GradientDrawable.OVAL);
-                    halo.setColor(ColorUtils.setAlphaComponent(glow, dark ? 76 : 54));
+                    halo.setColor(ColorUtils.setAlphaComponent(glow, dark ? 84 : 60));
                     GradientDrawable disc = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                             new int[]{ColorUtils.blendARGB(fill, Color.WHITE, 0.16f),
                                     ColorUtils.blendARGB(fill, Color.BLACK, 0.08f)});
                     disc.setShape(GradientDrawable.OVAL);
-                    disc.setStroke(Math.max(1, dp(0.85f)), 0x48FFFFFF);
+                    disc.setStroke(Math.max(1, dp(0.85f)), ColorUtils.setAlphaComponent(p.onAccent(), 0x52));
                     LayerDrawable layered = new LayerDrawable(new Drawable[]{halo, disc});
                     int inset = dp(3);
                     layered.setLayerInset(1, inset, inset, inset, inset);
@@ -555,6 +598,7 @@ final class MusicTrackPicker extends Dialog {
                     v.setTextColor(p.surfaceSecondary());
                 }
             });
+            number.setFontFeatureSettings("tnum");
             number.setGravity(Gravity.CENTER);
             number.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(number, LayoutHelper.createLinear(38, 38,
@@ -594,6 +638,7 @@ final class MusicTrackPicker extends Dialog {
             metaRow.addPart(artist, LayoutHelper.createLinear(0, WRAP_CONTENT, 1f, 0, 0, 6, 0));
 
             durationChip = styledSingle(getContext(), 11f, true);
+            durationChip.setFontFeatureSettings("tnum");
             durationChip.setPadding(dp(7), dp(2), dp(7), dp(2));
             durationChip.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             skin.bind(durationChip, (v, p) -> styleChip(v, p, false));
@@ -675,7 +720,9 @@ final class MusicTrackPicker extends Dialog {
         void updateNumber(boolean animate) {
             int order = draft.number(item);
             boolean active = order != 0;
-            boolean changed = (active != (lastOrder != 0));
+            int prevOrder = lastOrder;
+            boolean changed = active != (prevOrder != 0);
+            boolean reordered = !changed && active && order != prevOrder;
             lastOrder = order;
             number.setText(active ? Integer.toString(order) : "");
             number.setActivated(active);
@@ -684,14 +731,15 @@ final class MusicTrackPicker extends Dialog {
             skin.update(number);
             skin.update(title);
             skin.update(this);
-            if (animate && changed && LumaMotion.canAnimateInteraction() && isAttachedToWindow()) {
+            if (animate && (changed || reordered) && LumaMotion.canAnimateInteraction() && isAttachedToWindow()) {
                 number.animate().cancel();
-                number.setScaleX(active ? 0.78f : 0.90f);
-                number.setScaleY(active ? 0.78f : 0.90f);
+                float from = reordered ? 0.88f : (active ? 0.72f : 0.86f);
+                number.setScaleX(from);
+                number.setScaleY(from);
                 number.animate()
                         .scaleX(1f)
                         .scaleY(1f)
-                        .setDuration(200L)
+                        .setDuration(reordered ? 160L : 220L)
                         .setInterpolator(CHECK_POP)
                         .start();
             }

@@ -375,12 +375,37 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
         float finalScaleX = scaleX * overscan;
         float finalScaleY = scaleY * overscan;
 
-        float maxShiftX = vw * Math.max(0.05f, (finalScaleX - 1f) * 0.44f);
-        float maxShiftY = vh * Math.max(0.05f, (finalScaleY - 1f) * 0.44f);
+        float maxShiftX = vw * Math.max(0f, (finalScaleX - 1f) * 0.44f);
+        float maxShiftY = vh * Math.max(0f, (finalScaleY - 1f) * 0.44f);
         float travelGain = Math.max(0.4f, Math.min(1.65f, gain));
         float shiftX = -parallaxX * Math.min(dp(34) * travelGain, maxShiftX);
         float shiftY = -parallaxY * Math.min(dp(26) * travelGain, maxShiftY);
         float tiltDeg = Math.max(-2.4f, Math.min(2.4f, (parallaxX * 1.15f + velocityX * 0.35f) * Math.min(1.2f, gain)));
+        float cosT = 1f;
+        float sinT = 0f;
+        if (Math.abs(tiltDeg) > 0.02f) {
+            double rad = Math.toRadians(tiltDeg);
+            cosT = (float) Math.cos(rad);
+            sinT = (float) Math.abs(Math.sin(rad));
+        }
+        // Keep all four rotated viewport corners inside the scaled video frame (zero border slivers).
+        float vw2 = vw * 0.5f;
+        float vh2 = vh * 0.5f;
+        float hw = vw2 * finalScaleX;
+        float hh = vh2 * finalScaleY;
+        float needW = vw2 * cosT + vh2 * sinT;
+        float needH = vw2 * sinT + vh2 * cosT;
+        float slackX = Math.max(0f, hw - needW - 1f);
+        float slackY = Math.max(0f, hh - needH - 1f);
+        float rotMarginX = Math.abs(shiftX) * cosT + Math.abs(shiftY) * sinT;
+        float rotMarginY = Math.abs(shiftX) * sinT + Math.abs(shiftY) * cosT;
+        if (rotMarginX > slackX || rotMarginY > slackY) {
+            float fit = 1f;
+            if (rotMarginX > 0.001f && slackX < rotMarginX) fit = Math.min(fit, slackX / rotMarginX);
+            if (rotMarginY > 0.001f && slackY < rotMarginY) fit = Math.min(fit, slackY / rotMarginY);
+            shiftX *= fit;
+            shiftY *= fit;
+        }
 
         cropMatrix.reset();
         cropMatrix.setScale(finalScaleX, finalScaleY, vw * 0.5f, vh * 0.5f);

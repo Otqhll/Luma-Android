@@ -58,7 +58,11 @@ import java.util.ArrayList;
 final class ProfileListView extends ScrollView {
     private static final OvershootInterpolator RELEASE_INTERPOLATOR = new OvershootInterpolator(1.6f);
     private static final float[] SHEEN_STOPS = {0f, 0.5f, 1f};
+    private static final float[] CROWN_STOPS = {0f, 0.5f, 1f};
     private static final float[] RIM_STOPS = {0f, 0.45f, 1f};
+    private static final int TIER_LIGHT = 0;
+    private static final int TIER_DARK = 1;
+    private static final int TIER_OLED = 2;
 
     private final LinearLayout rows;
     private final Utilities.Callback<Integer> select;
@@ -116,12 +120,13 @@ final class ProfileListView extends ScrollView {
             row.setLayoutParams(lp);
             skin.bind(row, (v, p) -> {
                 int top = dp(first ? 20 : 6), bottom = dp(last ? 20 : 6);
-                boolean dark = isDark(p.surface());
+                int tier = surfaceTier(p.surface());
+                boolean dark = tier != TIER_LIGHT;
                 int base = rowFill(p, current);
                 int primaryInk = CustomUiDrawHelper.readableText(p.surfaceText(), base);
                 int secondaryInk = current ? rowAccent(p, true) : p.surfaceSecondary();
                 int fill = frostedFill(base, primaryInk, secondaryInk, dark);
-                RowSurfaceDrawable card = new RowSurfaceDrawable(top, bottom, fill, p.rawAccent(), current, dark);
+                RowSurfaceDrawable card = new RowSurfaceDrawable(top, bottom, fill, p.rawAccent(), current, first, tier);
                 Drawable ripple = Theme.createSimpleSelectorRoundRectDrawable(
                         top, top, bottom, bottom, Color.TRANSPARENT, p.selector(), Color.WHITE);
                 v.setBackground(new LayerDrawable(new Drawable[]{card, ripple}));
@@ -137,24 +142,25 @@ final class ProfileListView extends ScrollView {
             empty.setGravity(Gravity.CENTER);
             empty.setMinimumHeight(dp(88));
             skin.bind(empty, (v, p) -> {
-                boolean dark = isDark(p.surface());
+                int tier = surfaceTier(p.surface());
                 int secondaryInk = CustomUiDrawHelper.readableText(p.surfaceSecondary(), p.surface());
-                int fill = frostedFill(p.surface(), secondaryInk, secondaryInk, dark);
+                int fill = frostedFill(p.surface(), secondaryInk, secondaryInk, tier != TIER_LIGHT);
                 v.setTextColor(secondaryInk);
-                v.setBackground(new RowSurfaceDrawable(dp(20), dp(20), fill, p.rawAccent(), false, dark));
+                v.setBackground(new RowSurfaceDrawable(dp(20), dp(20), fill, p.rawAccent(), false, true, tier));
                 v.setPadding(dp(16), dp(12), dp(16), dp(12));
             });
             rows.addView(empty, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         }
     }
 
-    private static boolean isDark(int surface) {
-        return ColorUtils.calculateLuminance(surface | 0xff000000) <= 0.18;
+    private static int surfaceTier(int surface) {
+        double lum = ColorUtils.calculateLuminance(surface | 0xff000000);
+        return lum <= 0.012 ? TIER_OLED : lum <= 0.18 ? TIER_DARK : TIER_LIGHT;
     }
 
     private static int rowFill(LumaScreenPalette p, boolean current) {
         if (!current) return p.surface();
-        return ColorUtils.blendARGB(p.surface(), p.rawAccent(), isDark(p.surface()) ? 0.12f : 0.08f);
+        return ColorUtils.blendARGB(p.surface(), p.rawAccent(), surfaceTier(p.surface()) != TIER_LIGHT ? 0.12f : 0.08f);
     }
 
     private static int frostedFill(int base, int primaryInk, int secondaryInk, boolean dark) {
@@ -242,9 +248,10 @@ final class ProfileListView extends ScrollView {
             if (current) {
                 ring.setStroke(Math.max(1, dp(1.75f)), ColorUtils.setAlphaComponent(p.accentFill(), 220));
             } else {
-                boolean dark = isDark(p.surface());
+                int tier = surfaceTier(p.surface());
                 ring.setStroke(Math.max(1, dp(0.75f)),
-                        ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 30 : 18));
+                        ColorUtils.setAlphaComponent(tier != TIER_LIGHT ? Color.WHITE : Color.BLACK,
+                                tier == TIER_OLED ? 26 : tier == TIER_DARK ? 30 : 18));
             }
             v.setBackground(ring);
         });
@@ -285,7 +292,7 @@ final class ProfileListView extends ScrollView {
                 v.setBackground(badge);
                 v.setColorFilter(p.onAccent());
             } else {
-                boolean dark = isDark(p.surface());
+                boolean dark = surfaceTier(p.surface()) != TIER_LIGHT;
                 badge.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 18 : 12));
                 v.setBackground(badge);
                 v.setColorFilter(p.surfaceSecondary());
@@ -299,29 +306,42 @@ final class ProfileListView extends ScrollView {
         rows.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
     }
 
-    /** Zero-allocation rounded surface with top specular sheen and directional rim. */
+    /** Zero-allocation rounded surface with balanced specular sheen, crown glint, and directional rim. */
     private static final class RowSurfaceDrawable extends Drawable {
         private final int baseFillAlpha;
+        private final float topRadius;
         private final float strokeWidth;
         private final float strokeInset;
+        private final float glintHeight;
+        private final boolean showCrown;
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint crownPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path fillPath = new Path();
         private final Path rimPath = new Path();
         private final RectF boundsRect = new RectF();
         private final RectF rimRect = new RectF();
+        private final RectF crownRect = new RectF();
         private final float[] radii = new float[8];
         private final float[] rimRadii = new float[8];
         private final Matrix shaderMatrix = new Matrix();
+        private final Matrix crownMatrix = new Matrix();
         private final LinearGradient sheenShader;
+        private final LinearGradient crownShader;
         private final LinearGradient rimShader;
         private float cachedL = Float.NaN, cachedT = Float.NaN, cachedW = Float.NaN, cachedH = Float.NaN;
 
-        RowSurfaceDrawable(float topRadius, float bottomRadius, int fillColor, int accentColor, boolean current, boolean dark) {
+        RowSurfaceDrawable(float topRadius, float bottomRadius, int fillColor, int accentColor,
+                           boolean current, boolean first, int tier) {
+            final boolean oled = tier == TIER_OLED;
+            final boolean dark = tier != TIER_LIGHT;
             baseFillAlpha = Color.alpha(fillColor);
+            this.topRadius = topRadius;
             strokeWidth = Math.max(1f, dpf2(current ? 0.95f : 0.65f));
             strokeInset = strokeWidth * 0.5f;
+            glintHeight = Math.max(1f, dpf2(0.95f));
+            showCrown = current || first;
             radii[0] = radii[1] = radii[2] = radii[3] = topRadius;
             radii[4] = radii[5] = radii[6] = radii[7] = bottomRadius;
             float rt = Math.max(0f, topRadius - strokeInset);
@@ -334,23 +354,37 @@ final class ProfileListView extends ScrollView {
             rimPaint.setStrokeWidth(strokeWidth);
 
             int[] sheenColors = {
-                    ColorUtils.setAlphaComponent(Color.WHITE, current ? (dark ? 28 : 42) : (dark ? 18 : 30)),
-                    ColorUtils.setAlphaComponent(Color.WHITE, dark ? 6 : 12),
+                    ColorUtils.setAlphaComponent(Color.WHITE, current
+                            ? (oled ? 22 : dark ? 26 : 44)
+                            : (oled ? 14 : dark ? 16 : 32)),
+                    ColorUtils.setAlphaComponent(Color.WHITE, oled ? 4 : dark ? 6 : 11),
                     0x00FFFFFF
             };
             sheenShader = new LinearGradient(0f, 0f, 0f, 0.44f, sheenColors, SHEEN_STOPS, Shader.TileMode.CLAMP);
             sheenPaint.setShader(sheenShader);
 
+            if (showCrown) {
+                int crownPeak = current
+                        ? (oled ? 62 : dark ? 72 : 120)
+                        : (oled ? 32 : dark ? 38 : 72);
+                crownShader = new LinearGradient(0f, 0f, 1f, 0f,
+                        new int[]{0x00FFFFFF, ColorUtils.setAlphaComponent(Color.WHITE, crownPeak), 0x00FFFFFF},
+                        CROWN_STOPS, Shader.TileMode.CLAMP);
+                crownPaint.setShader(crownShader);
+            } else {
+                crownShader = null;
+            }
+
             int[] rimColors = current
                     ? new int[]{
-                            ColorUtils.setAlphaComponent(accentColor, dark ? 140 : 122),
-                            ColorUtils.setAlphaComponent(accentColor, dark ? 68 : 54),
-                            ColorUtils.setAlphaComponent(accentColor, dark ? 92 : 74)
+                            ColorUtils.setAlphaComponent(accentColor, oled ? 132 : dark ? 140 : 122),
+                            ColorUtils.setAlphaComponent(accentColor, oled ? 60 : dark ? 68 : 54),
+                            ColorUtils.setAlphaComponent(accentColor, oled ? 84 : dark ? 92 : 74)
                     }
                     : new int[]{
-                            ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 44 : 24),
-                            ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 16 : 10),
-                            ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 24 : 16)
+                            ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, oled ? 34 : dark ? 40 : 26),
+                            ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, oled ? 14 : dark ? 16 : 12),
+                            ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, oled ? 22 : dark ? 24 : 18)
                     };
             rimShader = new LinearGradient(0f, 0f, 0f, 1f, rimColors, RIM_STOPS, Shader.TileMode.CLAMP);
             rimPaint.setShader(rimShader);
@@ -375,6 +409,15 @@ final class ProfileListView extends ScrollView {
             shaderMatrix.postTranslate(b.left, b.top);
             sheenShader.setLocalMatrix(shaderMatrix);
             rimShader.setLocalMatrix(shaderMatrix);
+            if (showCrown && crownShader != null) {
+                float crownW = Math.min(w * 0.56f, Math.max(0f, w - topRadius * 2f));
+                float crownL = boundsRect.centerX() - crownW * 0.5f;
+                float crownTop = boundsRect.top + strokeInset + dpf2(0.55f);
+                crownRect.set(crownL, crownTop, crownL + crownW, crownTop + glintHeight);
+                crownMatrix.setScale(Math.max(1f, crownW), 1f);
+                crownMatrix.postTranslate(crownL, crownTop);
+                crownShader.setLocalMatrix(crownMatrix);
+            }
         }
 
         @Override
@@ -385,6 +428,10 @@ final class ProfileListView extends ScrollView {
             canvas.drawPath(fillPath, fillPaint);
             if (CustomUiConfig.isEffectiveGlassSheen()) {
                 canvas.drawPath(fillPath, sheenPaint);
+                if (showCrown && crownRect.width() > dpf2(8f)) {
+                    float r = glintHeight * 0.5f;
+                    canvas.drawRoundRect(crownRect, r, r, crownPaint);
+                }
             }
             canvas.drawPath(rimPath, rimPaint);
         }
@@ -393,6 +440,7 @@ final class ProfileListView extends ScrollView {
         public void setAlpha(int alpha) {
             fillPaint.setAlpha((baseFillAlpha * alpha + 127) / 255);
             sheenPaint.setAlpha(alpha);
+            crownPaint.setAlpha(alpha);
             rimPaint.setAlpha(alpha);
             invalidateSelf();
         }
@@ -401,6 +449,7 @@ final class ProfileListView extends ScrollView {
         public void setColorFilter(@Nullable ColorFilter colorFilter) {
             fillPaint.setColorFilter(colorFilter);
             sheenPaint.setColorFilter(colorFilter);
+            crownPaint.setColorFilter(colorFilter);
             rimPaint.setColorFilter(colorFilter);
             invalidateSelf();
         }

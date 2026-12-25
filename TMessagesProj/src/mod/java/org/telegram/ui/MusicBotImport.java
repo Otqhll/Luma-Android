@@ -79,7 +79,12 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
         LumaScreenPalette base = host.palette();
         int dialogBg = Theme.getColor(Theme.key_dialogBackground, host.getResourceProvider());
         if (Color.alpha(dialogBg) == 0) return base;
-        int opaqueBg = dialogBg | 0xFF000000;
+        int fallback = Theme.getColor(Theme.key_windowBackgroundWhite, host.getResourceProvider());
+        int opaqueFallback = Color.alpha(fallback) == 255 ? fallback
+                : Color.alpha(fallback) == 0 ? base.surface()
+                : ColorUtils.compositeColors(fallback, base.surface());
+        int opaqueBg = Color.alpha(dialogBg) == 255 ? dialogBg
+                : ColorUtils.compositeColors(dialogBg, opaqueFallback);
         boolean dark = MusicFolderActivity.isDarkColor(opaqueBg);
         int cardSurface = dark
                 ? ColorUtils.blendARGB(opaqueBg, Color.WHITE, 0.06f)
@@ -448,7 +453,7 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
         };
         list.setAdapter(adapter);
 
-        int viewportHeightDp = listViewportHeightDp(owner, TRACK_ROW_DP, allTracks.size(), showSearch ? 56 : 0);
+        int viewportHeightDp = listViewportHeightDp(owner, TRACK_ROW_DP, allTracks.size(), showSearch ? 60 : 0);
         if (showSearch) {
             boolean rtl = LocaleController.isRTL;
             FrameLayout searchWrap = new FrameLayout(owner);
@@ -457,13 +462,13 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
             filterField.setGravity(Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT));
             filterField.setImeOptions(filterField.getImeOptions() | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
             MusicFolderActivity.styleSearch(filterField, p);
-            filterField.setPadding(dp(rtl ? 44 : 14), 0, dp(rtl ? 14 : 44), 0);
+            filterField.setPadding(dp(rtl ? 48 : 14), 0, dp(rtl ? 14 : 48), 0);
             filterField.setOnEditorActionListener((v, action, event) -> {
                 if (action != EditorInfo.IME_ACTION_DONE && action != EditorInfo.IME_ACTION_SEARCH) return false;
                 AndroidUtilities.hideKeyboard(filterField);
                 return true;
             });
-            searchWrap.addView(filterField, LayoutHelper.createFrame(MATCH, 44));
+            searchWrap.addView(filterField, LayoutHelper.createFrame(MATCH, 48));
 
             ImageView clear = new ImageView(owner);
             clear.setImageResource(R.drawable.msg_clear_input);
@@ -475,8 +480,8 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
             clear.setVisibility(View.GONE);
             clear.setOnClickListener(v -> filterField.setText(""));
             ModActionKeys.bind(clear);
-            searchWrap.addView(clear, LayoutHelper.createFrame(44, 44, (rtl ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL));
-            root.addView(searchWrap, LayoutHelper.createLinear(MATCH, 44, 14, 0, 14, 6));
+            searchWrap.addView(clear, LayoutHelper.createFrame(48, 48, (rtl ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL));
+            root.addView(searchWrap, LayoutHelper.createLinear(MATCH, 48, 14, 0, 14, 6));
 
             LinearLayout noMatches = buildEmptyFilterCard(owner, p, () -> filterField.setText(""));
             noMatches.setVisibility(View.GONE);
@@ -656,10 +661,11 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
             chevron.setImageResource(R.drawable.ic_ab_back);
             chevron.setScaleType(ImageView.ScaleType.CENTER);
             chevron.setScaleX(rtl ? 1f : -1f);
-            chevron.setColorFilter(p.surfaceSecondary());
-            chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             boolean dark = MusicFolderActivity.isDarkColor(p.surface());
-            int chevronFill = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 14 : 10);
+            int chevronFill = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 16 : 11);
+            int chevronBacking = ColorUtils.compositeColors(chevronFill, p.surface());
+            chevron.setColorFilter(CustomUiDrawHelper.ensureContrast(p.surfaceSecondary(), chevronBacking, 3.0));
+            chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             chevron.setBackground(MusicFolderActivity.controlShape(14, chevronFill, 0, 0));
             addPart(chevron, LayoutHelper.createLinear(28, 28));
 
@@ -706,10 +712,10 @@ final class MusicBotImport implements NotificationCenter.NotificationCenterDeleg
             tile.setColorFilter(Color.WHITE);
             tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             GradientDrawable shadow = MusicFolderActivity.controlShape(12,
-                    MusicFolderActivity.isDarkColor(p.surface()) ? 0x52000000 : 0x26000000, 0, 0);
+                    MusicFolderActivity.isDarkColor(p.surface()) ? 0x66193A5C : 0x36214975, 0, 0);
             GradientDrawable face = MusicFolderActivity.gradientShape(
                     GradientDrawable.Orientation.TL_BR, 0xff3b78b5, 0xff214975,
-                    11, Math.max(1, dp(0.65f)), 0x38FFFFFF);
+                    11, Math.max(1, dp(0.75f)), 0x48FFFFFF);
             LayerDrawable art = new LayerDrawable(new Drawable[]{shadow, face});
             int lift = Math.max(1, dp(1.5f));
             art.setLayerInset(0, 0, lift, 0, 0);

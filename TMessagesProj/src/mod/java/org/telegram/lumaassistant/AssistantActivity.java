@@ -2,15 +2,21 @@ package org.telegram.lumaassistant;
 
 import static org.telegram.messenger.LocaleController.getString;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.view.View;
 
 import androidx.core.graphics.ColorUtils;
 
 import com.google.gson.JsonObject;
 
+import org.telegram.lumamotion.LumaMotion;
+import org.telegram.lumamotion.MotionCurves;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
@@ -37,15 +43,21 @@ public final class AssistantActivity extends BaseFragment {
     private static final String SETTINGS_UNDO = "luma_qwen_settings_undo_v1";
     private static final int NEW = 1, CHATS = 2, CLEAR = 3, DELETE = 4, FORGET = 5, OWNER_ACCESS = 6;
 
+    private static final long SUBTITLE_TRANSITION_MS = 180L;
+    private static final float SUBTITLE_SWAP_POINT = 0.35f;
+
     private final AssistantConversations chats = new AssistantConversations();
     private final AssistantConversations setup = new AssistantConversations();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private AssistantChatView screen;
     private ActionBarMenuItem newChat, more;
+    private ValueAnimator subtitleAnimator;
+    private CharSequence lastSubtitle, pendingSubtitle;
+    private boolean subtitleSwapped;
     private boolean ownerEnrollmentPending;
     private boolean settingsMode, destroyed, wallpaperVisible, actionBarStyled;
-    private int lastBarBg, lastBarTitle, lastBarSub, lastBarRipple;
+    private int lastBarBg, lastBarTitle, lastBarSub, lastBarRipple, pendingBarSub;
     private long userId = Long.MIN_VALUE, epoch;
     private WorkerAssistantClient.Call call;
     private Runnable timeout;
@@ -101,25 +113,34 @@ public final class AssistantActivity extends BaseFragment {
         fragmentView = LumaSettingsSurface.wrap(this, screen, visible -> {
             wallpaperVisible = visible;
             screen.setWallpaperVisible(visible);
-            styleActionBar(visible);
+            styleActionBar(visible, false);
         });
-        styleActionBar(wallpaperVisible);
+        actionBarStyled = false;
+        lastSubtitle = null;
+        pendingSubtitle = null;
+        styleActionBar(wallpaperVisible, false);
         if (synchronizeIdentity()) refresh();
         return fragmentView;
     }
 
-    private void styleActionBar(boolean wallpaper) {
-        if (actionBar == null) return;
+    private int styleActionBar(boolean wallpaper, boolean deferSubtitleColor) {
+        if (actionBar == null) return 0;
         LumaScreenPalette palette = LumaScreenPalette.from(getResourceProvider());
         boolean dark = ColorUtils.calculateLuminance(palette.page()) < 0.25;
         int bg = ColorUtils.blendARGB(palette.page(), palette.surface(),
                 wallpaper ? (dark ? 0.86f : 0.94f) : (dark ? 0.68f : 0.88f));
         int titleInk = CustomUiDrawHelper.readableText(palette.text(), bg);
-        int subInk = CustomUiDrawHelper.readableText(settingsMode ? palette.accent() : palette.secondary(), bg);
+        int rawSub = settingsMode ? palette.rawAccent()
+                : (call != null ? ColorUtils.blendARGB(palette.secondary(), palette.rawAccent(), dark ? 0.58f : 0.48f)
+                : palette.secondary());
+        int subInk = CustomUiDrawHelper.readableText(rawSub, bg);
         int ripple = ColorUtils.setAlphaComponent(palette.rawAccent(), dark ? 44 : 28);
+        boolean fading = deferSubtitleColor
+                || (subtitleAnimator != null && subtitleAnimator.isRunning() && !subtitleSwapped);
+        if (fading) pendingBarSub = subInk;
         if (actionBarStyled && bg == lastBarBg && titleInk == lastBarTitle
                 && subInk == lastBarSub && ripple == lastBarRipple) {
-            return;
+            return subInk;
         }
         actionBarStyled = true;
         lastBarBg = bg;
@@ -129,9 +150,120 @@ public final class AssistantActivity extends BaseFragment {
         actionBar.setCastShadows(false);
         actionBar.setBackgroundColor(bg);
         actionBar.setTitleColor(titleInk);
-        actionBar.setSubtitleColor(subInk);
+        if (!fading) actionBar.setSubtitleColor(subInk);
         actionBar.setItemsColor(titleInk, false);
         actionBar.setItemsBackgroundColor(ripple, false);
+        return subInk;
+    }
+
+    private boolean canAnimateSubtitle(CharSequence next) {
+        return lastSubtitle != null && !TextUtils.equals(lastSubtitle, next)
+                && actionBar != null && actionBar.getSubtitleTextView() != null
+                && !destroyed && !isPaused && !TextUtils.isEmpty(next)
+                && LumaMotion.canAnimateInteraction();
+    }
+
+    private void applySubtitle(CharSequence next, int targetColor) {
+        if (actionBar == null) return;
+        if (TextUtils.equals(lastSubtitle, next)) {
+            if (subtitleAnimator == null || !subtitleAnimator.isRunning()) {
+                var tv = actionBar.getSubtitleTextView();
+                if (tv == null || tv.getTextColor() != targetColor) actionBar.setSubtitleColor(targetColor);
+            } else {
+                pendingBarSub = targetColor;
+            }
+            return;
+        }
+        boolean animate = canAnimateSubtitle(next);
+        lastSubtitle = next;
+        View subView = actionBar.getSubtitleTextView();
+        if (!animate) {
+            cancelSubtitleTransition(false);
+            actionBar.setSubtitle(next);
+            actionBar.setSubtitleColor(targetColor);
+            if (subView != null) {
+                subView.setAlpha(1f);
+                subView.setTranslationY(0f);
+            }
+            return;
+        }
+        cancelSubtitleTransition(false);
+        pendingSubtitle = next;
+        pendingBarSub = targetColor;
+        subtitleSwapped = false;
+        if (subtitleAnimator == null) {
+            subtitleAnimator = ValueAnimator.ofFloat(0f, 1f);
+            subtitleAnimator.setDuration(SUBTITLE_TRANSITION_MS);
+            subtitleAnimator.setInterpolator(t -> t);
+            subtitleAnimator.addUpdateListener(anim -> {
+                if (destroyed || actionBar == null) return;
+                View view = actionBar.getSubtitleTextView();
+                if (view == null) return;
+                float p = (float) anim.getAnimatedValue();
+                if (p < SUBTITLE_SWAP_POINT) {
+                    float out = MotionCurves.exit(p / SUBTITLE_SWAP_POINT);
+                    view.setAlpha(1f - out);
+                    view.setTranslationY(-AndroidUtilities.dpf2(2f) * out);
+                } else {
+                    if (!subtitleSwapped && pendingSubtitle != null) {
+                        subtitleSwapped = true;
+                        actionBar.setSubtitle(pendingSubtitle);
+                        actionBar.setSubtitleColor(pendingBarSub);
+                        view = actionBar.getSubtitleTextView();
+                        if (view == null) return;
+                    }
+                    float in = MotionCurves.enter((p - SUBTITLE_SWAP_POINT) / (1f - SUBTITLE_SWAP_POINT));
+                    view.setAlpha(in);
+                    view.setTranslationY(AndroidUtilities.dpf2(3f) * (1f - in));
+                }
+            });
+            subtitleAnimator.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    finishSubtitleTransition();
+                }
+
+                @Override public void onAnimationCancel(Animator animation) {
+                    finishSubtitleTransition();
+                }
+            });
+        }
+        subtitleAnimator.start();
+    }
+
+    private void finishSubtitleTransition() {
+        CharSequence pending = pendingSubtitle;
+        int targetColor = pendingBarSub;
+        boolean needSwap = !subtitleSwapped && pending != null;
+        pendingSubtitle = null;
+        subtitleSwapped = false;
+        if (destroyed || actionBar == null) return;
+        if (needSwap) {
+            actionBar.setSubtitle(pending);
+            actionBar.setSubtitleColor(targetColor);
+        } else if (actionBarStyled) {
+            var tv = actionBar.getSubtitleTextView();
+            if (tv == null || tv.getTextColor() != lastBarSub) actionBar.setSubtitleColor(lastBarSub);
+        }
+        View view = actionBar.getSubtitleTextView();
+        if (view != null) {
+            view.setAlpha(1f);
+            view.setTranslationY(0f);
+        }
+    }
+
+    private void cancelSubtitleTransition(boolean commitPending) {
+        if (subtitleAnimator != null && subtitleAnimator.isRunning()) {
+            if (!commitPending) {
+                pendingSubtitle = null;
+                subtitleSwapped = true;
+            }
+            subtitleAnimator.cancel();
+        } else if (commitPending) {
+            finishSubtitleTransition();
+        } else {
+            pendingSubtitle = null;
+            subtitleSwapped = false;
+        }
     }
 
     private AssistantConversations active() {
@@ -172,8 +304,9 @@ public final class AssistantActivity extends BaseFragment {
 
     private void refresh() {
         if (screen == null) return;
-        actionBar.setSubtitle(settingsMode ? getString(R.string.LumaCloudAssistantSettingsMode) : title(null));
-        styleActionBar(wallpaperVisible);
+        CharSequence nextSubtitle = settingsMode ? getString(R.string.LumaCloudAssistantSettingsMode) : title(null);
+        int subInk = styleActionBar(wallpaperVisible, canAnimateSubtitle(nextSubtitle));
+        applySubtitle(nextSubtitle, subInk);
         newChat.setVisibility(settingsMode ? View.GONE : View.VISIBLE);
         boolean idle = call == null;
         float itemAlpha = idle ? 1f : 0.40f;
@@ -437,8 +570,9 @@ public final class AssistantActivity extends BaseFragment {
 
     @Override public void onThemeColorsChanged() {
         super.onThemeColorsChanged();
+        cancelSubtitleTransition(true);
         actionBarStyled = false;
-        styleActionBar(wallpaperVisible);
+        styleActionBar(wallpaperVisible, false);
         if (screen != null) screen.repaint();
     }
 
@@ -449,6 +583,7 @@ public final class AssistantActivity extends BaseFragment {
     }
 
     @Override public void onPause() {
+        cancelSubtitleTransition(true);
         invalidateRequest();
         AndroidUtilities.removeAdjustResize(getParentActivity(), classGuid);
         chats.clearDrafts();
@@ -459,6 +594,7 @@ public final class AssistantActivity extends BaseFragment {
 
     @Override public void onFragmentDestroy() {
         destroyed = true;
+        cancelSubtitleTransition(false);
         invalidateRequest();
         ui.removeCallbacksAndMessages(null);
         worker.shutdownNow();

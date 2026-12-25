@@ -4,18 +4,22 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.app.Activity;
 import android.app.WallpaperManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Shader;
+import android.os.Build;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.Utilities;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -25,6 +29,9 @@ import org.telegram.ui.Components.LiveProceduralBackdropView;
 import org.telegram.ui.Components.LiveVideoBackdropView;
 import org.telegram.ui.Components.LiveWallpaperRenderer;
 import org.telegram.ui.Components.WallpaperParallaxEffect;
+
+import java.io.File;
+import java.lang.ref.WeakReference;
 
 /** Owns the dialogs wallpaper and input. Only the host knows when Telegram obscures its content. */
 final class DialogsBackdrop {
@@ -44,35 +51,211 @@ final class DialogsBackdrop {
     private boolean playing, top, systemVisible;
     private int source;
 
-    private static final float[] EDGE_STOPS = {0f, 0.28f, 0.62f, 1f};
+    private static final float[] EDGE_STOPS = {0f, 0.22f, 0.48f, 0.75f, 1f};
+    private static final int[] EDGE_STOP_ALPHAS = {0xFF, 0xA6, 0x52, 0x1A, 0x00};
+    private static final int[] topShaderColors = new int[EDGE_STOPS.length];
+    private static final int[] bottomShaderColors = new int[EDGE_STOPS.length];
     private static final Paint edgeVignettePaint = new Paint(Paint.DITHER_FLAG);
     private static final Matrix edgeVignetteMatrix = new Matrix();
     private static LinearGradient topEdgeShader;
     private static LinearGradient bottomEdgeShader;
     private static int cachedEdgeRgb = -1;
 
+    private static final Object LUMA_LOCK = new Object();
+    private static volatile int sampledSource = MainScreenBackground.SOURCE_NONE;
+    private static volatile long sampledVersion = -1L;
+    private static volatile float sampledTopLum = Float.NaN;
+    private static volatile float sampledBottomLum = Float.NaN;
+    private static int pendingSampleSource = MainScreenBackground.SOURCE_NONE;
+    private static long pendingSampleVersion = -1L;
+
+    private static float srgbToLinear(int channel) {
+        float c = channel / 255f;
+        return c <= 0.04045f ? c / 12.92f : (float) Math.pow((c + 0.055f) / 1.055f, 2.4);
+    }
+
+    static float colorLuminance(int color) {
+        return 0.2126f * srgbToLinear((color >>> 16) & 0xFF)
+                + 0.7152f * srgbToLinear((color >>> 8) & 0xFF)
+                + 0.0722f * srgbToLinear(color & 0xFF);
+    }
+
+    static float luminanceToLightness(float lum) {
+        float y = Math.max(0f, Math.min(1f, lum));
+        return y <= 0.008856f ? (903.3f * y) * 0.01f : (116f * (float) Math.cbrt(y) - 16f) * 0.01f;
+    }
+
+    /**
+     * Smoothly attenuates vignette intensity toward zero when the composited edge luminance
+     * already matches edge intent (pure-AMOLED black in dark mode, pure white in light mode).
+     */
+    static float calibrateBandScale(float backdropLum, float scrimLum, float scrimAlpha,
+                                    float edgeLum, boolean darkTheme) {
+        float alpha = (Float.isNaN(scrimAlpha) || Float.isInfinite(scrimAlpha))
+                ? 0f : Math.max(0f, Math.min(1f, scrimAlpha));
+        float effectiveBackdrop = (Float.isNaN(backdropLum) || Float.isInfinite(backdropLum))
+                ? 0.5f : Math.max(0f, Math.min(1f, backdropLum));
+        float safeScrimLum = (Float.isNaN(scrimLum) || Float.isInfinite(scrimLum))
+                ? edgeLum : Math.max(0f, Math.min(1f, scrimLum));
+        float compositedLum = effectiveBackdrop * (1f - alpha) + safeScrimLum * alpha;
+        float compositedL = luminanceToLightness(compositedLum);
+        float edgeL = luminanceToLightness(edgeLum);
+        float needed = darkTheme ? (compositedL - edgeL) : (edgeL - compositedL);
+        if (needed <= 0.06f) return 0f;
+        if (needed >= 0.30f) return 1f;
+        float t = (needed - 0.06f) / 0.24f;
+        return t * t * (3f - 2f * t);
+    }
+
+    static float sampleBitmapBandLuminance(Bitmap bitmap, boolean topBand) {
+        if (bitmap == null || bitmap.isRecycled()) return Float.NaN;
+        if (Build.VERSION.SDK_INT >= 26 && bitmap.getConfig() == Bitmap.Config.HARDWARE) return Float.NaN;
+        int w = bitmap.getWidth();
+        int h = bitmap.getHeight();
+        if (w <= 0 || h <= 0) return Float.NaN;
+        try {
+            int y0 = Math.max(0, Math.min(h - 1, Math.round(h * (topBand ? 0.04f : 0.86f))));
+            int y1 = Math.max(0, Math.min(h - 1, Math.round(h * (topBand ? 0.14f : 0.96f))));
+            float sum = 0f;
+            int count = 0;
+            for (int row = 0; row < 2; row++) {
+                int y = row == 0 ? y0 : y1;
+                for (int col = 0; col < 5; col++) {
+                    int x = Math.max(0, Math.min(w - 1, Math.round(w * (0.1f + col * 0.2f))));
+                    sum += colorLuminance(bitmap.getPixel(x, y));
+                    count++;
+                }
+            }
+            return count > 0 ? sum / count : Float.NaN;
+        } catch (IllegalArgumentException | IllegalStateException ignored) {
+            return Float.NaN;
+        }
+    }
+
+    static float sampledTopLumFor(int source) {
+        return source == sampledSource && MainScreenBackground.getVersion() == sampledVersion
+                ? sampledTopLum : Float.NaN;
+    }
+
+    static float sampledBottomLumFor(int source) {
+        return source == sampledSource && MainScreenBackground.getVersion() == sampledVersion
+                ? sampledBottomLum : Float.NaN;
+    }
+
+    private static Bitmap decodeCustomPhotoThumb(File file) {
+        if (file == null || !file.isFile()) return null;
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+        if (maxDim <= 0) return null;
+        int sample = 1;
+        while ((maxDim / sample) > 96) sample <<= 1;
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        return BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
+    }
+
+    static void sampleSourceLuminance(int source, Runnable onReady) {
+        if (source == MainScreenBackground.SOURCE_NONE
+                || MainScreenBackground.isSystemLiveWallpaper(source)
+                || MainScreenBackground.isLiveVideo(source)) {
+            return;
+        }
+        final long version = MainScreenBackground.getVersion();
+        if (source == sampledSource && version == sampledVersion) return;
+        synchronized (LUMA_LOCK) {
+            if (source == sampledSource && version == sampledVersion) return;
+            if (source == pendingSampleSource && version == pendingSampleVersion) return;
+            pendingSampleSource = source;
+            pendingSampleVersion = version;
+        }
+        final WeakReference<Runnable> readyRef = onReady != null ? new WeakReference<>(onReady) : null;
+        Utilities.globalQueue.postRunnable(() -> {
+            float top = Float.NaN;
+            float bottom = Float.NaN;
+            Bitmap thumb = null;
+            try {
+                if (source == MainScreenBackground.SOURCE_CUSTOM_PHOTO) {
+                    thumb = decodeCustomPhotoThumb(MainScreenBackground.getCustomPhotoFile());
+                } else {
+                    thumb = MainScreenBackground.loadBaseBitmap(source, false, 240, 240);
+                }
+                if (thumb != null && !thumb.isRecycled()) {
+                    top = sampleBitmapBandLuminance(thumb, true);
+                    bottom = sampleBitmapBandLuminance(thumb, false);
+                }
+            } catch (Throwable ignored) {
+                top = Float.NaN;
+                bottom = Float.NaN;
+            } finally {
+                if (thumb != null && !thumb.isRecycled()) thumb.recycle();
+            }
+            boolean changed;
+            synchronized (LUMA_LOCK) {
+                if (pendingSampleSource != source || pendingSampleVersion != version) return;
+                pendingSampleSource = MainScreenBackground.SOURCE_NONE;
+                pendingSampleVersion = -1L;
+                changed = source != sampledSource || version != sampledVersion
+                        || Float.compare(top, sampledTopLum) != 0
+                        || Float.compare(bottom, sampledBottomLum) != 0;
+                sampledSource = source;
+                sampledVersion = version;
+                sampledTopLum = top;
+                sampledBottomLum = bottom;
+            }
+            if (changed && readyRef != null) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    Runnable cb = readyRef.get();
+                    if (cb != null) cb.run();
+                });
+            }
+        });
+    }
+
     static void drawEdgeVignette(Canvas canvas, int width, int height, int surfaceColor,
                                  boolean darkTheme, int transparencyStep) {
+        int scrimAlpha255 = MainScreenBackground.getAdaptiveScrimAlpha(null, darkTheme, transparencyStep, 0, false);
+        drawEdgeVignette(canvas, width, height, surfaceColor, darkTheme, transparencyStep,
+                surfaceColor, scrimAlpha255 / 255f, Float.NaN, Float.NaN);
+    }
+
+    static void drawEdgeVignette(Canvas canvas, int width, int height, int surfaceColor,
+                                 boolean darkTheme, int transparencyStep,
+                                 int scrimColor, float scrimAlpha,
+                                 float topBackdropLum, float bottomBackdropLum) {
         if (canvas == null || width <= 0 || height <= 0) return;
         final float t = MainScreenBackground.clampStep(transparencyStep) / (float) MainScreenBackground.MAX_STEP;
-        final int topAlpha = Math.round((darkTheme ? 18f : 16f) + (darkTheme ? 38f : 40f) * t);
-        final int bottomAlpha = Math.round((darkTheme ? 22f : 20f) + (darkTheme ? 44f : 46f) * t);
-        if (topAlpha <= 0 && bottomAlpha <= 0) return;
+        final int baseTop = Math.round((darkTheme ? 18f : 16f) + (darkTheme ? 38f : 40f) * t);
+        final int baseBottom = Math.round((darkTheme ? 22f : 20f) + (darkTheme ? 44f : 46f) * t);
+        if (baseTop <= 0 && baseBottom <= 0) return;
 
         final int rgb = darkTheme ? 0x000000 : (surfaceColor & 0x00FFFFFF);
+        final float edgeLum = darkTheme ? 0f : colorLuminance(rgb);
+        final float scrimLum = colorLuminance(scrimColor);
+        final int topAlpha = Math.round(baseTop * calibrateBandScale(
+                topBackdropLum, scrimLum, scrimAlpha, edgeLum, darkTheme));
+        final int bottomAlpha = Math.round(baseBottom * calibrateBandScale(
+                bottomBackdropLum, scrimLum, scrimAlpha, edgeLum, darkTheme));
+        if (topAlpha <= 2 && bottomAlpha <= 2) return;
+
         if (topEdgeShader == null || bottomEdgeShader == null || cachedEdgeRgb != rgb) {
             cachedEdgeRgb = rgb;
+            int last = EDGE_STOPS.length - 1;
+            for (int i = 0; i <= last; i++) {
+                topShaderColors[i] = (EDGE_STOP_ALPHAS[i] << 24) | rgb;
+                bottomShaderColors[i] = (EDGE_STOP_ALPHAS[last - i] << 24) | rgb;
+            }
             topEdgeShader = new LinearGradient(0f, 0f, 0f, 1f,
-                    new int[]{(0xFF << 24) | rgb, (0x85 << 24) | rgb, (0x29 << 24) | rgb, rgb},
-                    EDGE_STOPS, Shader.TileMode.CLAMP);
+                    topShaderColors, EDGE_STOPS, Shader.TileMode.CLAMP);
             bottomEdgeShader = new LinearGradient(0f, 0f, 0f, 1f,
-                    new int[]{rgb, (0x29 << 24) | rgb, (0x85 << 24) | rgb, (0xFF << 24) | rgb},
-                    EDGE_STOPS, Shader.TileMode.CLAMP);
+                    bottomShaderColors, EDGE_STOPS, Shader.TileMode.CLAMP);
         }
 
         final float topBand = Math.min(height * 0.20f, Math.max(dp(80), AndroidUtilities.statusBarHeight + dp(64)));
         final float bottomBand = Math.min(height * 0.22f, Math.max(dp(92), AndroidUtilities.navigationBarHeight + dp(80)));
-        if (topAlpha > 0 && topBand > 1f) {
+        if (topAlpha > 2 && topBand > 1f) {
             edgeVignetteMatrix.setScale(1f, topBand);
             topEdgeShader.setLocalMatrix(edgeVignetteMatrix);
             edgeVignettePaint.setShader(topEdgeShader);
@@ -80,7 +263,7 @@ final class DialogsBackdrop {
             edgeVignettePaint.setAlpha(topAlpha);
             canvas.drawRect(0f, 0f, width, topBand, edgeVignettePaint);
         }
-        if (bottomAlpha > 0 && bottomBand > 1f) {
+        if (bottomAlpha > 2 && bottomBand > 1f) {
             final float startY = height - bottomBand;
             edgeVignetteMatrix.setScale(1f, bottomBand);
             edgeVignetteMatrix.postTranslate(0f, startY);
@@ -279,11 +462,15 @@ final class DialogsBackdrop {
         final boolean darkTheme = resourceProvider != null ? resourceProvider.isDark() : Theme.isCurrentThemeDark();
         final int surfaceColor = fragment.getThemedColor(Theme.key_windowBackgroundWhite);
         final int transparencyStep = MainScreenBackground.getTransparencyStep();
+        final int blurStep = MainScreenBackground.getBlurStep();
         MainScreenBackground.drawWallpaperFinish(canvas, host.getContext(), width, height,
-                surfaceColor, darkTheme, transparencyStep,
-                MainScreenBackground.getBlurStep(), source, style, px, py);
+                surfaceColor, darkTheme, transparencyStep, blurStep, source, style, px, py);
         if (drewWallpaper) {
-            drawEdgeVignette(canvas, width, height, surfaceColor, darkTheme, transparencyStep);
+            sampleSourceLuminance(source, backdropReady);
+            final float scrimAlpha = MainScreenBackground.getAdaptiveScrimAlpha(
+                    host.getContext(), darkTheme, transparencyStep, blurStep, system) / 255f;
+            drawEdgeVignette(canvas, width, height, surfaceColor, darkTheme, transparencyStep,
+                    surfaceColor, scrimAlpha, sampledTopLumFor(source), sampledBottomLumFor(source));
         }
     }
 

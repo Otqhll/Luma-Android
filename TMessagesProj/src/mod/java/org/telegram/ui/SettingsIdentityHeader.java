@@ -61,11 +61,15 @@ final class SettingsIdentityHeader extends LinearLayout {
     private final Matrix rimMatrix = new Matrix();
     private final int[] tmpColors = new int[3];
 
+    private static final float CROWN_WIDTH_FRACTION = 0.54f;
+    private static final int TIER_LIGHT = 0;
+    private static final int TIER_DARK = 1;
+    private static final int TIER_OLED = 2;
+
     private LinearGradient sheenShader;
     private LinearGradient crownShader;
     private LinearGradient rimShader;
-    private boolean shadersDark;
-    private boolean shadersInitialized;
+    private int cachedShaderTier = -1;
     private float cachedLeft = Float.NaN, cachedTop = Float.NaN, cachedWidth = Float.NaN, cachedHeight = Float.NaN;
 
     private final int insetHorizontal;
@@ -80,7 +84,7 @@ final class SettingsIdentityHeader extends LinearLayout {
     private final Typeface detailTypeface;
 
     private boolean wallpaper;
-    private boolean darkSurface;
+    private int surfaceTier;
     private boolean lightInk;
     private int cardFillColor;
     private int accentColor;
@@ -143,12 +147,13 @@ final class SettingsIdentityHeader extends LinearLayout {
         }
         if (withWallpaper) {
             SettingsActionInk.Colors colors = SettingsActionInk.resolve(surface, primary, secondary, percent);
-            darkSurface = ColorUtils.calculateLuminance(surface | 0xff000000) <= 0.18;
+            double lum = ColorUtils.calculateLuminance(surface | 0xff000000);
+            surfaceTier = lum <= 0.012 ? TIER_OLED : lum <= 0.18 ? TIER_DARK : TIER_LIGHT;
             lightInk = ColorUtils.calculateLuminance(colors.ink()) > 0.5;
             cardFillColor = colors.fill();
             accentColor = colors.accent();
             fillPaint.setColor(cardFillColor);
-            ensureShaders(darkSurface);
+            ensureShaders(surfaceTier);
 
             int pillColor = ColorUtils.setAlphaComponent(lightInk ? Color.BLACK : Color.WHITE, lightInk ? 44 : 72);
             detailPill.setColor(pillColor);
@@ -172,26 +177,27 @@ final class SettingsIdentityHeader extends LinearLayout {
         invalidate();
     }
 
-    private void ensureShaders(boolean dark) {
-        if (shadersInitialized && shadersDark == dark) return;
-        shadersInitialized = true;
-        shadersDark = dark;
+    private void ensureShaders(int tier) {
+        if (cachedShaderTier == tier) return;
+        cachedShaderTier = tier;
+        final boolean oled = tier == TIER_OLED;
+        final boolean dark = tier != TIER_LIGHT;
 
-        tmpColors[0] = ColorUtils.setAlphaComponent(Color.WHITE, dark ? 30 : 50);
-        tmpColors[1] = ColorUtils.setAlphaComponent(Color.WHITE, dark ? 10 : 16);
+        tmpColors[0] = ColorUtils.setAlphaComponent(Color.WHITE, oled ? 24 : dark ? 28 : 52);
+        tmpColors[1] = ColorUtils.setAlphaComponent(Color.WHITE, oled ? 8 : dark ? 9 : 16);
         tmpColors[2] = 0x00FFFFFF;
         sheenShader = new LinearGradient(0f, 0f, 0f, 0.46f, tmpColors, SHEEN_STOPS, Shader.TileMode.CLAMP);
         sheenPaint.setShader(sheenShader);
 
         tmpColors[0] = 0x00FFFFFF;
-        tmpColors[1] = ColorUtils.setAlphaComponent(Color.WHITE, dark ? 84 : 120);
+        tmpColors[1] = ColorUtils.setAlphaComponent(Color.WHITE, oled ? 68 : dark ? 78 : 132);
         tmpColors[2] = 0x00FFFFFF;
         crownShader = new LinearGradient(0f, 0f, 1f, 0f, tmpColors, CROWN_STOPS, Shader.TileMode.CLAMP);
         crownPaint.setShader(crownShader);
 
-        tmpColors[0] = ColorUtils.setAlphaComponent(Color.WHITE, dark ? 74 : 112);
-        tmpColors[1] = ColorUtils.setAlphaComponent(Color.WHITE, dark ? 22 : 34);
-        tmpColors[2] = ColorUtils.setAlphaComponent(Color.WHITE, dark ? 40 : 56);
+        tmpColors[0] = ColorUtils.setAlphaComponent(Color.WHITE, oled ? 58 : dark ? 66 : 118);
+        tmpColors[1] = ColorUtils.setAlphaComponent(Color.WHITE, oled ? 18 : dark ? 20 : 36);
+        tmpColors[2] = ColorUtils.setAlphaComponent(Color.WHITE, oled ? 30 : dark ? 34 : 60);
         rimShader = new LinearGradient(0f, 0f, 1f, 1f, tmpColors, RIM_STOPS, Shader.TileMode.CLAMP);
         rimPaint.setShader(rimShader);
         cachedWidth = Float.NaN;
@@ -219,7 +225,7 @@ final class SettingsIdentityHeader extends LinearLayout {
         rimMatrix.postTranslate(l, t);
         rimShader.setLocalMatrix(rimMatrix);
 
-        final float crownW = w * 0.64f;
+        final float crownW = w * CROWN_WIDTH_FRACTION;
         final float crownL = cardRect.centerX() - crownW * 0.5f;
         crownMatrix.setScale(crownW, 1f);
         crownMatrix.postTranslate(crownL, t);
@@ -228,6 +234,7 @@ final class SettingsIdentityHeader extends LinearLayout {
 
     @SuppressWarnings("deprecation")
     private void drawAmbientShadow(Canvas canvas, float radius) {
+        final boolean dark = surfaceTier != TIER_LIGHT;
         int save = canvas.save();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             canvas.clipOutPath(cardPath);
@@ -237,12 +244,12 @@ final class SettingsIdentityHeader extends LinearLayout {
         // Two-pass soft ambient lift clipped outside the card so translucent glass stays luminous.
         shadowRect.set(cardRect.left - dpf2(1f), cardRect.top + dpf2(2.5f),
                 cardRect.right + dpf2(1f), cardRect.bottom + dpf2(3.5f));
-        shadowPaint.setColor(darkSurface ? 0x24000000 : 0x13000000);
+        shadowPaint.setColor(dark ? 0x24000000 : 0x13000000);
         canvas.drawRoundRect(shadowRect, radius + dpf2(1f), radius + dpf2(1f), shadowPaint);
 
         shadowRect.set(cardRect.left + dpf2(2f), cardRect.top + dpf2(2f),
                 cardRect.right - dpf2(2f), cardRect.bottom + dpf2(2f));
-        shadowPaint.setColor(darkSurface ? 0x36000000 : 0x1E000000);
+        shadowPaint.setColor(dark ? 0x36000000 : 0x1E000000);
         canvas.drawRoundRect(shadowRect, radius, radius, shadowPaint);
         canvas.restoreToCount(save);
     }
@@ -257,7 +264,8 @@ final class SettingsIdentityHeader extends LinearLayout {
         final float radius = Math.min(cornerRadius, Math.min(cardRect.width(), cardRect.height()) * 0.5f);
 
         if (wallpaper && cardRect.width() > 0f && cardRect.height() > 0f) {
-            ensureShaders(darkSurface);
+            final boolean dark = surfaceTier != TIER_LIGHT;
+            ensureShaders(surfaceTier);
             updateShaderBounds(radius);
             drawAmbientShadow(canvas, radius);
 
@@ -274,18 +282,19 @@ final class SettingsIdentityHeader extends LinearLayout {
                 canvas.drawRoundRect(cardRect, radius, radius, fillPaint);
             }
 
-            // Whisper top specular crown glint linking the floating avatar to the glass card.
-            final float crownW = cardRect.width() * 0.64f;
+            // Whisper top specular crown glint balanced for OLED black and pure-white light surfaces.
+            final float crownW = cardRect.width() * CROWN_WIDTH_FRACTION;
             final float crownL = cardRect.centerX() - crownW * 0.5f;
-            final float glintH = Math.max(1f, dpf2(1.25f));
-            crownRect.set(crownL, cardRect.top + dpf2(0.75f), crownL + crownW, cardRect.top + dpf2(0.75f) + glintH);
-            crownPaint.setAlpha(isPressed() ? 255 : 225);
+            final float glintH = Math.max(1f, dpf2(1.05f));
+            final float glintTop = cardRect.top + (dark ? dpf2(0.7f) : dpf2(0.95f));
+            crownRect.set(crownL, glintTop, crownL + crownW, glintTop + glintH);
+            crownPaint.setAlpha(isPressed() ? 255 : 215);
             canvas.drawRoundRect(crownRect, glintH * 0.5f, glintH * 0.5f, crownPaint);
 
-            if (!darkSurface) {
+            if (!dark) {
                 float outerSw = Math.max(1f, dpf2(0.6f));
                 outerRimPaint.setStrokeWidth(outerSw);
-                outerRimPaint.setColor(0x18000000);
+                outerRimPaint.setColor(0x1B000000);
                 rimRect.set(cardRect);
                 rimRect.inset(outerSw * 0.5f, outerSw * 0.5f);
                 canvas.drawRoundRect(rimRect, Math.max(0f, radius - outerSw * 0.5f),
@@ -293,7 +302,7 @@ final class SettingsIdentityHeader extends LinearLayout {
             }
 
             float innerSw = Math.max(1f, dpf2(0.68f));
-            float innerInset = darkSurface ? innerSw * 0.5f : innerSw * 1.15f;
+            float innerInset = dark ? innerSw * 0.5f : innerSw * 1.15f;
             rimPaint.setStrokeWidth(innerSw);
             rimRect.set(cardRect);
             rimRect.inset(innerInset, innerInset);

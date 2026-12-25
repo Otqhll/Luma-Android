@@ -4,6 +4,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.ui.Components.LayoutHelper.MATCH_PARENT;
 import static org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -13,6 +14,7 @@ import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.os.Build;
 import android.text.TextUtils;
 import android.util.SparseArray;
@@ -241,10 +243,15 @@ final class WallpaperGallery extends LinearLayout {
 
     private final class Tile extends FrameLayout {
         private final ImageView check;
+        private FrameLayout playBadge;
         private final GradientDrawable fill = new GradientDrawable();
         private final Paint cutoutPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint badgeShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint badgeRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rimRect = new RectF();
+        private final float tileRadiusPx;
+        private final ValueAnimator.AnimatorUpdateListener checkAnimListener = a -> invalidate();
         private final TextView title;
         private final View captionScrim;
         private TextView credit;
@@ -257,12 +264,15 @@ final class WallpaperGallery extends LinearLayout {
             boolean mountain = preset == WallpaperPreset.MOUNTAINS;
             setContentDescription(name + (live ? ", " + LocaleController.getString(R.string.MainBgLiveSection)
                     : mountain ? ", " + CREDIT : ""));
-            final float radiusPx = AndroidUtilities.dpf2(TILE_RADIUS_DP);
-            setBackground(Theme.createRoundRectDrawable(dp(TILE_RADIUS_DP), 0xff111625));
+            tileRadiusPx = AndroidUtilities.dpf2(TILE_RADIUS_DP);
+            GradientDrawable tileBg = new GradientDrawable();
+            tileBg.setColor(0xff111625);
+            tileBg.setCornerRadius(tileRadiusPx);
+            setBackground(tileBg);
             setOutlineProvider(new ViewOutlineProvider() {
                 @Override
                 public void getOutline(View view, Outline outline) {
-                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radiusPx);
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), tileRadiusPx);
                 }
             });
             setClipToOutline(true);
@@ -270,6 +280,7 @@ final class WallpaperGallery extends LinearLayout {
 
             cutoutPaint.setStyle(Paint.Style.STROKE);
             rimPaint.setStyle(Paint.Style.STROKE);
+            badgeRingPaint.setStyle(Paint.Style.STROKE);
 
             addView(new Thumbnail(context, preset.source, live), LayoutHelper.createFrame(MATCH_PARENT, MATCH_PARENT));
 
@@ -293,12 +304,11 @@ final class WallpaperGallery extends LinearLayout {
             addView(title, LayoutHelper.createFrame(MATCH_PARENT, 64, Gravity.BOTTOM));
 
             if (live) {
-                FrameLayout playBadge = new FrameLayout(context);
+                playBadge = new FrameLayout(context);
                 playBadge.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
                 GradientDrawable playBg = new GradientDrawable();
                 playBg.setShape(GradientDrawable.OVAL);
-                playBg.setColor(0xad080e1c);
-                playBg.setStroke(Math.max(1, dp(0.65f)), 0x4affffff);
+                playBg.setColor(0xbe080e1c);
                 playBadge.setBackground(playBg);
                 ImageView play = new ImageView(context);
                 play.setImageResource(R.drawable.ic_play);
@@ -326,9 +336,9 @@ final class WallpaperGallery extends LinearLayout {
             check.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             check.setImageResource(R.drawable.msg_check_s);
             check.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            check.setPadding(dp(4), dp(4), dp(4), dp(4));
             fill.setShape(GradientDrawable.OVAL);
-            check.setBackground(fill);
+            check.setBackground(new InsetDrawable(fill, dp(1.8f)));
+            check.setPadding(dp(4), dp(4), dp(4), dp(4));
             check.setVisibility(INVISIBLE);
             addView(check, LayoutHelper.createFrame((int) BADGE_SIZE_DP, (int) BADGE_SIZE_DP,
                     (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.TOP, 6, 6, 6, 0));
@@ -378,22 +388,75 @@ final class WallpaperGallery extends LinearLayout {
         }
 
         @Override
+        protected boolean drawChild(@NonNull Canvas canvas, View child, long drawingTime) {
+            if (child == playBadge && child.getVisibility() == VISIBLE) {
+                final float a = child.getAlpha();
+                if (a > 0.005f) {
+                    final float cx = (child.getLeft() + child.getRight()) * 0.5f;
+                    final float cy = (child.getTop() + child.getBottom()) * 0.5f;
+                    final float r = Math.min(child.getWidth(), child.getHeight()) * 0.5f;
+                    // Multi-layer ambient drop shadow keeps the live badge crisp over snowy tiles.
+                    drawBadgeShadow(canvas, cx, cy, r, 1f, a, 46, 54, 62);
+                    final boolean drawn = super.drawChild(canvas, child, drawingTime);
+                    final float stroke = Math.max(1f, AndroidUtilities.dpf2(0.65f));
+                    badgeRingPaint.setStrokeWidth(stroke);
+                    badgeRingPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.round(92 * a)));
+                    canvas.drawCircle(cx, cy, Math.max(0f, r - stroke * 0.5f), badgeRingPaint);
+                    return drawn;
+                }
+            } else if (child == check && child.getVisibility() == VISIBLE) {
+                final float a = child.getAlpha();
+                if (a > 0.005f) {
+                    final float s = child.getScaleX();
+                    final float cx = (child.getLeft() + child.getRight()) * 0.5f;
+                    final float cy = (child.getTop() + child.getBottom()) * 0.5f;
+                    final float r = Math.min(child.getWidth(), child.getHeight()) * 0.5f * s;
+                    // Soft ambient lift + outer hairline keeps the white cutout legible on white snow.
+                    drawBadgeShadow(canvas, cx, cy, r, s, a,
+                            darkSurface ? 54 : 42,
+                            darkSurface ? 62 : 48,
+                            56);
+                    final float hairline = Math.max(1f, AndroidUtilities.dpf2(0.65f));
+                    badgeRingPaint.setStrokeWidth(hairline);
+                    badgeRingPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK,
+                            Math.round((darkSurface ? 58 : 42) * a)));
+                    canvas.drawCircle(cx, cy, r + hairline * 0.5f, badgeRingPaint);
+                    badgeShadowPaint.setColor(ColorUtils.setAlphaComponent(surface, Math.round(248 * a)));
+                    canvas.drawCircle(cx, cy, r, badgeShadowPaint);
+                }
+            }
+            return super.drawChild(canvas, child, drawingTime);
+        }
+
+        private void drawBadgeShadow(Canvas canvas, float cx, float cy, float r, float scale, float alpha,
+                                     int outerA, int midA, int tightA) {
+            badgeShadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK, Math.round(outerA * alpha)));
+            canvas.drawCircle(cx, cy + AndroidUtilities.dpf2(1.5f) * scale, r + AndroidUtilities.dpf2(2.4f) * scale, badgeShadowPaint);
+            badgeShadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK, Math.round(midA * alpha)));
+            canvas.drawCircle(cx, cy + AndroidUtilities.dpf2(0.95f) * scale, r + AndroidUtilities.dpf2(1.3f) * scale, badgeShadowPaint);
+            badgeShadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK, Math.round(tightA * alpha)));
+            canvas.drawCircle(cx, cy + AndroidUtilities.dpf2(0.45f) * scale, r + AndroidUtilities.dpf2(0.5f) * scale, badgeShadowPaint);
+        }
+
+        @Override
         protected void dispatchDraw(@NonNull Canvas canvas) {
             super.dispatchDraw(canvas);
             final int w = getWidth();
             final int h = getHeight();
             if (w <= 0 || h <= 0) return;
 
-            final float radius = AndroidUtilities.dpf2(TILE_RADIUS_DP);
+            final float radius = Math.min(tileRadiusPx, Math.min(w, h) * 0.5f);
             final boolean selected = isSelected();
             final boolean highlighted = isFocused() || isPressed();
 
             if (highlighted || selected) {
                 final float outerStroke = AndroidUtilities.dpf2(2.2f);
                 final float cutoutStroke = AndroidUtilities.dpf2(1.8f);
-                final float innerInset = outerStroke + cutoutStroke * 0.5f;
+                final float overlap = AndroidUtilities.dpf2(0.4f);
+                final float cutoutDrawW = cutoutStroke + overlap;
+                final float innerInset = outerStroke - overlap + cutoutDrawW * 0.5f;
                 final float innerRadius = Math.max(0f, radius - innerInset);
-                cutoutPaint.setStrokeWidth(cutoutStroke);
+                cutoutPaint.setStrokeWidth(cutoutDrawW);
                 cutoutPaint.setColor(highlighted ? 0xd0050a14 : ColorUtils.setAlphaComponent(surface, 236));
                 rimRect.set(innerInset, innerInset, w - innerInset, h - innerInset);
                 canvas.drawRoundRect(rimRect, innerRadius, innerRadius, cutoutPaint);
@@ -420,7 +483,6 @@ final class WallpaperGallery extends LinearLayout {
         private void updateAccent() {
             check.setColorFilter(CustomUiDrawHelper.contrastText(accent), PorterDuff.Mode.SRC_IN);
             fill.setColor(accent);
-            fill.setStroke(Math.max(1, dp(1.8f)), surface);
             invalidate();
         }
 
@@ -440,7 +502,7 @@ final class WallpaperGallery extends LinearLayout {
             if (!isPressed()) {
                 setElevation(AndroidUtilities.dpf2(selected ? 3.5f : 1.5f));
             }
-            check.animate().cancel();
+            check.animate().setUpdateListener(null).cancel();
             if (selected) {
                 check.setVisibility(VISIBLE);
                 if (isAttachedToWindow() && SharedConfig.animationsEnabled()) {
@@ -450,6 +512,7 @@ final class WallpaperGallery extends LinearLayout {
                     check.animate().scaleX(1f).scaleY(1f).alpha(1f)
                             .setDuration(200)
                             .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
+                            .setUpdateListener(checkAnimListener)
                             .start();
                 } else {
                     check.setScaleX(1f);
@@ -464,7 +527,7 @@ final class WallpaperGallery extends LinearLayout {
 
         @Override
         protected void onDetachedFromWindow() {
-            check.animate().cancel();
+            check.animate().setUpdateListener(null).cancel();
             check.setScaleX(1f);
             check.setScaleY(1f);
             check.setAlpha(1f);

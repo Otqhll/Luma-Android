@@ -21,8 +21,10 @@ import java.util.function.IntConsumer;
 
 /** Optional one-finger track switch on the title. Ordinary taps belong to the native TextView. */
 final class MusicTitleSwipe implements View.OnTouchListener {
-    private static final float MAX_PULL_DP = 22f;
-    private static final float MIN_DRAG_ALPHA = 0.86f;
+    private static final float MAX_PULL_DP = 24f;
+    private static final float DETENT_DP = 2.5f;
+    private static final float MIN_DRAG_ALPHA = 0.72f;
+    private static final float MIN_DRAG_SCALE = 0.975f;
 
     private final Function<View, Object> owner;
     private final IntConsumer skip;
@@ -77,11 +79,21 @@ final class MusicTitleSwipe implements View.OnTouchListener {
             if (immediate) {
                 v.setTranslationX(0f);
                 v.setAlpha(1f);
+                v.setScaleX(1f);
+                v.setScaleY(1f);
+                if (v instanceof MusicTextStack stack) stack.setSwipeCue(0f, false);
             }
             activeView = null;
         }
         dragVisual = false;
         thresholdCrossed = false;
+    }
+
+    private static float dragAlpha(float progress) {
+        // Keep the title razor sharp during tiny drags, then soften gracefully near commitment.
+        float p = Math.max(0f, Math.min(1f, progress));
+        float eased = p * p * (1.8f - 0.8f * p);
+        return 1f - (1f - MIN_DRAG_ALPHA) * eased;
     }
 
     private void settleBack(View v, int skipDirection) {
@@ -100,12 +112,24 @@ final class MusicTitleSwipe implements View.OnTouchListener {
         SpringAnimation anim = new SpringAnimation(v, DynamicAnimation.TRANSLATION_X, 0f);
         SpringForce force = anim.getSpring();
         force.setStiffness(skipDirection != 0 ? 440f : 380f);
-        force.setDampingRatio(skipDirection != 0 ? 0.66f : 0.74f);
+        force.setDampingRatio(skipDirection != 0 ? 0.68f : 0.76f);
         final float maxPull = MAX_PULL_DP * v.getResources().getDisplayMetrics().density;
+        final float startAbs = Math.max(1f, Math.abs(current));
+        final float startSign = current >= 0f ? 1f : -1f;
+        final float startCue = v instanceof MusicTextStack stack ? Math.abs(stack.swipeCue()) : 0f;
+        final boolean armedAtRelease = skipDirection != 0;
         anim.addUpdateListener((animation, value, velocity) -> {
             if (Float.isNaN(value) || Float.isInfinite(value)) return;
             float progress = maxPull > 0f ? Math.min(1f, Math.abs(value) / maxPull) : 0f;
-            v.setAlpha(1f - (1f - MIN_DRAG_ALPHA) * progress);
+            float scale = 1f - (1f - MIN_DRAG_SCALE) * progress;
+            v.setAlpha(dragAlpha(progress));
+            v.setScaleX(scale);
+            v.setScaleY(scale);
+            if (v instanceof MusicTextStack stack) {
+                float cueRatio = Math.max(0f, Math.min(1f, (value * startSign) / startAbs));
+                float cue = startCue * cueRatio;
+                stack.setSwipeCue(startSign * cue, armedAtRelease && cue > 0.25f);
+            }
         });
         anim.addEndListener((animation, canceled, value, velocity) -> {
             if (settle == animation) {
@@ -113,6 +137,9 @@ final class MusicTitleSwipe implements View.OnTouchListener {
                 if (!canceled) {
                     v.setTranslationX(0f);
                     v.setAlpha(1f);
+                    v.setScaleX(1f);
+                    v.setScaleY(1f);
+                    if (v instanceof MusicTextStack stack) stack.setSwipeCue(0f, false);
                     if (activeView == v) {
                         v.removeOnAttachStateChangeListener(detachGuard);
                         activeView = null;
@@ -122,22 +149,29 @@ final class MusicTitleSwipe implements View.OnTouchListener {
         });
         if (skipDirection != 0) {
             // Subtle velocity impulse reinforces the horizontal track transition.
-            anim.setStartVelocity(current * 2.2f);
+            anim.setStartVelocity(current * 2.4f);
         }
         settle = anim;
         anim.start();
     }
 
-    private void applyPull(View v, float dx) {
+    private void applyPull(View v, float dx, boolean armed) {
         if (Float.isNaN(dx) || Float.isInfinite(dx)) return;
         float density = v.getResources().getDisplayMetrics().density;
         float maxPull = MAX_PULL_DP * density;
         float absDx = Math.abs(dx);
         float pulled = maxPull * (1f - 1f / (1f + absDx / (maxPull * 2.2f)));
+        if (armed) pulled += DETENT_DP * density;
         float tx = dx < 0f ? -pulled : pulled;
         float progress = Math.min(1f, absDx / Math.max(1f, threshold));
+        float scale = 1f - (1f - MIN_DRAG_SCALE) * progress;
         v.setTranslationX(tx);
-        v.setAlpha(1f - (1f - MIN_DRAG_ALPHA) * progress);
+        v.setAlpha(dragAlpha(progress));
+        v.setScaleX(scale);
+        v.setScaleY(scale);
+        if (v instanceof MusicTextStack stack) {
+            stack.setSwipeCue(dx < 0f ? -progress : progress, armed);
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility") // Only a drag is consumed. TextView handles taps/performClick.
@@ -193,6 +227,13 @@ final class MusicTitleSwipe implements View.OnTouchListener {
         if (action == MotionEvent.ACTION_MOVE && intent.moved() && !rejected
                 && !Float.isNaN(dx) && !Float.isInfinite(dx) && !Float.isNaN(dy) && !Float.isInfinite(dy)) {
             float absX = Math.abs(dx), absY = Math.abs(dy);
+            if (!rejected && absX >= threshold && absX >= 2f * absY && !thresholdCrossed
+                    && v.isClickable() && !exploring(v) && track == owner.apply(v)) {
+                thresholdCrossed = true;
+                CustomUiDrawHelper.performHaptic(v, false);
+            } else if (absX < threshold * 0.78f) {
+                thresholdCrossed = false;
+            }
             if (absY > slop && absY >= absX) {
                 rejected = true;
                 if (dragVisual) {
@@ -202,17 +243,10 @@ final class MusicTitleSwipe implements View.OnTouchListener {
             } else if (absX > absY * 1.15f && e.getPointerCount() == 1 && LumaMotion.canAnimateInteraction()) {
                 attachVisual(v);
                 dragVisual = true;
-                applyPull(v, dx);
+                applyPull(v, dx, !rejected && thresholdCrossed);
             } else if (dragVisual && absY > absX) {
                 dragVisual = false;
                 settleBack(v, 0);
-            }
-            if (!rejected && absX >= threshold && absX >= 2f * absY && !thresholdCrossed
-                    && v.isClickable() && !exploring(v) && track == owner.apply(v)) {
-                thresholdCrossed = true;
-                CustomUiDrawHelper.performHaptic(v, false);
-            } else if (absX < threshold * 0.78f) {
-                thresholdCrossed = false;
             }
         }
         if (action == MotionEvent.ACTION_UP) {

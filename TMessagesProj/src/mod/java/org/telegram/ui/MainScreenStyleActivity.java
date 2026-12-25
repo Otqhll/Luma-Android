@@ -1354,6 +1354,8 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
      * Native Telegram BottomSheet source picker (APK, Video, Photo, System Live Wallpaper, Presets).
      */
     private class BackgroundSourcePickerSheet extends BottomSheet {
+        private final boolean dark;
+        private final int groupFill;
 
         private boolean acceptsSelection() {
             return !isDismissed() && isShowing() && !applying && isWallpaperEditorActive()
@@ -1365,14 +1367,21 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             fixNavigationBar();
             DialogCapturePolicy.inherit(this, context);
 
-            int textPrimary = getThemedColor(Theme.key_dialogTextBlack);
-            int surface = getThemedColor(Theme.key_dialogBackground);
-            boolean dark = ColorUtils.calculateLuminance(ColorUtils.setAlphaComponent(surface, 255)) <= 0.45;
-            int textSecondary = CustomUiDrawHelper.readableText(getThemedColor(Theme.key_dialogTextGray3), surface);
+            int surface = ColorUtils.setAlphaComponent(getThemedColor(Theme.key_dialogBackground), 255);
+            double surfaceLum = ColorUtils.calculateLuminance(surface);
+            dark = surfaceLum <= 0.45;
+            boolean oled = surfaceLum <= 0.012;
+            groupFill = ColorUtils.blendARGB(surface, dark ? Color.WHITE : Color.BLACK,
+                    oled ? 0.08f : dark ? 0.055f : 0.032f);
+            int rawText = getThemedColor(Theme.key_dialogTextBlack);
+            int titleColor = CustomUiDrawHelper.readableText(rawText, surface);
+            int textPrimary = CustomUiDrawHelper.readableText(rawText, groupFill);
+            int textSecondary = CustomUiDrawHelper.readableText(getThemedColor(Theme.key_dialogTextGray3), groupFill);
             int accent = CustomUiDrawHelper.readableText(CustomUiConfig.getEffectiveAccent(
-                    getThemedColor(Theme.key_featuredStickers_addButton)), surface);
-            int iconColor = getThemedColor(Theme.key_dialogIcon);
-            int dividerColor = ColorUtils.setAlphaComponent(textPrimary, dark ? 26 : 16);
+                    getThemedColor(Theme.key_featuredStickers_addButton)), groupFill);
+            int iconColor = CustomUiDrawHelper.readableText(getThemedColor(Theme.key_dialogIcon), groupFill);
+            int redColor = CustomUiDrawHelper.readableText(getThemedColor(Theme.key_text_RedRegular), groupFill);
+            int dividerColor = ColorUtils.setAlphaComponent(textPrimary, dark ? 28 : 18);
 
             setCanDismissWithSwipe(false);
             NestedScrollView scroll = new NestedScrollView(context);
@@ -1381,30 +1390,32 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             LinearLayout root = new LinearLayout(context);
             root.setOrientation(LinearLayout.VERTICAL);
             root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-            root.setPadding(dp(18), dp(10), dp(18), dp(18));
+            root.setPadding(dp(18), dp(10), dp(18), dp(20));
 
             if (!(CustomUiConfig.isCustomMode() && CustomUiConfig.isSheetDragHandle())) {
                 View handle = new View(context);
                 GradientDrawable handleBg = new GradientDrawable();
                 handleBg.setCornerRadius(dp(2));
-                handleBg.setColor(ColorUtils.setAlphaComponent(textSecondary, 76));
+                handleBg.setColor(ColorUtils.setAlphaComponent(
+                        CustomUiDrawHelper.readableText(getThemedColor(Theme.key_dialogTextGray3), surface), 80));
                 handle.setBackground(handleBg);
                 root.addView(handle, LayoutHelper.createLinear(36, 4, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 12));
             }
 
             TextView title = new TextView(context);
             title.setText(LocaleController.getString(R.string.MainBgChooseTitle));
-            title.setTextColor(textPrimary);
+            title.setTextColor(titleColor);
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+            title.setLetterSpacing(-0.015f);
             title.setTypeface(AndroidUtilities.bold());
             title.setGravity(Gravity.START);
-            root.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
+            root.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14));
 
             root.addView(new WallpaperGallery(context, draft.source, accent, source -> {
                 if (!acceptsSelection()) return;
                 selectSource(source);
                 dismiss();
-            }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 14));
+            }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 16));
 
             LinearLayout actionGroup = new LinearLayout(context);
             actionGroup.setOrientation(LinearLayout.VERTICAL);
@@ -1412,8 +1423,9 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             final float groupRadius = dpf2(16f);
             GradientDrawable groupBg = new GradientDrawable();
             groupBg.setCornerRadius(groupRadius);
-            groupBg.setColor(ColorUtils.blendARGB(surface, dark ? Color.WHITE : Color.BLACK, dark ? 0.055f : 0.032f));
-            groupBg.setStroke(Math.max(1, dp(0.75f)), ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 24 : 16));
+            groupBg.setColor(groupFill);
+            groupBg.setStroke(Math.max(1, dp(0.75f)),
+                    ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, oled ? 32 : dark ? 26 : 18));
             actionGroup.setBackground(groupBg);
             actionGroup.setOutlineProvider(new ViewOutlineProvider() {
                 @Override
@@ -1425,7 +1437,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
 
             // 1. Choose Photo
             actionGroup.addView(createActionRow(context, R.drawable.msg_gallery, iconColor, textPrimary, textSecondary,
-                    LocaleController.getString(R.string.MainBgChoosePhoto), null, () -> {
+                    false, LocaleController.getString(R.string.MainBgChoosePhoto), null, () -> {
                         dismiss();
                         openGalleryPicker();
                     }));
@@ -1433,7 +1445,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
 
             // 2. Import Video (MP4 / WebM)
             actionGroup.addView(createActionRow(context, R.drawable.msg_video, iconColor, textPrimary, textSecondary,
-                    LocaleController.getString(R.string.MainBgImportLiveVideo), null, () -> {
+                    false, LocaleController.getString(R.string.MainBgImportLiveVideo), null, () -> {
                         dismiss();
                         openLiveVideoPicker();
                     }));
@@ -1442,14 +1454,14 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             // 3. System Live Wallpaper + Chooser button
             ImageView sysIcon = new ImageView(context);
             sysIcon.setImageResource(R.drawable.msg_theme);
-            sysIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
+            sysIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
 
             LinearLayout sysTexts = new LinearLayout(context);
             sysTexts.setOrientation(LinearLayout.VERTICAL);
             TextView sysTitle = new TextView(context);
             sysTitle.setText(LocaleController.getString(R.string.MainBgSystemLiveTitle));
             sysTitle.setTextColor(draft.source == MainScreenBackground.SOURCE_SYSTEM_LIVE ? accent : textPrimary);
-            sysTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+            sysTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
             sysTexts.addView(sysTitle);
 
             TextView sysSub = new TextView(context);
@@ -1460,7 +1472,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
 
             BounceTextView pickSysBtn = new BounceTextView(context);
             pickSysBtn.setText(LocaleController.getString(R.string.MainBgSystemLiveChooseBtn));
-            int chipFill = ColorUtils.blendARGB(surface, accent, dark ? 0.16f : 0.10f);
+            int chipFill = ColorUtils.blendARGB(groupFill, accent, dark ? 0.18f : 0.11f);
             pickSysBtn.setTextColor(CustomUiDrawHelper.readableText(accent, chipFill));
             pickSysBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
             pickSysBtn.setTypeface(AndroidUtilities.bold());
@@ -1491,9 +1503,8 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             actionGroup.addView(sysRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             actionGroup.addView(createDivider(context, dividerColor));
 
-            actionGroup.addView(createActionRow(context, R.drawable.msg_delete, getThemedColor(Theme.key_text_RedRegular),
-                    getThemedColor(Theme.key_text_RedRegular), textSecondary,
-                    LocaleController.getString(R.string.MainBgReset), null, () -> {
+            actionGroup.addView(createActionRow(context, R.drawable.msg_delete, redColor, redColor, textSecondary,
+                    true, LocaleController.getString(R.string.MainBgReset), null, () -> {
                         selectSource(MainScreenBackground.SOURCE_NONE);
                         dismiss();
                     }));
@@ -1503,9 +1514,9 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             setCustomView(scroll);
         }
 
-        private LinearLayout.LayoutParams iconLayout() {
-            LinearLayout.LayoutParams icon = LayoutHelper.createLinear(24, 24);
-            icon.setMarginEnd(dp(14));
+        private LinearLayout.LayoutParams iconBadgeLayout() {
+            LinearLayout.LayoutParams icon = LayoutHelper.createLinear(38, 38);
+            icon.setMarginEnd(dp(12));
             return icon;
         }
 
@@ -1514,38 +1525,57 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             v.setBackgroundColor(color);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     LayoutHelper.MATCH_PARENT, Math.max(1, dp(0.65f)));
-            params.setMarginStart(dp(52));
+            params.setMarginStart(dp(64));
             params.setMarginEnd(dp(14));
             v.setLayoutParams(params);
             return v;
         }
 
         private View createActionRow(Context context, int iconRes, int iconColor, int titleColor, int subColor,
-                                     String title, String sub, Runnable onClick) {
+                                     boolean destructive, String title, String sub, Runnable onClick) {
             LinearLayout row = new LinearLayout(context);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setFocusable(true);
+            row.setMinimumHeight(dp(60));
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(14), dp(13), dp(14), dp(13));
+            row.setPadding(dp(14), dp(11), dp(14), dp(11));
             row.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
 
             ImageView iv = new ImageView(context);
             iv.setImageResource(iconRes);
-            iv.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
-            row.addView(iv, iconLayout());
+            iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            final int badgePad = dp(8);
+            iv.setPadding(badgePad, badgePad, badgePad, badgePad);
+            GradientDrawable badgeBg = new GradientDrawable();
+            badgeBg.setCornerRadius(dpf2(11.5f));
+            int badgeFill = destructive
+                    ? ColorUtils.blendARGB(groupFill, iconColor, dark ? 0.18f : 0.10f)
+                    : ColorUtils.blendARGB(groupFill, dark ? Color.WHITE : Color.BLACK, dark ? 0.08f : 0.045f);
+            int badgeRim = destructive
+                    ? ColorUtils.setAlphaComponent(iconColor, dark ? 96 : 64)
+                    : ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 38 : 20);
+            badgeBg.setColor(badgeFill);
+            badgeBg.setStroke(Math.max(1, dp(SettingsCardTransparency.CARD_RIM_DP)), badgeRim);
+            iv.setBackground(badgeBg);
+            iv.setColorFilter(new PorterDuffColorFilter(
+                    CustomUiDrawHelper.readableText(iconColor, badgeFill), PorterDuff.Mode.SRC_IN));
+            row.addView(iv, iconBadgeLayout());
 
             LinearLayout col = new LinearLayout(context);
             col.setOrientation(LinearLayout.VERTICAL);
             TextView tv = new TextView(context);
             tv.setText(title);
             tv.setTextColor(titleColor);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            tv.setTypeface(AndroidUtilities.bold());
+            tv.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
             col.addView(tv);
             if (!TextUtils.isEmpty(sub)) {
                 TextView stv = new TextView(context);
                 stv.setText(sub);
                 stv.setTextColor(subColor);
                 stv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                stv.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
                 // Long source names and Russian hints remain useful at larger font scales.
                 stv.setMaxLines(3);
                 stv.setEllipsize(TextUtils.TruncateAt.END);
@@ -1601,6 +1631,7 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         private final Paint bezelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint notchPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private static final float PREVIEW_RADIUS_DP = 24f;
+        private final float previewRadiusPx;
         private final Rect srcRect = new Rect();
         private final RectF dstRect = new RectF();
         private final RectF tmpRect = new RectF();
@@ -1613,13 +1644,15 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
         PreviewCardView(Context context) {
             super(context);
             setWillNotDraw(false);
+            previewRadiusPx = dpf2(PREVIEW_RADIUS_DP);
             titlePaint.setTextSize(dpf2(11.5f));
             titlePaint.setTypeface(AndroidUtilities.bold());
             touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
             setOutlineProvider(new ViewOutlineProvider() {
                 @Override
                 public void getOutline(View view, Outline outline) {
-                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(PREVIEW_RADIUS_DP));
+                    float r = Math.min(previewRadiusPx, Math.min(view.getWidth(), view.getHeight()) * 0.5f);
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
                 }
             });
             setClipToOutline(true);
@@ -1934,10 +1967,14 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
                 tmpRect.set(cLeft, y, cLeft + centerW, y + cardH);
                 uiPaint.setColor(folderFill);
                 canvas.drawRoundRect(tmpRect, dp(10), dp(10), uiPaint);
+                float folderStroke = Math.max(1f, dpf2(0.8f));
+                float folderHalf = folderStroke * 0.5f;
                 uiPaint.setStyle(Paint.Style.STROKE);
-                uiPaint.setStrokeWidth(dpf2(0.8f));
+                uiPaint.setStrokeWidth(folderStroke);
                 uiPaint.setColor(rimColor);
-                canvas.drawRoundRect(tmpRect, dp(10), dp(10), uiPaint);
+                tmpRect.inset(folderHalf, folderHalf);
+                float folderR = Math.max(0f, dp(10) - folderHalf);
+                canvas.drawRoundRect(tmpRect, folderR, folderR, uiPaint);
                 uiPaint.setStyle(Paint.Style.FILL);
                 uiPaint.setColor(accent);
                 canvas.drawCircle(cLeft + dp(11), y + dp(11), dp(3.8f), uiPaint);
@@ -2001,10 +2038,14 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
             int dockAlpha = Math.round(255f * (CustomUiConfig.getDockOpacityPct() / 100f) * 0.92f);
             uiPaint.setColor(ColorUtils.setAlphaComponent(themeBg, dockAlpha));
             canvas.drawRoundRect(tmpRect, pillH * 0.5f, pillH * 0.5f, uiPaint);
+            float dockStroke = Math.max(1f, dpf2(0.7f));
+            float dockHalf = dockStroke * 0.5f;
             uiPaint.setStyle(Paint.Style.STROKE);
-            uiPaint.setStrokeWidth(dpf2(0.7f));
+            uiPaint.setStrokeWidth(dockStroke);
             uiPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 46));
-            canvas.drawRoundRect(tmpRect, pillH * 0.5f, pillH * 0.5f, uiPaint);
+            tmpRect.inset(dockHalf, dockHalf);
+            float dockR = Math.max(0f, pillH * 0.5f - dockHalf);
+            canvas.drawRoundRect(tmpRect, dockR, dockR, uiPaint);
             uiPaint.setStyle(Paint.Style.FILL);
 
             for (int i = 0; i < 4; i++) {
@@ -2019,33 +2060,39 @@ public class MainScreenStyleActivity extends BaseFragment implements Notificatio
 
             canvas.restoreToCount(layer);
 
+            double stageLum = ColorUtils.calculateLuminance(skin.colors().surface());
+            boolean darkStage = stageLum <= 0.45;
+            boolean oledStage = stageLum <= 0.012;
+            float outerRadius = Math.min(previewRadiusPx, Math.min(w, h) * 0.5f);
+            float outerStroke = Math.max(1f, dpf2(1.05f));
+            float outerHalf = outerStroke * 0.5f;
+            float bezelStroke = Math.max(1f, dpf2(0.75f));
+            float innerInset = outerStroke + bezelStroke * 0.5f;
+
             if (h >= dp(210)) {
-                float pillW = w * 0.24f;
-                float pillH = dpf2(2.8f);
-                float pillL = (w - pillW) * 0.5f;
-                float pillT = dpf2(6f);
-                notchPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, 46));
-                tmpRect.set(pillL, pillT, pillL + pillW, pillT + pillH);
-                canvas.drawRoundRect(tmpRect, pillH * 0.5f, pillH * 0.5f, notchPaint);
+                float notchW = w * 0.24f;
+                float notchH = dpf2(2.8f);
+                float notchL = (w - notchW) * 0.5f;
+                float notchT = outerStroke + bezelStroke + dpf2(4.2f);
+                notchPaint.setColor(ColorUtils.setAlphaComponent(textPrimary, darkStage ? 58 : 48));
+                tmpRect.set(notchL, notchT, notchL + notchW, notchT + notchH);
+                canvas.drawRoundRect(tmpRect, notchH * 0.5f, notchH * 0.5f, notchPaint);
             }
 
-            boolean darkStage = ColorUtils.calculateLuminance(skin.colors().surface()) <= 0.45;
-            float outerRadius = dp(PREVIEW_RADIUS_DP);
-            float outerStroke = Math.max(1f, dpf2(1f));
-            float outerHalf = outerStroke * 0.5f;
-            float innerInset = outerStroke + bezelPaint.getStrokeWidth() * 0.5f;
-
-            // Inner specular glass bevel keeps the edge legible against pitch-black or snowy art.
-            bezelPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, darkStage ? 44 : 84));
+            // Inner specular glass bevel keeps corners concentric against pitch-black or snowy art.
+            bezelPaint.setStrokeWidth(bezelStroke);
+            bezelPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, oledStage ? 28 : darkStage ? 36 : 108));
             tmpRect.set(innerInset, innerInset, w - innerInset, h - innerInset);
-            canvas.drawRoundRect(tmpRect, Math.max(0f, outerRadius - innerInset), Math.max(0f, outerRadius - innerInset), bezelPaint);
+            float innerRadius = Math.max(0f, outerRadius - innerInset);
+            canvas.drawRoundRect(tmpRect, innerRadius, innerRadius, bezelPaint);
 
             // Outer device frame hairline rim.
             borderPaint.setStrokeWidth(outerStroke);
             borderPaint.setColor(ColorUtils.setAlphaComponent(darkStage ? Color.WHITE : Color.BLACK,
-                    darkStage ? 58 : 34));
+                    oledStage ? 46 : darkStage ? 54 : 38));
             tmpRect.set(outerHalf, outerHalf, w - outerHalf, h - outerHalf);
-            canvas.drawRoundRect(tmpRect, Math.max(0f, outerRadius - outerHalf), Math.max(0f, outerRadius - outerHalf), borderPaint);
+            float rimRadius = Math.max(0f, outerRadius - outerHalf);
+            canvas.drawRoundRect(tmpRect, rimRadius, rimRadius, borderPaint);
         }
     }
 }
