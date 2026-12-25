@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 
+import org.telegram.lumastyle.StyleChoices;
 import org.telegram.messenger.R;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.messenger.forkgram.PersonalOption;
@@ -110,92 +111,57 @@ final class AssistantSettingsSummary {
         if (!value.isNumber()) return value.getAsString();
         int n = value.getAsInt();
         return switch (key) {
-            case "accent" -> n == 0 ? getString(R.string.CustomStudioThemeAccent)
+            case "accent", "badgeColor" -> n == 0 ? getString("accent".equals(key)
+                    ? R.string.CustomStudioThemeAccent : R.string.CustomStudioFollowAccent)
                     : String.format(Locale.ROOT, "#%06X", n & 0xFFFFFF);
-            case "motionStyle" -> choiceString(n, R.string.LumaMotionSmooth, R.string.LumaMotionQuick,
-                    R.string.LumaMotionSpring);
             case "preset" -> CustomInterfaceStudioActivity.presetName(n);
             case "mode" -> getString(n == 0 ? R.string.CustomStudioModeBasicShort : R.string.CustomStudioModeCustomShort);
             case "wallpaper" -> choiceString(n, R.string.ControlCenterOff, R.string.MainBgPresetMountains,
                     R.string.MainBgLiveSaturn, R.string.MainBgLiveMars, R.string.MainBgLiveBlackHole);
-            case "rowDensity" -> choiceString(n, R.string.CustomStudioDensityCompact,
-                    R.string.CustomStudioDensityStandard, R.string.CustomStudioDensitySpacious);
             case "settingsTransparency", "uiSpeed", "cornerScale", "fabIconScale", "fabAlpha",
                     "dockOpacity", "dockIconScale", "rowOpacity", "folderOpacity", "folderTilt",
                     "bubbleInAlpha", "bubbleOutAlpha", "compOpacity", "wpSpeed", "wpTint", "wpIntensity" -> n + "%";
             case "fabBorder" -> (n / 10f) + " dp";
-            case "fabShape" -> pick(n, "Circle", "Squircle", "Rounded", "Pill", "Cut",
-                    "Круг", "Сквиркл", "Скруглённый", "Пилюля", "Срез");
-            case "sendShape" -> pick(n, "Circle", "Squircle", "Rounded", "Pill",
-                    "Круг", "Сквиркл", "Скруглённый", "Пилюля");
-            case "fabStyle", "sendStyle" -> pick(n, "Solid", "Glass", "Gradient", "Outline", "Glow",
-                    "Заливка", "Стекло", "Градиент", "Контур", "Свечение");
-            case "secFab" -> pick(n, "Stories", "Controls", "Studio", "Saved", "Hidden",
-                    "Истории", "Пульт", "Студия", "Избранное", "Скрыта");
-            case "hdrStyle" -> pick(n, "Native", "Glass", "Island", "Frosted",
-                    "Стандарт", "Стекло", "Остров", "Матовый");
-            case "hdrBtnStyle", "compSideBtn" -> pick(n, "Bare", "Circle", "Squircle", "Pill", "Tint",
-                    "Без фона", "Круг", "Сквиркл", "Пилюля", "Тонирование");
-            case "dockStyle" -> pick(n, "Pill", "Floating", "Edge", "Minimal", "Contour",
-                    "Пилюля", "Парящая", "Во всю ширину", "Минимализм", "Контур");
-            case "dockInd" -> pick(n, "Pill", "Glow", "Line", "Dot", "Ring", "None",
-                    "Пилюля", "Свечение", "Линия", "Точка", "Кольцо", "Нет");
-            case "dockLabels" -> pick(n, "Always", "Active", "Icons only",
-                    "Всегда", "Только активная", "Только иконки");
-            case "rowStyle" -> pick(n, "Classic", "Glass", "Outline", "Cards", "Minimal",
-                    "Классика", "Стекло", "Контур", "Карточки", "Минимализм");
-            case "rowDivider" -> pick(n, "Default", "Inset", "Hidden",
-                    "Обычный", "С отступом", "Скрыт");
-            case "avatarShape" -> pick(n, "Auto", "Circle", "Squircle", "Rounded", "Square",
-                    "Авто", "Круг", "Сквиркл", "Скруглённый", "Квадрат");
-            case "badgeStyle" -> pick(n, "Pill", "Squircle", "Outline", "Glow", "Tint",
-                    "Пилюля", "Сквиркл", "Контур", "Свечение", "Тонирование");
-            case "compStyle" -> pick(n, "Standard", "Pill", "Outline", "Card",
-                    "Стандарт", "Пилюля", "Контур", "Карточка");
-            case "swStyle" -> pick(n, "Classic", "Pill", "Slim", "Glow",
-                    "Классика", "Пилюля", "Тонкий", "Свечение");
-            case "inlineBtn", "profStyle", "svcStyle" -> pick(n, "Native", "Glass", "Outline", "Pill",
-                    "Стандарт", "Стекло", "Контур", "Пилюля");
-            case "reactStyle" -> pick(n, "Native", "Glass", "Outline", "Squircle",
-                    "Стандарт", "Стекло", "Контур", "Сквиркл");
-            case "alertStyle" -> pick(n, "Native", "Filled", "Tint", "Outline",
-                    "Стандарт", "Заливка", "Тонирование", "Контур");
-            case "searchStyle" -> pick(n, "Native", "Glass", "Outline", "Card",
-                    "Стандарт", "Стекло", "Контур", "Карточка");
-            case "waveStyle" -> pick(n, "Native", "Bold", "Slim", "Glow",
-                    "Стандарт", "Жирный", "Тонкий", "Свечение");
-            case "pinBarStyle" -> pick(n, "Native", "Glass", "Outline", "Pill",
-                    "Стандарт", "Стекло", "Контур", "Пилюля");
-            case "bulStyle" -> pick(n, "Native", "Glass", "Outline", "Tint",
-                    "Стандарт", "Стекло", "Контур", "Тонирование");
-            case "repBarStyle" -> pick(n, "Native", "Bold", "Glow", "Glass",
-                    "Стандарт", "Жирный", "Свечение", "Стекло");
-            case "setIconStyle" -> pick(n, "Native", "Squircle", "Circle", "Tint",
-                    "Стандарт", "Сквиркл", "Круг", "Тонирование");
-            case "onlineDot" -> pick(n, "Native", "Glow", "Accent",
-                    "Стандарт", "Свечение", "Акцент");
-            case "wpTouchFx" -> pick(n, "Off", "Ripples", "Magnetic", "Stardust", "Prism",
-                    "Выкл", "Круги", "Магнит", "Пыль", "Призма");
-            case "bounce" -> pick(n, "Off", "Subtle", "Snappy", "Elastic",
-                    "Выкл", "Мягкий", "Упругий", "Эластичный");
-            case "haptic" -> pick(n, "Off", "Soft", "Crisp",
-                    "Выкл", "Мягкий", "Чёткий");
-            case "homeGlass", "chatGlass" -> pick(n, "Normal", "Narrow", "Wide", "Light", "Grid", "Liquid",
-                    "Обычный", "Узкие полосы", "Широкие полосы", "Светлый", "Сетка", "Жидкий");
+            case "motionStyle" -> StyleChoices.MOTION.label(n);
+            case "bounce" -> StyleChoices.BOUNCE.label(n);
+            case "haptic" -> StyleChoices.HAPTICS.label(n);
+            case "wpTouchFx" -> StyleChoices.TOUCH_EFFECT.label(n);
+            case "fabShape" -> StyleChoices.BUTTON_SHAPE.label(n);
+            case "fabStyle", "sendStyle" -> StyleChoices.BUTTON_STYLE.label(n);
+            case "secFab" -> StyleChoices.SECOND_BUTTON.label(n);
+            case "hdrBtnStyle", "compSideBtn" -> StyleChoices.ICON_BUTTON.label(n);
+            case "sendShape" -> StyleChoices.SEND_SHAPE.label(n);
+            case "swStyle" -> StyleChoices.SWITCH.label(n);
+            case "inlineBtn", "profStyle", "svcStyle", "pinBarStyle" -> StyleChoices.ACTION.label(n);
+            case "alertStyle" -> StyleChoices.DIALOG_BUTTON.label(n);
+            case "setIconStyle" -> StyleChoices.SETTINGS_ICON.label(n);
+            case "hdrStyle" -> StyleChoices.HEADER.label(n);
+            case "searchStyle" -> StyleChoices.SEARCH.label(n);
+            case "dockStyle" -> StyleChoices.DOCK.label(n);
+            case "dockInd" -> StyleChoices.INDICATOR.label(n);
+            case "dockLabels" -> StyleChoices.TAB_LABEL.label(n);
+            case "rowStyle" -> StyleChoices.ROW.label(n);
+            case "rowDivider" -> StyleChoices.DIVIDER.label(n);
+            case "rowDensity" -> StyleChoices.DENSITY.label(n);
+            case "avatarShape" -> StyleChoices.AVATAR.label(n);
+            case "badgeStyle" -> StyleChoices.BADGE.label(n);
+            case "onlineDot" -> StyleChoices.ONLINE.label(n);
+            case "compStyle" -> StyleChoices.COMPOSER.label(n);
+            case "reactStyle" -> StyleChoices.REACTION.label(n);
+            case "waveStyle" -> StyleChoices.WAVEFORM.label(n);
+            case "repBarStyle" -> StyleChoices.REPLY.label(n);
+            case "rowGapV" -> (2 * n) + " dp";
+            case "ringWidth" -> n + " dp";
+            case "bulStyle" -> choiceString(n, R.string.CustomStudioHeaderNative, R.string.CustomStudioInlineGlass,
+                    R.string.CustomStudioBtnOutlined, R.string.CustomStudioIconSoftTint);
+            case "homeGlass", "chatGlass" -> choiceString(n, R.string.MainBgStyleNormal, R.string.MainBgStyleNarrowStripes,
+                    R.string.MainBgStyleWideStripes, R.string.MainBgStyleLight, R.string.MainBgStyleGrid, R.string.MainBgStyleLiquid);
             default -> Integer.toString(n);
         };
     }
 
     private static String choiceString(int index, int... resources) {
         return index >= 0 && index < resources.length ? getString(resources[index]) : Integer.toString(index);
-    }
-
-    private static String pick(int index, String... enAndRu) {
-        int half = enAndRu.length / 2;
-        if (index < 0 || index >= half) return Integer.toString(index);
-        boolean ru = org.telegram.messenger.LocaleController.getInstance().getCurrentLocaleInfo() != null
-                && "ru".equalsIgnoreCase(org.telegram.messenger.LocaleController.getInstance().getCurrentLocaleInfo().getLangCode());
-        return enAndRu[ru ? half + index : index];
     }
 
     private static int label(String key) {
@@ -248,8 +214,12 @@ final class AssistantSettingsSummary {
             case "rowDivider" -> R.string.CustomStudioRowDividers;
             case "avatarShape" -> R.string.AvatarShape;
             case "avatarRing" -> R.string.CustomStudioAvatarRing;
+            case "ringUnreadOnly" -> R.string.CustomStudioRingUnreadOnly;
+            case "ringWidth" -> R.string.CustomStudioRingWidth;
             case "badgeStyle" -> R.string.CustomStudioUnreadBadgeStyle;
             case "badgeRadius" -> R.string.CustomStudioBadgeRadius;
+            case "badgeColor" -> R.string.CustomStudioBadgeColor;
+            case "badgeCompact" -> R.string.ModCompactUnreadBadges;
             case "pinnedAccent" -> R.string.CustomStudioPinnedHighlight;
             case "folderRadius" -> R.string.CustomStudioRadiusLabel;
             case "folderTilt" -> R.string.CustomStudioFolderTilt;

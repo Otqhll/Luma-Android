@@ -40,6 +40,17 @@ public class AssistantSettingsProposalTest {
         assertNull(parse("{\"motionStyle\":3}"));
     }
 
+    @Test public void badgeStyleCanKeepSystemAccentAndRejectsInvalidColors() {
+        JsonObject patch = parse("""
+                {"badgeCompact":true,"badgeColor":"#234567","systemAccent":true}
+                """);
+        assertEquals(0xff234567, patch.get("badgeColor").getAsInt());
+        assertTrue(patch.get("badgeCompact").getAsBoolean());
+        assertNull(parse("{\"badgeColor\":123}"));
+        assertNull(parse("{\"badgeColor\":\"#bad\"}"));
+        assertNull(parse("{\"badgeCompact\":0}"));
+    }
+
     @Test public void rejectsEntireBatchOnUnknownKeysOrBadValues() {
         for (String invalid : new String[] {
                 "\"user_id\":12", "\"privacy\":true", "\"password\":true", "\"v\":1",

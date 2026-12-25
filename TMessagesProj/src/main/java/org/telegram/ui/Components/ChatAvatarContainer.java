@@ -261,12 +261,13 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                 } else {
                     super.onDraw(canvas);
                 }
-                if (CustomUiConfig.isCustomMode() && CustomUiConfig.isChatAvatarRing() && getMeasuredWidth() > dp(16) && getMeasuredHeight() > dp(16)) {
+                if (CustomUiConfig.isCustomMode() && CustomUiConfig.isChatAvatarRing() && !CustomUiConfig.isRingUnreadOnly()
+                        && getMeasuredWidth() > dp(16) && getMeasuredHeight() > dp(16)) {
                     if (customRingPaint == null) {
                         customRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                         customRingPaint.setStyle(Paint.Style.STROKE);
                     }
-                    float stroke = dpf2(1.15f);
+                    float stroke = dpf2(CustomUiConfig.getRingWidthDp());
                     customRingPaint.setStrokeWidth(stroke);
                     int accent = CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
                     customRingPaint.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, Theme.isCurrentThemeDark() ? 165 : 135));

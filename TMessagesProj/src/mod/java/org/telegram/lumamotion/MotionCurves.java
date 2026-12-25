@@ -25,6 +25,35 @@ public final class MotionCurves {
         return Math.max(90, Math.min(300, Math.round(base * safeScale(scale))));
     }
 
+    /** A full tab change and a preview use the same timing. Shorten a reversal in progress. */
+    static int tabDuration(int style, float scale, float distance) {
+        int base = switch (style(style)) {
+            case QUICK -> 160;
+            case SPRING -> 330;
+            default -> 270;
+        };
+        int full = Math.max(110, Math.min(390, Math.round(base * safeScale(scale))));
+        float fraction = clampUnit(distance);
+        return fraction == 0f ? 0 : Math.max(60, Math.round(full * (float) Math.sqrt(fraction)));
+    }
+
+    /** Reserve a quarter of the opening transition to stagger the first eight rows. */
+    static int cascadeDuration(int transitionMs) {
+        return transitionMs - transitionMs / 4;
+    }
+
+    static int cascadeDelay(int row, int transitionMs) {
+        int lastDelay = transitionMs - cascadeDuration(transitionMs);
+        return Math.round(lastDelay * (Math.max(0, Math.min(7, row)) / 7f));
+    }
+
+    /** Match a 64 dp button's edge travel on wider controls. */
+    static float pressScale(float target, float longestSideDp) {
+        if (!Float.isFinite(target) || target <= 0f || target >= 1f
+                || !Float.isFinite(longestSideDp) || longestSideDp <= 0f) return 1f;
+        return 1f - (1f - target) * Math.min(1f, 64f / longestSideDp);
+    }
+
     /** Scales a transition duration smoothly for partial progress reversals (0..1 fraction). */
     public static int scaledDuration(int style, boolean open, float fraction, float scale) {
         float clamped = Float.isFinite(fraction) ? Math.max(0f, Math.min(1f, fraction)) : 1f;

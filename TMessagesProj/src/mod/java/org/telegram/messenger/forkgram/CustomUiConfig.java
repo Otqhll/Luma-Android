@@ -8,6 +8,7 @@ import org.json.JSONObject;
 import org.telegram.lumamotion.MotionCurves;
 import org.telegram.lumastyle.AuraPalette;
 import org.telegram.lumastyle.AuraStyle;
+import org.telegram.lumastyle.PresetLayout;
 import org.telegram.lumastyle.StyleCatalog;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -19,17 +20,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Objects;
 
-/**
- * Central high-performance configuration & preset engine for the Reconstructed Custom UI Studio.
- *
- * Supports instant live switching between:
- *  - MODE_BASIC (0): Standard native Telegram interface
- *  - MODE_CUSTOM (1): Reconstructed customizable interface with granular per-button, per-card,
- *    per-panel, per-bubble, and swipe-reactive live wallpaper tuning.
- *
- * All frequently queried getters are cached in volatile static primitives so onDraw() / dispatchDraw()
- * paths never hit SharedPreferences or allocate objects.
- */
+/** Cached studio settings. Drawing code reads the volatile fields after initialisation. */
 public class CustomUiConfig {
 
     // Master Interface Modes
@@ -311,8 +302,12 @@ public class CustomUiConfig {
     private static volatile int chatRowDividerMode;
     private static volatile int chatAvatarShape;
     private static volatile boolean chatAvatarRing;
+    private static volatile boolean ringUnreadOnly;
+    private static volatile int ringWidthDp;
     private static volatile int unreadBadgeStyle;
     private static volatile int unreadBadgeRadiusDp;
+    private static volatile int unreadBadgeColor;
+    private static volatile boolean compactUnreadBadges;
     private static volatile boolean pinnedRowAccent;
     private static volatile int folderCardRadiusDp;
     private static volatile int folderTiltPct;
@@ -468,8 +463,12 @@ public class CustomUiConfig {
             chatRowDividerMode = clamp(p.getInt(P_ROW_DIVIDER, DIVIDER_HIDDEN), DIVIDER_DEFAULT, DIVIDER_HIDDEN);
             chatAvatarShape = clamp(p.getInt(P_AVATAR_SHAPE, AVATAR_SQUIRCLE), AVATAR_FOLLOW_SYSTEM, AVATAR_SOFT_SQUARE);
             chatAvatarRing = p.getBoolean(P_AVATAR_RING, false);
+            ringUnreadOnly = p.getBoolean(P_RING_UNREAD_ONLY, false);
+            ringWidthDp = clamp(p.getInt(P_RING_WIDTH, 1), 1, 3);
             unreadBadgeStyle = clamp(p.getInt(P_BADGE_STYLE, BADGE_GLASS_GLOW), BADGE_CLASSIC_PILL, BADGE_SOFT_TINT);
             unreadBadgeRadiusDp = clamp(p.getInt(P_BADGE_RADIUS, 10), 4, 14);
+            unreadBadgeColor = opaqueOrDefault(p.getInt(P_BADGE_COLOR, 0));
+            compactUnreadBadges = p.getBoolean(P_BADGE_COMPACT, false);
             pinnedRowAccent = p.getBoolean(P_PINNED_ACCENT, false);
             folderCardRadiusDp = clamp(p.getInt(P_FOLDER_RADIUS, 18), 8, 24);
             folderTiltPct = clamp(p.getInt(P_FOLDER_TILT, 110), 0, 150);
@@ -627,8 +626,17 @@ public class CustomUiConfig {
             transitionMode(MODE_CUSTOM);
             activePreset = pId;
 
+            PresetLayout layout = PresetLayout.forPreset(pId);
+            cornerScalePct = layout.cornerScalePct();
+            chatRowStyle = layout.chatRowStyle();
+            chatRowRadiusDp = layout.chatRowRadiusDp();
+            chatRowOpacityPct = layout.chatRowOpacityPct();
+            chatAvatarShape = layout.chatAvatarShape();
+            dockStyle = layout.dockStyle();
+            dockCornerRadiusDp = layout.dockCornerRadiusDp();
+            dockIndicatorStyle = layout.dockIndicatorStyle();
+
         if (pId == PRESET_LIQUID_GLASS) {
-            cornerScalePct = 100;
             pressBounceLevel = BOUNCE_SNAPPY;
             glassSpecularSheen = true;
             fabShape = SHAPE_SQUIRCLE;
@@ -643,23 +651,16 @@ public class CustomUiConfig {
             headerButtonRadiusDp = 18;
             headerTitleCenter = false;
             headerHairline = true;
-            dockStyle = DOCK_STYLE_CRYSTAL_FLOATING;
-            dockCornerRadiusDp = 28;
             dockOpacityPct = 78;
             dockBottomMarginDp = 6;
             dockHeightDp = 56;
             dockBorderStrength = 3;
-            dockIndicatorStyle = TAB_IND_ACCENT_GLOW;
             dockLabelMode = DOCK_LABELS_ALWAYS;
             dockIconScalePct = 100;
             dockTabScaleBounce = true;
-            chatRowStyle = ROW_STYLE_FLOATING_GLASS;
-            chatRowRadiusDp = 18;
             chatRowMarginHDp = 10;
             chatRowGapVDp = 3;
-            chatRowOpacityPct = 58;
             chatRowDividerMode = DIVIDER_HIDDEN;
-            chatAvatarShape = AVATAR_SQUIRCLE;
             chatAvatarRing = true;
             unreadBadgeStyle = BADGE_GLASS_GLOW;
             unreadBadgeRadiusDp = 10;
@@ -706,7 +707,6 @@ public class CustomUiConfig {
             onlineDotStyle = ONLINE_DOT_GLOW;
             glassPrismRim = true;
         } else if (pId == PRESET_NEO_CARDS) {
-            cornerScalePct = 100;
             pressBounceLevel = BOUNCE_SNAPPY;
             glassSpecularSheen = true;
             fabShape = SHAPE_ROUNDED_SQUARE;
@@ -721,23 +721,16 @@ public class CustomUiConfig {
             headerButtonRadiusDp = 12;
             headerTitleCenter = true;
             headerHairline = false;
-            dockStyle = DOCK_STYLE_GLASS_PILL;
-            dockCornerRadiusDp = 20;
             dockOpacityPct = 88;
             dockBottomMarginDp = 10;
             dockHeightDp = 56;
             dockBorderStrength = 3;
-            dockIndicatorStyle = TAB_IND_SOFT_PILL;
             dockLabelMode = DOCK_LABELS_ALWAYS;
             dockIconScalePct = 100;
             dockTabScaleBounce = true;
-            chatRowStyle = ROW_STYLE_SOFT_CARDS;
-            chatRowRadiusDp = 18;
             chatRowMarginHDp = 10;
             chatRowGapVDp = 4;
-            chatRowOpacityPct = 62;
             chatRowDividerMode = DIVIDER_HIDDEN;
-            chatAvatarShape = AVATAR_ROUNDED_SQUARE;
             chatAvatarRing = false;
             unreadBadgeStyle = BADGE_SQUIRCLE;
             unreadBadgeRadiusDp = 7;
@@ -784,7 +777,6 @@ public class CustomUiConfig {
             onlineDotStyle = ONLINE_DOT_GLOW;
             glassPrismRim = false;
         } else if (pId == PRESET_HYPER_MINIMAL) {
-            cornerScalePct = 95;
             pressBounceLevel = BOUNCE_SUBTLE;
             glassSpecularSheen = false;
             fabShape = SHAPE_CIRCLE;
@@ -799,23 +791,16 @@ public class CustomUiConfig {
             headerButtonRadiusDp = 16;
             headerTitleCenter = true;
             headerHairline = false;
-            dockStyle = DOCK_STYLE_MINIMAL_COMPACT;
-            dockCornerRadiusDp = 26;
             dockOpacityPct = 72;
             dockBottomMarginDp = 8;
             dockHeightDp = 50;
             dockBorderStrength = 1;
-            dockIndicatorStyle = TAB_IND_UNDERLINE;
             dockLabelMode = DOCK_LABELS_ICONS_ONLY;
             dockIconScalePct = 108;
             dockTabScaleBounce = true;
-            chatRowStyle = ROW_STYLE_AIRY_MINIMAL;
-            chatRowRadiusDp = 14;
             chatRowMarginHDp = 4;
             chatRowGapVDp = 2;
-            chatRowOpacityPct = 40;
             chatRowDividerMode = DIVIDER_HIDDEN;
-            chatAvatarShape = AVATAR_CIRCLE;
             chatAvatarRing = false;
             unreadBadgeStyle = BADGE_SOFT_TINT;
             unreadBadgeRadiusDp = 11;
@@ -862,7 +847,6 @@ public class CustomUiConfig {
             onlineDotStyle = ONLINE_DOT_NATIVE;
             glassPrismRim = false;
         } else if (pId == PRESET_CONTOUR_GLASS) {
-            cornerScalePct = 92;
             pressBounceLevel = BOUNCE_ELASTIC;
             glassSpecularSheen = true;
             fabShape = SHAPE_CUT_CORNER;
@@ -877,23 +861,16 @@ public class CustomUiConfig {
             headerButtonRadiusDp = 12;
             headerTitleCenter = false;
             headerHairline = true;
-            dockStyle = DOCK_STYLE_CONTOUR_GLASS;
-            dockCornerRadiusDp = 18;
             dockOpacityPct = 66;
             dockBottomMarginDp = 8;
             dockHeightDp = 56;
             dockBorderStrength = 5;
-            dockIndicatorStyle = TAB_IND_OUTLINED_RING;
             dockLabelMode = DOCK_LABELS_ACTIVE_ONLY;
             dockIconScalePct = 105;
             dockTabScaleBounce = true;
-            chatRowStyle = ROW_STYLE_OUTLINED_CARDS;
-            chatRowRadiusDp = 17;
             chatRowMarginHDp = 10;
             chatRowGapVDp = 3;
-            chatRowOpacityPct = 48;
             chatRowDividerMode = DIVIDER_HIDDEN;
-            chatAvatarShape = AVATAR_SOFT_SQUARE;
             chatAvatarRing = true;
             unreadBadgeStyle = BADGE_OUTLINED;
             unreadBadgeRadiusDp = 8;
@@ -940,8 +917,6 @@ public class CustomUiConfig {
             onlineDotStyle = ONLINE_DOT_ACCENT;
             glassPrismRim = true;
         } else if (pId == PRESET_SOFT_CAPSULE) {
-            // PRESET_SOFT_CAPSULE
-            cornerScalePct = 120;
             pressBounceLevel = BOUNCE_ELASTIC;
             glassSpecularSheen = true;
             fabShape = SHAPE_SOFT_PILL;
@@ -956,23 +931,16 @@ public class CustomUiConfig {
             headerButtonRadiusDp = 20;
             headerTitleCenter = true;
             headerHairline = true;
-            dockStyle = DOCK_STYLE_CRYSTAL_FLOATING;
-            dockCornerRadiusDp = 32;
             dockOpacityPct = 82;
             dockBottomMarginDp = 10;
             dockHeightDp = 58;
             dockBorderStrength = 3;
-            dockIndicatorStyle = TAB_IND_GLOW_DOT;
             dockLabelMode = DOCK_LABELS_ALWAYS;
             dockIconScalePct = 102;
             dockTabScaleBounce = true;
-            chatRowStyle = ROW_STYLE_FLOATING_GLASS;
-            chatRowRadiusDp = 22;
             chatRowMarginHDp = 10;
             chatRowGapVDp = 4;
-            chatRowOpacityPct = 60;
             chatRowDividerMode = DIVIDER_HIDDEN;
-            chatAvatarShape = AVATAR_CIRCLE;
             chatAvatarRing = true;
             unreadBadgeStyle = BADGE_CLASSIC_PILL;
             unreadBadgeRadiusDp = 13;
@@ -1019,8 +987,6 @@ public class CustomUiConfig {
             onlineDotStyle = ONLINE_DOT_GLOW;
             glassPrismRim = true;
         } else if (pId == PRESET_APPLE_FROST) {
-            // PRESET_APPLE_FROST — Ultra-clean frosted translucent glass aesthetic
-            cornerScalePct = 108;
             pressBounceLevel = BOUNCE_SUBTLE;
             glassSpecularSheen = true;
             fabShape = SHAPE_CIRCLE;
@@ -1035,23 +1001,16 @@ public class CustomUiConfig {
             headerButtonRadiusDp = 20;
             headerTitleCenter = true;
             headerHairline = true;
-            dockStyle = DOCK_STYLE_CRYSTAL_FLOATING;
-            dockCornerRadiusDp = 30;
             dockOpacityPct = 74;
             dockBottomMarginDp = 8;
             dockHeightDp = 54;
             dockBorderStrength = 2;
-            dockIndicatorStyle = TAB_IND_SOFT_PILL;
             dockLabelMode = DOCK_LABELS_ALWAYS;
             dockIconScalePct = 98;
             dockTabScaleBounce = true;
-            chatRowStyle = ROW_STYLE_FLOATING_GLASS;
-            chatRowRadiusDp = 20;
             chatRowMarginHDp = 10;
             chatRowGapVDp = 3;
-            chatRowOpacityPct = 54;
             chatRowDividerMode = DIVIDER_HIDDEN;
-            chatAvatarShape = AVATAR_CIRCLE;
             chatAvatarRing = false;
             unreadBadgeStyle = BADGE_CLASSIC_PILL;
             unreadBadgeRadiusDp = 12;
@@ -1098,8 +1057,6 @@ public class CustomUiConfig {
             onlineDotStyle = ONLINE_DOT_GLOW;
             glassPrismRim = true;
         } else if (pId == PRESET_AMOLED_STEALTH) {
-            // PRESET_AMOLED_STEALTH — Precision dark razor-thin contour, compact & tactile
-            cornerScalePct = 88;
             pressBounceLevel = BOUNCE_SNAPPY;
             glassSpecularSheen = false;
             fabShape = SHAPE_CUT_CORNER;
@@ -1114,23 +1071,16 @@ public class CustomUiConfig {
             headerButtonRadiusDp = 10;
             headerTitleCenter = false;
             headerHairline = true;
-            dockStyle = DOCK_STYLE_EDGE_TO_EDGE;
-            dockCornerRadiusDp = 12;
             dockOpacityPct = 86;
             dockBottomMarginDp = 0;
             dockHeightDp = 52;
             dockBorderStrength = 4;
-            dockIndicatorStyle = TAB_IND_UNDERLINE;
             dockLabelMode = DOCK_LABELS_ACTIVE_ONLY;
             dockIconScalePct = 104;
             dockTabScaleBounce = true;
-            chatRowStyle = ROW_STYLE_OUTLINED_CARDS;
-            chatRowRadiusDp = 14;
             chatRowMarginHDp = 8;
             chatRowGapVDp = 3;
-            chatRowOpacityPct = 46;
             chatRowDividerMode = DIVIDER_HIDDEN;
-            chatAvatarShape = AVATAR_SOFT_SQUARE;
             chatAvatarRing = true;
             unreadBadgeStyle = BADGE_OUTLINED;
             unreadBadgeRadiusDp = 6;
@@ -1177,8 +1127,6 @@ public class CustomUiConfig {
             onlineDotStyle = ONLINE_DOT_ACCENT;
             glassPrismRim = true;
         } else {
-            // PRESET_DAYLIGHT_SILK — Bright airy silk cards & rounded soft geometry
-            cornerScalePct = 114;
             pressBounceLevel = BOUNCE_ELASTIC;
             glassSpecularSheen = true;
             fabShape = SHAPE_SQUIRCLE;
@@ -1193,23 +1141,16 @@ public class CustomUiConfig {
             headerButtonRadiusDp = 18;
             headerTitleCenter = true;
             headerHairline = false;
-            dockStyle = DOCK_STYLE_GLASS_PILL;
-            dockCornerRadiusDp = 28;
             dockOpacityPct = 88;
             dockBottomMarginDp = 10;
             dockHeightDp = 56;
             dockBorderStrength = 2;
-            dockIndicatorStyle = TAB_IND_SOFT_PILL;
             dockLabelMode = DOCK_LABELS_ALWAYS;
             dockIconScalePct = 100;
             dockTabScaleBounce = true;
-            chatRowStyle = ROW_STYLE_SOFT_CARDS;
-            chatRowRadiusDp = 20;
             chatRowMarginHDp = 10;
             chatRowGapVDp = 4;
-            chatRowOpacityPct = 64;
             chatRowDividerMode = DIVIDER_HIDDEN;
-            chatAvatarShape = AVATAR_SQUIRCLE;
             chatAvatarRing = false;
             unreadBadgeStyle = BADGE_SOFT_TINT;
             unreadBadgeRadiusDp = 12;
@@ -1330,6 +1271,10 @@ public class CustomUiConfig {
             tonalCards = false;
             motionStyle = MotionCurves.SMOOTH;
             hapticLevel = 1;
+            ringUnreadOnly = false;
+            ringWidthDp = 1;
+            unreadBadgeColor = 0;
+            compactUnreadBadges = false;
             fabHideStoriesSub = false;
             secondaryFabAction = SEC_FAB_CONTROL_CENTER;
             lumaMotion = true;
@@ -1389,8 +1334,12 @@ public class CustomUiConfig {
                 .putInt(P_ROW_DIVIDER, chatRowDividerMode)
                 .putInt(P_AVATAR_SHAPE, chatAvatarShape)
                 .putBoolean(P_AVATAR_RING, chatAvatarRing)
+                .putBoolean(P_RING_UNREAD_ONLY, ringUnreadOnly)
+                .putInt(P_RING_WIDTH, ringWidthDp)
                 .putInt(P_BADGE_STYLE, unreadBadgeStyle)
                 .putInt(P_BADGE_RADIUS, unreadBadgeRadiusDp)
+                .putInt(P_BADGE_COLOR, unreadBadgeColor)
+                .putBoolean(P_BADGE_COMPACT, compactUnreadBadges)
                 .putBoolean(P_PINNED_ACCENT, pinnedRowAccent)
                 .putInt(P_FOLDER_RADIUS, folderCardRadiusDp)
                 .putInt(P_FOLDER_TILT, folderTiltPct)
@@ -1834,8 +1783,18 @@ public class CustomUiConfig {
     }
     public static int getChatAvatarShape() { ensureInit(); return chatAvatarShape; }
     public static boolean isChatAvatarRing() { ensureInit(); return chatAvatarRing; }
+    public static boolean isRingUnreadOnly() { ensureInit(); return ringUnreadOnly; }
+    public static int getRingWidthDp() { ensureInit(); return ringWidthDp; }
     public static int getUnreadBadgeStyle() { ensureInit(); return unreadBadgeStyle; }
     public static int getUnreadBadgeRadiusDp() { ensureInit(); return unreadBadgeRadiusDp; }
+    public static int getUnreadBadgeColor() { ensureInit(); return unreadBadgeColor; }
+    public static boolean isCompactUnreadBadges() { ensureInit(); return compactUnreadBadges; }
+
+    public static int effectiveBadgeColor(int fallback) {
+        if (!isCustomMode()) return fallback;
+        return unreadBadgeColor != 0 ? unreadBadgeColor : getEffectiveAccent(fallback);
+    }
+
     public static boolean isPinnedRowAccent() { ensureInit(); return pinnedRowAccent; }
     public static int getFolderCardRadiusDp() { ensureInit(); return folderCardRadiusDp; }
     public static int getFolderTiltPct() { ensureInit(); return folderTiltPct; }
@@ -1913,6 +1872,24 @@ public class CustomUiConfig {
         notifyChanged();
     }
 
+    public static void setRingUnreadOnly(boolean unreadOnly) {
+        ensureInit();
+        ringUnreadOnly = unreadOnly;
+        SharedPreferences.Editor ed = prefs().edit().putBoolean(P_RING_UNREAD_ONLY, unreadOnly);
+        markManualPreset(ed);
+        ed.apply();
+        notifyChanged();
+    }
+
+    public static void setRingWidthDp(int width) {
+        ensureInit();
+        ringWidthDp = clamp(width, 1, 3);
+        SharedPreferences.Editor ed = prefs().edit().putInt(P_RING_WIDTH, ringWidthDp);
+        markManualPreset(ed);
+        ed.apply();
+        notifyChanged();
+    }
+
     public static void setUnreadBadgeStyle(int v) {
         ensureInit();
         unreadBadgeStyle = clamp(v, BADGE_CLASSIC_PILL, BADGE_SOFT_TINT);
@@ -1926,6 +1903,28 @@ public class CustomUiConfig {
         ensureInit();
         unreadBadgeRadiusDp = clamp(dpVal, 4, 14);
         SharedPreferences.Editor ed = prefs().edit().putInt(P_BADGE_RADIUS, unreadBadgeRadiusDp);
+        markManualPreset(ed);
+        ed.apply();
+        notifyChanged();
+    }
+
+    private static int opaqueOrDefault(int color) {
+        return color == 0 ? 0 : color | 0xff000000;
+    }
+
+    public static void setUnreadBadgeColor(int color) {
+        ensureInit();
+        unreadBadgeColor = opaqueOrDefault(color);
+        SharedPreferences.Editor ed = prefs().edit().putInt(P_BADGE_COLOR, unreadBadgeColor);
+        markManualPreset(ed);
+        ed.apply();
+        notifyChanged();
+    }
+
+    public static void setCompactUnreadBadges(boolean compact) {
+        ensureInit();
+        compactUnreadBadges = compact;
+        SharedPreferences.Editor ed = prefs().edit().putBoolean(P_BADGE_COMPACT, compact);
         markManualPreset(ed);
         ed.apply();
         notifyChanged();
@@ -2193,10 +2192,6 @@ public class CustomUiConfig {
         notifyChanged();
     }
 
-    /**
-     * Generates a tasteful, harmonically balanced random interface combination across
-     * all visual layers (accent, geometry, buttons, panels, rows, chat, and swipe effects).
-     */
     public static void applyRandomHarmonicStyle() {
         synchronized (CustomUiConfig.class) {
             ensureInit();
@@ -2204,7 +2199,7 @@ public class CustomUiConfig {
             transitionMode(MODE_CUSTOM);
             activePreset = PRESET_MANUAL;
 
-        // Curated accent (excluding index 0 so random always brings a fresh signature color)
+        // Index zero follows the current theme.
         systemAccent = false;
         tonalCards = false;
         accentOverride = ACCENT_SWATCHES[1 + r.nextInt(ACCENT_SWATCHES.length - 1)];
@@ -2716,8 +2711,12 @@ public class CustomUiConfig {
         j.put("rowDivider", chatRowDividerMode);
         j.put("avatarShape", chatAvatarShape);
         j.put("avatarRing", chatAvatarRing);
+        j.put("ringUnreadOnly", ringUnreadOnly);
+        j.put("ringWidth", ringWidthDp);
         j.put("badgeStyle", unreadBadgeStyle);
         j.put("badgeRadius", unreadBadgeRadiusDp);
+        j.put("badgeColor", unreadBadgeColor);
+        j.put("badgeCompact", compactUnreadBadges);
         j.put("pinnedAccent", pinnedRowAccent);
         j.put("folderRadius", folderCardRadiusDp);
         j.put("folderTilt", folderTiltPct);
@@ -2832,7 +2831,21 @@ public class CustomUiConfig {
         // Always validate the current text; a previous preview may already be out of date.
         ProfilePreview preview = previewProfileFromText(raw);
         if (preview.result != ProfileImportResult.READY) return preview.result;
-        ProfileJsonEnvelope j = preview.settings;
+        return applyProfile(preview.settings);
+    }
+
+    /** One update and one undo step, even if several fields in this section differ. */
+    public static boolean applySavedSection(SavedStyle saved, StyleSection section) {
+        if (saved == null || section == null || !isCustomMode()) return false;
+        ProfilePreview preview = previewProfileFromText(saved.raw);
+        if (preview.result != ProfileImportResult.READY) return false;
+        ProfileJsonEnvelope current = snapshotProfile();
+        if (!section.copyInto(current, preview.settings)) return true;
+        current.put("preset", PRESET_MANUAL);
+        return applyProfile(current) == ProfileImportResult.APPLIED;
+    }
+
+    private static ProfileImportResult applyProfile(ProfileJsonEnvelope j) {
         synchronized (CustomUiConfig.class) {
             ensureInit();
             boolean restoreNative = transitionMode(j.optInt("mode", MODE_BASIC));
@@ -2880,8 +2893,12 @@ public class CustomUiConfig {
         chatRowDividerMode = clamp(j.optInt("rowDivider", chatRowDividerMode), DIVIDER_DEFAULT, DIVIDER_HIDDEN);
         chatAvatarShape = clamp(j.optInt("avatarShape", chatAvatarShape), AVATAR_FOLLOW_SYSTEM, AVATAR_SOFT_SQUARE);
         chatAvatarRing = j.optBoolean("avatarRing", chatAvatarRing);
+        ringUnreadOnly = j.optBoolean("ringUnreadOnly", !j.has("v") && ringUnreadOnly);
+        ringWidthDp = clamp(j.optInt("ringWidth", j.has("v") ? 1 : ringWidthDp), 1, 3);
         unreadBadgeStyle = clamp(j.optInt("badgeStyle", unreadBadgeStyle), BADGE_CLASSIC_PILL, BADGE_SOFT_TINT);
         unreadBadgeRadiusDp = clamp(j.optInt("badgeRadius", unreadBadgeRadiusDp), 4, 14);
+        unreadBadgeColor = opaqueOrDefault(j.optInt("badgeColor", j.has("v") ? 0 : unreadBadgeColor));
+        compactUnreadBadges = j.optBoolean("badgeCompact", !j.has("v") && compactUnreadBadges);
         pinnedRowAccent = j.optBoolean("pinnedAccent", pinnedRowAccent);
         folderCardRadiusDp = clamp(j.optInt("folderRadius", folderCardRadiusDp), 8, 24);
         folderTiltPct = clamp(j.optInt("folderTilt", folderTiltPct), 0, 150);

@@ -2918,7 +2918,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     public boolean useCompactUnreadBadges() {
-        return false;
+        return isMainScreenBgSupported() && CustomUiConfig.isCustomMode() && CustomUiConfig.isCompactUnreadBadges();
     }
 
     private final LumaHomeContrast homeListContrast = new LumaHomeContrast();

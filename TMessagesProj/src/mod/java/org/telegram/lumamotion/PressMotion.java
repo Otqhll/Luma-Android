@@ -8,7 +8,6 @@ import androidx.dynamicanimation.animation.SpringForce;
 
 import org.telegram.messenger.R;
 import org.telegram.messenger.forkgram.CustomUiConfig;
-import org.telegram.ui.Components.LiveWallpaperRenderer;
 
 /** Own only the press spring. Velocity is preserved across rapid taps and release-on-scroll. */
 public final class PressMotion implements View.OnAttachStateChangeListener {
@@ -47,8 +46,9 @@ public final class PressMotion implements View.OnAttachStateChangeListener {
         Object tag = view.getTag(R.id.luma_press_motion);
         PressMotion motion = tag instanceof PressMotion ? (PressMotion) tag : null;
         if (!pressed && motion == null) return;
-        float target = CustomUiConfig.getEffectivePressScale();
-        if (!Float.isFinite(target) || target == 1f || !LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
+        float sizeDp = Math.max(view.getWidth(), view.getHeight()) / view.getResources().getDisplayMetrics().density;
+        float target = MotionCurves.pressScale(CustomUiConfig.getEffectivePressScale(), sizeDp);
+        if (target == 1f || !LumaMotion.canAnimateInteraction()) {
             if (motion != null) {
                 motion.spring.cancel();
                 motion.reset();

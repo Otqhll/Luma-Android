@@ -7,7 +7,6 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.Configuration;
-import android.graphics.Camera;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -236,8 +235,7 @@ public class FolderCarouselView extends View {
     private final RectF collapseHandleRect = new RectF();
     private final Path cardClipPath = new Path();
     private final Path chevronPath = new Path();
-    private final Camera camera = new Camera();
-    private final Matrix matrix3d = new Matrix();
+    private final FolderProjection projection = new FolderProjection();
     private final Matrix railTouchTransform = new Matrix(), cardTouchTransform = new Matrix();
 
     public FolderCarouselView(Context context, int currentAccount, Delegate delegate) {
@@ -1298,12 +1296,8 @@ public class FolderCarouselView extends View {
         if (hide > 0.001f) {
             float pivotX = w * 0.5f;
             float pivotY = dp(4);
-            camera.save();
-            camera.rotateX(30f * hide);
-            camera.getMatrix(matrix3d);
-            camera.restore();
-            matrix3d.preTranslate(-pivotX, -pivotY);
-            matrix3d.postTranslate(pivotX, pivotY - dp(24) * hide);
+            Matrix matrix3d = projection.at(pivotX, pivotY, 0f, 30f * hide);
+            matrix3d.postTranslate(0f, -dp(24) * hide);
             canvas.concat(matrix3d);
             float sc = lerp(1f, 0.86f, hide);
             canvas.scale(sc, sc, pivotX, pivotY);
@@ -1430,21 +1424,14 @@ public class FolderCarouselView extends View {
                 : (0.94f + 0.06f * focus) * (1f - morph * 0.18f)) * pressDip;
         float alphaFactor = Math.max(0.52f, 1f - absDiff * 0.18f) * layerAlpha;
         float tiltMul = CustomUiConfig.isCustomMode() ? (CustomUiConfig.getFolderTiltPct() / 100f) : 1f;
-        float velTilt = LumaMotion.isActive() ? Math.max(-14f, Math.min(14f, -scrollVelocity * 2.2f)) * tiltMul : 0f;
-        float rotY = Math.max(-38f, Math.min(38f, (-diff * 8f * tiltMul) + velTilt)) * (1f - morph);
+        float rotY = FolderProjection.tilt(diff, LumaMotion.isActive() ? scrollVelocity : 0f, tiltMul, morph);
         float foldRotX = isCenterSlot ? (float) Math.sin(morph * Math.PI) * 14f * Math.min(1.2f, Math.max(0.3f, tiltMul)) : morph * 22f;
 
         canvas.save();
         cardTouchTransform.set(railTouchTransform);
 
         if (Math.abs(rotY) > 0.1f || Math.abs(foldRotX) > 0.1f) {
-            camera.save();
-            if (Math.abs(rotY) > 0.1f) camera.rotateY(rotY);
-            if (Math.abs(foldRotX) > 0.1f) camera.rotateX(foldRotX);
-            camera.getMatrix(matrix3d);
-            camera.restore();
-            matrix3d.preTranslate(-cx, -cy);
-            matrix3d.postTranslate(cx, cy);
+            Matrix matrix3d = projection.at(cx, cy, rotY, foldRotX);
             canvas.concat(matrix3d);
             cardTouchTransform.preConcat(matrix3d);
         }

@@ -38,6 +38,54 @@ public class MotionCurvesTest {
         }
     }
 
+    @Test public void tabPreviewMatchesFullSelectionAndShortensReversals() {
+        for (int style = MotionCurves.SMOOTH; style <= MotionCurves.SPRING; style++) {
+            int full = MotionCurves.tabDuration(style, 1f, 1f);
+            assertEquals(new int[]{270, 160, 330}[style], full);
+            assertTrue(MotionCurves.tabDuration(style, 1.5f, 1f) > full);
+            assertTrue(MotionCurves.tabDuration(style, 2f / 3, 1f) < full);
+            assertEquals(full, MotionCurves.tabDuration(style, Float.NaN, 1.08f));
+            assertEquals(0, MotionCurves.tabDuration(style, 1f, 0f));
+            int previous = 0;
+            for (int i = 1; i <= 100; i++) {
+                int ms = MotionCurves.tabDuration(style, 1f, i / 100f);
+                assertTrue(ms >= previous && ms <= full);
+                previous = ms;
+            }
+            assertEquals(full / 2, MotionCurves.tabDuration(style, 1f, .25f));
+        }
+    }
+
+    @Test public void cascadeFitsTheOpeningTransitionAtEverySpeed() {
+        for (int style = MotionCurves.SMOOTH; style <= MotionCurves.SPRING; style++) {
+            for (int speed = 50; speed <= 150; speed++) {
+                int ms = MotionCurves.duration(style, true, 100f / speed);
+                assertEquals(0, MotionCurves.cascadeDelay(0, ms));
+                int previous = 0;
+                for (int row = 1; row < 8; row++) {
+                    int delay = MotionCurves.cascadeDelay(row, ms);
+                    assertTrue(delay > previous);
+                    assertTrue(delay + MotionCurves.cascadeDuration(ms) <= ms);
+                    previous = delay;
+                }
+                assertEquals(previous, MotionCurves.cascadeDelay(Integer.MAX_VALUE, ms));
+                assertEquals(ms, previous + MotionCurves.cascadeDuration(ms));
+            }
+        }
+    }
+
+    @Test public void wideButtonsKeepTheSameMaximumEdgeTravelAsCompactButtons() {
+        for (float target : new float[]{.96f, .92f, .87f}) {
+            assertEquals(target, MotionCurves.pressScale(target, 48), .00001f);
+            float wide = MotionCurves.pressScale(target, 320);
+            assertEquals((1 - target) * 64, (1 - wide) * 320, .0001f);
+            assertEquals(1f, MotionCurves.pressScale(target, 0), 0f);
+            assertEquals(1f, MotionCurves.pressScale(target, Float.NaN), 0f);
+        }
+        assertEquals(1f, MotionCurves.pressScale(1f, 48), 0f);
+        assertEquals(1f, MotionCurves.pressScale(Float.NaN, 48), 0f);
+    }
+
     @Test public void transitionsRespectSpeedAndDurationLimits() {
         assertEquals(MotionCurves.SMOOTH, MotionCurves.style(-1));
         assertEquals(MotionCurves.SMOOTH, MotionCurves.style(3));

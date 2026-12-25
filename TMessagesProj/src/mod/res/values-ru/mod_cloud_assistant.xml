@@ -34,9 +34,9 @@
     <string name="LumaCloudAssistantSettingsNote">Опиши цель. Правки применятся сразу; последний набор можно отменить.</string>
     <string name="LumaCloudAssistantSampleChat">Помоги составить план на неделю</string>
     <string name="LumaCloudAssistantSampleIdeas">Предложи идеи для поездки на выходные</string>
-    <string name="LumaCloudAssistantSampleSettings">Улучши весь мод</string>
-    <string name="LumaCloudAssistantSampleStyle">Сделай список чатов чище</string>
-    <string name="LumaCloudAssistantNoSetting">Настройки не изменились. Попробуй описать результат, например: «Сделай список чатов чище».</string>
+    <string name="LumaCloudAssistantSampleSettings">Сделай список чатов компактнее</string>
+    <string name="LumaCloudAssistantSampleStyle">Установи скорость анимаций на 120 %</string>
+    <string name="LumaCloudAssistantNoSetting">Настройки не изменились. Укажи параметр и значение, например «Установи скорость анимаций на 120 %».</string>
     <string name="LumaCloudAssistantSettingApplied">Изменено</string>
     <string name="LumaCloudAssistantSettingUnchanged">Эти значения уже установлены.</string>
     <string name="LumaCloudAssistantSettingStale">Настройки уже изменились. Попробуй ещё раз.</string>

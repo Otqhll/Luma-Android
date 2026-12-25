@@ -39,7 +39,7 @@ final class AssistantSettingsProposal {
                 + " message_details auto_clean_links quick_access hide_keyboard_scroll"
                 + " profile_cards channel_wallpaper gift_animations"
                 + " folderCarousel autoHideBars hideDock wallpaperZoom");
-        switches("systemAccent tonalCards sheen prismRim hdrCenter hdrHairline dockBounce avatarRing pinnedAccent rowShadow"
+        switches("systemAccent tonalCards sheen prismRim hdrCenter hdrHairline dockBounce avatarRing ringUnreadOnly badgeCompact pinnedAccent rowShadow"
                 + " bubbleRim bubGlow popupRim sheetHandle wpSwipe wpRipples wpSpring wpSysFwd"
                 + " wpChatPar wpGyro wpSyncChats wpInvert");
         // The assistant may add safeguards, but only a manual switch can remove them.
@@ -53,6 +53,7 @@ final class AssistantSettingsProposal {
         choices("mode", "native/custom");
         choices("preset", "liquidGlass/neoCards/minimal/contour/softCapsule/appleFrost/amoled/daylight/aura");
         RULES.put("accent", new Rule(0, 0, "#RRGGBB"));
+        RULES.put("badgeColor", new Rule(0, 0, "#RRGGBB"));
         range("cornerScale", 60, 140);
         choices("bounce", "off/subtle/snappy/elastic");
         choices("haptic", "off/soft/crisp");
@@ -85,6 +86,7 @@ final class AssistantSettingsProposal {
         range("rowOpacity", 20, 100);
         choices("rowDivider", "default/inset/hidden");
         choices("avatarShape", "auto/circle/squircle/rounded/square");
+        range("ringWidth", 1, 3);
         choices("badgeStyle", "pill/squircle/outline/glow/tint");
         range("badgeRadius", 4, 14);
         range("folderRadius", 8, 24);
@@ -150,7 +152,7 @@ final class AssistantSettingsProposal {
                 String name = in.nextName();
                 Rule rule = RULES.get(name);
                 if (rule == null || changes.has(name)) return null;
-                if ("accent".equals(name)) {
+                if ("#RRGGBB".equals(rule.description)) {
                     if (in.peek() != JsonToken.STRING) return null;
                     String color = in.nextString();
                     if (!HEX_COLOR.matcher(color).matches()) return null;

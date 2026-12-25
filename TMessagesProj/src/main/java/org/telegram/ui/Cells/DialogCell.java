@@ -109,6 +109,7 @@ import org.telegram.ui.Components.ChatUnreadBadge;
 import org.telegram.ui.Components.CheckBox2;
 import org.telegram.ui.Components.ColoredImageSpan;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import org.telegram.ui.Components.DialogCellTags;
 import org.telegram.ui.Components.EmptyStubSpan;
 import org.telegram.ui.Components.ForegroundColorSpanThemable;
@@ -3822,13 +3823,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     }
 
     private final RectF customCardRect = new RectF();
-    private final Paint customAvatarRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint customPressedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private ChatUnreadBadge unreadBadge;
-    {
-        customAvatarRingPaint.setStyle(Paint.Style.STROKE);
-        customAvatarRingPaint.setStrokeWidth(dpf2(1.0f));
-    }
 
     private int computeEffectiveAvatarRadius() {
         if (drawMonoforumAvatar) {
@@ -3897,13 +3893,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         if (isArchiveRow) {
             opPct = Math.max(20, Math.round(opPct * 0.72f));
         }
-        if (rowStyle == CustomUiConfig.ROW_STYLE_SOFT_CARDS) {
-            opPct = Math.min(100, opPct + 6);
-        }
-        boolean outlined = rowStyle == CustomUiConfig.ROW_STYLE_OUTLINED_CARDS;
         boolean pinnedHi = !isArchiveRow && CustomUiConfig.isPinnedRowAccent() && (getIsPinned() || drawPinBackground);
-        org.telegram.ui.Components.CustomUiDrawHelper.drawGlassCardSurface(
-                canvas, customCardRect, rad, fill, opPct, outlined, pinnedHi, accent, dark, rowStyle);
+        CustomUiDrawHelper.drawChatRowSurface(
+                canvas, customCardRect, rad, fill, opPct, pinnedHi, accent, dark, rowStyle);
         if (isPressed()) {
             customPressedPaint.setColor(ColorUtils.setAlphaComponent(dark ? 0xFFFFFFFF : 0xFF000000, dark ? 18 : 12));
             canvas.drawRoundRect(customCardRect, rad, rad, customPressedPaint);
@@ -3917,7 +3909,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             return;
         }
         if (unreadBadge == null) unreadBadge = new ChatUnreadBadge();
-        int accent = muted || currentDialogFolderId != 0 ? paint.getColor() : CustomUiConfig.getEffectiveAccent(paint.getColor());
+        int accent = muted || currentDialogFolderId != 0 ? paint.getColor() : CustomUiConfig.effectiveBadgeColor(paint.getColor());
         int ink = unreadBadge.draw(canvas, bounds, accent, Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider),
                 paint.getAlpha(), 1f, outline ? counterPaintOutline : null);
         Theme.dialogs_countTextPaint2.setColor(ColorUtils.setAlphaComponent(ink, Theme.dialogs_countTextPaint2.getAlpha()));
@@ -5000,20 +4992,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     && currentDialogFolderId == 0
                     && rightFragmentOpenedProgress < 0.95f) {
                 boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
-                int ringCol = isUnread()
-                        ? CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider))
-                        : (dark ? 0xFFFFFFFF : 0xFF000000);
-                int ringAlpha = isUnread() ? (dark ? 128 : 110) : (dark ? 34 : 24);
-                customAvatarRingPaint.setColor(ColorUtils.setAlphaComponent(ringCol, ringAlpha));
-                float rPad = dpf2(1.4f);
-                customCardRect.set(
-                        avatarImage.getImageX() - rPad,
-                        avatarImage.getImageY() - rPad,
-                        avatarImage.getImageX2() + rPad,
-                        avatarImage.getImageY2() + rPad
-                );
-                float aRad = Math.min(customCardRect.width() * 0.5f, avatarImage.getRoundRadius()[0] + rPad);
-                canvas.drawRoundRect(customCardRect, aRad, aRad, customAvatarRingPaint);
+                boolean unread = isUnread();
+                int accent = unread ? CustomUiConfig.getEffectiveAccent(
+                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider)) : 0;
+                customCardRect.set(avatarImage.getImageX(), avatarImage.getImageY(),
+                        avatarImage.getImageX2(), avatarImage.getImageY2());
+                CustomUiDrawHelper.drawAvatarRing(canvas, customCardRect, avatarImage.getRoundRadius()[0],
+                        unread, accent, dark, 1f);
             }
         }
 

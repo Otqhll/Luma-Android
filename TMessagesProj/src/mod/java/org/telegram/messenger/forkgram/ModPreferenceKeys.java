@@ -112,7 +112,11 @@ public final class ModPreferenceKeys {
     static final String P_ROW_DIVIDER = "fork_ui_row_divider";
     static final String P_AVATAR_SHAPE = "fork_ui_avatar_shape";
     static final String P_AVATAR_RING = "fork_ui_avatar_ring";
+    static final String P_RING_UNREAD_ONLY = "fork_ui_ring_unread_only";
+    static final String P_RING_WIDTH = "fork_ui_ring_width";
     static final String P_BADGE_STYLE = "fork_ui_badge_style";
+    static final String P_BADGE_COLOR = "fork_ui_badge_color";
+    static final String P_BADGE_COMPACT = "fork_ui_badge_compact";
     static final String P_BADGE_RADIUS = "fork_ui_badge_radius";
     static final String P_PINNED_ACCENT = "fork_ui_pinned_accent";
     static final String P_FOLDER_RADIUS = "fork_ui_folder_radius";

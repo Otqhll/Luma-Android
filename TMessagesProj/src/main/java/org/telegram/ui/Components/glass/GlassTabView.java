@@ -183,7 +183,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         final float selectedFactor = hasGestureSelectedOverride ? gestureSelectedOverride : isSelectedAnimator.getFloatValue();
         final float clampedFactor = MathUtils.clamp(selectedFactor, 0f, 1f);
         final float baseScale = custom ? (CustomUiConfig.getDockIconScalePct() / 100f) : 1f;
-        final boolean popActive = (custom && CustomUiConfig.isDockTabScaleBounce()) || LumaMotion.isActive();
+        final boolean popActive = custom ? CustomUiConfig.isDockTabScaleBounce() : LumaMotion.isActive();
         final float bounceBoost = popActive ? (1f + 0.11f * Math.max(0f, selectedFactor)) : 1f;
         final int labelMode = custom ? CustomUiConfig.getDockLabelMode() : CustomUiConfig.DOCK_LABELS_ALWAYS;
         final boolean hideLabels = labelMode == CustomUiConfig.DOCK_LABELS_ICONS_ONLY;

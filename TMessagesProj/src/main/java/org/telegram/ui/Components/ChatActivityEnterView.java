@@ -20034,6 +20034,9 @@ public class ChatActivityEnterView extends FrameLayout implements
             this.resId = resId;
             this.resourcesProvider = resourcesProvider;
             this.isNewDesignSendButton = isNewDesignSendButton;
+            NotificationCenter.getGlobalInstance().listen(this, NotificationCenter.customUiStyleChangedFork, args -> {
+                if (this.isNewDesignSendButton) invalidate();
+            });
 
             priceText = new AnimatedTextView.AnimatedTextDrawable();
             priceText.setTextSize(dp(15));
@@ -20075,6 +20078,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 drawable = getContext().getResources().getDrawable(resId).mutate();
                 inactiveDrawable = getContext().getResources().getDrawable(resId).mutate();
                 drawableInverse = getContext().getResources().getDrawable(resId).mutate();
+                iconFiltersApplied = false;
                 invalidate();
             }
         }
@@ -20408,7 +20412,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
                 canvas.clipPath(path);
                 if (loadingShown > 0) {
-                    loadingPaint.setColor(0xFFFFFFFF);
+                    loadingPaint.setColor(isNewDesignSendButton ? drawableColor : Color.WHITE);
                     loadingPaint.setAlpha((int) (0xFF * loadingShown));
                     final float R = dp(8.66f);
                     AndroidUtilities.rectTmp.set(right - w / 2.0f - R, cy - R, right - w / 2.0f + R, cy + R);
@@ -20530,12 +20534,12 @@ public class ChatActivityEnterView extends FrameLayout implements
             final float _cy = backgroundRect.top + sz / 2f - dp(6);
             canvas.drawCircle(_cx, _cy, sz / 2f + dp(2), Theme.PAINT_CLEAR);
             canvas.drawCircle(_cx, _cy, sz / 2f, backgroundPaint);
-            if (lockIcon == null) {
-                lockIcon = getContext().getResources().getDrawable(R.drawable.mini_switch_lock).mutate();
-                lockIcon.setColorFilter(new PorterDuffColorFilter(lockIconColor = drawableColor, PorterDuff.Mode.SRC_IN));
-            }
-            if (lockIconColor != drawableColor) {
-                lockIcon.setColorFilter(new PorterDuffColorFilter(lockIconColor = drawableColor, PorterDuff.Mode.SRC_IN));
+            int lockColor = isNewDesignSendButton && org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()
+                    ? CustomUiDrawHelper.contrastText(backgroundPaint.getColor()) : drawableColor;
+            if (lockIcon == null || lockIconColor != lockColor) {
+                if (lockIcon == null) lockIcon = getContext().getResources().getDrawable(R.drawable.mini_switch_lock).mutate();
+                lockIconColor = lockColor;
+                lockIcon.setColorFilter(new PorterDuffColorFilter(lockColor, PorterDuff.Mode.SRC_IN));
             }
             lockIcon.setBounds((int) (_cx - dp(8)), (int) (_cy - dp(8)), (int) (_cx + dp(8)), (int) (_cy + dp(8)));
             lockIcon.draw(canvas);
@@ -20586,21 +20590,33 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
 
         private int drawableColor, inactiveDrawableColor, drawableInverseColor;
+        private boolean iconFiltersApplied;
 
         public void updateColors() {
-            int color = isNewDesignSendButton ? Color.WHITE : Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider);
-            int c = Theme.getColor(Theme.key_glass_defaultIcon, resourcesProvider);
+            int sendColor = Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider);
+            int color = isNewDesignSendButton ? Color.WHITE : sendColor;
+            int inactiveColor = Theme.getColor(Theme.key_glass_defaultIcon, resourcesProvider);
             int inverseColor = Theme.getColor(Theme.key_chat_messagePanelVoicePressed, resourcesProvider);
-            if (color != drawableColor || c != inactiveDrawableColor || inverseColor != drawableInverseColor) {
+            if (isNewDesignSendButton && org.telegram.messenger.forkgram.CustomUiConfig.isCustomMode()) {
+                boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+                sendColor = org.telegram.messenger.forkgram.CustomUiConfig.getEffectiveAccent(sendColor);
+                color = CustomUiDrawHelper.resolveActionButtonIconColor(
+                        org.telegram.messenger.forkgram.CustomUiConfig.getSendButtonStyle(), color, sendColor, dark);
+                inverseColor = color;
+                inactiveColor = color;
+            }
+            if (!iconFiltersApplied || color != drawableColor || inactiveColor != inactiveDrawableColor || inverseColor != drawableInverseColor) {
+                iconFiltersApplied = true;
+                if (isNewDesignSendButton) priceText.setTextColor(color);
                 drawableColor = color;
-                inactiveDrawableColor = c;
+                inactiveDrawableColor = inactiveColor;
                 drawableInverseColor = inverseColor;
                 drawable.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
-                inactiveDrawable.setColorFilter(new PorterDuffColorFilter(Color.argb(0xb4, Color.red(c), Color.green(c), Color.blue(c)), PorterDuff.Mode.SRC_IN));
+                inactiveDrawable.setColorFilter(new PorterDuffColorFilter(ColorUtils.setAlphaComponent(inactiveColor, 0xb4), PorterDuff.Mode.SRC_IN));
                 drawableInverse.setColorFilter(new PorterDuffColorFilter(inverseColor, PorterDuff.Mode.SRC_IN));
             }
             if (isNewDesignSendButton) {
-                backgroundPaint.setColor(Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider));
+                backgroundPaint.setColor(sendColor);
             } else if (shouldDrawBackground()) {
                 backgroundPaint.setColor(getFillColor());
             } else {

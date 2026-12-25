@@ -2,9 +2,13 @@ package org.telegram.lumamotion;
 
 import android.animation.Animator;
 import android.animation.TimeInterpolator;
+import android.animation.ValueAnimator;
+import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.Animation;
 import android.view.animation.Interpolator;
+import android.view.animation.Transformation;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.forkgram.CustomUiConfig;
@@ -49,6 +53,12 @@ public final class LumaMotion {
         return CustomUiConfig.useLumaMotion() && LiveWallpaperRenderer.areMotionAnimationsEnabled();
     }
 
+    /** Check at gesture start only. Android 6 and 7 lack ValueAnimator.areAnimatorsEnabled(). */
+    public static boolean canAnimateInteraction() {
+        return LiveWallpaperRenderer.areMotionAnimationsEnabled()
+                && (Build.VERSION.SDK_INT >= 26 || AndroidUtilities.getAnimatorDurationScale() > 0f);
+    }
+
     public static boolean isActive() {
         return enabled();
     }
@@ -66,42 +76,34 @@ public final class LumaMotion {
         return Math.max(min, Math.min(max, Math.round(base * safeScale)));
     }
 
-    /** GPU-composited staggered entrance for cards and rows. Auto-clears transforms on finish/cancel. */
+    /** Draw-time transforms keep presses, item animations and recycled view properties independent. */
     public static void cascadeChildren(ViewGroup container, int maxItems) {
-        if (!enabled() || container == null || maxItems <= 0) return;
-        int count = Math.min(container.getChildCount(), maxItems);
-        if (count <= 0) return;
+        // A sheet's parent may still be invisible. The first draw starts the animation.
+        if (container == null || !container.isAttachedToWindow() || maxItems <= 0 || !enabled()) return;
+        // View animations, unlike ValueAnimator, don't apply the system duration scale.
+        float systemScale = Build.VERSION.SDK_INT >= 33
+                ? ValueAnimator.getDurationScale() : AndroidUtilities.getAnimatorDurationScale();
+        if (!Float.isFinite(systemScale) || systemScale <= 0f) return;
         int style = CustomUiConfig.getMotionStyle();
-        long dur = scaleDuration(style == MotionCurves.QUICK ? 185 : style == MotionCurves.SPRING ? 300 : 255, 170, 340);
-        long stepMs = style == MotionCurves.QUICK ? 18L : 26L;
-        Interpolator interp = style == MotionCurves.SPRING ? SPRING_CURVE : SETTLE;
-        float offset = AndroidUtilities.dp(18);
+        int transitionMs = Math.round(systemScale * MotionCurves.duration(style, true, CustomUiConfig.getUiAnimDurationScale()));
+        if (transitionMs == 0) return;
+        int rowMs = MotionCurves.cascadeDuration(transitionMs);
+        Interpolator enter = forStyle(style).enter;
+        float offset = AndroidUtilities.dp(style == MotionCurves.QUICK ? 4 : 8);
         int animated = 0;
-        for (int i = 0; i < count; i++) {
+        for (int i = 0; i < container.getChildCount() && animated < maxItems; i++) {
             View child = container.getChildAt(i);
-            if (child == null || child.getVisibility() != View.VISIBLE) continue;
-            child.animate().cancel();
-            child.setAlpha(0f);
-            child.setTranslationY(offset);
-            child.setScaleX(0.965f);
-            child.setScaleY(0.965f);
-            long delay = Math.min(165L, animated * stepMs);
-            animated++;
-            child.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setStartDelay(delay)
-                    .setDuration(dur)
-                    .setInterpolator(interp)
-                    .withEndAction(() -> {
-                        child.setAlpha(1f);
-                        child.setTranslationY(0f);
-                        child.setScaleX(1f);
-                        child.setScaleY(1f);
-                    })
-                    .start();
+            if (child.getVisibility() != View.VISIBLE || child.getAnimation() != null) continue;
+            Animation entrance = new Animation() {
+                @Override protected void applyTransformation(float progress, Transformation t) {
+                    t.setAlpha(.6f + .4f * progress);
+                    t.getMatrix().setTranslate(0f, offset * (1f - progress));
+                }
+            };
+            entrance.setInterpolator(enter);
+            entrance.setDuration(rowMs);
+            entrance.setStartOffset(MotionCurves.cascadeDelay(animated++, transitionMs));
+            child.startAnimation(entrance);
         }
     }
 
@@ -159,22 +161,24 @@ public final class LumaMotion {
     }
 
     public static Interpolator popupScale() {
-        if (!enabled()) return ENTER;
-        int style = CustomUiConfig.getMotionStyle();
-        return style == MotionCurves.SPRING ? ELASTIC : style == MotionCurves.SMOOTH ? SPRING_CURVE : QUICK_CURVE;
+        return tabSelect(ENTER);
     }
 
     public static Interpolator tabSelect(Interpolator stock) {
-        if (!enabled()) return stock;
-        int style = CustomUiConfig.getMotionStyle();
-        return style == MotionCurves.SPRING ? ELASTIC : style == MotionCurves.SMOOTH ? SPRING_CURVE : QUICK_CURVE;
+        return enabled() ? tabCurve(CustomUiConfig.getMotionStyle()) : stock;
+    }
+
+    static Interpolator tabCurve(int style) {
+        return switch (MotionCurves.style(style)) {
+            case MotionCurves.QUICK -> QUICK_CURVE;
+            case MotionCurves.SPRING -> ELASTIC;
+            default -> SPRING_CURVE;
+        };
     }
 
     public static int tabDuration(int stockMs) {
         if (!enabled()) return stockMs;
-        int style = CustomUiConfig.getMotionStyle();
-        int base = style == MotionCurves.QUICK ? 160 : style == MotionCurves.SPRING ? 330 : 270;
-        return scaleDuration(base, 110, 390);
+        return MotionCurves.tabDuration(CustomUiConfig.getMotionStyle(), CustomUiConfig.getUiAnimDurationScale(), 1f);
     }
 
     public static long pagerScrollDuration(long stockMs) {

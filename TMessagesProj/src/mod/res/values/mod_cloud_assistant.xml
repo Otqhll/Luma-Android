@@ -34,9 +34,9 @@
     <string name="LumaCloudAssistantSettingsNote">Describe your goal. Changes apply now; you can undo the last set.</string>
     <string name="LumaCloudAssistantSampleChat">Help me plan my week</string>
     <string name="LumaCloudAssistantSampleIdeas">Suggest ideas for a weekend trip</string>
-    <string name="LumaCloudAssistantSampleSettings">Improve the whole app</string>
-    <string name="LumaCloudAssistantSampleStyle">Make the chat list easier to read</string>
-    <string name="LumaCloudAssistantNoSetting">No settings changed. Try describing the result, like “Make my chat list easier to read”.</string>
+    <string name="LumaCloudAssistantSampleSettings">Make the chat list compact</string>
+    <string name="LumaCloudAssistantSampleStyle">Set animation speed to 120%</string>
+    <string name="LumaCloudAssistantNoSetting">No settings changed. Try a specific setting and value, like “Set animation speed to 120%”.</string>
     <string name="LumaCloudAssistantSettingApplied">Updated</string>
     <string name="LumaCloudAssistantSettingUnchanged">Already set this way.</string>
     <string name="LumaCloudAssistantSettingStale">Settings have changed. Try again.</string>

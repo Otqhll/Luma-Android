@@ -36,6 +36,13 @@ final class ProfileJsonEnvelope {
         return key != null && values.has(key);
     }
 
+    /** Both envelopes use the same validated scalar schema. Keep missing legacy fields unchanged. */
+    boolean copySetting(ProfileJsonEnvelope source, String key) {
+        if (!has(key) || !source.has(key) || values.get(key).equals(source.values.get(key))) return false;
+        values.add(key, source.values.get(key));
+        return true;
+    }
+
     private Integer readInt(String key) {
         if (key == null) return null;
         JsonElement element = values.get(key);

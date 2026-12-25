@@ -6,9 +6,9 @@ import static org.telegram.messenger.AndroidUtilities.dpf2;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
@@ -25,25 +25,75 @@ import org.telegram.lumastyle.AuraPalette;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 
-/**
- * High-precision, luminance-aware drawing & micro-interaction toolkit for all reconstructed
- * custom buttons, cards, badges, glass rims, and dock surfaces.
- *
- * Strictly derives base colors from Theme.getColor(...) + optional CustomUiConfig accent override,
- * ensuring clean readability across both Light and Dark Telegram themes.
- */
+/** Shared by the Studio preview and views drawn on the UI thread. */
 public class CustomUiDrawHelper {
 
     private static final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Path tempPath = new Path();
     private static final RectF tempRect = new RectF();
+    private static final Matrix shaderMatrix = new Matrix();
+    private static final LinearGradient sheen = new LinearGradient(
+            0, 0, 0, .32f, Color.WHITE, 0x00FFFFFF, Shader.TileMode.CLAMP);
+    private static LinearGradient prism, buttonGradient;
+    private static int prismAccent, buttonAccent;
+    private static int iconSurface, iconTint, iconInk;
 
     static {
         strokePaint.setStyle(Paint.Style.STROKE);
-        glowPaint.setStyle(Paint.Style.FILL);
+    }
+
+    private static int surfaceAlpha(int opacityPct) {
+        return (Math.max(0, Math.min(100, opacityPct)) * 255 + 50) / 100;
+    }
+
+    private static void solid(Paint paint, int color) {
+        paint.setShader(null);
+        paint.setColor(color);
+    }
+
+    // A shader inherits Paint alpha. Always replace the previous item's alpha, even for an opaque fill.
+    private static void gradient(Paint paint, LinearGradient shader, RectF bounds, int alpha) {
+        shaderMatrix.setScale(bounds.width(), bounds.height());
+        shaderMatrix.postTranslate(bounds.left, bounds.top);
+        shader.setLocalMatrix(shaderMatrix);
+        paint.setColor(Color.WHITE);
+        paint.setAlpha(alpha);
+        paint.setShader(shader);
+    }
+
+    private static void glassEdge(RectF bounds, int accent, boolean dark, float alpha) {
+        if (!CustomUiConfig.isEffectiveGlassPrismRim()) {
+            solid(strokePaint, ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK,
+                    Math.round((dark ? 36 : 22) * alpha)));
+            return;
+        }
+        if (prism == null || prismAccent != accent) {
+            prismAccent = accent;
+            prism = new LinearGradient(0, 0, 1, 1, new int[]{
+                    Color.WHITE, accent, shiftHue(accent, 48f)
+            }, null, Shader.TileMode.CLAMP);
+        }
+        gradient(strokePaint, prism, bounds, Math.round((dark ? 62 : 76) * alpha));
+    }
+
+    private static void drawGlassFinish(Canvas canvas, RectF bounds, float radius, int accent, boolean dark, float alpha) {
+        if (CustomUiConfig.isEffectiveGlassSheen()) {
+            gradient(fillPaint, sheen, bounds, Math.round((dark ? 18 : 30) * alpha));
+            canvas.drawRoundRect(bounds, radius, radius, fillPaint);
+        }
+        glassEdge(bounds, accent, dark, alpha);
+        drawEdge(canvas, bounds, radius, .55f);
+    }
+
+    private static void drawEdge(Canvas canvas, RectF bounds, float radius, float widthDp) {
+        float width = Math.max(1f, dpf2(widthDp));
+        float inset = width * .5f;
+        float r = Math.max(0f, radius - inset);
+        strokePaint.setStrokeWidth(width);
+        canvas.drawRoundRect(bounds.left + inset, bounds.top + inset,
+                bounds.right - inset, bounds.bottom - inset, r, r, strokePaint);
     }
 
     /** Keep text readable even when the user chooses a very bright or very dark accent. */
@@ -151,9 +201,6 @@ public class CustomUiDrawHelper {
         }
     }
 
-    /**
-     * Computes a harmonious lighter/darker gradient partner for any accent color.
-     */
     public static int shiftLuminance(int color, float delta) {
         float[] hsl = new float[3];
         ColorUtils.colorToHSL(color, hsl);
@@ -162,9 +209,6 @@ public class CustomUiDrawHelper {
         return ColorUtils.setAlphaComponent(ColorUtils.HSLToColor(hsl), Color.alpha(color));
     }
 
-    /**
-     * Computes a luminous iridescent companion hue for Liquid Prism Glass refraction edges.
-     */
     public static int shiftHue(int color, float hueDeltaDeg) {
         float[] hsl = new float[3];
         ColorUtils.colorToHSL(color, hsl);
@@ -174,11 +218,12 @@ public class CustomUiDrawHelper {
         return ColorUtils.setAlphaComponent(ColorUtils.HSLToColor(hsl), Color.alpha(color));
     }
 
-    /**
-     * Draws a flagship customizable Action Button surface (FAB or Send Button) supporting:
-     * Solid Accent, Frosted Glass, Gradient Accent, Outlined Glass, and Glowing Accent,
-     * with optional top-edge specular sheen and crisp border.
-     */
+    private static int buttonSurface(int style, int accent, boolean dark) {
+        int base = Theme.getColor(Theme.key_windowBackgroundWhite);
+        float tint = style == CustomUiConfig.BTN_STYLE_GLASS ? (dark ? .32f : .20f) : (dark ? .14f : .08f);
+        return ColorUtils.blendARGB(base, accent, tint);
+    }
+
     public static void drawStyledActionButton(
             @NonNull Canvas canvas,
             @NonNull RectF bounds,
@@ -194,183 +239,72 @@ public class CustomUiDrawHelper {
         if (bounds.width() <= 0 || bounds.height() <= 0) {
             return;
         }
-        int effectiveAccent = CustomUiConfig.getEffectiveAccent(accentColor);
-        int prismCompanion = shiftHue(effectiveAccent, 52f);
-        float alphaFrac = Math.max(0.3f, Math.min(1f, alphaPct / 100f));
-        int surfaceBase = Theme.getColor(Theme.key_windowBackgroundWhite);
+        int accent = ColorUtils.setAlphaComponent(CustomUiConfig.getEffectiveAccent(accentColor), 255);
+        int alpha = surfaceAlpha(alphaPct);
+        boolean outlined = btnStyle == CustomUiConfig.BTN_STYLE_OUTLINED_GLASS;
+        boolean glass = btnStyle == CustomUiConfig.BTN_STYLE_GLASS;
 
-        // Subtle ambient glow behind glowing/gradient action buttons
-        if (btnStyle == CustomUiConfig.BTN_STYLE_GLOWING || btnStyle == CustomUiConfig.BTN_STYLE_GRADIENT) {
+        if (btnStyle == CustomUiConfig.BTN_STYLE_GLOWING) {
             tempRect.set(bounds);
-            tempRect.inset(-dpf2(3.4f), -dpf2(3.0f));
-            tempRect.offset(0, dpf2(2.2f));
-            buildShapePath(tempPath, tempRect, shapeType, cornerRadiusDp + 3f);
-            glowPaint.setShader(null);
-            glowPaint.setColor(ColorUtils.setAlphaComponent(effectiveAccent,
-                    btnStyle == CustomUiConfig.BTN_STYLE_GLOWING ? (isDark ? 44 : 32) : (isDark ? 24 : 18)));
-            canvas.drawPath(tempPath, glowPaint);
-
-            tempRect.set(bounds);
-            tempRect.inset(-dpf2(1.4f), -dpf2(1.2f));
-            tempRect.offset(0, dpf2(1.2f));
-            buildShapePath(tempPath, tempRect, shapeType, cornerRadiusDp + 1.2f);
-            glowPaint.setColor(ColorUtils.setAlphaComponent(effectiveAccent,
-                    btnStyle == CustomUiConfig.BTN_STYLE_GLOWING ? (isDark ? 76 : 56) : (isDark ? 40 : 30)));
-            canvas.drawPath(tempPath, glowPaint);
+            tempRect.inset(-dpf2(2.5f), -dpf2(2.5f));
+            buildShapePath(tempPath, tempRect, shapeType, cornerRadiusDp + 2.5f);
+            shadowPaint.setColor(ColorUtils.setAlphaComponent(accent, isDark ? 48 : 34));
+            canvas.drawPath(tempPath, shadowPaint);
         }
 
         buildShapePath(tempPath, bounds, shapeType, cornerRadiusDp);
-
-        fillPaint.setShader(null);
-        switch (btnStyle) {
-            case CustomUiConfig.BTN_STYLE_GLASS: {
-                int cTop = ColorUtils.blendARGB(surfaceBase, shiftLuminance(effectiveAccent, 0.14f), isDark ? 0.36f : 0.28f);
-                int cBot = ColorUtils.blendARGB(surfaceBase, effectiveAccent, isDark ? 0.44f : 0.34f);
-                int a = Math.round(255 * Math.min(0.94f, alphaFrac * (isDark ? 0.86f : 0.92f)));
-                fillPaint.setShader(new LinearGradient(
-                        bounds.left, bounds.top, bounds.right, bounds.bottom,
-                        ColorUtils.setAlphaComponent(cTop, a),
-                        ColorUtils.setAlphaComponent(cBot, a),
-                        Shader.TileMode.CLAMP
-                ));
-                break;
+        if (btnStyle == CustomUiConfig.BTN_STYLE_GRADIENT) {
+            if (buttonGradient == null || buttonAccent != accent) {
+                buttonAccent = accent;
+                buttonGradient = new LinearGradient(0, 0, 1, 1,
+                        ColorUtils.blendARGB(accent, Color.WHITE, .13f),
+                        ColorUtils.blendARGB(accent, Color.BLACK, .15f), Shader.TileMode.CLAMP);
             }
-            case CustomUiConfig.BTN_STYLE_GRADIENT: {
-                int cTop = shiftLuminance(effectiveAccent, 0.13f);
-                int cMid = effectiveAccent;
-                int cBot = ColorUtils.blendARGB(shiftLuminance(effectiveAccent, -0.10f), prismCompanion, 0.35f);
-                int a = Math.round(255 * alphaFrac);
-                fillPaint.setShader(new LinearGradient(
-                        bounds.left, bounds.top, bounds.right, bounds.bottom,
-                        new int[]{
-                                ColorUtils.setAlphaComponent(cTop, a),
-                                ColorUtils.setAlphaComponent(cMid, a),
-                                ColorUtils.setAlphaComponent(cBot, a)
-                        },
-                        new float[]{0f, 0.52f, 1f},
-                        Shader.TileMode.CLAMP
-                ));
-                break;
-            }
-            case CustomUiConfig.BTN_STYLE_OUTLINED_GLASS: {
-                int blended = ColorUtils.blendARGB(surfaceBase, effectiveAccent, isDark ? 0.22f : 0.14f);
-                int a = Math.round(255 * Math.min(0.86f, alphaFrac * 0.76f));
-                fillPaint.setColor(ColorUtils.setAlphaComponent(blended, a));
-                break;
-            }
-            case CustomUiConfig.BTN_STYLE_GLOWING: {
-                int cTop = shiftLuminance(effectiveAccent, 0.17f);
-                int cBot = ColorUtils.blendARGB(effectiveAccent, prismCompanion, 0.28f);
-                int a = Math.round(255 * alphaFrac);
-                fillPaint.setShader(new LinearGradient(
-                        bounds.left, bounds.top, bounds.right, bounds.bottom,
-                        ColorUtils.setAlphaComponent(cTop, a),
-                        ColorUtils.setAlphaComponent(cBot, a),
-                        Shader.TileMode.CLAMP
-                ));
-                break;
-            }
-            case CustomUiConfig.BTN_STYLE_SOLID:
-            default: {
-                int fill = pressed ? shiftLuminance(effectiveAccent, -0.06f) : effectiveAccent;
-                fillPaint.setColor(ColorUtils.setAlphaComponent(fill, Math.round(255 * alphaFrac)));
-                break;
-            }
+            gradient(fillPaint, buttonGradient, bounds, alpha);
+        } else {
+            int base = glass || outlined ? buttonSurface(btnStyle, accent, isDark) : accent;
+            solid(fillPaint, ColorUtils.setAlphaComponent(base, alpha));
         }
         canvas.drawPath(tempPath, fillPaint);
 
-        // Liquid lens specular crown + inner top-left caustic flare + tactile press flash
-        if (CustomUiConfig.isEffectiveGlassSheen() || pressed) {
-            canvas.save();
-            canvas.clipPath(tempPath);
-            if (CustomUiConfig.isEffectiveGlassSheen()) {
-                int topWhite = isDark ? 0x2EFFFFFF : 0x4CFFFFFF;
-                sheenPaint.setShader(new LinearGradient(
-                        0, bounds.top, 0, bounds.top + bounds.height() * 0.44f,
-                        new int[]{topWhite, isDark ? 0x0CFFFFFF : 0x16FFFFFF, 0x00FFFFFF},
-                        new float[]{0f, 0.45f, 1f},
-                        Shader.TileMode.CLAMP
-                ));
-                canvas.drawRect(bounds.left, bounds.top, bounds.right, bounds.top + bounds.height() * 0.46f, sheenPaint);
-
-                sheenPaint.setShader(new RadialGradient(
-                        bounds.left + bounds.width() * 0.28f,
-                        bounds.top + bounds.height() * 0.18f,
-                        Math.max(bounds.width(), bounds.height()) * 0.60f,
-                        isDark ? 0x20FFFFFF : 0x34FFFFFF,
-                        0x00FFFFFF,
-                        Shader.TileMode.CLAMP
-                ));
-                canvas.drawRect(bounds, sheenPaint);
-            }
-            if (pressed) {
-                sheenPaint.setShader(new RadialGradient(
-                        bounds.centerX(), bounds.centerY(), Math.max(bounds.width(), bounds.height()) * 0.6f,
-                        0x40FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
-                ));
-                canvas.drawRect(bounds, sheenPaint);
-            }
-            canvas.restore();
+        if (CustomUiConfig.isEffectiveGlassSheen()) {
+            gradient(fillPaint, sheen, bounds, isDark ? 30 : 46);
+            canvas.drawPath(tempPath, fillPaint);
+        }
+        if (pressed) {
+            solid(fillPaint, isDark ? 0x20FFFFFF : 0x18000000);
+            canvas.drawPath(tempPath, fillPaint);
         }
 
-        // Crisp Liquid Prism or Specular Crystal Rim
-        float effBorder = borderWidthDp;
-        if (btnStyle == CustomUiConfig.BTN_STYLE_OUTLINED_GLASS) {
-            effBorder = Math.max(1.35f, effBorder);
-        }
-        if (effBorder > 0.05f) {
-            float strokePx = dpf2(effBorder);
+        float border = outlined ? Math.max(1f, borderWidthDp) : borderWidthDp;
+        if (border > 0f) {
+            float width = Math.max(1f, dpf2(border));
             tempRect.set(bounds);
-            tempRect.inset(strokePx * 0.5f, strokePx * 0.5f);
-            buildShapePath(tempPath, tempRect, shapeType, Math.max(2f, cornerRadiusDp - effBorder * 0.5f));
-            strokePaint.setStrokeWidth(strokePx);
-            if (btnStyle == CustomUiConfig.BTN_STYLE_OUTLINED_GLASS) {
-                strokePaint.setShader(new LinearGradient(
-                        tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
-                        new int[]{
-                                ColorUtils.setAlphaComponent(shiftLuminance(effectiveAccent, 0.16f), 210),
-                                ColorUtils.setAlphaComponent(effectiveAccent, 185),
-                                ColorUtils.setAlphaComponent(prismCompanion, 180)
-                        },
-                        new float[]{0f, 0.5f, 1f},
-                        Shader.TileMode.CLAMP
-                ));
-            } else if (CustomUiConfig.isEffectiveGlassPrismRim()) {
-                strokePaint.setShader(new LinearGradient(
-                        tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
-                        new int[]{
-                                isDark ? 0x56FFFFFF : 0x78FFFFFF,
-                                ColorUtils.setAlphaComponent(effectiveAccent, isDark ? 92 : 70),
-                                ColorUtils.setAlphaComponent(prismCompanion, isDark ? 72 : 56)
-                        },
-                        new float[]{0f, 0.52f, 1f},
-                        Shader.TileMode.CLAMP
-                ));
+            tempRect.inset(width * .5f, width * .5f);
+            if (tempRect.isEmpty()) return;
+            buildShapePath(tempPath, tempRect, shapeType, Math.max(0f, cornerRadiusDp - border * .5f));
+            strokePaint.setStrokeWidth(width);
+            if (outlined) {
+                solid(strokePaint, ColorUtils.setAlphaComponent(accent, isDark ? 184 : 164));
             } else {
-                int topRim = isDark ? 0x42FFFFFF : 0x60FFFFFF;
-                int botRim = isDark ? 0x14FFFFFF : 0x20000000;
-                strokePaint.setShader(new LinearGradient(
-                        0, tempRect.top, 0, tempRect.bottom, topRim, botRim, Shader.TileMode.CLAMP
-                ));
+                glassEdge(tempRect, accent, isDark, 1f);
             }
             canvas.drawPath(tempPath, strokePaint);
         }
     }
 
-    /**
-     * Resolves high-contrast icon tint for a custom styled action button.
-     */
     public static int resolveActionButtonIconColor(int btnStyle, int defaultIconColor, int accentColor, boolean isDark) {
-        if (btnStyle == CustomUiConfig.BTN_STYLE_OUTLINED_GLASS) {
-            return CustomUiConfig.getEffectiveAccent(accentColor);
+        int accent = ColorUtils.setAlphaComponent(CustomUiConfig.getEffectiveAccent(accentColor), 255);
+        boolean glass = btnStyle == CustomUiConfig.BTN_STYLE_OUTLINED_GLASS || btnStyle == CustomUiConfig.BTN_STYLE_GLASS;
+        int surface = ColorUtils.setAlphaComponent(glass ? buttonSurface(btnStyle, accent, isDark) : accent, 255);
+        int tint = glass ? accent : defaultIconColor;
+        // The send button asks on every frame. Its price label uses the same ink as the icon.
+        if (surface != iconSurface || tint != iconTint) {
+            iconSurface = surface;
+            iconTint = tint;
+            iconInk = readableText(tint, surface);
         }
-        if (btnStyle == CustomUiConfig.BTN_STYLE_GLASS) {
-            return isDark ? 0xFFFFFFFF : CustomUiConfig.getEffectiveAccent(accentColor);
-        }
-        if (btnStyle == CustomUiConfig.BTN_STYLE_SOLID && CustomUiConfig.getAccentOverride() != 0) {
-            return contrastText(CustomUiConfig.getEffectiveAccent(accentColor));
-        }
-        return defaultIconColor;
+        return iconInk;
     }
 
     /**
@@ -405,49 +339,62 @@ public class CustomUiDrawHelper {
         int surface = Theme.getColor(Theme.key_windowBackgroundWhite);
         int effAccent = CustomUiConfig.getEffectiveAccent(accentColor);
 
-        fillPaint.setShader(null);
         if (iconBtnStyle == CustomUiConfig.ICON_BTN_SOFT_TINT) {
             int alpha = pressed ? (isDark ? 72 : 52) : (isDark ? 46 : 30);
-            fillPaint.setColor(ColorUtils.setAlphaComponent(effAccent, alpha));
-        } else if (iconBtnStyle == CustomUiConfig.ICON_BTN_OUTLINED_PILL) {
-            int alpha = pressed ? (isDark ? 120 : 155) : (isDark ? 80 : 120);
-            fillPaint.setColor(ColorUtils.setAlphaComponent(surface, alpha));
-        } else {
-            // Circular Glass or Squircle Glass
-            int alpha = pressed ? (isDark ? 155 : 195) : (isDark ? 105 : 155);
-            fillPaint.setColor(ColorUtils.setAlphaComponent(surface, alpha));
+            solid(fillPaint, ColorUtils.setAlphaComponent(effAccent, alpha));
+            canvas.drawRoundRect(tempRect, rad, rad, fillPaint);
+            return;
         }
+        boolean outlined = iconBtnStyle == CustomUiConfig.ICON_BTN_OUTLINED_PILL;
+        int alpha = outlined ? (isDark ? 80 : 120) : (isDark ? 105 : 155);
+        solid(fillPaint, ColorUtils.setAlphaComponent(surface, alpha + (pressed ? 42 : 0)));
         canvas.drawRoundRect(tempRect, rad, rad, fillPaint);
-
-        if (CustomUiConfig.isEffectiveGlassSheen() && iconBtnStyle != CustomUiConfig.ICON_BTN_SOFT_TINT) {
-            sheenPaint.setShader(new LinearGradient(
-                    0, tempRect.top, 0, tempRect.top + sizePx * 0.42f,
-                    isDark ? 0x1CFFFFFF : 0x32FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
-            ));
-            canvas.drawRoundRect(tempRect, rad, rad, sheenPaint);
-        }
-
-        // Border
-        float strokePx = dpf2(iconBtnStyle == CustomUiConfig.ICON_BTN_OUTLINED_PILL ? 1.15f : 0.75f);
-        tempRect.inset(strokePx * 0.5f, strokePx * 0.5f);
-        strokePaint.setStrokeWidth(strokePx);
-        if (iconBtnStyle == CustomUiConfig.ICON_BTN_OUTLINED_PILL) {
-            strokePaint.setShader(null);
-            strokePaint.setColor(ColorUtils.setAlphaComponent(effAccent, isDark ? 165 : 145));
+        if (outlined) {
+            solid(strokePaint, ColorUtils.setAlphaComponent(effAccent, isDark ? 148 : 128));
+            drawEdge(canvas, tempRect, rad, .9f);
         } else {
-            strokePaint.setShader(new LinearGradient(
-                    0, tempRect.top, 0, tempRect.bottom,
-                    isDark ? 0x3CFFFFFF : 0x52FFFFFF,
-                    isDark ? 0x12FFFFFF : 0x1E000000,
-                    Shader.TileMode.CLAMP
-            ));
+            drawGlassFinish(canvas, tempRect, rad, effAccent, isDark, 1f);
         }
-        canvas.drawRoundRect(tempRect, Math.max(1f, rad - strokePx * 0.5f), Math.max(1f, rad - strokePx * 0.5f), strokePaint);
     }
 
-    /**
-     * Draws a reconstructed glass card surface (for DialogCell rows, floating header island, studio cards).
-     */
+    public static void drawAvatarRing(Canvas canvas, RectF avatar, float radius, boolean unread,
+                                      int accent, boolean dark, float scale) {
+        if (avatar.isEmpty() || (!unread && CustomUiConfig.isRingUnreadOnly())) return;
+        int color = unread ? accent : (dark ? Color.WHITE : Color.BLACK);
+        int alpha = unread ? (dark ? 128 : 110) : (dark ? 34 : 24);
+        solid(strokePaint, ColorUtils.setAlphaComponent(color, alpha));
+        float width = dpf2(CustomUiConfig.getRingWidthDp()) * scale;
+        strokePaint.setStrokeWidth(width);
+        // Keep the gap between the picture and the inner edge constant as the stroke grows.
+        float pad = dpf2(.9f) * scale + width * .5f;
+        float corner = Math.min(avatar.width() * .5f, radius) + pad;
+        canvas.drawRoundRect(avatar.left - pad, avatar.top - pad, avatar.right + pad, avatar.bottom + pad,
+                corner, corner, strokePaint);
+    }
+
+    /** Shadows belong to chat rows, independent of panels sharing the same finish. */
+    public static void drawChatRowSurface(
+            @NonNull Canvas canvas,
+            @NonNull RectF rect,
+            float radiusPx,
+            int fillColor,
+            int opacityPct,
+            boolean pinnedHighlight,
+            int accentColor,
+            boolean isDark,
+            int rowStyle
+    ) {
+        if (rect.isEmpty()) return;
+        if (CustomUiConfig.isChatRowShadow()) {
+            float offset = dpf2(1.25f);
+            shadowPaint.setColor(isDark ? 0x19000000 : 0x0D000000);
+            canvas.drawRoundRect(rect.left, rect.top + offset, rect.right, rect.bottom + offset,
+                    radiusPx, radiusPx, shadowPaint);
+        }
+        drawGlassCardSurface(canvas, rect, radiusPx, fillColor, opacityPct,
+                false, pinnedHighlight, accentColor, isDark, rowStyle);
+    }
+
     public static void drawGlassCardSurface(
             @NonNull Canvas canvas,
             @NonNull RectF rect,
@@ -462,9 +409,7 @@ public class CustomUiDrawHelper {
         drawGlassCardSurface(canvas, rect, radiusPx, fillColor, opacityPct, outlined, pinnedHighlight, accentColor, isDark, -1);
     }
 
-    /**
-     * Draws a refined chat-row or glass card surface tuned specifically for {@code rowStyle}.
-     */
+    /** Draw one fill at the requested opacity. Only glass and outlined surfaces have an edge. */
     public static void drawGlassCardSurface(
             @NonNull Canvas canvas,
             @NonNull RectF rect,
@@ -480,197 +425,31 @@ public class CustomUiDrawHelper {
         if (rect.width() <= 0 || rect.height() <= 0) {
             return;
         }
-        int effAccent = CustomUiConfig.getEffectiveAccent(accentColor);
-        float userFrac = Math.max(0.15f, Math.min(1f, opacityPct / 100f));
+        int accent = CustomUiConfig.getEffectiveAccent(accentColor);
+        boolean contour = outlined || rowStyle == CustomUiConfig.ROW_STYLE_OUTLINED_CARDS;
+        boolean tonal = CustomUiConfig.isCustomMode() && CustomUiConfig.isTonalCards();
+        boolean soft = !contour && (rowStyle == CustomUiConfig.ROW_STYLE_SOFT_CARDS || (rowStyle < 0 && tonal));
 
-        // Dedicated ultra-clean chat-row styles that harmonize with wallpapers instead of looking boxy.
-        if (rowStyle == CustomUiConfig.ROW_STYLE_SOFT_CARDS
-                || rowStyle == CustomUiConfig.ROW_STYLE_OUTLINED_CARDS
-                || rowStyle == CustomUiConfig.ROW_STYLE_FLOATING_GLASS) {
-            boolean soft = rowStyle == CustomUiConfig.ROW_STYLE_SOFT_CARDS;
-            boolean contour = rowStyle == CustomUiConfig.ROW_STYLE_OUTLINED_CARDS;
-            boolean frosted = rowStyle == CustomUiConfig.ROW_STYLE_FLOATING_GLASS;
-
-            int baseFill = pinnedHighlight
-                    ? ColorUtils.blendARGB(fillColor, effAccent, isDark ? 0.14f : 0.08f)
-                    : fillColor;
-
-            // Keep cards translucent and airy while preserving subtitle readability over bright wallpaper patches.
-            int cardAlpha;
-            if (contour) {
-                cardAlpha = Math.round(255 * (isDark ? (0.18f + 0.34f * userFrac) : (0.26f + 0.42f * userFrac)));
-            } else if (soft) {
-                cardAlpha = Math.round(255 * (isDark ? (0.26f + 0.38f * userFrac) : (0.40f + 0.42f * userFrac)));
-            } else {
-                cardAlpha = Math.round(255 * (isDark ? (0.24f + 0.38f * userFrac) : (0.36f + 0.44f * userFrac)));
-            }
-
-            if (frosted && CustomUiConfig.isChatRowShadow()) {
-                tempRect.set(rect.left + dpf2(0.8f), rect.top + dpf2(1.8f), rect.right - dpf2(0.8f), rect.bottom + dpf2(2.6f));
-                glowPaint.setShader(null);
-                glowPaint.setColor(isDark ? 0x1A000000 : 0x0C000000);
-                canvas.drawRoundRect(tempRect, radiusPx, radiusPx, glowPaint);
-            }
-
-            if (soft) {
-                int tone = CustomUiConfig.isCustomMode() && CustomUiConfig.isTonalCards()
-                        ? AuraPalette.surface(fillColor, effAccent, isDark, pinnedHighlight)
-                        : ColorUtils.blendARGB(baseFill, effAccent, pinnedHighlight ? (isDark ? 0.12f : 0.08f) : (isDark ? 0.04f : 0.025f));
-                fillPaint.setShader(null);
-                fillPaint.setColor(ColorUtils.setAlphaComponent(tone, cardAlpha));
-                canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint);
-            } else if (contour) {
-                fillPaint.setShader(null);
-                fillPaint.setColor(ColorUtils.setAlphaComponent(baseFill, cardAlpha));
-                canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint);
-
-                float strokePx = dpf2(0.72f);
-                tempRect.set(rect);
-                tempRect.inset(strokePx * 0.5f, strokePx * 0.5f);
-                strokePaint.setStrokeWidth(strokePx);
-                strokePaint.setShader(null);
-                int borderColor = pinnedHighlight
-                        ? ColorUtils.setAlphaComponent(effAccent, isDark ? 120 : 96)
-                        : (isDark ? 0x2CFFFFFF : 0x22000000);
-                strokePaint.setColor(borderColor);
-                canvas.drawRoundRect(tempRect, Math.max(1f, radiusPx - strokePx * 0.5f), Math.max(1f, radiusPx - strokePx * 0.5f), strokePaint);
-            } else {
-                // Frosted Glass: delicate luminance falloff + whisper-thin top-lit rim, zero plastic sheen band.
-                int topTint = isDark
-                        ? ColorUtils.blendARGB(baseFill, Color.WHITE, 0.055f)
-                        : ColorUtils.blendARGB(baseFill, Color.WHITE, 0.24f);
-                int botTint = isDark
-                        ? ColorUtils.blendARGB(baseFill, Color.BLACK, 0.04f)
-                        : ColorUtils.blendARGB(baseFill, effAccent, 0.02f);
-                fillPaint.setShader(new LinearGradient(
-                        0, rect.top, 0, rect.bottom,
-                        ColorUtils.setAlphaComponent(topTint, Math.min(255, cardAlpha + (isDark ? 10 : 14))),
-                        ColorUtils.setAlphaComponent(botTint, cardAlpha),
-                        Shader.TileMode.CLAMP
-                ));
-                canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint);
-
-                float strokePx = dpf2(0.62f);
-                tempRect.set(rect);
-                tempRect.inset(strokePx * 0.5f, strokePx * 0.5f);
-                strokePaint.setStrokeWidth(strokePx);
-                int rimTop = pinnedHighlight
-                        ? ColorUtils.setAlphaComponent(effAccent, isDark ? 105 : 85)
-                        : (isDark ? 0x2CFFFFFF : 0x7AFFFFFF);
-                int rimMid = isDark ? 0x10FFFFFF : 0x24FFFFFF;
-                int rimBot = isDark ? 0x06FFFFFF : 0x14000000;
-                strokePaint.setShader(new LinearGradient(
-                        0, tempRect.top, 0, tempRect.bottom,
-                        new int[]{rimTop, rimMid, rimBot},
-                        new float[]{0f, 0.38f, 1f},
-                        Shader.TileMode.CLAMP
-                ));
-                canvas.drawRoundRect(tempRect, Math.max(1f, radiusPx - strokePx * 0.5f), Math.max(1f, radiusPx - strokePx * 0.5f), strokePaint);
-            }
-
-            if (pinnedHighlight) {
-                float barW = dpf2(2.2f);
-                float barH = Math.min(dp(22), rect.height() * 0.38f);
-                float barTop = rect.centerY() - barH * 0.5f;
-                float barLeft = rect.left + dpf2(3f);
-                glowPaint.setShader(null);
-                glowPaint.setColor(ColorUtils.setAlphaComponent(effAccent, isDark ? 210 : 190));
-                canvas.drawRoundRect(barLeft, barTop, barLeft + barW, barTop + barH, barW * 0.5f, barW * 0.5f, glowPaint);
-            }
-            return;
+        // A full-width tint also works in RTL and stays visible when the avatar touches the card edge.
+        int surface = fillColor;
+        if (soft && tonal) {
+            surface = AuraPalette.surface(fillColor, accent, isDark, pinnedHighlight);
+        } else if (pinnedHighlight) {
+            surface = ColorUtils.blendARGB(fillColor, accent, isDark ? .17f : .11f);
+        } else if (soft) {
+            surface = ColorUtils.blendARGB(fillColor, accent, isDark ? .055f : .035f);
         }
-
-        int baseAlpha = Math.round(255 * userFrac);
-        if (!outlined && CustomUiConfig.isCustomMode() && CustomUiConfig.isTonalCards()) {
-            int color = AuraPalette.surface(fillColor, effAccent, isDark, pinnedHighlight);
-            fillPaint.setShader(null);
-            fillPaint.setColor(ColorUtils.setAlphaComponent(color, baseAlpha));
-            canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint);
-            return;
-        }
-        int prismCol = shiftHue(effAccent, 48f);
-
-        // Soft elevation shadow behind floating glass cards (header island, dock, menus)
-        if (CustomUiConfig.isChatRowShadow()) {
-            tempRect.set(rect.left + dpf2(0.8f), rect.top + dpf2(2.0f), rect.right - dpf2(0.8f), rect.bottom + dpf2(2.8f));
-            glowPaint.setShader(null);
-            glowPaint.setColor(isDark ? 0x1E000000 : 0x10000000);
-            canvas.drawRoundRect(tempRect, radiusPx, radiusPx, glowPaint);
-        }
-
-        int surface = pinnedHighlight
-                ? ColorUtils.blendARGB(fillColor, effAccent, isDark ? 0.14f : 0.08f)
-                : fillColor;
-
-        int topSurface = isDark
-                ? ColorUtils.blendARGB(surface, Color.WHITE, 0.05f)
-                : ColorUtils.blendARGB(surface, Color.WHITE, 0.20f);
-        int botSurface = isDark
-                ? ColorUtils.blendARGB(surface, effAccent, 0.03f)
-                : ColorUtils.blendARGB(surface, effAccent, 0.02f);
-        fillPaint.setShader(new LinearGradient(
-                0, rect.top, 0, rect.bottom,
-                ColorUtils.setAlphaComponent(topSurface, Math.min(255, baseAlpha + 6)),
-                ColorUtils.setAlphaComponent(botSurface, baseAlpha),
-                Shader.TileMode.CLAMP
-        ));
+        solid(fillPaint, ColorUtils.setAlphaComponent(surface, surfaceAlpha(opacityPct)));
         canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint);
+        if (soft) return;
 
-        if (CustomUiConfig.isEffectiveGlassSheen()) {
-            // Subtle shallow top edge highlight instead of a thick glossy band
-            sheenPaint.setShader(new LinearGradient(
-                    0, rect.top, 0, rect.top + Math.min(dp(16), rect.height() * 0.28f),
-                    isDark ? 0x1AFFFFFF : 0x36FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
-            ));
-            canvas.drawRoundRect(rect, radiusPx, radiusPx, sheenPaint);
-        }
-
-        // Refined contour rim
-        float strokePx = dpf2(outlined ? 0.95f : 0.65f);
-        tempRect.set(rect);
-        tempRect.inset(strokePx * 0.5f, strokePx * 0.5f);
-        strokePaint.setStrokeWidth(strokePx);
-        if (outlined) {
-            strokePaint.setShader(new LinearGradient(
-                    tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
-                    new int[]{
-                            ColorUtils.setAlphaComponent(shiftLuminance(effAccent, 0.12f), isDark ? 145 : 120),
-                            ColorUtils.setAlphaComponent(prismCol, isDark ? 92 : 76),
-                            ColorUtils.setAlphaComponent(isDark ? 0xFFFFFFFF : 0xFF000000, isDark ? 42 : 30)
-                    },
-                    new float[]{0f, 0.55f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-        } else if (CustomUiConfig.isEffectiveGlassPrismRim()) {
-            strokePaint.setShader(new LinearGradient(
-                    tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
-                    new int[]{
-                            isDark ? 0x3AFFFFFF : 0x6CFFFFFF,
-                            ColorUtils.setAlphaComponent(effAccent, isDark ? 46 : 32),
-                            ColorUtils.setAlphaComponent(prismCol, isDark ? 34 : 22)
-                    },
-                    new float[]{0f, 0.55f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
+        if (contour) {
+            int edge = pinnedHighlight ? ColorUtils.setAlphaComponent(accent, isDark ? 140 : 112)
+                    : (isDark ? 0x3CFFFFFF : 0x30000000);
+            solid(strokePaint, edge);
+            drawEdge(canvas, rect, radiusPx, .85f);
         } else {
-            strokePaint.setShader(new LinearGradient(
-                    0, tempRect.top, 0, tempRect.bottom,
-                    isDark ? 0x2EFFFFFF : 0x56FFFFFF,
-                    isDark ? 0x0CFFFFFF : 0x16000000,
-                    Shader.TileMode.CLAMP
-            ));
-        }
-        float innerRad = Math.max(1f, radiusPx - strokePx * 0.5f);
-        canvas.drawRoundRect(tempRect, innerRad, innerRad, strokePaint);
-
-        if (pinnedHighlight) {
-            float barW = dpf2(2.4f);
-            float barH = Math.min(dp(22), rect.height() * 0.40f);
-            float barTop = rect.centerY() - barH * 0.5f;
-            float barLeft = rect.left + dpf2(3f);
-            glowPaint.setShader(null);
-            glowPaint.setColor(ColorUtils.setAlphaComponent(effAccent, isDark ? 215 : 195));
-            canvas.drawRoundRect(barLeft, barTop, barLeft + barW, barTop + barH, barW * 0.5f, barW * 0.5f, glowPaint);
+            drawGlassFinish(canvas, rect, radiusPx, accent, isDark, 1f);
         }
     }
 
@@ -706,48 +485,20 @@ public class CustomUiDrawHelper {
         if (alpha <= 0.02f || rect.width() <= dp(4) || rect.height() <= dp(4)) {
             return;
         }
-        int effAccent = CustomUiConfig.getEffectiveAccent(accentColor);
-        float aClamped = Math.max(0f, Math.min(1f, alpha));
-
+        int accent = CustomUiConfig.getEffectiveAccent(accentColor);
+        alpha = Math.min(1f, alpha);
         if (styleMode == 3) {
-            // Soft Pill / Capsule sheen + tinted wash
-            fillPaint.setShader(null);
-            fillPaint.setColor(ColorUtils.setAlphaComponent(effAccent, Math.round((isDark ? 34 : 24) * aClamped)));
+            solid(fillPaint, ColorUtils.setAlphaComponent(accent, Math.round((isDark ? 34 : 24) * alpha)));
             canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint);
+            return;
         }
 
-        if (CustomUiConfig.isEffectiveGlassSheen() && (styleMode == 1 || styleMode == 3)) {
-            sheenPaint.setShader(new LinearGradient(
-                    0, rect.top, 0, rect.top + Math.min(dp(16), rect.height() * 0.38f),
-                    ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round((isDark ? 22 : 42) * aClamped)),
-                    0x00FFFFFF,
-                    Shader.TileMode.CLAMP
-            ));
-            canvas.drawRoundRect(rect, radiusPx, radiusPx, sheenPaint);
-        }
-
-        float strokePx = dpf2(styleMode == 2 ? 0.95f : 0.65f);
-        tempRect.set(rect);
-        tempRect.inset(strokePx * 0.5f, strokePx * 0.5f);
-        strokePaint.setStrokeWidth(strokePx);
         if (styleMode == 2) {
-            // Outlined accent contour
-            strokePaint.setShader(new LinearGradient(
-                    tempRect.left, tempRect.top, tempRect.right, tempRect.bottom,
-                    ColorUtils.setAlphaComponent(shiftLuminance(effAccent, 0.10f), Math.round((isDark ? 152 : 132) * aClamped)),
-                    ColorUtils.setAlphaComponent(effAccent, Math.round((isDark ? 92 : 80) * aClamped)),
-                    Shader.TileMode.CLAMP
-            ));
+            solid(strokePaint, ColorUtils.setAlphaComponent(accent, Math.round((isDark ? 138 : 110) * alpha)));
+            drawEdge(canvas, rect, radiusPx, .85f);
         } else {
-            strokePaint.setShader(new LinearGradient(
-                    0, tempRect.top, 0, tempRect.bottom,
-                    ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round((isDark ? 42 : 68) * aClamped)),
-                    ColorUtils.setAlphaComponent(isDark ? 0xFFFFFFFF : 0xFF000000, Math.round((isDark ? 12 : 20) * aClamped)),
-                    Shader.TileMode.CLAMP
-            ));
+            drawGlassFinish(canvas, rect, radiusPx, accent, isDark, alpha);
         }
-        float innerRad = Math.max(dpf2(2), radiusPx - strokePx * 0.5f);
-        canvas.drawRoundRect(tempRect, innerRad, innerRad, strokePaint);
     }
 
     /**

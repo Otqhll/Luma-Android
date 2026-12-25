@@ -7,6 +7,8 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.drawable.Drawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -20,9 +22,8 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CustomUiDrawHelper;
-import org.telegram.ui.Components.LiveWallpaperRenderer;
 
-/** A single replay on demand, even while the user is comparing styles before enabling them. */
+/** A tab change on demand, including when comparing styles before enabling them. */
 public final class MotionPreview extends LinearLayout {
     private final ValueAnimator animation = new ValueAnimator();
     private final Runnable replay = this::play;
@@ -32,7 +33,9 @@ public final class MotionPreview extends LinearLayout {
 
     public MotionPreview(Context context, int accent, int surface) {
         super(context);
-        int color = CustomUiDrawHelper.ensureContrast(accent, surface, 3);
+        int track = ColorUtils.blendARGB(ColorUtils.setAlphaComponent(surface, 255),
+                ColorUtils.setAlphaComponent(accent, 255), .08f);
+        int color = CustomUiDrawHelper.ensureContrast(accent, track, 3);
         setGravity(Gravity.CENTER_VERTICAL);
         setMinimumHeight(dp(52));
         setPadding(dp(6), 0, dp(6), 0);
@@ -52,26 +55,55 @@ public final class MotionPreview extends LinearLayout {
 
         rail = new View(context) {
             private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path indicator = new Path();
+            private final int muted = CustomUiDrawHelper.readableText(
+                    Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2), track);
             private final int ink = CustomUiDrawHelper.contrastText(color);
+            private final Drawable contacts = icon(R.drawable.msg_contacts, muted);
+            private final Drawable calls = icon(R.drawable.msg_calls, muted);
+            private final Drawable selectedContacts = icon(R.drawable.msg_contacts, ink);
+            private final Drawable selectedCalls = icon(R.drawable.msg_calls, ink);
+
+            private Drawable icon(int resource, int tint) {
+                Drawable icon = getContext().getDrawable(resource).mutate();
+                icon.setTint(tint);
+                return icon;
+            }
+
+            @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+                int r = dp(10);
+                int first = LocaleController.isRTL ? 3 * w / 4 : w / 4;
+                int second = w - first;
+                contacts.setBounds(first - r, h / 2 - r, first + r, h / 2 + r);
+                calls.setBounds(second - r, h / 2 - r, second + r, h / 2 + r);
+                selectedContacts.setBounds(contacts.getBounds());
+                selectedCalls.setBounds(calls.getBounds());
+            }
 
             @Override protected void onDraw(Canvas canvas) {
                 float w = getWidth(), h = getHeight(), y = h / 2f;
                 if (w < h) return;
-                p.setColor(ColorUtils.setAlphaComponent(color, 32));
+                p.setColor(track);
                 canvas.drawRoundRect(0, 0, w, h, y, y, p);
-                float start = y + dp(8);
-                p.setColor(color);
-                canvas.drawCircle(start, y, dp(2), p);
-                canvas.drawCircle(w - start, y, dp(2), p);
+                contacts.draw(canvas);
+                calls.draw(canvas);
+
                 float t = LocaleController.isRTL ? 1f - position : position;
-                float x = start + (w - 2 * start) * t;
-                float radius = y - dp(4);
-                float half = radius + dp(4);
-                canvas.drawRoundRect(x - half, y - radius, x + half, y + radius, radius, radius, p);
-                p.setColor(ink);
-                for (int i = -1; i <= 1; i++) canvas.drawCircle(x + i * dp(5), y, dp(1.5f), p);
+                float x = w * (.25f + .5f * t);
+                float half = w * .19f;
+                float radius = y - dp(3);
+                indicator.rewind();
+                indicator.addRoundRect(x - half, y - radius, x + half, y + radius, radius, radius, Path.Direction.CW);
+                p.setColor(color);
+                canvas.drawPath(indicator, p);
+                canvas.save();
+                canvas.clipPath(indicator);
+                selectedContacts.draw(canvas);
+                selectedCalls.draw(canvas);
+                canvas.restore();
             }
         };
+        rail.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         addView(rail, new LayoutParams(dp(108), dp(36)));
         animation.addUpdateListener(a -> {
             position = (float) a.getAnimatedValue();
@@ -81,7 +113,7 @@ public final class MotionPreview extends LinearLayout {
 
     public void afterSpeedChange() {
         removeCallbacks(replay);
-        postDelayed(replay, 160);
+        if (isAttachedToWindow() && LumaMotion.canAnimateInteraction()) postDelayed(replay, 100);
     }
 
     public void play() {
@@ -89,22 +121,28 @@ public final class MotionPreview extends LinearLayout {
         animation.cancel();
         end = !end;
         float target = end ? 1f : 0f;
-        if (!LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
+        if (!LumaMotion.canAnimateInteraction() || position == target) {
             position = target;
             rail.invalidate();
             return;
         }
         int style = CustomUiConfig.getMotionStyle();
-        LumaMotion curves = LumaMotion.forStyle(style);
         animation.setFloatValues(position, target);
-        animation.setDuration(MotionCurves.duration(style, true, CustomUiConfig.getUiAnimDurationScale()));
-        animation.setInterpolator(style == MotionCurves.SPRING ? curves.bounce : curves.move);
+        animation.setDuration(MotionCurves.tabDuration(style, CustomUiConfig.getUiAnimDurationScale(),
+                Math.abs(target - position)));
+        animation.setInterpolator(LumaMotion.tabCurve(style));
         animation.start();
+    }
+
+    @Override public void setPressed(boolean pressed) {
+        super.setPressed(pressed);
+        PressMotion.update(this, pressed);
     }
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(replay);
         animation.cancel();
+        position = end ? 1f : 0f;
         super.onDetachedFromWindow();
     }
 }
