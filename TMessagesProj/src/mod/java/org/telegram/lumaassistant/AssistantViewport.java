@@ -10,6 +10,8 @@ import java.util.Objects;
 final class AssistantViewport {
     record Change(boolean rebuild, Integer restoreY) {}
 
+    private static final Change NO_CHANGE = new Change(false, null);
+
     private final LinkedHashMap<Long, Integer> offsets = new LinkedHashMap<>(16, .75f, true);
     private long identity = Long.MIN_VALUE, active = Long.MIN_VALUE;
     private List<WorkerAssistantClient.Message> messages = Collections.emptyList();
@@ -17,6 +19,7 @@ final class AssistantViewport {
 
     /** Transcript snapshots reuse these immutable records. Equal wording may belong to another turn. */
     int droppedPrefix(WorkerAssistantClient.Message firstSurvivor) {
+        if (firstSurvivor == null) return 0;
         for (int i = 0; i < messages.size(); i++) {
             if (messages.get(i) == firstSurvivor) return i;
         }
@@ -32,12 +35,12 @@ final class AssistantViewport {
             pending = null;
             identity = user;
         }
-        List<WorkerAssistantClient.Message> snapshot = next == null ? Collections.emptyList() : new ArrayList<>(next);
+        List<WorkerAssistantClient.Message> incoming = next == null ? Collections.emptyList() : next;
         // IDs are positive and monotonically allocated independently by the chat and setup stores.
         long key = setup ? -id : id;
         boolean switched = key != active;
-        if (!switched && snapshot.equals(messages) && Objects.equals(nextPending, pending)) {
-            return new Change(false, null);
+        if (!switched && incoming.equals(messages) && Objects.equals(nextPending, pending)) {
+            return NO_CHANGE;
         }
         // Read before inserting so switching back to the oldest cached chat promotes it before eviction.
         Integer restore = switched ? offsets.get(key) : null;
@@ -48,7 +51,7 @@ final class AssistantViewport {
             }
         }
         active = key;
-        messages = snapshot;
+        messages = incoming.isEmpty() ? Collections.emptyList() : new ArrayList<>(incoming);
         pending = nextPending;
         return new Change(true, restore);
     }

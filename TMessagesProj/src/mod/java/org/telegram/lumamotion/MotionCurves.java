@@ -12,8 +12,12 @@ public final class MotionCurves {
         return value >= SMOOTH && value <= SPRING ? value : SMOOTH;
     }
 
+    static boolean isFinite(float value) {
+        return !Float.isNaN(value) && !Float.isInfinite(value);
+    }
+
     static float safeScale(float scale) {
-        return (!Float.isNaN(scale) && !Float.isInfinite(scale)) ? Math.max(0f, Math.min(4f, scale)) : 1f;
+        return isFinite(scale) ? Math.max(0f, Math.min(4f, scale)) : 1f;
     }
 
     public static int duration(int style, boolean open, float scale) {
@@ -39,24 +43,26 @@ public final class MotionCurves {
 
     /** Reserve a quarter of the opening transition to stagger the first eight rows. */
     static int cascadeDuration(int transitionMs) {
-        return transitionMs - transitionMs / 4;
+        int safeMs = Math.max(0, transitionMs);
+        return safeMs - safeMs / 4;
     }
 
     static int cascadeDelay(int row, int transitionMs) {
-        int lastDelay = transitionMs - cascadeDuration(transitionMs);
+        int safeMs = Math.max(0, transitionMs);
+        int lastDelay = safeMs - cascadeDuration(safeMs);
         return Math.round(lastDelay * (Math.max(0, Math.min(7, row)) / 7f));
     }
 
     /** Match a 64 dp button's edge travel on wider controls. */
     static float pressScale(float target, float longestSideDp) {
-        if ((Float.isNaN(target) || Float.isInfinite(target)) || target <= 0f || target >= 1f
-                || (Float.isNaN(longestSideDp) || Float.isInfinite(longestSideDp)) || longestSideDp <= 0f) return 1f;
+        if (!isFinite(target) || target <= 0f || target >= 1f
+                || !isFinite(longestSideDp) || longestSideDp <= 0f) return 1f;
         return 1f - (1f - target) * Math.min(1f, 64f / longestSideDp);
     }
 
     /** Scales a transition duration smoothly for partial progress reversals (0..1 fraction). */
     public static int scaledDuration(int style, boolean open, float fraction, float scale) {
-        float clamped = (!Float.isNaN(fraction) && !Float.isInfinite(fraction)) ? Math.max(0f, Math.min(1f, fraction)) : 1f;
+        float clamped = Float.isNaN(fraction) ? 1f : clampUnit(fraction);
         int full = duration(style, open, scale);
         float factor = 0.42f + 0.58f * clamped;
         return Math.max(75, Math.min(300, Math.round(full * factor)));
@@ -64,14 +70,14 @@ public final class MotionCurves {
 
     /** Scales 3D folder snap timing by number of cards traversed so small nudges feel instant. */
     public static int carouselJumpDuration(int style, float cards, float scale) {
-        float dist = (!Float.isNaN(cards) && !Float.isInfinite(cards)) ? Math.max(0f, Math.min(6f, cards)) : 1f;
+        float dist = isFinite(cards) ? Math.max(0f, Math.min(6f, cards)) : 1f;
         int full = duration(style, true, scale);
         float factor = Math.min(1.28f, 0.62f + 0.22f * dist);
         return Math.max(105, Math.min(330, Math.round(full * factor)));
     }
 
     private static float clampUnit(float t) {
-        if ((Float.isNaN(t) || Float.isInfinite(t))) return t > 0f ? 1f : 0f;
+        if (!isFinite(t)) return t > 0f ? 1f : 0f;
         return t <= 0f ? 0f : Math.min(1f, t);
     }
 

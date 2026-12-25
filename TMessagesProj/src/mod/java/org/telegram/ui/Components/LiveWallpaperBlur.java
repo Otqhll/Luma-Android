@@ -33,7 +33,7 @@ final class LiveWallpaperBlur {
     void draw(Canvas canvas, int w, int h, int source, int blurStep, int style, boolean zoom, float radius,
               LiveWallpaperRenderer renderer, LiveWallpaperScene scene, boolean moving, Runnable onReady) {
         if (w <= 0 || h <= 0) return;
-        float safeRadius = (Float.isNaN(radius) || Float.isInfinite(radius)) ? 0f : radius;
+        float safeRadius = (Float.isNaN(radius) || Float.isInfinite(radius)) ? 0f : Math.max(0f, radius);
         if (geometry == null || width != w || height != h || step != blurStep || chatRadius != safeRadius || geometry.style != style) {
             width = w;
             height = h;
@@ -77,12 +77,13 @@ final class LiveWallpaperBlur {
                 try {
                     RenderEffect glass = Lens.effect(size);
                     effect = effect == null ? glass : RenderEffect.createChainEffect(glass, effect);
-                } catch (IllegalArgumentException ex) {
+                } catch (IllegalArgumentException | IllegalStateException ex) {
                     FileLog.e(ex);
                     return false;
                 }
             }
             layer.setPosition(0, 0, size.width, size.height);
+            layer.setClipToBounds(true);
             layer.setRenderEffect(effect);
             applied = size;
             return true;
@@ -104,7 +105,7 @@ final class LiveWallpaperBlur {
 
     @RequiresApi(33)
     private static final class Lens {
-        // Match GlassPattern in the worker path. The sampled layer contains only the wallpaper.
+        // Match GlassPattern in the worker path, with smoothed rib seams and bounded optical dispersion.
         private static final String CODE = """
                 uniform shader wallpaper;
                 uniform float2 bounds;
@@ -116,16 +117,36 @@ final class LiveWallpaperBlur {
                         float v = .03125 * cos(6.2831853 * p.x / (.42 * period));
                         shift = period * float2(.036 * sin(6.2831853 * p.y / (.28 * period)) + .5 * v, v);
                     } else {
-                        shift = (fract(p / period) - .5) * period * bend;
+                        float2 cell = fract(p / period);
+                        float edgeX = smoothstep(0.0, 0.04, cell.x) * smoothstep(0.0, 0.04, 1.0 - cell.x);
+                        float edgeY = bend.y > 0.0
+                                ? smoothstep(0.0, 0.04, cell.y) * smoothstep(0.0, 0.04, 1.0 - cell.y)
+                                : 1.0;
+                        shift = (cell - .5) * period * float2(bend.x * edgeX, bend.y * edgeY);
                     }
-                    return wallpaper.eval(clamp(p + shift, float2(.5), bounds - .5));
+                    float2 lo = float2(.5);
+                    float2 hi = max(lo, bounds - .5);
+                    float dispScale = bend.x == 0.0 ? 0.14 : 0.075;
+                    float2 disp = shift * dispScale;
+                    float dispLen = length(disp);
+                    float maxDisp = min(2.6, period * 0.055);
+                    if (dispLen > maxDisp) disp *= maxDisp / dispLen;
+                    half4 cG = wallpaper.eval(clamp(p + shift, lo, hi));
+                    half4 cR = wallpaper.eval(clamp(p + shift + disp, lo, hi));
+                    half4 cB = wallpaper.eval(clamp(p + shift - disp, lo, hi));
+                    half a = cG.a;
+                    half3 rgb = clamp(half3(cR.r, cG.g, cB.b), half3(0.0), half3(a));
+                    return half4(rgb, a);
                 }
                 """;
 
         static RenderEffect effect(WallpaperBlurGeometry size) {
             RuntimeShader lens = new RuntimeShader(CODE);
-            lens.setFloatUniform("bounds", (float) size.width, (float) size.height);
-            lens.setFloatUniform("period", GlassMaterial.period(size.style, size.width, size.height));
+            float bw = Math.max(1f, size.width);
+            float bh = Math.max(1f, size.height);
+            float period = Math.max(1f, GlassMaterial.period(size.style, size.width, size.height));
+            lens.setFloatUniform("bounds", bw, bh);
+            lens.setFloatUniform("period", period);
             boolean grid = size.style == MainScreenBackground.STYLE_GRID;
             float bend = size.style == MainScreenBackground.STYLE_LIQUID ? 0f : grid ? .48f : .82f;
             lens.setFloatUniform("bend", bend, grid ? bend : 0f);
@@ -137,7 +158,7 @@ final class LiveWallpaperBlur {
         private static final DispatchQueue2 queue = new DispatchQueue2(
                 "wallpaperBlur", true, Process.THREAD_PRIORITY_BACKGROUND);
         private final LiveWallpaperScene scene = new LiveWallpaperScene();
-        private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
         private final Rect bounds = new Rect();
         private final Runnable publish = this::publish;
         private volatile boolean released;
@@ -189,6 +210,8 @@ final class LiveWallpaperBlur {
             if (!inFlight) {
                 back = null;
                 target = null;
+                refraction = null;
+                mapped = null;
                 scene.release();
             }
         }
@@ -202,6 +225,7 @@ final class LiveWallpaperBlur {
                     if (!released) {
                         int w = rendering.width, h = rendering.height;
                         if (back == null || back.getWidth() != w || back.getHeight() != h) {
+                            if (back != null && !back.isRecycled()) back.recycle();
                             back = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                         }
                         if (target == null) target = new Canvas();
@@ -225,6 +249,8 @@ final class LiveWallpaperBlur {
             if (released) {
                 back = null;
                 target = null;
+                refraction = null;
+                mapped = null;
                 scene.release();
             }
             AndroidUtilities.runOnUIThread(publish);

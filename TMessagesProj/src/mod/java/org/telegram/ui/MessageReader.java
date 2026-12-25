@@ -1,16 +1,28 @@
 package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.LocaleController.getString;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
 import android.text.Editable;
 import android.text.InputType;
@@ -27,14 +39,21 @@ import android.view.View;
 import android.view.ViewParent;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
+
+import org.telegram.lumamotion.LumaMotion;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
@@ -47,6 +66,8 @@ import org.telegram.ui.Components.LayoutHelper;
 
 /** A single local reading session, reached only through the existing MessageTools eligibility checks. */
 final class MessageReader {
+    private static final DecelerateInterpolator FOCUS_DECEL = new DecelerateInterpolator(2f);
+
     private final ChatActivity host;
     private final String text;
     private final TextView body;
@@ -54,10 +75,21 @@ final class MessageReader {
     private final ReaderMatches matches = new ReaderMatches();
     private final BackgroundColorSpan highlight;
     private final ForegroundColorSpan ink;
+    private final int dialogBg;
+    private final int accentColor;
+    private final int idleIconColor;
+    private final int progressTrackColor;
+    private final boolean darkSurface;
+    private final int[] windowLocation = new int[2];
     private EditText query;
+    private ImageView searchIcon;
+    private SearchPillDrawable searchPill;
+    private GradientDrawable counterBg;
     private TextView counter;
     private FrameLayout navigation;
     private ImageButton clear, previous, next;
+    private ValueAnimator focusAnimator;
+    private float focusFraction;
     private AlertDialog dialog;
     private int sizeSp = 26;
     private int beforeSearch = -1;
@@ -72,15 +104,41 @@ final class MessageReader {
     MessageReader(ChatActivity host, String text) {
         this.host = host;
         this.text = text;
-        int selection = CustomUiDrawHelper.readableText(host.getThemedColor(Theme.key_dialogButton),
-                host.getThemedColor(Theme.key_dialogBackground));
+        dialogBg = host.getThemedColor(Theme.key_dialogBackground);
+        darkSurface = ColorUtils.calculateLuminance(ColorUtils.setAlphaComponent(dialogBg, 255)) < 0.45;
+        int rawAccent = host.getThemedColor(Theme.key_dialogButton);
+        accentColor = CustomUiDrawHelper.readableText(rawAccent, dialogBg);
+        idleIconColor = CustomUiDrawHelper.readableText(host.getThemedColor(Theme.key_dialogSearchHint), dialogBg);
+        progressTrackColor = ColorUtils.setAlphaComponent(darkSurface ? Color.WHITE : Color.BLACK, darkSurface ? 28 : 18);
+
+        int selection = resolveHighlightFill(rawAccent, accentColor, dialogBg, darkSurface);
+        int textInk = resolveHighlightInk(selection, host.getThemedColor(Theme.key_dialogTextBlack));
         highlight = new BackgroundColorSpan(selection);
-        ink = new ForegroundColorSpan(CustomUiDrawHelper.contrastText(selection));
+        ink = new ForegroundColorSpan(textInk);
+
         body = new TextView(host.getParentActivity());
         body.setTextColor(host.getThemedColor(Theme.key_dialogTextBlack));
         body.setText(text, TextView.BufferType.SPANNABLE);
         body.setSaveEnabled(false);
         body.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+    }
+
+    private static int resolveHighlightFill(int rawAccent, int readableAccent, int bg, boolean dark) {
+        int baseBg = ColorUtils.setAlphaComponent(bg, 255);
+        int solidAccent = ColorUtils.setAlphaComponent(dark ? readableAccent : rawAccent, 255);
+        float blend = dark ? 0.54f : 0.28f;
+        int fill = ColorUtils.blendARGB(baseBg, solidAccent, blend);
+        if (ColorUtils.calculateContrast(fill, baseBg) < (dark ? 1.8 : 1.25)) {
+            fill = ColorUtils.blendARGB(baseBg, ColorUtils.setAlphaComponent(readableAccent, 255), dark ? 0.78f : 0.45f);
+        }
+        return fill;
+    }
+
+    private static int resolveHighlightInk(int fill, int bodyInk) {
+        int solidFill = ColorUtils.setAlphaComponent(fill, 255);
+        int solidBody = ColorUtils.setAlphaComponent(bodyInk, 255);
+        if (ColorUtils.calculateContrast(solidBody, solidFill) >= 5.0) return solidBody;
+        return CustomUiDrawHelper.contrastText(solidFill);
     }
 
     void show() {
@@ -144,6 +202,11 @@ final class MessageReader {
 
     private LinearLayout searchBar(Context context) {
         LinearLayout input = new LinearLayout(context);
+        searchPill = new SearchPillDrawable(
+                host.getThemedColor(Theme.key_dialogSearchBackground),
+                dialogBg,
+                accentColor,
+                darkSurface);
         LinearLayout bar = new LinearLayout(context) {
             private final Paint strip = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -159,15 +222,23 @@ final class MessageReader {
                 float width = getWidth() - 2 * inset;
                 if (width <= 0) return;
                 float fraction = Math.max(0f, Math.min(1f, (float) scroll.getScrollY() / range));
+                float barH = dpf2(2.5f);
+                float r = barH * 0.5f;
+                float top = getHeight() - barH - dpf2(1f);
+                strip.setColor(progressTrackColor);
+                canvas.drawRoundRect(inset, top, inset + width, top + barH, r, r, strip);
                 float amount = Math.round(fraction * width);
-                float top = getHeight() - dp(2);
-                strip.setColor(highlight.getBackgroundColor());
-                strip.setAlpha(44);
-                canvas.drawRoundRect(inset, top, inset + width, getHeight(), dp(1), dp(1), strip);
                 if (amount <= 0) return;
-                strip.setAlpha(255);
-                float left = LocaleController.isRTL ? inset + width - amount : inset;
-                canvas.drawRoundRect(left, top, left + amount, getHeight(), dp(1), dp(1), strip);
+                strip.setColor(accentColor);
+                float fillW = Math.max(barH, amount);
+                float left = LocaleController.isRTL ? inset + width - fillW : inset;
+                canvas.drawRoundRect(left, top, left + fillW, top + barH, r, r, strip);
+            }
+
+            @Override
+            protected void onDetachedFromWindow() {
+                if (focusAnimator != null && focusAnimator.isRunning()) focusAnimator.cancel();
+                super.onDetachedFromWindow();
             }
 
             @Override
@@ -194,7 +265,22 @@ final class MessageReader {
         bar.setFocusableInTouchMode(true);
         bar.requestFocus();
         input.setGravity(Gravity.CENTER_VERTICAL);
-        bar.addView(input, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 10, 0, 0, 0));
+        input.setBackground(searchPill);
+        LinearLayout.LayoutParams inputLp = LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f);
+        inputLp.setMarginStart(dp(10));
+        inputLp.setMarginEnd(dp(4));
+        bar.addView(input, inputLp);
+
+        searchIcon = new ImageView(context);
+        searchIcon.setImageResource(R.drawable.msg_search);
+        searchIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        searchIcon.setColorFilter(idleIconColor, PorterDuff.Mode.SRC_IN);
+        searchIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams iconLp = LayoutHelper.createLinear(18, 18);
+        iconLp.setMarginStart(dp(12));
+        iconLp.setMarginEnd(dp(2));
+        input.addView(searchIcon, iconLp);
+
         query = new EditText(context) {
             @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
                 super.onWindowFocusChanged(hasWindowFocus);
@@ -203,12 +289,12 @@ final class MessageReader {
         };
         query.setHint(getString(R.string.ModReaderFind));
         query.setTextColor(host.getThemedColor(Theme.key_dialogSearchText));
-        query.setHintTextColor(host.getThemedColor(Theme.key_dialogSearchHint));
+        query.setHintTextColor(idleIconColor);
         query.setSingleLine(true);
         query.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         query.setMinHeight(dp(48));
         query.setBackground(null);
-        query.setPadding(dp(10), dp(4), dp(4), dp(4));
+        query.setPaddingRelative(dp(8), dp(4), dp(4), dp(4));
         query.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         query.setSaveEnabled(false);
         int options = EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
@@ -218,25 +304,44 @@ final class MessageReader {
         }
         query.setImeOptions(options);
         input.addView(query, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f));
-        clear = button(input, R.drawable.msg_close, R.string.ModReaderClear, v -> query.setText(""));
+        clear = iconButton(input, R.drawable.msg_close, R.string.ModReaderClear, false, v -> {
+            CustomUiDrawHelper.performHaptic(v, false);
+            query.setText("");
+        });
         ModActionKeys.bind(clear);
         clear.setVisibility(View.GONE);
         navigation = new FrameLayout(context);
-        bar.addView(navigation, LayoutHelper.createLinear(96, 48));
+        LinearLayout.LayoutParams navLp = LayoutHelper.createLinear(96, 48);
+        navLp.setMarginEnd(dp(6));
+        bar.addView(navigation, navLp);
         LinearLayout arrows = new LinearLayout(context);
         navigation.addView(arrows);
-        previous = button(arrows, R.drawable.caption_arrow_up, R.string.ModReaderPrevious, v -> navigate(false));
-        next = button(arrows, R.drawable.caption_arrow_down, R.string.ModReaderNext, v -> navigate(true));
+        previous = iconButton(arrows, R.drawable.caption_arrow_up, R.string.ModReaderPrevious, true, v -> {
+            CustomUiDrawHelper.performHaptic(v, false);
+            navigate(false);
+        });
+        next = iconButton(arrows, R.drawable.caption_arrow_down, R.string.ModReaderNext, true, v -> {
+            CustomUiDrawHelper.performHaptic(v, false);
+            navigate(true);
+        });
         edgeAction(previous, false, R.string.ModReaderFirst);
         edgeAction(next, true, R.string.ModReaderLast);
+
+        counterBg = new GradientDrawable();
+        counterBg.setCornerRadius(dp(8));
         counter = new TextView(context);
         counter.setMaxLines(1);
         counter.setIncludeFontPadding(false);
         counter.setTextDirection(View.TEXT_DIRECTION_LTR);
-        counter.setGravity(Gravity.CENTER_HORIZONTAL);
-        counter.setTextColor(host.getThemedColor(Theme.key_dialogTextGray));
+        counter.setTypeface(AndroidUtilities.bold());
+        counter.setFontFeatureSettings("tnum");
+        counter.setGravity(Gravity.CENTER);
+        counter.setPadding(dp(7), dp(1.5f), dp(7), dp(1.5f));
+        counter.setBackground(counterBg);
         counter.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        navigation.addView(counter, new FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        FrameLayout.LayoutParams counterLp = new FrameLayout.LayoutParams(
+                LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        navigation.addView(counter, counterLp);
         navigation.setVisibility(View.GONE);
         setNavigationEnabled(false);
         query.addTextChangedListener(new TextWatcherImpl() {
@@ -246,6 +351,7 @@ final class MessageReader {
         // do not forward numpad Enter to the editor action listener.
         query.setOnFocusChangeListener((v, focused) -> {
             if (!focused) enterKey = KeyEvent.KEYCODE_UNKNOWN;
+            animateFocus(focused);
         });
         query.setOnKeyListener((v, key, event) -> enter(event));
         query.setOnEditorActionListener((v, action, event) -> {
@@ -257,6 +363,148 @@ final class MessageReader {
             return true;
         });
         return bar;
+    }
+
+    private void animateFocus(boolean focused) {
+        float target = focused ? 1f : 0f;
+        if (focusAnimator != null && focusAnimator.isRunning()) focusAnimator.cancel();
+        if (!LumaMotion.canAnimateInteraction() || !query.isAttachedToWindow()) {
+            applyFocusFraction(target);
+            return;
+        }
+        if (focusAnimator == null) {
+            focusAnimator = new ValueAnimator();
+            focusAnimator.setDuration(170L);
+            focusAnimator.setInterpolator(LumaMotion.transition(FOCUS_DECEL, true));
+            focusAnimator.addUpdateListener(anim -> applyFocusFraction((float) anim.getAnimatedValue()));
+        }
+        focusAnimator.setFloatValues(focusFraction, target);
+        focusAnimator.start();
+    }
+
+    private void applyFocusFraction(float fraction) {
+        focusFraction = Math.max(0f, Math.min(1f, fraction));
+        if (searchPill != null) searchPill.setFocus(focusFraction);
+        if (searchIcon != null) {
+            int tint = ColorUtils.blendARGB(idleIconColor, accentColor, focusFraction);
+            searchIcon.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
+        }
+    }
+
+    /** Frosted pill surface with crisp hairline rim and smooth accent focus ring, zero draw allocations. */
+    private static final class SearchPillDrawable extends Drawable {
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF pillRect = new RectF();
+        private final RectF haloRect = new RectF();
+        private final Matrix sheenMatrix = new Matrix();
+        private final LinearGradient sheenShader;
+        private final int idleFill;
+        private final int focusedFill;
+        private final int idleBorder;
+        private final int focusedBorder;
+        private final int haloColor;
+        private final float idleStrokePx;
+        private final float focusedStrokePx;
+        private final float haloStrokePx;
+        private final boolean dark;
+        private float focus;
+        private boolean bottomInset;
+
+        SearchPillDrawable(int searchBg, int dialogBg, int accent, boolean dark) {
+            this.dark = dark;
+            int baseSearch = ColorUtils.compositeColors(searchBg, ColorUtils.setAlphaComponent(dialogBg, 255));
+            idleFill = dark
+                    ? ColorUtils.blendARGB(baseSearch, Color.WHITE, 0.055f)
+                    : ColorUtils.blendARGB(baseSearch, Color.WHITE, 0.36f);
+            focusedFill = dark
+                    ? ColorUtils.blendARGB(baseSearch, Color.WHITE, 0.095f)
+                    : ColorUtils.blendARGB(baseSearch, Color.WHITE, 0.62f);
+            idleBorder = ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 34 : 24);
+            focusedBorder = ColorUtils.setAlphaComponent(accent, dark ? 196 : 168);
+            haloColor = ColorUtils.setAlphaComponent(accent, dark ? 52 : 34);
+            idleStrokePx = Math.max(1f, dpf2(0.75f));
+            focusedStrokePx = Math.max(1.5f, dpf2(1.3f));
+            haloStrokePx = dpf2(2.6f);
+            strokePaint.setStyle(Paint.Style.STROKE);
+            haloPaint.setStyle(Paint.Style.STROKE);
+            haloPaint.setStrokeWidth(haloStrokePx);
+            sheenShader = new LinearGradient(
+                    0f, 0f, 0f, 0.45f,
+                    dark ? new int[]{0x18FFFFFF, 0x05FFFFFF, 0x00FFFFFF}
+                            : new int[]{0x42FFFFFF, 0x10FFFFFF, 0x00FFFFFF},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+            sheenPaint.setShader(sheenShader);
+        }
+
+        void setFocus(float fraction) {
+            if (Math.abs(focus - fraction) < 0.002f) return;
+            focus = fraction;
+            invalidateSelf();
+        }
+
+        void setBottomInset(boolean veryShort) {
+            if (bottomInset == veryShort) return;
+            bottomInset = veryShort;
+            invalidateSelf();
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            if (b.isEmpty()) return;
+            float strokeW = idleStrokePx + (focusedStrokePx - idleStrokePx) * focus;
+            float outerPad = dpf2(2.4f);
+            float bottomPad = bottomInset ? dp(4) : outerPad;
+            pillRect.set(b.left + outerPad, b.top + outerPad, b.right - outerPad, b.bottom - bottomPad);
+            if (pillRect.width() <= 0f || pillRect.height() <= 0f) return;
+            float rad = Math.min(dp(18), pillRect.height() * 0.5f);
+
+            if (focus > 0.01f) {
+                haloRect.set(pillRect);
+                float expand = haloStrokePx * 0.35f;
+                haloRect.inset(-expand, -expand);
+                haloPaint.setColor(haloColor);
+                haloPaint.setAlpha(Math.round(Color.alpha(haloColor) * focus));
+                canvas.drawRoundRect(haloRect, rad + expand, rad + expand, haloPaint);
+            }
+
+            fillPaint.setColor(ColorUtils.blendARGB(idleFill, focusedFill, focus));
+            canvas.drawRoundRect(pillRect, rad, rad, fillPaint);
+
+            sheenMatrix.setScale(1f, pillRect.height());
+            sheenMatrix.postTranslate(0f, pillRect.top);
+            sheenShader.setLocalMatrix(sheenMatrix);
+            sheenPaint.setAlpha(dark ? 220 : 255);
+            canvas.drawRoundRect(pillRect, rad, rad, sheenPaint);
+
+            float inset = strokeW * 0.5f;
+            strokePaint.setStrokeWidth(strokeW);
+            strokePaint.setColor(ColorUtils.blendARGB(idleBorder, focusedBorder, focus));
+            canvas.drawRoundRect(
+                    pillRect.left + inset, pillRect.top + inset,
+                    pillRect.right - inset, pillRect.bottom - inset,
+                    Math.max(0f, rad - inset), Math.max(0f, rad - inset), strokePaint);
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(@Nullable ColorFilter colorFilter) {}
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Tactile reader toolbar button with press bounce. */
+    private static final class ActionIconButton extends ImageButton {
+        ActionIconButton(Context context) {
+            super(context);
+        }
+
+        @Override
+        public void setPressed(boolean pressed) {
+            super.setPressed(pressed);
+            CustomUiDrawHelper.applyPressBounce(this, isEnabled() && pressed);
+        }
     }
 
     // Telegram measures the search header before the scrolling text. Capture a text
@@ -276,8 +524,13 @@ final class MessageReader {
             LinearLayout.LayoutParams field = (LinearLayout.LayoutParams) input.getLayoutParams();
             field.width = stack ? LayoutHelper.MATCH_PARENT : 0;
             field.weight = stack ? 0f : 1f;
-            field.rightMargin = stack ? dp(10) : 0;
+            field.setMarginEnd(stack ? dp(10) : dp(4));
             ((LinearLayout.LayoutParams) navigation.getLayoutParams()).gravity = stack ? Gravity.CENTER_HORIZONTAL : -1;
+        }
+        if (searchIcon != null) {
+            boolean showIcon = width >= dp(260);
+            searchIcon.setVisibility(showIcon ? View.VISIBLE : View.GONE);
+            query.setPaddingRelative(dp(showIcon ? 8 : 14), dp(4), dp(4), dp(4));
         }
         boolean compact = height < dp(260);
         if (oldHeight == 0 || moved || compact != (oldHeight < dp(260))) {
@@ -297,8 +550,7 @@ final class MessageReader {
             body.setLineSpacing(0, veryShort ? 1f : 1.1f);
             // In tiny windows keep the progress strip inside the field's touch area.
             bar.setPadding(0, 0, 0, veryShort ? 0 : dp(20));
-            Drawable field = Theme.createRoundRectDrawable(dp(14), host.getThemedColor(Theme.key_dialogSearchBackground));
-            input.setBackground(veryShort ? new InsetDrawable(field, 0, 0, 0, dp(4)) : field);
+            if (searchPill != null) searchPill.setBottomInset(veryShort);
             input.setPadding(0, 0, 0, 0);
         }
     }
@@ -328,12 +580,28 @@ final class MessageReader {
         return true;
     }
 
-    private ImageButton button(LinearLayout parent, int icon, int label, View.OnClickListener action) {
-        ImageButton button = new ImageButton(parent.getContext());
+    private ImageButton iconButton(LinearLayout parent, int icon, int label, boolean navChip, View.OnClickListener action) {
+        ActionIconButton button = new ActionIconButton(parent.getContext());
         button.setImageResource(icon);
-        button.setColorFilter(host.getThemedColor(Theme.key_dialogButton));
+        button.setColorFilter(navChip ? accentColor : idleIconColor, PorterDuff.Mode.SRC_IN);
         button.setContentDescription(getString(label));
-        button.setBackground(Theme.getRoundRectSelectorDrawable(dp(12), host.getThemedColor(Theme.key_dialogButtonSelector)));
+        if (navChip) {
+            int chipFill = ColorUtils.setAlphaComponent(darkSurface ? Color.WHITE : Color.BLACK, darkSurface ? 20 : 12);
+            int chipStroke = ColorUtils.setAlphaComponent(darkSurface ? Color.WHITE : Color.BLACK, darkSurface ? 32 : 20);
+            GradientDrawable backing = new GradientDrawable();
+            backing.setCornerRadius(dp(10));
+            backing.setColor(chipFill);
+            backing.setStroke(Math.max(1, dp(0.6f)), chipStroke);
+            Drawable selector = Theme.getRoundRectSelectorDrawable(dp(10), host.getThemedColor(Theme.key_dialogButtonSelector));
+            LayerDrawable layered = new LayerDrawable(new Drawable[]{
+                    new InsetDrawable(backing, dp(2), dp(19), dp(2), dp(1)),
+                    new InsetDrawable(selector, dp(2), dp(19), dp(2), dp(1))
+            });
+            button.setBackground(layered);
+        } else {
+            Drawable selector = Theme.getRoundRectSelectorDrawable(dp(18), host.getThemedColor(Theme.key_dialogButtonSelector));
+            button.setBackground(new InsetDrawable(selector, dp(6)));
+        }
         button.setOnClickListener(action);
         parent.addView(button, LayoutHelper.createLinear(48, 48));
         return button;
@@ -369,8 +637,8 @@ final class MessageReader {
     private void setNavigationEnabled(boolean enabled) {
         previous.setEnabled(enabled);
         next.setEnabled(enabled);
-        previous.setAlpha(enabled ? 1f : .4f);
-        next.setAlpha(enabled ? 1f : .4f);
+        previous.setAlpha(enabled ? 1f : .36f);
+        next.setAlpha(enabled ? 1f : .36f);
     }
 
     private static void cancelTap(View button) {
@@ -421,25 +689,40 @@ final class MessageReader {
         rendered.removeSpan(highlight);
         rendered.removeSpan(ink);
         if (matches.count() == 0) {
-            position("0");
+            position("0", false);
             counter.setContentDescription(getString(R.string.ModReaderEmpty));
             return;
         }
         rendered.setSpan(highlight, matches.start(), matches.end(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         rendered.setSpan(ink, matches.start(), matches.end(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        position(matches.number() + "/" + matches.count());
+        position(matches.number() + "/" + matches.count(), true);
         counter.setContentDescription(LocaleController.formatString(R.string.ModReaderMatch, matches.number(), matches.count()));
         reveal(matches.start(), true);
     }
 
-    private void position(String label) {
-        counter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+    private void position(String label, boolean hasMatches) {
+        counter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        float maxTextW = dp(78);
         float width = counter.getPaint().measureText(label);
-        if (width > dp(94)) {
-            counter.setTextSize(TypedValue.COMPLEX_UNIT_PX, (float) Math.floor(counter.getTextSize() * dp(94) / width));
+        if (width > maxTextW) {
+            counter.setTextSize(TypedValue.COMPLEX_UNIT_PX, (float) Math.floor(counter.getTextSize() * maxTextW / width));
+        }
+        if (hasMatches) {
+            int pillFill = ColorUtils.setAlphaComponent(accentColor, darkSurface ? 56 : 34);
+            int pillComposite = ColorUtils.compositeColors(pillFill, ColorUtils.setAlphaComponent(dialogBg, 255));
+            counterBg.setColor(pillFill);
+            counterBg.setStroke(Math.max(1, dp(0.55f)), ColorUtils.setAlphaComponent(accentColor, darkSurface ? 105 : 75));
+            counter.setTextColor(CustomUiDrawHelper.readableText(accentColor, pillComposite));
+        } else {
+            int pillFill = ColorUtils.setAlphaComponent(darkSurface ? Color.WHITE : Color.BLACK, darkSurface ? 24 : 14);
+            int pillComposite = ColorUtils.compositeColors(pillFill, ColorUtils.setAlphaComponent(dialogBg, 255));
+            counterBg.setColor(pillFill);
+            counterBg.setStroke(Math.max(1, dp(0.55f)),
+                    ColorUtils.setAlphaComponent(darkSurface ? Color.WHITE : Color.BLACK, darkSurface ? 40 : 22));
+            counter.setTextColor(CustomUiDrawHelper.readableText(host.getThemedColor(Theme.key_dialogTextGray), pillComposite));
         }
         counter.setText(label);
-        int padding = Math.min(dp(30), counter.getLineHeight());
+        int padding = Math.min(dp(26), counter.getLineHeight() + dp(5));
         previous.setPadding(0, padding, 0, 0);
         next.setPadding(0, padding, 0, 0);
     }
@@ -535,11 +818,10 @@ final class MessageReader {
     }
 
     private int textTop(ScrollView scroll) {
-        int[] location = new int[2];
-        body.getLocationInWindow(location);
-        int top = location[1] + body.getTotalPaddingTop();
-        scroll.getLocationInWindow(location);
-        return top - location[1] + scroll.getScrollY();
+        body.getLocationInWindow(windowLocation);
+        int top = windowLocation[1] + body.getTotalPaddingTop();
+        scroll.getLocationInWindow(windowLocation);
+        return top - windowLocation[1] + scroll.getScrollY();
     }
 
     private int firstVisible() {

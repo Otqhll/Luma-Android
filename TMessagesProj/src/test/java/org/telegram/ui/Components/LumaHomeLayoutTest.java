@@ -62,6 +62,9 @@ public class LumaHomeLayoutTest {
             }
         }
         assertEquals(0, LumaHomeLayout.indicatorCount(1, 360, 1f));
+        assertEquals(0, LumaHomeLayout.indicatorCount(100, 40f, 1f));
+        assertEquals(0, LumaHomeLayout.indicatorCount(100, 45f, 1f));
+        assertEquals(2, LumaHomeLayout.indicatorCount(100, 46f, 1f));
     }
 
     @Test public void indicatorTrackStaysStillOnElasticOverscroll() {

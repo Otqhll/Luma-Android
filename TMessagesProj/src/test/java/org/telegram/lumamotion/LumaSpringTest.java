@@ -119,4 +119,39 @@ public class LumaSpringTest {
         assertTrue(LumaSpring.isSettled(atTarget, 1f, -0.01f, -0.01f));
         assertTrue(LumaSpring.isSettled(atTarget, 1f, Float.NaN, Float.NaN));
     }
+
+    @Test public void overdampedHighStiffnessIsMonotonicAndFrameRateInvariant() {
+        LumaSpring.State stiff = new LumaSpring.State(0f, 0f);
+        float prev = 0f;
+        for (int i = 0; i < 60; i++) {
+            LumaSpring.step(stiff, 1f, 20000f, 2.0f, 1f / 120f);
+            assertTrue(Float.isFinite(stiff.position) && Float.isFinite(stiff.velocity));
+            assertTrue(stiff.position >= prev && stiff.position <= 1.00001f);
+            prev = stiff.position;
+        }
+        assertTrue(LumaSpring.isSettled(stiff, 1f, 0.001f, 0.01f));
+
+        LumaSpring.State hz60 = new LumaSpring.State(0f, 3f);
+        LumaSpring.State hz120 = new LumaSpring.State(0f, 3f);
+        LumaSpring.State hz144 = new LumaSpring.State(0f, 3f);
+        float k = LumaSpring.stiffness(MotionCurves.SMOOTH, 1f);
+        float z = LumaSpring.dampingRatio(MotionCurves.SMOOTH);
+        for (int i = 0; i < 30; i++) LumaSpring.step(hz60, 1f, k, z, 1f / 60f);
+        for (int i = 0; i < 60; i++) LumaSpring.step(hz120, 1f, k, z, 1f / 120f);
+        for (int i = 0; i < 72; i++) LumaSpring.step(hz144, 1f, k, z, 1f / 144f);
+        assertEquals(hz60.position, hz120.position, 0.0001f);
+        assertEquals(hz120.position, hz144.position, 0.0001f);
+        assertEquals(hz60.velocity, hz120.velocity, 0.0001f);
+
+        LumaSpring.State under = new LumaSpring.State(0f, 2.5f);
+        LumaSpring.State crit = new LumaSpring.State(0f, 2.5f);
+        LumaSpring.State over = new LumaSpring.State(0f, 2.5f);
+        LumaSpring.step(under, 1f, 440f, 0.9998f, 0.05f);
+        LumaSpring.step(crit, 1f, 440f, 1.0f, 0.05f);
+        LumaSpring.step(over, 1f, 440f, 1.0002f, 0.05f);
+        assertEquals(crit.position, under.position, 0.0002f);
+        assertEquals(crit.position, over.position, 0.0002f);
+        assertEquals(crit.velocity, under.velocity, 0.002f);
+        assertEquals(crit.velocity, over.velocity, 0.002f);
+    }
 }

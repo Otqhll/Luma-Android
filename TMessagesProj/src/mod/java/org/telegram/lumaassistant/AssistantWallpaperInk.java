@@ -6,42 +6,60 @@ import androidx.core.graphics.ColorUtils;
 /** A static tint and opaque label colors with contrast independent of wallpaper pixels. */
 final class AssistantWallpaperInk {
     private static final double TARGET = 4.5;
+    // Leave contrast headroom beyond 4.5:1 so secondary and accent labels retain distinct tone over wallpapers.
+    private static final double SCRIM_HEADROOM = 6.5;
+    private static final int MIN_SCRIM_ALPHA = 188;
     private AssistantWallpaperInk() {}
 
     static int scrim(int page) {
-        // Reveal artwork in the margins without sampling or snapshotting private wallpaper.
-        for (int alpha = 156; alpha < 255; alpha += 8) {
-            int tint = ColorUtils.setAlphaComponent(page, alpha);
+        // Binary-search the lowest alpha >= MIN_SCRIM_ALPHA that preserves visual hierarchy without sampling pixels.
+        int lo = MIN_SCRIM_ALPHA, hi = 255;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            int tint = ColorUtils.setAlphaComponent(page, mid);
             int low = ColorUtils.compositeColors(tint, Color.BLACK);
             int high = ColorUtils.compositeColors(tint, Color.WHITE);
-            if (Math.max(contrast(Color.BLACK, low, high), contrast(Color.WHITE, low, high)) >= TARGET + .08) {
-                return tint;
+            double lowLum = ColorUtils.calculateLuminance(low);
+            double highLum = ColorUtils.calculateLuminance(high);
+            if (Math.max(contrast(0.0, Color.BLACK, low, lowLum, high, highLum),
+                    contrast(1.0, Color.WHITE, low, lowLum, high, highLum)) >= SCRIM_HEADROOM) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
             }
         }
-        return ColorUtils.setAlphaComponent(page, 255);
+        return ColorUtils.setAlphaComponent(page, lo);
     }
 
     static int onScrim(int color, int tint) {
         int low = ColorUtils.compositeColors(tint, Color.BLACK);
         int high = ColorUtils.compositeColors(tint, Color.WHITE);
+        double lowLum = ColorUtils.calculateLuminance(low);
+        double highLum = ColorUtils.calculateLuminance(high);
         int preferred = ColorUtils.setAlphaComponent(color, 255);
-        if (contrast(preferred, low, high) >= TARGET) return preferred;
-        int target = contrast(Color.WHITE, low, high) >= contrast(Color.BLACK, low, high) ? Color.WHITE : Color.BLACK;
+        if (contrast(ColorUtils.calculateLuminance(preferred), preferred, low, lowLum, high, highLum) >= TARGET) {
+            return preferred;
+        }
+        int target = contrast(1.0, Color.WHITE, low, lowLum, high, highLum)
+                >= contrast(0.0, Color.BLACK, low, lowLum, high, highLum) ? Color.WHITE : Color.BLACK;
         // Only shift as far as necessary, preserving the Studio accent when possible.
         float a = 0f, b = 1f;
         for (int i = 0; i < 9; i++) {
             float mid = (a + b) * .5f;
-            if (contrast(ColorUtils.blendARGB(preferred, target, mid), low, high) >= TARGET) b = mid;
-            else a = mid;
+            int candidate = ColorUtils.blendARGB(preferred, target, mid);
+            if (contrast(ColorUtils.calculateLuminance(candidate), candidate, low, lowLum, high, highLum) >= TARGET) {
+                b = mid;
+            } else {
+                a = mid;
+            }
         }
         return ColorUtils.blendARGB(preferred, target, b);
     }
 
-    private static double contrast(int text, int low, int high) {
-        double luminance = ColorUtils.calculateLuminance(text);
+    private static double contrast(double luminance, int text, int low, double lowLum, int high, double highLum) {
         // Any actual wallpaper pixel after tinting lies between these two luminances.
-        if (luminance >= ColorUtils.calculateLuminance(high)) return ColorUtils.calculateContrast(text, high);
-        if (luminance <= ColorUtils.calculateLuminance(low)) return ColorUtils.calculateContrast(text, low);
+        if (luminance >= highLum) return ColorUtils.calculateContrast(text, high);
+        if (luminance <= lowLum) return ColorUtils.calculateContrast(text, low);
         return 1.0;
     }
 }

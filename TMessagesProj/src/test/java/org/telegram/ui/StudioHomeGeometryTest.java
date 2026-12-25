@@ -39,4 +39,23 @@ public class StudioHomeGeometryTest {
             }
         }
     }
+
+    @Test public void nonFiniteOrUndersizedBoundsStaySafeAndPreventRowOverlap() {
+        StudioHomeGeometry layout = new StudioHomeGeometry();
+        layout.measure(Float.NaN, true, 41, 56, 54, 6);
+        assertEquals(0f, layout.minHeight(), 0f);
+        assertEquals(0f, layout.fabBottom(Float.NaN), 0f);
+
+        layout.measure(2f, false, -10, -20, -30, -5);
+        assertEquals(88f, layout.rowTop, 0f);
+        assertEquals(0f, layout.rowHeight, 0f);
+        assertEquals(0f, layout.fabSize, 0f);
+        assertEquals(0f, layout.dockHeight, 0f);
+        assertEquals(12f, layout.dockBottomMargin, 0f);
+
+        layout.measure(2f, true, 45, 64, 64, 20);
+        float minFabBottom = layout.rowTop + 2f * layout.rowHeight + 16f + layout.fabSize;
+        assertEquals(minFabBottom, layout.fabBottom(50f), 0.001f);
+        assertEquals(minFabBottom, layout.fabBottom(Float.POSITIVE_INFINITY), 0.001f);
+    }
 }

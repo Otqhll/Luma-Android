@@ -3,55 +3,105 @@ package org.telegram.lumaassistant;
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.LocaleController.getString;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
-import android.text.TextWatcher;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.LeadingMarginSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.animation.LinearInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.textclassifier.TextClassifier;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.core.graphics.ColorUtils;
 
+import org.telegram.lumamotion.LumaMotion;
+import org.telegram.lumamotion.PressMotion;
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.ui.ActionBar.AlertDialog;
-import org.telegram.ui.LumaScreenPalette;
 import org.telegram.ui.Components.CustomUiDrawHelper;
+import org.telegram.ui.LumaScreenPalette;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /** A single scrolling conversation with a fixed, keyboard-aware composer. */
 final class AssistantChatView extends LinearLayout {
+    private static final int SEND_STATE_NONE = -1, SEND_STATE_DISABLED = 0, SEND_STATE_READY = 1, SEND_STATE_BUSY = 2;
+
+    private static final class BubbleSlot {
+        final TextView speaker, body;
+        final boolean user, receipt, firstInGroup;
+        final int receiptHeadingEnd;
+
+        BubbleSlot(TextView speaker, TextView body, boolean user, boolean receipt, boolean firstInGroup,
+                   int receiptHeadingEnd) {
+            this.speaker = speaker;
+            this.body = body;
+            this.user = user;
+            this.receipt = receipt;
+            this.firstInGroup = firstInGroup;
+            this.receiptHeadingEnd = receiptHeadingEnd;
+        }
+    }
+
     private final AssistantActivity host;
+    private final View topDivider;
     private final ScrollView scroll;
-    private final LinearLayout column, modes, thread, composer, scrollContent, notices, readingPane;
+    private final LinearLayout column, modes, thread, composer, scrollContent, notices, undoCard, readingPane;
     private final TextView chat, setup, status, undo, diffSummary, catchUp, ideas;
     private final ArrayList<TextView> starters = new ArrayList<>(2);
+    private final ArrayList<BubbleSlot> bubbleSlots = new ArrayList<>();
     // View-only state; no prompts or settings are persisted.
     private View lastSpeaker, lastReply;
+    private LinearLayout welcomeCard;
+    private FrameLayout welcomeBadge;
+    private ImageView welcomeBadgeIcon;
+    private View welcomeDivider;
+    private TextView welcomeTitle, welcomeSubtitle, welcomeExamples;
+    private TextView thinkingSpeaker;
+    private ThinkingDotsView thinkingView;
     private String chosenStarter; // Only the localized preset, never a copy of user input.
     private long shownIdentity, shownConversation;
     private final ImageButton send;
@@ -62,9 +112,12 @@ final class AssistantChatView extends LinearLayout {
         catchUpQueued = false;
         updateCatchUp();
     };
-    private boolean settings, busy, compact, shortLabels, catchUpQueued, hasHistory;
-    private int page, ink, muted, accent, panel, edge, floatingInk, floatingMuted, floatingAccent;
-    private boolean wallpaperVisible;
+    private boolean settings, busy, compact, shortLabels, catchUpQueued, hasHistory, composerFocused;
+    private boolean darkTheme, sheenEnabled, wallpaperVisible;
+    private int page, ink, muted, accent, panel, edge, surfaceText, surfaceSecondary, accentFill, onAccent;
+    private int floatingInk, floatingMuted, floatingAccent;
+    private int lastSendState = SEND_STATE_NONE;
+    private int lastComposerKey = Integer.MIN_VALUE;
 
     AssistantChatView(Context context, AssistantActivity host) {
         super(context);
@@ -79,6 +132,11 @@ final class AssistantChatView extends LinearLayout {
             setImportantForContentCapture(IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
         }
 
+        // Crisp hairline seam between the ActionBar and the page or wallpaper scrim.
+        topDivider = new View(context);
+        topDivider.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        addView(topDivider, new LayoutParams(MATCH_PARENT, Math.max(1, dp(0.75f))));
+
         // Keep long answers and the two tabs readable on tablets and in landscape.
         setGravity(Gravity.CENTER_HORIZONTAL);
         column = new LinearLayout(context) {
@@ -91,12 +149,14 @@ final class AssistantChatView extends LinearLayout {
             }
         };
         column.setOrientation(VERTICAL);
-        addView(column, new LayoutParams(MATCH_PARENT, MATCH_PARENT));
+        addView(column, new LayoutParams(MATCH_PARENT, 0, 1));
 
         modes = new LinearLayout(context);
         modes.setPadding(dp(3), dp(3), dp(3), dp(3));
         chat = button(R.string.LumaCloudAssistantChatMode, () -> host.selectMode(false));
         setup = button(R.string.LumaCloudAssistantSettingsMode, () -> host.selectMode(true));
+        attachPressBounce(chat);
+        attachPressBounce(setup);
         modes.addView(chat, new LayoutParams(0, MATCH_PARENT, 1));
         modes.addView(setup, reverseRows ? 0 : modes.getChildCount(), new LayoutParams(0, MATCH_PARENT, 1));
         chat.setId(View.generateViewId());
@@ -104,7 +164,7 @@ final class AssistantChatView extends LinearLayout {
         chat.setAccessibilityTraversalBefore(setup.getId());
         chat.setNextFocusForwardId(setup.getId());
         modes.setGravity(Gravity.CENTER_VERTICAL);
-        column.addView(modes, margins(MATCH_PARENT, 16, 8, 16, 2));
+        column.addView(modes, margins(MATCH_PARENT, 16, 10, 16, 4));
 
         scroll = new ScrollView(context) {
             @Override protected void onScrollChanged(int x, int y, int oldX, int oldY) {
@@ -115,9 +175,10 @@ final class AssistantChatView extends LinearLayout {
         scroll.setSaveEnabled(false);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipToPadding(false);
         thread = new LinearLayout(context);
         thread.setOrientation(VERTICAL);
-        thread.setPadding(dp(16), dp(12), dp(16), dp(12));
+        thread.setPadding(dp(16), dp(12), dp(16), dp(14));
         scrollContent = new LinearLayout(context);
         scrollContent.setOrientation(VERTICAL);
         scrollContent.addView(thread, new LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1));
@@ -128,7 +189,9 @@ final class AssistantChatView extends LinearLayout {
         catchUp = button(R.string.LumaCloudAssistantLatestReply, this::jumpToReply);
         catchUp.setVisibility(GONE);
         catchUp.setCompoundDrawablePadding(dp(6));
-        LayoutParams cue = margins(WRAP_CONTENT, 12, 0, 12, 0);
+        catchUp.setPadding(dp(14), dp(6), dp(14), dp(6));
+        attachPressBounce(catchUp);
+        LayoutParams cue = margins(WRAP_CONTENT, 12, 2, 12, 4);
         cue.gravity = endEdge();
         readingPane.addView(catchUp, cue);
         readingPane.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateCatchUp());
@@ -137,26 +200,38 @@ final class AssistantChatView extends LinearLayout {
         notices = new LinearLayout(context);
         notices.setOrientation(VERTICAL);
         column.addView(notices, new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        status = text(14);
+        status = text(13.5f);
         status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-        status.setPaddingRelative(dp(12), dp(7), dp(12), dp(7));
+        status.setPaddingRelative(dp(13), dp(8), dp(13), dp(8));
         status.setCompoundDrawablePadding(dp(8));
         status.setVisibility(GONE);
         notices.addView(status, margins(MATCH_PARENT, 16, 2, 16, 4));
-        diffSummary = text(12);
+
+        // Group diff preview and Undo action inside one crisp accent-rimmed proposal/undo card.
+        undoCard = new LinearLayout(context);
+        undoCard.setOrientation(VERTICAL);
+        undoCard.setPaddingRelative(dp(18), dp(10), dp(12), dp(10));
+        undoCard.setVisibility(GONE);
+        diffSummary = text(12.5f);
         diffSummary.setMaxLines(2);
+        diffSummary.setLineSpacing(dp(2), 1f);
         diffSummary.setEllipsize(TextUtils.TruncateAt.END);
-        diffSummary.setPaddingRelative(dp(12), dp(5), dp(12), dp(3));
         diffSummary.setVisibility(GONE);
-        notices.addView(diffSummary, margins(MATCH_PARENT, 16, 0, 16, 2));
+        undoCard.addView(diffSummary, margins(MATCH_PARENT, 0, 0, 0, 8));
         undo = button(R.string.LumaCloudAssistantUndo, host::undo);
         undo.setVisibility(GONE);
+        undo.setMinHeight(dp(40));
+        undo.setPadding(dp(14), dp(6), dp(14), dp(6));
         undo.setCompoundDrawablePadding(dp(8));
-        notices.addView(undo, margins(WRAP_CONTENT, 16, 0, 16, 0));
+        attachPressBounce(undo);
+        LayoutParams undoLp = new LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+        undoLp.gravity = startEdge();
+        undoCard.addView(undo, undoLp);
+        notices.addView(undoCard, margins(MATCH_PARENT, 16, 2, 16, 4));
 
         composer = new LinearLayout(context);
         composer.setGravity(Gravity.BOTTOM);
-        inlinePadding(composer, dp(16), dp(4), dp(4), dp(4));
+        inlinePadding(composer, dp(16), dp(5), dp(5), dp(5));
         prompt = new EditText(context) {
             @Override public boolean onTextContextMenuItem(int id) {
                 if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) return false;
@@ -167,7 +242,7 @@ final class AssistantChatView extends LinearLayout {
         };
         prompt.setBackground(null);
         prompt.setMinHeight(dp(48));
-        inlinePadding(prompt, 0, dp(10), dp(6), dp(10));
+        inlinePadding(prompt, 0, dp(10), dp(8), dp(10));
         prompt.setTextSize(16);
         prompt.setMaxLines(4);
         prompt.setGravity(Gravity.CENTER_VERTICAL | startEdge());
@@ -181,14 +256,21 @@ final class AssistantChatView extends LinearLayout {
             prompt.setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO);
             prompt.setTextClassifier(TextClassifier.NO_OP);
         }
+        prompt.setOnFocusChangeListener((v, hasFocus) -> {
+            composerFocused = hasFocus;
+            updateComposerBackground(false);
+        });
         composer.addView(prompt, new LayoutParams(0, WRAP_CONTENT, 1));
         ideas = button(R.string.LumaCloudAssistantIdeasButton, this::showExamples);
         ideas.setVisibility(GONE);
         ideas.setContentDescription(getString(R.string.LumaCloudAssistantIdeasTitle));
+        ideas.setPadding(dp(14), dp(6), dp(14), dp(6));
+        attachPressBounce(ideas);
         composer.addView(ideas, reverseRows ? 0 : composer.getChildCount(), new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
         send = new ImageButton(context);
-        send.setPadding(dp(11), dp(11), dp(11), dp(11));
+        send.setPadding(dp(12), dp(12), dp(12), dp(12));
         send.setOnClickListener(v -> host.sendOrStop());
+        attachPressBounce(send);
         composer.addView(send, reverseRows ? 0 : composer.getChildCount(), new LayoutParams(dp(48), dp(48)));
         column.addView(composer, margins(MATCH_PARENT, 12, 6, 12, 12));
 
@@ -218,10 +300,10 @@ final class AssistantChatView extends LinearLayout {
         int maxLines = heightPx < dp(250) ? 1 : heightPx < dp(430) ? 2 : 4;
         if (prompt.getMaxLines() != maxLines) prompt.setMaxLines(maxLines);
         int verticalInset = dp(maxLines == 1 ? 6 : 10);
-        if (prompt.getPaddingTop() != verticalInset) inlinePadding(prompt, 0, verticalInset, dp(6), verticalInset);
+        if (prompt.getPaddingTop() != verticalInset) inlinePadding(prompt, 0, verticalInset, dp(8), verticalInset);
         LayoutParams fieldSize = (LayoutParams) prompt.getLayoutParams();
         if (maxLines == 1) {
-            android.graphics.Paint.FontMetricsInt font = prompt.getPaint().getFontMetricsInt();
+            Paint.FontMetricsInt font = prompt.getPaint().getFontMetricsInt();
             fieldSize.height = Math.max(dp(48), Math.max(prompt.getLineHeight(), font.bottom - font.top) + 2 * verticalInset);
         } else {
             fieldSize.height = WRAP_CONTENT;
@@ -271,7 +353,19 @@ final class AssistantChatView extends LinearLayout {
         return p;
     }
 
-    private TextView text(int size) {
+    private static void attachPressBounce(View view) {
+        view.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (v.isEnabled()) PressMotion.update(v, true);
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                PressMotion.update(v, false);
+            }
+            return false;
+        });
+    }
+
+    private TextView text(float size) {
         TextView view = new TextView(getContext());
         view.setTextSize(size);
         view.setSaveEnabled(false);
@@ -314,9 +408,65 @@ final class AssistantChatView extends LinearLayout {
         return fill;
     }
 
+    private Drawable frostedCard(int fillStart, int fillEnd, float tl, float tr, float br, float bl,
+                                 int stroke, float strokeDp, int sheenAlpha) {
+        int strokePx = Math.max(1, dp(strokeDp));
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{fillStart, fillEnd});
+        base.setCornerRadii(new float[]{tl, tl, tr, tr, br, br, bl, bl});
+        base.setStroke(strokePx, stroke);
+        if (sheenAlpha <= 0) return base;
+        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(sheenAlpha, 255, 255, 255),
+                        Color.argb(sheenAlpha / 5, 255, 255, 255), 0x00FFFFFF});
+        float innerTl = Math.max(0f, tl - strokePx);
+        float innerTr = Math.max(0f, tr - strokePx);
+        sheen.setCornerRadii(new float[]{innerTl, innerTl, innerTr, innerTr, 0f, 0f, 0f, 0f});
+        LayerDrawable layer = new LayerDrawable(new Drawable[]{base, sheen});
+        layer.setLayerInset(1, strokePx, strokePx, strokePx, 0);
+        return layer;
+    }
+
+    private Drawable frostedCard(int fillStart, int fillEnd, int radiusDp, int stroke, float strokeDp, int sheenAlpha) {
+        float r = dp(radiusDp);
+        return frostedCard(fillStart, fillEnd, r, r, r, r, stroke, strokeDp, sheenAlpha);
+    }
+
+    private Drawable railCard(int fillStart, int fillEnd, int radiusDp, int stroke, float strokeDp,
+                              int railColor, int sheenAlpha) {
+        int strokePx = Math.max(1, dp(strokeDp));
+        float r = dp(radiusDp);
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{fillStart, fillEnd});
+        base.setCornerRadius(r);
+        base.setStroke(strokePx, stroke);
+        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.argb(sheenAlpha, 255, 255, 255),
+                        Color.argb(sheenAlpha / 5, 255, 255, 255), 0x00FFFFFF});
+        float innerR = Math.max(0f, r - strokePx);
+        sheen.setCornerRadii(new float[]{innerR, innerR, innerR, innerR, 0f, 0f, 0f, 0f});
+        GradientDrawable rail = new GradientDrawable();
+        rail.setColor(railColor);
+        rail.setCornerRadius(dp(2));
+        LayerDrawable layer = new LayerDrawable(new Drawable[]{base, sheen, rail});
+        layer.setLayerInset(1, strokePx, strokePx, strokePx, 0);
+        int railW = Math.max(dp(3), dp(3.5f));
+        int side = dp(7);
+        int vert = dp(11);
+        layer.setLayerWidth(2, railW);
+        layer.setLayerGravity(2, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.FILL_VERTICAL);
+        layer.setLayerInset(2, LocaleController.isRTL ? 0 : side, vert, LocaleController.isRTL ? side : 0, vert);
+        return layer;
+    }
+
+    private int sheenAlpha(float factor) {
+        int base = darkTheme ? (sheenEnabled ? 34 : 16) : (sheenEnabled ? 88 : 42);
+        return Math.max(0, Math.min(255, Math.round(base * factor)));
+    }
+
     private Drawable control(int fill, int radius, int stroke, int rippleInk) {
+        int end = ColorUtils.blendARGB(fill, page, darkTheme ? 0.14f : 0.08f);
+        Drawable surface = frostedCard(fill, end, radius, stroke, 0.75f, sheenAlpha(0.75f));
         return new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(rippleInk, 46)),
-                outlined(fill, radius, stroke), null);
+                surface, pill(Color.WHITE, radius));
     }
 
     private Drawable icon(int resource, int size, int tint) {
@@ -341,47 +491,143 @@ final class AssistantChatView extends LinearLayout {
         muted = palette.secondary();
         accent = palette.accent();
         panel = palette.surface();
-        edge = ColorUtils.blendARGB(panel, palette.surfaceText(), .10f);
+        surfaceText = palette.surfaceText();
+        surfaceSecondary = palette.surfaceSecondary();
+        accentFill = palette.accentFill();
+        onAccent = palette.onAccent();
+        darkTheme = ColorUtils.calculateLuminance(page) < 0.25;
+        sheenEnabled = CustomUiConfig.isEffectiveGlassSheen();
+        edge = ColorUtils.blendARGB(panel, surfaceText, darkTheme ? 0.14f : 0.10f);
+
         int scrim = wallpaperVisible ? AssistantWallpaperInk.scrim(page) : page;
         // Precompute three floating roles once per repaint, not once for every message.
         floatingInk = wallpaperVisible ? AssistantWallpaperInk.onScrim(ink, scrim) : ink;
         floatingMuted = wallpaperVisible ? AssistantWallpaperInk.onScrim(muted, scrim) : muted;
         floatingAccent = wallpaperVisible ? AssistantWallpaperInk.onScrim(accent, scrim) : accent;
         setBackgroundColor(scrim);
-        modes.setBackground(outlined(panel, 19, edge));
+        topDivider.setBackgroundColor(ColorUtils.blendARGB(edge, accent, darkTheme ? 0.14f : 0.08f));
+
+        int modesStart = ColorUtils.blendARGB(panel, surfaceText, darkTheme ? 0.03f : 0.0f);
+        int modesEnd = ColorUtils.blendARGB(panel, page, darkTheme ? 0.18f : 0.12f);
+        modes.setBackground(frostedCard(modesStart, modesEnd, 20, edge, 0.8f, sheenAlpha(0.70f)));
         styleTab(chat, !settings);
         styleTab(setup, settings);
-        int tint = ColorUtils.blendARGB(panel, palette.rawAccent(), .10f);
-        undo.setBackground(control(tint, 14, tint, accent));
+
+        int tint = ColorUtils.blendARGB(panel, palette.rawAccent(), darkTheme ? 0.16f : 0.10f);
+        int tintStroke = ColorUtils.blendARGB(panel, accent, darkTheme ? 0.34f : 0.24f);
+        undo.setBackground(control(tint, 12, tintStroke, accent));
         int undoInk = CustomUiDrawHelper.readableText(accent, tint);
         undo.setTextColor(undoInk);
-        Drawable back = icon(R.drawable.chats_undo, 18, undoInk);
+        Drawable back = icon(R.drawable.chats_undo, 17, undoInk);
         if (back != null) back.setAutoMirrored(true);
         inlineIcons(undo, back, null);
-        int cueInk = CustomUiDrawHelper.readableText(accent, panel);
+        paintUndoCard();
+
+        int cueStart = ColorUtils.blendARGB(panel, accent, darkTheme ? 0.10f : 0.06f);
+        int cueRim = ColorUtils.blendARGB(panel, accent, darkTheme ? 0.36f : 0.26f);
+        int cueInk = CustomUiDrawHelper.readableText(accent, cueStart);
         catchUp.setTextColor(cueInk);
-        catchUp.setBackground(control(panel, 22, edge, accent));
-        inlineIcons(catchUp, icon(R.drawable.msg_go_down, 18, cueInk), null);
-        status.setBackground(pill(panel, 12));
-        status.setTextColor(palette.surfaceSecondary());
-        diffSummary.setTextColor(muted);
-        inlineIcons(status, icon(busy ? R.drawable.msg_recent : R.drawable.msg_info, 16, palette.surfaceSecondary()), null);
-        composer.setBackground(outlined(panel, 26, edge));
-        prompt.setTextColor(palette.surfaceText());
-        prompt.setHintTextColor(palette.surfaceSecondary());
-        ideas.setBackground(control(tint, 20, tint, accent));
+        catchUp.setBackground(control(cueStart, 24, cueRim, accent));
+        inlineIcons(catchUp, icon(R.drawable.msg_go_down, 17, cueInk), null);
+
+        paintStatus();
+        updateComposerBackground(true);
+        prompt.setTextColor(surfaceText);
+        prompt.setHintTextColor(surfaceSecondary);
+        ideas.setBackground(control(tint, 20, tintStroke, accent));
         ideas.setTextColor(CustomUiDrawHelper.readableText(accent, tint));
-        send.setBackground(control(palette.accentFill(), 22, palette.accentFill(), palette.onAccent()));
-        send.setColorFilter(palette.onAccent());
+        paintSendButton(true);
+
         for (Runnable painter : colors) painter.run();
+        paintWelcome();
+        paintBubbles();
+        paintThinking();
+    }
+
+    private void paintStatus() {
+        int statusFill = busy ? ColorUtils.blendARGB(panel, accent, darkTheme ? 0.14f : 0.08f) : panel;
+        int statusEnd = ColorUtils.blendARGB(statusFill, page, darkTheme ? 0.16f : 0.08f);
+        int statusRim = busy ? ColorUtils.blendARGB(panel, accent, darkTheme ? 0.38f : 0.28f) : edge;
+        status.setBackground(frostedCard(statusFill, statusEnd, 14, statusRim, 0.75f, sheenAlpha(0.65f)));
+        int textColor = CustomUiDrawHelper.readableText(busy ? accent : surfaceSecondary, statusFill);
+        status.setTextColor(textColor);
+        inlineIcons(status, icon(busy ? R.drawable.msg_recent : R.drawable.msg_info, 16, textColor), null);
+    }
+
+    private void paintUndoCard() {
+        int fillStart = ColorUtils.blendARGB(panel, accent, darkTheme ? 0.08f : 0.04f);
+        int fillEnd = ColorUtils.blendARGB(panel, page, darkTheme ? 0.16f : 0.08f);
+        int rim = ColorUtils.blendARGB(panel, accent, darkTheme ? 0.34f : 0.26f);
+        int rail = ColorUtils.blendARGB(accent, surfaceText, darkTheme ? 0.12f : 0.0f);
+        undoCard.setBackground(railCard(fillStart, fillEnd, 16, rim, 0.85f, rail, sheenAlpha(0.75f)));
+        diffSummary.setTextColor(CustomUiDrawHelper.readableText(ink, fillStart));
+    }
+
+    private void syncUndoCardVisibility() {
+        boolean showDiff = diffSummary.getVisibility() == VISIBLE;
+        boolean showUndo = undo.getVisibility() == VISIBLE;
+        LayoutParams diffLp = (LayoutParams) diffSummary.getLayoutParams();
+        diffLp.bottomMargin = showUndo ? dp(8) : 0;
+        int next = (showDiff || showUndo) ? VISIBLE : GONE;
+        if (undoCard.getVisibility() != next) undoCard.setVisibility(next);
+    }
+
+    private void updateComposerBackground(boolean force) {
+        int key = (composerFocused ? 1 : 0) ^ (darkTheme ? 2 : 0) ^ (sheenEnabled ? 4 : 0)
+                ^ (panel * 31) ^ (accent * 17) ^ (edge * 13);
+        if (!force && key == lastComposerKey) return;
+        lastComposerKey = key;
+        int liftStart = ColorUtils.blendARGB(panel, surfaceText, darkTheme ? (composerFocused ? 0.06f : 0.03f) : 0.0f);
+        int liftEnd = ColorUtils.blendARGB(panel, page, darkTheme ? 0.14f : 0.06f);
+        int rim = composerFocused ? ColorUtils.blendARGB(panel, accent, darkTheme ? 0.72f : 0.74f) : edge;
+        float rimDp = composerFocused ? 1.35f : 0.85f;
+        composer.setBackground(frostedCard(liftStart, liftEnd, 28, rim, rimDp, sheenAlpha(composerFocused ? 0.95f : 0.72f)));
+    }
+
+    private void paintSendButton(boolean force) {
+        int state = busy ? SEND_STATE_BUSY
+                : AssistantConversations.hasPromptContent(prompt.getText()) ? SEND_STATE_READY : SEND_STATE_DISABLED;
+        if (!force && state == lastSendState) return;
+        lastSendState = state;
+        send.setAlpha(1f);
+        if (state == SEND_STATE_BUSY) {
+            int stopFill = ColorUtils.blendARGB(panel, 0xFFD94A53, darkTheme ? 0.28f : 0.14f);
+            int stopEnd = ColorUtils.blendARGB(stopFill, 0xFFB02A37, darkTheme ? 0.18f : 0.06f);
+            int stopRim = ColorUtils.blendARGB(stopFill, 0xFFD94A53, darkTheme ? 0.56f : 0.42f);
+            int stopInk = CustomUiDrawHelper.readableText(darkTheme ? 0xFFFF868D : 0xFFB4232C, stopFill);
+            send.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(ColorUtils.setAlphaComponent(stopInk, 48)),
+                    frostedCard(stopFill, stopEnd, 24, stopRim, 0.85f, sheenAlpha(0.7f)),
+                    pill(Color.WHITE, 24)));
+            send.setColorFilter(stopInk);
+        } else if (state == SEND_STATE_READY) {
+            int start = ColorUtils.blendARGB(accentFill, Color.WHITE, darkTheme ? 0.10f : 0.14f);
+            int end = ColorUtils.blendARGB(accentFill, Color.BLACK, darkTheme ? 0.10f : 0.08f);
+            int rim = ColorUtils.blendARGB(start, Color.WHITE, darkTheme ? 0.24f : 0.18f);
+            send.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(ColorUtils.setAlphaComponent(onAccent, 56)),
+                    frostedCard(start, end, 24, rim, 0.7f, sheenAlpha(0.9f)),
+                    pill(Color.WHITE, 24)));
+            send.setColorFilter(onAccent);
+        } else {
+            int idleFill = ColorUtils.blendARGB(panel, surfaceText, darkTheme ? 0.08f : 0.06f);
+            int idleRim = ColorUtils.blendARGB(panel, surfaceText, darkTheme ? 0.14f : 0.10f);
+            send.setBackground(frostedCard(idleFill, idleFill, 24, idleRim, 0.65f, 0));
+            send.setColorFilter(ColorUtils.setAlphaComponent(surfaceSecondary, 160));
+        }
     }
 
     private void styleTab(TextView tab, boolean active) {
         tab.setSelected(active);
-        int bg = active ? ColorUtils.blendARGB(page, accent, .18f) : Color.TRANSPARENT;
+        int bgStart = active ? ColorUtils.blendARGB(panel, accent, darkTheme ? 0.24f : 0.15f) : Color.TRANSPARENT;
+        int bgEnd = active ? ColorUtils.blendARGB(panel, accent, darkTheme ? 0.15f : 0.09f) : Color.TRANSPARENT;
+        Drawable surface = active
+                ? frostedCard(bgStart, bgEnd, 17, ColorUtils.blendARGB(bgStart, accent, darkTheme ? 0.42f : 0.30f),
+                        0.75f, sheenAlpha(0.85f))
+                : null;
         tab.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 42)),
-                pill(bg, 16), null));
-        tab.setTextColor(CustomUiDrawHelper.readableText(active ? accent : muted, active ? bg : panel));
+                surface, pill(Color.WHITE, 17)));
+        tab.setTextColor(CustomUiDrawHelper.readableText(active ? accent : surfaceSecondary, active ? bgStart : panel));
         tab.setTypeface(Typeface.DEFAULT, active ? Typeface.BOLD : Typeface.NORMAL);
     }
 
@@ -411,6 +657,7 @@ final class AssistantChatView extends LinearLayout {
         setup.setEnabled(!busy);
         undo.setVisibility(settings && canUndo && !busy ? VISIBLE : GONE);
         if (!settings || !canUndo || busy) diffSummary.setVisibility(GONE);
+        syncUndoCardVisibility();
         updatePromptHint();
         prompt.setEnabled(!busy);
         send.setImageResource(busy ? R.drawable.msg_close : R.drawable.msg_send);
@@ -431,39 +678,68 @@ final class AssistantChatView extends LinearLayout {
             return;
         }
         Integer restore = keepReading ? Integer.valueOf(readingY) : viewportChange.restoreY();
+        stopThinking();
         lastSpeaker = lastReply = null;
         catchUp.setVisibility(GONE);
         thread.removeAllViews();
         colors.clear();
         starters.clear();
+        bubbleSlots.clear();
+        welcomeCard = null;
+        welcomeBadge = null;
+        welcomeBadgeIcon = null;
+        welcomeDivider = null;
+        welcomeTitle = null;
+        welcomeSubtitle = null;
+        welcomeExamples = null;
+        thinkingSpeaker = null;
+        thinkingView = null;
+
         boolean empty = messages.isEmpty() && !busy;
         thread.setGravity(empty ? Gravity.CENTER : Gravity.BOTTOM);
         if (empty) {
             welcome();
+            wrapWelcomeCard();
         } else {
-        String diffTitle = settings ? getString(R.string.LumaDiffTitle) : null;
-        String receiptTitle = settings ? getString(R.string.LumaCloudAssistantSettingApplied) : null;
-        for (WorkerAssistantClient.Message message : messages) {
-            boolean fromUser = "user".equals(message.role());
-            bubble(fromUser, message.content());
-            String matchedTitle = null;
-            if (!fromUser && diffTitle != null && message.content().startsWith(diffTitle)
-                    && message.content().startsWith("\n• ", diffTitle.length())) {
-                matchedTitle = diffTitle;
-            } else if (!fromUser && receiptTitle != null && message.content().startsWith(receiptTitle)
-                    && message.content().startsWith("\n• ", receiptTitle.length())) {
-                matchedTitle = receiptTitle;
-            }
-            if (matchedTitle != null) {
+            String diffTitle = settings ? getString(R.string.LumaDiffTitle) : null;
+            String receiptTitle = settings ? getString(R.string.LumaCloudAssistantSettingApplied) : null;
+            Boolean previousUser = null;
+            for (WorkerAssistantClient.Message message : messages) {
+                boolean fromUser = "user".equals(message.role());
+                boolean firstInGroup = previousUser == null || previousUser != fromUser;
+                previousUser = fromUser;
+                bubble(fromUser, message.content());
                 int end = thread.getChildCount();
-                TextView card = (TextView) thread.getChildAt(end - 1);
-                int count = styleReceipt(card, message.content(), matchedTitle.length());
-                // Count the entries shown, not the number of preference values that actually changed.
                 TextView speaker = (TextView) thread.getChildAt(end - 2);
-                speaker.setText(LocaleController.formatString(R.string.LumaCloudAssistantReceiptCount, count));
+                TextView body = (TextView) thread.getChildAt(end - 1);
+                String matchedTitle = null;
+                if (!fromUser && diffTitle != null && message.content().startsWith(diffTitle)
+                        && message.content().startsWith("\n• ", diffTitle.length())) {
+                    matchedTitle = diffTitle;
+                } else if (!fromUser && receiptTitle != null && message.content().startsWith(receiptTitle)
+                        && message.content().startsWith("\n• ", receiptTitle.length())) {
+                    matchedTitle = receiptTitle;
+                }
+                if (matchedTitle != null) {
+                    if (!colors.isEmpty()) colors.remove(colors.size() - 1);
+                    int count = styleReceipt(body, message.content(), matchedTitle.length());
+                    // Count the entries shown, not the number of preference values that actually changed.
+                    speaker.setText(LocaleController.formatString(R.string.LumaCloudAssistantReceiptCount, count));
+                    bubbleSlots.add(new BubbleSlot(speaker, body, false, true, firstInGroup, matchedTitle.length()));
+                } else {
+                    if (!colors.isEmpty()) colors.remove(colors.size() - 1);
+                    bubbleSlots.add(new BubbleSlot(speaker, body, fromUser, false, firstInGroup, 0));
+                }
             }
-        }
-            if (busy) bubble(true, pending);
+            if (busy) {
+                boolean firstUser = previousUser == null || !previousUser;
+                bubble(true, pending);
+                if (!colors.isEmpty()) colors.remove(colors.size() - 1);
+                int end = thread.getChildCount();
+                bubbleSlots.add(new BubbleSlot((TextView) thread.getChildAt(end - 2),
+                        (TextView) thread.getChildAt(end - 1), true, false, firstUser, 0));
+                appendThinkingBubble();
+            }
         }
         repaint();
         // Anchor long replies at their speaker label rather than halfway through the text.
@@ -475,6 +751,171 @@ final class AssistantChatView extends LinearLayout {
             scroll.scrollTo(0, empty ? 0 : restore != null ? restore : Math.max(0, anchor.getTop() - dp(8)));
             updateCatchUp();
         });
+    }
+
+    private void wrapWelcomeCard() {
+        int count = thread.getChildCount();
+        if (count < 3) return;
+        View[] created = new View[count];
+        for (int i = 0; i < count; i++) created[i] = thread.getChildAt(i);
+        thread.removeAllViews();
+
+        welcomeTitle = (TextView) created[0];
+        welcomeSubtitle = (TextView) created[1];
+        welcomeExamples = (TextView) created[2];
+        inlineIcons(welcomeTitle, null, null);
+        welcomeTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f);
+        welcomeSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        welcomeSubtitle.setLineSpacing(dp(3), 1f);
+        welcomeExamples.setGravity(startEdge());
+        welcomeExamples.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        welcomeExamples.setLetterSpacing(0.03f);
+
+        welcomeCard = new LinearLayout(getContext());
+        welcomeCard.setOrientation(VERTICAL);
+        welcomeCard.setPadding(dp(20), dp(22), dp(20), dp(18));
+
+        welcomeBadge = new FrameLayout(getContext());
+        welcomeBadge.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        welcomeBadgeIcon = new ImageView(getContext());
+        welcomeBadgeIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER);
+        welcomeBadge.addView(welcomeBadgeIcon, iconLp);
+        LayoutParams badgeLp = margins(dp(52), 0, 0, 0, 14);
+        badgeLp.height = dp(52);
+        badgeLp.gravity = startEdge();
+        welcomeCard.addView(welcomeBadge, badgeLp);
+
+        welcomeCard.addView(welcomeTitle, margins(MATCH_PARENT, 0, 0, 0, 6));
+        welcomeCard.addView(welcomeSubtitle, margins(MATCH_PARENT, 0, 0, 0, 16));
+
+        welcomeDivider = new View(getContext());
+        welcomeDivider.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LayoutParams divLp = margins(MATCH_PARENT, 0, 0, 0, 14);
+        divLp.height = Math.max(1, dp(0.75f));
+        welcomeCard.addView(welcomeDivider, divLp);
+
+        welcomeCard.addView(welcomeExamples, margins(MATCH_PARENT, 0, 0, 0, 6));
+        for (int i = 3; i < count; i++) {
+            welcomeCard.addView(created[i], margins(MATCH_PARENT, 0, 7, 0, 0));
+        }
+        thread.addView(welcomeCard, margins(MATCH_PARENT, 2, 10, 2, 10));
+    }
+
+    private void paintWelcome() {
+        if (welcomeCard == null || welcomeCard.getParent() != thread) return;
+        int fillStart = ColorUtils.blendARGB(panel, accent, darkTheme ? 0.06f : 0.03f);
+        int fillEnd = ColorUtils.blendARGB(panel, page, darkTheme ? 0.22f : 0.10f);
+        int rim = ColorUtils.blendARGB(panel, accent, darkTheme ? 0.28f : 0.20f);
+        welcomeCard.setBackground(frostedCard(fillStart, fillEnd, 24, rim, 0.85f, sheenAlpha(0.95f)));
+
+        int badgeStart = ColorUtils.blendARGB(accentFill, Color.WHITE, darkTheme ? 0.12f : 0.16f);
+        int badgeEnd = ColorUtils.blendARGB(accentFill, Color.BLACK, darkTheme ? 0.12f : 0.08f);
+        int badgeRim = ColorUtils.blendARGB(badgeStart, Color.WHITE, darkTheme ? 0.28f : 0.22f);
+        welcomeBadge.setBackground(frostedCard(badgeStart, badgeEnd, 16, badgeRim, 0.75f, sheenAlpha(1.0f)));
+        Drawable glyph = icon(settings ? R.drawable.msg_theme : R.drawable.msg_msgbubble, 26, onAccent);
+        welcomeBadgeIcon.setImageDrawable(glyph);
+
+        welcomeTitle.setTextColor(CustomUiDrawHelper.readableText(ink, fillStart));
+        inlineIcons(welcomeTitle, null, null);
+        welcomeSubtitle.setTextColor(CustomUiDrawHelper.readableText(muted, fillStart));
+        welcomeDivider.setBackgroundColor(ColorUtils.blendARGB(fillStart, surfaceText, darkTheme ? 0.12f : 0.08f));
+        welcomeExamples.setTextColor(CustomUiDrawHelper.readableText(accent, fillEnd));
+    }
+
+    private void appendThinkingBubble() {
+        thinkingSpeaker = text(12);
+        thinkingSpeaker.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        thinkingSpeaker.setText(getString(R.string.LumaCloudAssistantTitle));
+        thinkingSpeaker.setCompoundDrawablePadding(dp(5));
+        LayoutParams name = margins(WRAP_CONTENT, 4, 12, 0, 0);
+        name.gravity = startEdge();
+        thread.addView(thinkingSpeaker, name);
+
+        thinkingView = new ThinkingDotsView(getContext());
+        LayoutParams dotsLp = margins(WRAP_CONTENT, 0, 4, 0, 6);
+        dotsLp.gravity = startEdge();
+        thread.addView(thinkingView, dotsLp);
+    }
+
+    private void paintThinking() {
+        if (thinkingSpeaker == null || thinkingView == null || thinkingView.getParent() != thread) return;
+        thinkingSpeaker.setTextColor(floatingAccent);
+        inlineIcons(thinkingSpeaker, icon(settings ? R.drawable.msg_theme : R.drawable.msg_msgbubble, 13, floatingAccent), null);
+        int fillStart = ColorUtils.blendARGB(panel, surfaceText, darkTheme ? 0.035f : 0.0f);
+        int fillEnd = ColorUtils.blendARGB(panel, page, darkTheme ? 0.18f : 0.10f);
+        int rim = ColorUtils.blendARGB(panel, surfaceText, darkTheme ? 0.16f : 0.11f);
+        thinkingView.setStyle(fillStart, fillEnd, rim, CustomUiDrawHelper.readableText(accent, fillStart),
+                sheenAlpha(0.75f), LocaleController.isRTL);
+        thinkingView.start();
+    }
+
+    private void stopThinking() {
+        if (thinkingView != null) thinkingView.stop();
+    }
+
+    private void paintBubbles() {
+        for (BubbleSlot slot : bubbleSlots) {
+            if (slot.body.getParent() != thread) continue;
+            slot.speaker.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            slot.speaker.setCompoundDrawablePadding(dp(5));
+            LayoutParams nameLp = (LayoutParams) slot.speaker.getLayoutParams();
+            nameLp.topMargin = dp(slot.firstInGroup ? 12 : 6);
+            if (slot.user) {
+                slot.speaker.setTextColor(floatingMuted);
+                inlineIcons(slot.speaker, null, null);
+            } else {
+                slot.speaker.setTextColor(floatingAccent);
+                inlineIcons(slot.speaker, icon(settings ? R.drawable.msg_theme : R.drawable.msg_msgbubble, 13, floatingAccent), null);
+            }
+            if (slot.receipt) {
+                int fillStart = ColorUtils.blendARGB(panel, accent, darkTheme ? 0.09f : 0.045f);
+                int fillEnd = ColorUtils.blendARGB(panel, page, darkTheme ? 0.18f : 0.08f);
+                int rim = ColorUtils.blendARGB(panel, accent, darkTheme ? 0.36f : 0.28f);
+                int rail = ColorUtils.blendARGB(accent, surfaceText, darkTheme ? 0.14f : 0.0f);
+                slot.body.setBackground(railCard(fillStart, fillEnd, 18, rim, 0.9f, rail, sheenAlpha(0.85f)));
+                int bodyInk = CustomUiDrawHelper.readableText(ink, fillStart);
+                slot.body.setTextColor(bodyInk);
+                recolorReceiptSpans(slot.body, slot.receiptHeadingEnd,
+                        CustomUiDrawHelper.readableText(muted, fillStart),
+                        CustomUiDrawHelper.readableText(accent, fillStart));
+                continue;
+            }
+            float outer = dp(20);
+            float tail = dp(7);
+            boolean rtl = LocaleController.isRTL;
+            if (slot.user) {
+                int start = ColorUtils.blendARGB(panel, accent, darkTheme ? 0.26f : 0.16f);
+                int end = ColorUtils.blendARGB(panel, accent, darkTheme ? 0.17f : 0.10f);
+                int rim = ColorUtils.blendARGB(end, accent, darkTheme ? 0.44f : 0.34f);
+                float br = rtl ? outer : tail;
+                float bl = rtl ? tail : outer;
+                slot.body.setBackground(frostedCard(start, end, outer, outer, br, bl, rim, 0.8f, sheenAlpha(0.75f)));
+                slot.body.setPadding(dp(14), dp(10), dp(14), dp(10));
+                int marginSide = dp(44);
+                LayoutParams lp = (LayoutParams) slot.body.getLayoutParams();
+                lp.leftMargin = rtl ? 0 : marginSide;
+                lp.rightMargin = rtl ? marginSide : 0;
+                lp.topMargin = dp(3);
+                lp.bottomMargin = dp(4);
+                slot.body.setTextColor(CustomUiDrawHelper.readableText(ink, start));
+            } else {
+                int start = ColorUtils.blendARGB(panel, surfaceText, darkTheme ? 0.035f : 0.0f);
+                int end = ColorUtils.blendARGB(panel, page, darkTheme ? 0.18f : 0.10f);
+                int rim = ColorUtils.blendARGB(panel, surfaceText, darkTheme ? 0.15f : 0.10f);
+                float tl = (slot.firstInGroup && !rtl) ? tail : outer;
+                float tr = (slot.firstInGroup && rtl) ? tail : outer;
+                slot.body.setBackground(frostedCard(start, end, tl, tr, outer, outer, rim, 0.75f, sheenAlpha(0.78f)));
+                slot.body.setPadding(dp(15), dp(10), dp(15), dp(10));
+                int marginSide = dp(30);
+                LayoutParams lp = (LayoutParams) slot.body.getLayoutParams();
+                lp.leftMargin = rtl ? marginSide : 0;
+                lp.rightMargin = rtl ? 0 : marginSide;
+                lp.topMargin = dp(3);
+                lp.bottomMargin = dp(5);
+                slot.body.setTextColor(CustomUiDrawHelper.readableText(ink, darkTheme ? start : end));
+            }
+        }
     }
 
     private void updatePromptHint() {
@@ -507,9 +948,15 @@ final class AssistantChatView extends LinearLayout {
         if (catchUp.getVisibility() != visibility) catchUp.setVisibility(visibility);
     }
 
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (busy && thinkingView != null) thinkingView.start();
+    }
+
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(catchUpTask);
         catchUpQueued = false;
+        stopThinking();
         super.onDetachedFromWindow();
     }
 
@@ -535,7 +982,7 @@ final class AssistantChatView extends LinearLayout {
         boolean offerIdeas = settings && hasHistory && !enabled;
         ideas.setVisibility(offerIdeas ? VISIBLE : GONE);
         send.setVisibility(offerIdeas ? GONE : VISIBLE);
-        send.setAlpha(enabled ? 1f : .38f);
+        paintSendButton(false);
         boolean canStart = !busy && (!enabled || chosenStarter != null);
         for (TextView starter : starters) {
             boolean chosen = chosenStarter != null && TextUtils.equals(chosenStarter, starter.getText());
@@ -551,13 +998,13 @@ final class AssistantChatView extends LinearLayout {
         if (summary == null || summary.isEmpty()) {
             diffSummary.setVisibility(GONE);
             diffSummary.setText(null);
+            syncUndoCardVisibility();
             return;
         }
         diffSummary.setText(summary);
-        diffSummary.setTextColor(CustomUiDrawHelper.readableText(ink, panel));
-        diffSummary.setBackground(outlined(panel, 12, edge));
-        diffSummary.setPaddingRelative(dp(12), dp(6), dp(12), dp(6));
         diffSummary.setVisibility(VISIBLE);
+        paintUndoCard();
+        syncUndoCardVisibility();
     }
 
     void status(CharSequence message) {
@@ -566,6 +1013,7 @@ final class AssistantChatView extends LinearLayout {
         if (status.getVisibility() == visibility && TextUtils.equals(status.getText(), next)) return;
         status.setText(next);
         status.setVisibility(visibility);
+        paintStatus();
         if (compact && visibility == VISIBLE) {
             status.post(() -> {
                 if (compact && status.getVisibility() == VISIBLE && TextUtils.equals(status.getText(), next)) {
@@ -630,7 +1078,7 @@ final class AssistantChatView extends LinearLayout {
             prompt.setSelection(prompt.length());
         }
         prompt.requestFocus();
-        org.telegram.messenger.AndroidUtilities.showKeyboard(prompt);
+        AndroidUtilities.showKeyboard(prompt);
     }
 
     private void sample(int label) {
@@ -640,17 +1088,23 @@ final class AssistantChatView extends LinearLayout {
         suggestion.setSelected(chosenStarter != null && TextUtils.equals(chosenStarter, suggestion.getText()));
         suggestion.setGravity(startEdge() | Gravity.CENTER_VERTICAL);
         suggestion.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
-        suggestion.setPaddingRelative(dp(16), dp(10), dp(16), dp(10));
+        suggestion.setPaddingRelative(dp(15), dp(11), dp(14), dp(11));
         suggestion.setCompoundDrawablePadding(dp(12));
+        attachPressBounce(suggestion);
         thread.addView(suggestion, margins(MATCH_PARENT, 0, 6, 0, 0));
         colors.add(() -> paintStarter(suggestion));
     }
 
     private void paintStarter(TextView suggestion) {
         boolean enabled = suggestion.isEnabled(), chosen = suggestion.isSelected();
-        int fill = chosen ? ColorUtils.blendARGB(panel, accent, .12f) : panel;
-        int stroke = chosen ? ColorUtils.blendARGB(panel, accent, .30f) : edge;
-        suggestion.setBackground(control(fill, 15, stroke, accent));
+        int fill = chosen ? ColorUtils.blendARGB(panel, accent, darkTheme ? 0.19f : 0.13f)
+                : ColorUtils.blendARGB(panel, surfaceText, darkTheme ? 0.035f : 0.015f);
+        int fillEnd = ColorUtils.blendARGB(fill, page, darkTheme ? 0.16f : 0.06f);
+        int stroke = chosen ? ColorUtils.blendARGB(panel, accent, darkTheme ? 0.48f : 0.36f)
+                : ColorUtils.blendARGB(edge, accent, darkTheme ? 0.12f : 0.08f);
+        Drawable card = frostedCard(fill, fillEnd, 15, stroke, chosen ? 1.1f : 0.75f, sheenAlpha(0.75f));
+        suggestion.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 44)), card, pill(Color.WHITE, 15)));
         suggestion.setTextColor(CustomUiDrawHelper.readableText(enabled ? ink : muted, fill));
         Drawable mark = enabled ? icon(chosen ? R.drawable.msg_edit : R.drawable.msg_add, 18,
                 CustomUiDrawHelper.readableText(accent, fill)) : null;
@@ -659,9 +1113,10 @@ final class AssistantChatView extends LinearLayout {
 
     /** Format a locally generated setup diff inside a glass card. Copied and spoken text remains identical. */
     private int styleReceipt(TextView body, String message, int headingEnd) {
-        android.text.SpannableString text = new android.text.SpannableString(message);
-        int flags = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
-        text.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, headingEnd, flags);
+        SpannableString text = new SpannableString(message);
+        int flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
+        text.setSpan(new StyleSpan(Typeface.BOLD), 0, headingEnd, flags);
+        text.setSpan(new RelativeSizeSpan(1.04f), 0, headingEnd, flags);
         int start = headingEnd + 1, count = 0;
         while (start < message.length() && message.startsWith("• ", start)) {
             count++;
@@ -669,35 +1124,47 @@ final class AssistantChatView extends LinearLayout {
             if (end < 0) end = message.length();
             int arrow = message.indexOf(" → ", start);
             if (arrow > start && arrow + 3 < end) {
-                int colon = message.indexOf(": ", start);
-                if (colon > start && colon + 2 < arrow) {
-                    text.setSpan(new android.text.style.ForegroundColorSpan(muted), colon + 2, arrow, flags);
-                }
-                text.setSpan(new android.text.style.ForegroundColorSpan(accent), arrow, arrow + 3, flags);
-                text.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), arrow + 3, end, flags);
+                text.setSpan(new StyleSpan(Typeface.BOLD), arrow, end, flags);
             } else {
                 int separator = message.lastIndexOf(" · ", end);
                 if (separator > start && separator + 3 < end) {
-                    text.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), separator + 3, end, flags);
+                    text.setSpan(new StyleSpan(Typeface.BOLD), separator + 3, end, flags);
                 }
             }
             start = end + 1;
         }
-        text.setSpan(new android.text.style.LeadingMarginSpan.Standard(0, dp(14)), headingEnd + 1,
+        text.setSpan(new LeadingMarginSpan.Standard(0, dp(14)), headingEnd + 1,
                 Math.min(start, message.length()), flags);
         body.setText(text);
         body.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
-        body.setLineSpacing(dp(4), 1f);
-        body.setPaddingRelative(dp(14), dp(12), dp(14), dp(12));
-        LayoutParams cardLp = margins(MATCH_PARENT, 0, 4, 0, 6);
-        body.setLayoutParams(cardLp);
-        colors.add(() -> {
-            body.setBackground(outlined(panel, 18, ColorUtils.blendARGB(panel, accent, .24f)));
-            body.setTextColor(CustomUiDrawHelper.readableText(ink, panel));
-        });
-        body.setBackground(outlined(panel, 18, ColorUtils.blendARGB(panel, accent, .24f)));
-        body.setTextColor(CustomUiDrawHelper.readableText(ink, panel));
+        body.setLineSpacing(dp(5), 1f);
+        body.setPaddingRelative(dp(18), dp(13), dp(15), dp(13));
+        body.setLayoutParams(margins(MATCH_PARENT, 0, 4, 0, 6));
         return count;
+    }
+
+    private static void recolorReceiptSpans(TextView body, int headingEnd, int mutedInk, int accentInk) {
+        CharSequence raw = body.getText();
+        if (!(raw instanceof SpannableString text)) return;
+        ForegroundColorSpan[] old = text.getSpans(0, text.length(), ForegroundColorSpan.class);
+        for (ForegroundColorSpan span : old) text.removeSpan(span);
+        String message = text.toString();
+        int flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE;
+        int start = headingEnd + 1;
+        while (start < message.length() && message.startsWith("• ", start)) {
+            int end = message.indexOf('\n', start);
+            if (end < 0) end = message.length();
+            int arrow = message.indexOf(" → ", start);
+            if (arrow > start && arrow + 3 < end) {
+                int colon = message.indexOf(": ", start);
+                if (colon > start && colon + 2 < arrow) {
+                    text.setSpan(new ForegroundColorSpan(mutedInk), colon + 2, arrow, flags);
+                }
+                text.setSpan(new ForegroundColorSpan(accentInk), arrow, arrow + 3, flags);
+            }
+            start = end + 1;
+        }
+        body.invalidate();
     }
 
     private void bubble(boolean user, String message) {
@@ -723,5 +1190,160 @@ final class AssistantChatView extends LinearLayout {
             if (user) body.setBackground(outlined(fill, 20, ColorUtils.blendARGB(fill, accent, .20f)));
             body.setTextColor(user ? CustomUiDrawHelper.readableText(ink, fill) : floatingInk);
         });
+    }
+
+    /** Zero-allocation pulsing reply indicator cleanly canceled on completion or detach. */
+    private static final class ThinkingDotsView extends View {
+        private static final int CYCLE_MS = 1080;
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF cardRect = new RectF();
+        private final RectF sheenRect = new RectF();
+        private final Path cardPath = new Path();
+        private final Path sheenPath = new Path();
+        private final float[] outerRadii = new float[8];
+        private final float[] sheenRadii = new float[8];
+        private LinearGradient fillShader, sheenShader;
+        private ValueAnimator animator;
+        private float phase;
+        private int fillStart, fillEnd, rimColor, dotColor, sheenTop;
+        private boolean rtl, shaderDirty = true;
+
+        ThinkingDotsView(Context context) {
+            super(context);
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeWidth(Math.max(1f, dpf2(0.75f)));
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        void setStyle(int start, int end, int rim, int dot, int sheenAlpha, boolean isRtl) {
+            if (fillStart == start && fillEnd == end && rimColor == rim && dotColor == dot
+                    && sheenTop == sheenAlpha && rtl == isRtl) {
+                return;
+            }
+            fillStart = start;
+            fillEnd = end;
+            rimColor = rim;
+            dotColor = dot;
+            sheenTop = sheenAlpha;
+            rtl = isRtl;
+            strokePaint.setColor(rimColor);
+            shaderDirty = true;
+            rebuildShaders();
+            invalidate();
+        }
+
+        private void rebuildShaders() {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float stroke = strokePaint.getStrokeWidth();
+            float inset = stroke * 0.5f;
+            float outer = dp(19);
+            float tail = dp(7);
+            float tl = rtl ? outer : tail;
+            float tr = rtl ? tail : outer;
+            outerRadii[0] = outerRadii[1] = tl;
+            outerRadii[2] = outerRadii[3] = tr;
+            outerRadii[4] = outerRadii[5] = outerRadii[6] = outerRadii[7] = outer;
+            cardRect.set(inset, inset, w - inset, h - inset);
+            cardPath.rewind();
+            cardPath.addRoundRect(cardRect, outerRadii, Path.Direction.CW);
+
+            float stl = Math.max(0f, tl - stroke);
+            float str = Math.max(0f, tr - stroke);
+            sheenRadii[0] = sheenRadii[1] = stl;
+            sheenRadii[2] = sheenRadii[3] = str;
+            sheenRadii[4] = sheenRadii[5] = sheenRadii[6] = sheenRadii[7] = 0f;
+            sheenRect.set(stroke, stroke, w - stroke, h - stroke);
+            sheenPath.rewind();
+            sheenPath.addRoundRect(sheenRect, sheenRadii, Path.Direction.CW);
+
+            fillShader = new LinearGradient(0f, 0f, w, h, fillStart, fillEnd, Shader.TileMode.CLAMP);
+            fillPaint.setShader(fillShader);
+            sheenShader = sheenTop > 0 ? new LinearGradient(0f, stroke, 0f, h * 0.58f,
+                    Color.argb(sheenTop, 255, 255, 255), 0x00FFFFFF, Shader.TileMode.CLAMP) : null;
+            sheenPaint.setShader(sheenShader);
+            shaderDirty = false;
+        }
+
+        void start() {
+            if (!isAttachedToWindow() || getWindowVisibility() != VISIBLE || !LumaMotion.canAnimateInteraction()) {
+                stop();
+                phase = 0.25f;
+                invalidate();
+                return;
+            }
+            if (animator != null && animator.isRunning()) return;
+            if (animator == null) {
+                animator = ValueAnimator.ofFloat(0f, 1f);
+                animator.setDuration(CYCLE_MS);
+                animator.setRepeatCount(ValueAnimator.INFINITE);
+                animator.setInterpolator(new LinearInterpolator());
+                animator.addUpdateListener(anim -> {
+                    phase = (float) anim.getAnimatedValue();
+                    invalidate();
+                });
+            }
+            animator.start();
+        }
+
+        void stop() {
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+        }
+
+        @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            setMeasuredDimension(resolveSize(dp(64), widthMeasureSpec), resolveSize(dp(38), heightMeasureSpec));
+        }
+
+        @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            shaderDirty = true;
+            rebuildShaders();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            if (shaderDirty) rebuildShaders();
+            canvas.drawPath(cardPath, fillPaint);
+            if (sheenShader != null) canvas.drawPath(sheenPath, sheenPaint);
+            canvas.drawPath(cardPath, strokePaint);
+
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
+            float spacing = dpf2(12f);
+            float baseRadius = dpf2(3.4f);
+            float lift = dpf2(2.6f);
+            for (int i = 0; i < 3; i++) {
+                float p = phase - i * 0.17f;
+                p -= (float) Math.floor(p);
+                float wave = (float) (0.5 - 0.5 * Math.cos(p * Math.PI * 2.0));
+                float alpha = 0.34f + 0.66f * wave;
+                float radius = baseRadius * (0.86f + 0.18f * wave);
+                dotPaint.setColor(dotColor);
+                dotPaint.setAlpha(Math.round(alpha * 255f));
+                int index = rtl ? (2 - i) : i;
+                canvas.drawCircle(cx + (index - 1) * spacing, cy - lift * (wave - 0.35f), radius, dotPaint);
+            }
+        }
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (visibility == VISIBLE) start();
+            else stop();
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            start();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            stop();
+            super.onDetachedFromWindow();
+        }
     }
 }

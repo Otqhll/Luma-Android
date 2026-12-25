@@ -143,4 +143,25 @@ public class MotionCurvesTest {
             assertEquals(1f, curve.at(1.5f), 0f);
         }
     }
+
+    @Test public void curvesAreC1SmoothAndArriveWithoutVelocitySpikes() {
+        final int steps = 1000;
+        final float dt = 1f / steps;
+        for (Curve curve : new Curve[]{MotionCurves::standard, MotionCurves::decelerate, MotionCurves::enter,
+                MotionCurves::exitSmooth, MotionCurves::symmetric, MotionCurves::quick,
+                MotionCurves::settle, MotionCurves::spring, MotionCurves::elastic}) {
+            float prevSlope = (curve.at(dt) - curve.at(0f)) / dt;
+            for (int i = 1; i < steps; i++) {
+                float slope = (curve.at((i + 1) * dt) - curve.at(i * dt)) / dt;
+                assertTrue(Float.isFinite(slope));
+                assertTrue(Math.abs(slope - prevSlope) < 0.05f);
+                prevSlope = slope;
+            }
+            assertTrue(Math.abs(prevSlope) < 0.05f);
+        }
+        assertEquals(MotionCurves.scaledDuration(MotionCurves.SMOOTH, true, 0f, 1f),
+                MotionCurves.scaledDuration(MotionCurves.SMOOTH, true, Float.NEGATIVE_INFINITY, 1f));
+        assertEquals(0, MotionCurves.cascadeDuration(-100));
+        assertEquals(0, MotionCurves.cascadeDelay(3, -100));
+    }
 }

@@ -7,6 +7,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 
+import androidx.core.graphics.ColorUtils;
+
 import com.google.gson.JsonObject;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -21,6 +23,8 @@ import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.Components.CustomUiDrawHelper;
+import org.telegram.ui.LumaScreenPalette;
 import org.telegram.ui.LumaSettingsSurface;
 
 import java.util.List;
@@ -40,7 +44,8 @@ public final class AssistantActivity extends BaseFragment {
     private AssistantChatView screen;
     private ActionBarMenuItem newChat, more;
     private boolean ownerEnrollmentPending;
-    private boolean settingsMode, destroyed;
+    private boolean settingsMode, destroyed, wallpaperVisible, actionBarStyled;
+    private int lastBarBg, lastBarTitle, lastBarSub, lastBarRipple;
     private long userId = Long.MIN_VALUE, epoch;
     private WorkerAssistantClient.Call call;
     private Runnable timeout;
@@ -52,6 +57,7 @@ public final class AssistantActivity extends BaseFragment {
 
     @Override public View createView(Context context) {
         setHasOwnBackground(true);
+        actionBar.setAllowOverlayTitle(true);
         actionBar.setTitle(getString(R.string.LumaCloudAssistantTitle));
         actionBar.setBackButtonDrawable(new BackDrawable(false));
         actionBar.setTitleActionRunnable(this::showChats);
@@ -92,9 +98,40 @@ public final class AssistantActivity extends BaseFragment {
             }
         });
         screen = new AssistantChatView(context, this);
-        fragmentView = LumaSettingsSurface.wrap(this, screen, screen::setWallpaperVisible);
+        fragmentView = LumaSettingsSurface.wrap(this, screen, visible -> {
+            wallpaperVisible = visible;
+            screen.setWallpaperVisible(visible);
+            styleActionBar(visible);
+        });
+        styleActionBar(wallpaperVisible);
         if (synchronizeIdentity()) refresh();
         return fragmentView;
+    }
+
+    private void styleActionBar(boolean wallpaper) {
+        if (actionBar == null) return;
+        LumaScreenPalette palette = LumaScreenPalette.from(getResourceProvider());
+        boolean dark = ColorUtils.calculateLuminance(palette.page()) < 0.25;
+        int bg = ColorUtils.blendARGB(palette.page(), palette.surface(),
+                wallpaper ? (dark ? 0.86f : 0.94f) : (dark ? 0.68f : 0.88f));
+        int titleInk = CustomUiDrawHelper.readableText(palette.text(), bg);
+        int subInk = CustomUiDrawHelper.readableText(settingsMode ? palette.accent() : palette.secondary(), bg);
+        int ripple = ColorUtils.setAlphaComponent(palette.rawAccent(), dark ? 44 : 28);
+        if (actionBarStyled && bg == lastBarBg && titleInk == lastBarTitle
+                && subInk == lastBarSub && ripple == lastBarRipple) {
+            return;
+        }
+        actionBarStyled = true;
+        lastBarBg = bg;
+        lastBarTitle = titleInk;
+        lastBarSub = subInk;
+        lastBarRipple = ripple;
+        actionBar.setCastShadows(false);
+        actionBar.setBackgroundColor(bg);
+        actionBar.setTitleColor(titleInk);
+        actionBar.setSubtitleColor(subInk);
+        actionBar.setItemsColor(titleInk, false);
+        actionBar.setItemsBackgroundColor(ripple, false);
     }
 
     private AssistantConversations active() {
@@ -136,9 +173,14 @@ public final class AssistantActivity extends BaseFragment {
     private void refresh() {
         if (screen == null) return;
         actionBar.setSubtitle(settingsMode ? getString(R.string.LumaCloudAssistantSettingsMode) : title(null));
+        styleActionBar(wallpaperVisible);
         newChat.setVisibility(settingsMode ? View.GONE : View.VISIBLE);
-        newChat.setEnabled(call == null);
-        more.setEnabled(call == null);
+        boolean idle = call == null;
+        float itemAlpha = idle ? 1f : 0.40f;
+        newChat.setEnabled(idle);
+        newChat.setAlpha(itemAlpha);
+        more.setEnabled(idle);
+        more.setAlpha(itemAlpha);
         more.setSubItemShown(CHATS, !settingsMode);
         more.setSubItemShown(DELETE, !settingsMode);
         more.setSubItemShown(FORGET, consented());
@@ -395,6 +437,8 @@ public final class AssistantActivity extends BaseFragment {
 
     @Override public void onThemeColorsChanged() {
         super.onThemeColorsChanged();
+        actionBarStyled = false;
+        styleActionBar(wallpaperVisible);
         if (screen != null) screen.repaint();
     }
 

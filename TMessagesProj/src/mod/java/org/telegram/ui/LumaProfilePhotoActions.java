@@ -10,6 +10,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.CustomUiDrawHelper;
 import java.util.List;
 
 /** Only copies a date already present on a permitted, visible profile photo. */
@@ -30,7 +31,12 @@ final class LumaProfilePhotoActions {
         String value = locale.getChatFullDate().format(when) + " · "
                 + locale.getFormatterDayWithSeconds().format(when);
         if (AndroidUtilities.addToClipboard(value)) {
-            BulletinFactory.of(container, resources).createCopyBulletin(getString(R.string.ModProfilePhotoDateCopied)).show();
+            CustomUiDrawHelper.performHaptic(container, false);
+            if (AndroidUtilities.shouldShowClipboardToast()) {
+                BulletinFactory.of(container, resources)
+                        .createSimpleBulletin(R.raw.copy, getString(R.string.ModProfilePhotoDateCopied), value)
+                        .show();
+            }
         }
     }
 }

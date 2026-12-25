@@ -28,78 +28,100 @@ public final class SettingsActionInk {
     /** Use the chosen transparency unless neither light nor dark ink stays legible. */
     public static Colors resolve(int base, int text, int accent, int transparency) {
         final int solid = base | 0xff000000;
-        int alpha = readableAlpha(solid, transparency);
-        int darkest = over(solid, BLACK, alpha, 0), lightest = over(solid, WHITE, alpha, 254);
-        boolean darkInk = contrast(BLACK, darkest) >= contrast(WHITE, lightest);
-        int target = darkInk ? BLACK : WHITE, worst = darkInk ? darkest : lightest;
-        return new Colors((alpha << 24) | (solid & 0x00ffffff), ink(text, solid, worst, target),
-                ink(accent, solid, worst, target));
+        final int alpha = readableAlpha(solid, requestedAlpha(transparency));
+        final int target = pole(solid, alpha);
+        final int worst = over(solid, target, alpha, target == BLACK ? 0 : 254);
+        final double worstLum = luminance(worst);
+        return new Colors((alpha << 24) | (solid & 0x00ffffff),
+                ink(text, solid, worst, worstLum, target),
+                ink(accent, solid, worst, worstLum, target));
     }
 
     /** Keep native account-name ink legible as well as adjustable menu labels on the same section. */
     public static Section section(int surface, int title, int detail, int value, int transparency) {
         final int solid = surface | 0xff000000;
-        final int alpha = Math.max(readableAlpha(solid, transparency),
-                Math.round(255f * cardOpacity(solid, title, transparency)));
-        final int darkest = over(solid, BLACK, alpha, 0), lightest = over(solid, WHITE, alpha, 254);
-        final boolean darkInk = contrast(BLACK, darkest) >= contrast(WHITE, lightest);
-        final int target = darkInk ? BLACK : WHITE, worst = darkInk ? darkest : lightest;
+        final int requested = requestedAlpha(transparency);
+        final int alpha = Math.max(readableAlpha(solid, requested), minInkAlpha(solid, title, requested));
+        final int target = pole(solid, alpha);
+        final int worst = over(solid, target, alpha, target == BLACK ? 0 : 254);
+        final double worstLum = luminance(worst);
         return new Section((alpha << 24) | (solid & 0x00ffffff),
-                ink(title, solid, worst, target), ink(detail, solid, worst, target), ink(value, solid, worst, target));
+                ink(title, solid, worst, worstLum, target),
+                ink(detail, solid, worst, worstLum, target),
+                ink(value, solid, worst, worstLum, target));
     }
 
-    private static int readableAlpha(int solid, int transparency) {
-        int requested = 255 - Math.round(2.55f * Math.max(0, Math.min(100, transparency)));
-        int low = requested, high = 255;
+    private static int requestedAlpha(int transparency) {
+        return 255 - Math.round(2.55f * Math.max(0, Math.min(100, transparency)));
+    }
+
+    private static int pole(int solid, int alpha) {
+        int darkest = over(solid, BLACK, alpha, 0);
+        int lightest = over(solid, WHITE, alpha, 254);
+        return contrast(BLACK, darkest) >= contrast(WHITE, lightest) ? BLACK : WHITE;
+    }
+
+    private static int readableAlpha(int solid, int requested) {
+        if (canRead(solid, requested)) return requested;
+        int low = requested + 1, high = 255;
         while (low < high) {
             int mid = (low + high) >>> 1;
             if (canRead(solid, mid)) high = mid;
             else low = mid + 1;
         }
         // Keep a small margin for rounding differences in compositors.
-        return Math.min(255, low + (low > requested ? 2 : 0));
+        return Math.min(255, low + 2);
     }
 
     /** Preserve existing theme text; the safest opacity at which it stays readable on any image. */
     public static float cardOpacity(int surface, int themeInk, int transparency) {
         final int solid = surface | 0xff000000;
+        return minInkAlpha(solid, themeInk, requestedAlpha(transparency)) / 255f;
+    }
+
+    private static int minInkAlpha(int solid, int themeInk, int requested) {
         final int ink = over(themeInk, solid, themeInk >>> 24);
         final boolean darkInk = luminance(ink) <= luminance(solid);
         final double target = Math.min(TARGET, contrast(ink, solid));
-        int requested = 255 - Math.round(2.55f * Math.max(0, Math.min(100, transparency)));
-        int low = 0, high = 255;
+        if (requested > 0 && inkSafeAt(solid, themeInk, requested - 1, darkInk, target)) return requested;
+        int low = requested, high = 255;
         while (low < high) {
             int mid = (low + high) >>> 1;
-            int worst = darkInk ? over(solid, BLACK, mid, 0) : over(solid, WHITE, mid, 254);
-            int compositedInk = over(themeInk, worst, themeInk >>> 24, darkInk ? 254 : 0);
-            final boolean matchesInk = (luminance(compositedInk) <= luminance(worst)) == darkInk;
-            if (matchesInk && contrast(compositedInk, worst) >= target) high = mid;
+            if (inkSafeAt(solid, themeInk, mid, darkInk, target)) high = mid;
             else low = mid + 1;
         }
         // Keep one extra alpha step when RGB rounding and the draw's own transition alpha cross.
-        return Math.max(requested, Math.min(255, low + 1)) / 255f;
+        return Math.min(255, low + 1);
+    }
+
+    private static boolean inkSafeAt(int solid, int themeInk, int alpha, boolean darkInk, double target) {
+        int worst = darkInk ? over(solid, BLACK, alpha, 0) : over(solid, WHITE, alpha, 254);
+        int compositedInk = over(themeInk, worst, themeInk >>> 24, darkInk ? 254 : 0);
+        return (luminance(compositedInk) <= luminance(worst)) == darkInk
+                && contrast(compositedInk, worst) >= target;
     }
 
     private static boolean canRead(int surface, int alpha) {
-        return contrast(BLACK, over(surface, BLACK, alpha, 0)) >= TARGET
-                || contrast(WHITE, over(surface, WHITE, alpha, 254)) >= TARGET;
+        return (luminance(over(surface, BLACK, alpha, 0)) + .05) / .05 >= TARGET
+                || 1.05 / (luminance(over(surface, WHITE, alpha, 254)) + .05) >= TARGET;
     }
 
-    private static int ink(int preferred, int surface, int worst, int target) {
+    private static int ink(int preferred, int surface, int worst, double worstLum, int target) {
         int base = over(preferred, surface, preferred >>> 24);
-        if (fits(base, worst, target)) return base;
+        if (fits(base, worstLum, target)) return base;
         int lo = 0, hi = 255;
         while (lo < hi) {
             int mid = (lo + hi) >>> 1;
-            if (fits(over(target, base, mid), worst, target)) hi = mid;
+            if (fits(over(target, base, mid), worstLum, target)) hi = mid;
             else lo = mid + 1;
         }
         return over(target, base, lo);
     }
 
-    private static boolean fits(int color, int worst, int target) {
-        return (target == BLACK ? luminance(color) <= luminance(worst) : luminance(color) >= luminance(worst))
-                && contrast(color, worst) >= TARGET;
+    private static boolean fits(int color, double worstLum, int target) {
+        double colorLum = luminance(color);
+        return (target == BLACK ? colorLum <= worstLum : colorLum >= worstLum)
+                && (Math.max(colorLum, worstLum) + .05) / (Math.min(colorLum, worstLum) + .05) >= TARGET;
     }
 
     private static double luminance(int color) {
