@@ -9,10 +9,11 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
-import android.os.Build;
 import android.text.Layout;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -68,10 +69,15 @@ public class QuickControlCenterSheet extends BottomSheet {
     private final Switch soundSwitch;
     private final int ownerAccount;
     private final ArrayList<Utilities.Callback<Integer>> accentBindings = new ArrayList<>();
-    private final int surface = ColorUtils.blendARGB(Theme.getColor(Theme.key_dialogBackground),
-            Theme.getColor(Theme.key_windowBackgroundGray), 0.72f);
+    private final boolean darkTheme = Theme.isCurrentThemeDark();
+    private final int dialogBg = Theme.getColor(Theme.key_dialogBackground);
+    private final int surface = darkTheme
+            ? ColorUtils.blendARGB(dialogBg, Color.WHITE, 0.048f)
+            : ColorUtils.blendARGB(dialogBg, Theme.getColor(Theme.key_windowBackgroundGray), 0.68f);
     private final int primary = Theme.getColor(Theme.key_dialogTextBlack);
     private final int secondary = readableText(Theme.getColor(Theme.key_dialogTextGray3), surface);
+    private final View grabber;
+    private final LinearLayout root;
 
     public QuickControlCenterSheet(BaseFragment fragment) {
         super(fragment.getParentActivity(), false);
@@ -81,22 +87,42 @@ public class QuickControlCenterSheet extends BottomSheet {
         fixNavigationBar();
         DialogCapturePolicy.inherit(this, context);
 
-        LinearLayout root = new LinearLayout(context);
+        root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-        root.setPadding(dp(16), dp(4), dp(16), dp(16));
+        root.setPadding(dp(16), dp(2), dp(16), dp(18));
+
+        grabber = createGrabber(context, darkTheme);
+        LinearLayout.LayoutParams grabberLp = LayoutHelper.createLinear(36, 4, Gravity.CENTER_HORIZONTAL, 0, 4, 0, 6);
+        root.addView(grabber, grabberLp);
 
         LinearLayout header = horizontal(context);
         TextView title = label(context, R.string.ControlCenterTitle, 20, primary);
         title.setTypeface(AndroidUtilities.bold());
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) title.setAccessibilityHeading(true);
+        ModSheetAccessibility.bindTitle(title, this);
         header.addView(title, weighted());
-        ImageView close = new ImageView(context);
+        ImageView close = new ImageView(context) {
+            @Override
+            public void setPressed(boolean pressed) {
+                super.setPressed(pressed);
+                CustomUiDrawHelper.applyPressBounce(this, pressed);
+            }
+        };
         close.setImageResource(R.drawable.ic_close_white);
         close.setScaleType(ImageView.ScaleType.CENTER);
         close.setColorFilter(secondary, PorterDuff.Mode.SRC_IN);
         close.setContentDescription(LocaleController.getString(R.string.Close));
-        close.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector)));
+        GradientDrawable closeBg = new GradientDrawable();
+        closeBg.setShape(GradientDrawable.OVAL);
+        closeBg.setColor(ColorUtils.setAlphaComponent(darkTheme ? Color.WHITE : Color.BLACK, darkTheme ? 20 : 12));
+        closeBg.setStroke(Math.max(1, dp(0.6f)),
+                ColorUtils.setAlphaComponent(darkTheme ? Color.WHITE : Color.BLACK, darkTheme ? 28 : 16));
+        LayerDrawable closeLayered = new LayerDrawable(new Drawable[]{
+                new InsetDrawable(closeBg, dp(7)),
+                new InsetDrawable(Theme.getRoundRectSelectorDrawable(dp(18),
+                        ColorUtils.setAlphaComponent(darkTheme ? Color.WHITE : Color.BLACK, 44)), dp(7))
+        });
+        close.setBackground(closeLayered);
         close.setFocusable(true);
         close.setForeground(focusOutline(secondary));
         close.setOnClickListener(v -> dismiss());
@@ -153,28 +179,29 @@ public class QuickControlCenterSheet extends BottomSheet {
 
         LinearLayout appearance = section(context);
         addQuickModes(appearance);
-        addDivider(appearance);
+        addDivider(appearance, true);
         InterfaceModeSelector modes = new InterfaceModeSelector(context, mode -> {
             if (!canUseControls()) return;
             CustomUiConfig.setInterfaceMode(mode);
             updateAppearance();
         });
         accentBindings.add(accent -> modes.refresh(accent, surface));
-        appearance.addView(modes, fullWidth(0, 0));
+        appearance.addView(modes, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 12, 10, 12, 10));
         addProfiles(appearance);
+        addDivider(appearance, true);
         appearance.addView(shortcut(context, R.drawable.msg_palette, R.string.CustomStudioTitle, 0, () ->
                 parentFragment.presentFragment(new CustomInterfaceStudioActivity())), fullWidth(0, 0));
-        addDivider(appearance);
+        addDivider(appearance, false);
         appearance.addView(shortcut(context, R.drawable.msg_background, R.string.ControlCenterMainStyle,
                 MainScreenBackground.isActive() ? R.string.MainBgConfigured : R.string.MainBgDefault, () ->
                         parentFragment.presentFragment(new MainScreenStyleActivity())), fullWidth(0, 0));
-        addDivider(appearance);
+        addDivider(appearance, true);
         addTransparencyControl(appearance);
         root.addView(appearance, fullWidth(0, 14));
 
         LinearLayout actions = horizontal(context, 8, 1.3f);
         TextView storage = button(context, R.string.ControlCenterStorage, 14);
-        storage.setMinHeight(dp(54));
+        storage.setMinHeight(dp(52));
         storage.setOnClickListener(v -> {
             if (!canUseControls()) return;
             dismiss();
@@ -182,7 +209,7 @@ public class QuickControlCenterSheet extends BottomSheet {
         });
         actions.addView(storage, weighted());
         TextView analyzer = button(context, R.string.LumaCacheAnalyzerTitle, 14);
-        analyzer.setMinHeight(dp(54));
+        analyzer.setMinHeight(dp(52));
         analyzer.setOnClickListener(v -> {
             if (!canUseControls()) return;
             dismiss();
@@ -191,9 +218,11 @@ public class QuickControlCenterSheet extends BottomSheet {
         actions.addView(analyzer, weighted());
         accentBindings.add(accent -> {
             int fill = CustomUiDrawHelper.actionColor(accent, surface);
-            styleButton(storage, fill, contrastText(fill));
-            int subtleFill = ColorUtils.blendARGB(surface, accent, 0.14f);
-            styleButton(analyzer, subtleFill, readableText(accent, subtleFill));
+            int primaryRim = ColorUtils.setAlphaComponent(Color.WHITE, darkTheme ? 64 : 78);
+            styleButton(storage, fill, contrastText(fill), primaryRim);
+            int subtleFill = ColorUtils.blendARGB(surface, accent, darkTheme ? 0.16f : 0.12f);
+            int subtleRim = ColorUtils.setAlphaComponent(accent, darkTheme ? 68 : 48);
+            styleButton(analyzer, subtleFill, readableText(accent, subtleFill), subtleRim);
         });
         root.addView(actions, fullWidth(0, 0));
 
@@ -290,15 +319,30 @@ public class QuickControlCenterSheet extends BottomSheet {
         return row;
     }
 
+    private static View createGrabber(Context context, boolean dark) {
+        View bar = new View(context);
+        bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(2));
+        pill.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 72 : 42));
+        bar.setBackground(pill);
+        return bar;
+    }
+
+    private void updateGrabber() {
+        boolean sheetDrawsHandle = CustomUiConfig.isCustomMode() && CustomUiConfig.isSheetDragHandle();
+        grabber.setVisibility(sheetDrawsHandle ? View.GONE : View.VISIBLE);
+        root.setPadding(dp(16), dp(sheetDrawsHandle ? 6 : 2), dp(16), dp(18));
+    }
+
     private LinearLayout section(Context context) {
         LinearLayout group = new LinearLayout(context);
         group.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(20));
         bg.setColor(surface);
-        boolean dark = Theme.isCurrentThemeDark();
-        bg.setStroke(Math.max(1, dp(0.6f)),
-                ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 24 : 15));
+        bg.setStroke(Math.max(1, dp(0.75f)),
+                ColorUtils.setAlphaComponent(darkTheme ? Color.WHITE : Color.BLACK, darkTheme ? 34 : 20));
         group.setBackground(bg);
         group.setClipToOutline(true);
         return group;
@@ -316,6 +360,12 @@ public class QuickControlCenterSheet extends BottomSheet {
     private TextView button(Context context, int textId, float size) {
         TextView text = new TextView(context) {
             @Override
+            public void setPressed(boolean pressed) {
+                super.setPressed(pressed);
+                if (isEnabled()) CustomUiDrawHelper.applyPressBounce(this, pressed);
+            }
+
+            @Override
             public CharSequence getAccessibilityClassName() {
                 return Button.class.getName();
             }
@@ -328,13 +378,13 @@ public class QuickControlCenterSheet extends BottomSheet {
         text.setTypeface(AndroidUtilities.bold());
         text.setGravity(Gravity.CENTER);
         text.setMinHeight(dp(48));
-        text.setPadding(dp(6), dp(6), dp(6), dp(6));
+        text.setPadding(dp(8), dp(6), dp(8), dp(6));
         return text;
     }
 
     private static StateListDrawable focusOutline(int color) {
         GradientDrawable ring = new GradientDrawable();
-        ring.setCornerRadius(dp(10));
+        ring.setCornerRadius(dp(11));
         ring.setStroke(dp(2), color);
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_enabled, android.R.attr.state_focused},
@@ -342,18 +392,28 @@ public class QuickControlCenterSheet extends BottomSheet {
         return states;
     }
 
-    private static void styleButton(TextView button, int fill, int text) {
+    private static void styleButton(TextView button, int fill, int text, int borderColor) {
         button.setTextColor(text);
         button.setForeground(focusOutline(text));
-        button.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(13), fill,
-                ColorUtils.setAlphaComponent(text, 32), Color.WHITE));
+        int radius = dp(14);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(radius);
+        bg.setColor(fill);
+        bg.setStroke(Math.max(1, dp(0.75f)), borderColor);
+        Drawable ripple = Theme.getRoundRectSelectorDrawable(radius, ColorUtils.setAlphaComponent(text, 44));
+        button.setBackground(new LayerDrawable(new Drawable[]{bg, ripple}));
     }
 
-    private static void addDivider(LinearLayout parent) {
+    private void addDivider(LinearLayout parent) {
+        addDivider(parent, false);
+    }
+
+    private void addDivider(LinearLayout parent, boolean sectionInset) {
         View divider = new View(parent.getContext());
-        divider.setBackgroundColor(Theme.getColor(Theme.key_divider));
+        divider.setBackgroundColor(ColorUtils.setAlphaComponent(darkTheme ? Color.WHITE : Color.BLACK, darkTheme ? 20 : 16));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, 1);
-        params.setMarginStart(dp(54));
+        params.setMarginStart(dp(sectionInset ? 14 : 54));
+        params.setMarginEnd(dp(14));
         parent.addView(divider, params);
     }
 
@@ -374,6 +434,7 @@ public class QuickControlCenterSheet extends BottomSheet {
     }
 
     private void updateAppearance() {
+        updateGrabber();
         int accent = ColorUtils.setAlphaComponent(CustomUiConfig.getEffectiveAccent(
                 Theme.getColor(Theme.key_featuredStickers_addButton)), 255);
         for (Utilities.Callback<Integer> binding : accentBindings) binding.run(accent);
@@ -382,11 +443,11 @@ public class QuickControlCenterSheet extends BottomSheet {
     private void addQuickModes(LinearLayout parent) {
         Context context = parent.getContext();
         TextView caption = label(context, R.string.LumaQuickModeHint, 12.5f, secondary);
-        caption.setPadding(dp(14), dp(10), dp(14), dp(4));
+        caption.setPadding(dp(14), dp(12), dp(14), dp(6));
         parent.addView(caption, fullWidth(0, 0));
 
         LinearLayout row = horizontal(context, 6, 1f);
-        row.setPadding(dp(10), 0, dp(10), dp(10));
+        row.setPadding(dp(12), dp(2), dp(12), dp(12));
         LumaQuickMode.Mode[] options = {
                 LumaQuickMode.Mode.WORK,
                 LumaQuickMode.Mode.NIGHT,
@@ -402,11 +463,13 @@ public class QuickControlCenterSheet extends BottomSheet {
             int accent = ColorUtils.setAlphaComponent(CustomUiConfig.getEffectiveAccent(
                     Theme.getColor(Theme.key_featuredStickers_addButton)), 255);
             LumaQuickMode.Mode active = QuickModeController.activeMode();
+            int idleBorder = ColorUtils.setAlphaComponent(darkTheme ? Color.WHITE : Color.BLACK, darkTheme ? 30 : 22);
+            int activeBorder = ColorUtils.setAlphaComponent(Color.WHITE, darkTheme ? 64 : 78);
             for (int i = 0; i < options.length; i++) {
                 boolean selected = options[i] == active;
                 int fill = selected ? CustomUiDrawHelper.actionColor(accent, surface)
-                        : ColorUtils.blendARGB(surface, primary, 0.08f);
-                styleButton(pills[i], fill, selected ? contrastText(fill) : primary);
+                        : ColorUtils.blendARGB(surface, darkTheme ? Color.WHITE : Color.BLACK, darkTheme ? 0.065f : 0.045f);
+                styleButton(pills[i], fill, selected ? contrastText(fill) : primary, selected ? activeBorder : idleBorder);
             }
         };
         for (int i = 0; i < options.length; i++) {
@@ -437,7 +500,7 @@ public class QuickControlCenterSheet extends BottomSheet {
     private void addProfiles(LinearLayout parent) {
         Context context = parent.getContext();
         LinearLayout slots = horizontal(context, 6, 1f);
-        slots.setPadding(dp(5), 0, dp(5), 0);
+        slots.setPadding(dp(12), 0, dp(12), 0);
         for (int i = 0; i < CustomUiConfig.USER_SLOT_COUNT; i++) {
             CustomUiConfig.SavedStyle saved = CustomUiConfig.getSavedStyle(i);
             if (saved == null) continue;
@@ -448,8 +511,9 @@ public class QuickControlCenterSheet extends BottomSheet {
             choice.setEllipsize(TextUtils.TruncateAt.END);
             accentBindings.add(accent -> {
                 int tint = saved.accent == 0 ? Theme.getColor(Theme.key_featuredStickers_addButton) : saved.accent;
-                int fill = ColorUtils.blendARGB(surface, tint, 0.12f);
-                styleButton(choice, fill, readableText(tint, fill));
+                int fill = ColorUtils.blendARGB(surface, tint, darkTheme ? 0.16f : 0.12f);
+                int border = ColorUtils.setAlphaComponent(tint, darkTheme ? 68 : 48);
+                styleButton(choice, fill, readableText(tint, fill), border);
             });
             choice.setOnClickListener(v -> {
                 if (!canUseControls()) return;
@@ -468,7 +532,7 @@ public class QuickControlCenterSheet extends BottomSheet {
             });
             slots.addView(choice, weighted());
         }
-        if (slots.getChildCount() > 0) parent.addView(slots, fullWidth(0, 4));
+        if (slots.getChildCount() > 0) parent.addView(slots, fullWidth(0, 10));
     }
 
     private static String percent(int step) {
@@ -478,15 +542,20 @@ public class QuickControlCenterSheet extends BottomSheet {
     private void addTransparencyControl(LinearLayout parent) {
         Context context = parent.getContext();
         LinearLayout header = horizontal(context);
-        header.setPadding(dp(14), dp(12), dp(14), dp(6));
+        header.setPadding(dp(14), dp(12), dp(14), dp(4));
         TextView title = label(context, R.string.ControlCenterGlassLevel, 14, primary);
         header.addView(title, weighted());
         int step = MainScreenBackground.getTransparencyStep();
         TextView value = new TextView(context);
         value.setText(percent(step));
-        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         value.setTypeface(AndroidUtilities.bold());
-        value.setMinWidth((int) Math.ceil(Layout.getDesiredWidth(percent(MainScreenBackground.MAX_STEP), value.getPaint())) + dp(8));
+        value.setGravity(Gravity.CENTER);
+        value.setPadding(dp(8), dp(2), dp(8), dp(2));
+        value.setMinWidth((int) Math.ceil(Layout.getDesiredWidth(percent(MainScreenBackground.MAX_STEP), value.getPaint())) + dp(18));
+        GradientDrawable valueBg = new GradientDrawable();
+        valueBg.setCornerRadius(dp(8));
+        value.setBackground(valueBg);
         header.addView(value, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
         parent.addView(header, fullWidth(0, 0));
 
@@ -497,10 +566,12 @@ public class QuickControlCenterSheet extends BottomSheet {
                     MainScreenBackground.setTransparencyStep(next);
                 });
         slider.setContentDescription(title.getText());
-        slider.setLightMode(!Theme.isCurrentThemeDark());
         accentBindings.add(accent -> {
-            value.setTextColor(readableText(accent, surface));
-            slider.setAccentColor(accent);
+            int badgeFill = ColorUtils.blendARGB(surface, accent, darkTheme ? 0.16f : 0.11f);
+            valueBg.setColor(badgeFill);
+            valueBg.setStroke(Math.max(1, dp(0.6f)), ColorUtils.setAlphaComponent(accent, darkTheme ? 60 : 40));
+            value.setTextColor(readableText(accent, badgeFill));
+            slider.setSurfaceColors(accent, surface, secondary, !darkTheme);
         });
         slider.setOnTouchStateListener(dragging -> {
             if (isDismissed()) return;
@@ -508,10 +579,11 @@ public class QuickControlCenterSheet extends BottomSheet {
                 getWindow().setDimAmount(dragging ? 0.05f : 0.45f);
             }
             if (containerView != null) {
+                containerView.animate().cancel();
                 containerView.animate().alpha(dragging ? 0.82f : 1f).setDuration(120).start();
             }
         });
-        parent.addView(slider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 12, 0, 12, 8));
+        parent.addView(slider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 10, 0, 10, 10));
     }
 
     private boolean canUseControls() {

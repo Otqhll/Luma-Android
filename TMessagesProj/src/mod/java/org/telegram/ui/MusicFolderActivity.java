@@ -9,11 +9,16 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
@@ -277,10 +282,16 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         LinearLayout head = column(context);
         head.setFocusableInTouchMode(true);
         head.setPadding(dp(16), dp(8), dp(16), dp(4));
+        skin.bind(head, (v, p) -> v.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ColorUtils.setAlphaComponent(p.page(), 0xB0), ColorUtils.setAlphaComponent(p.page(), 0x00)})));
 
         LinearLayout searchBar = new LinearLayout(context);
         searchBar.setBaselineAligned(false);
         search = searchField(context);
+        boolean rtl = LocaleController.isRTL;
+        search.setCompoundDrawablesWithIntrinsicBounds(rtl ? 0 : R.drawable.msg_search, 0, rtl ? R.drawable.msg_search : 0, 0);
+        search.setCompoundDrawablePadding(dp(8));
         skin.bind(search, MusicFolderActivity::styleSearch);
         limitSearch(search, Shelf.ALL);
         search.setText(query);
@@ -305,25 +316,49 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     private LinearLayout browse(Context context) {
         LinearLayout head = column(context);
         skin.bind(head, (v, p) -> insetMusicCard(v,
-                Theme.createRoundRectDrawable(dp(16), ColorUtils.setAlphaComponent(p.page(), 0x58)), 0));
+                musicGlassCard(p.page(), p.surface(), 18, 0x7A, 0x52, 0.65f, p), 0));
         head.setPadding(dp(16), dp(8), dp(16), dp(4));
         local = column(context);
         head.addView(local, LayoutHelper.createLinear(MATCH, WRAP));
 
         LinearLayout importCard = column(context);
         importCard.setPadding(dp(12), dp(12), dp(12), dp(12));
+        importCard.setElevation(dp(2));
         skin.bind(importCard, (v, p) -> v.setBackground(
-                Theme.createRoundRectDrawable(dp(18), ColorUtils.setAlphaComponent(p.surface(), 0xD2))));
+                musicGlassCard(p.surface(), p.surface(), 18, 0xEE, 0xD6, 0.75f, p)));
         libraryWelcome = column(context);
+        LinearLayout welcomeRow = new LinearLayout(context);
+        welcomeRow.setGravity(Gravity.CENTER_VERTICAL);
+        welcomeRow.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        ImageView welcomeBadge = new ImageView(context);
+        welcomeBadge.setImageResource(R.drawable.msg_filled_data_music);
+        welcomeBadge.setScaleType(ImageView.ScaleType.CENTER);
+        welcomeBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        skin.bind(welcomeBadge, (v, p) -> {
+            int fill = softAccent(p.surface(), p.rawAccent());
+            v.setColorFilter(CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0));
+            v.setBackground(controlShapePx(22, fill, ColorUtils.setAlphaComponent(p.surfaceAccent(), 64), Math.max(1, dp(0.75f))));
+        });
+        welcomeRow.addView(welcomeBadge, LayoutHelper.createLinear(44, 44,
+                LocaleController.isRTL ? 12 : 0, 0, LocaleController.isRTL ? 0 : 12, 0));
+        LinearLayout welcomeCopy = column(context);
         TextView welcomeTitle = skin.bind(text(context, 17, Color.TRANSPARENT, true),
                 (v, p) -> v.setTextColor(p.surfaceText()));
         welcomeTitle.setText(getString(R.string.ModMusicVisualEmptyTitle));
         if (Build.VERSION.SDK_INT >= 28) welcomeTitle.setAccessibilityHeading(true);
-        libraryWelcome.addView(welcomeTitle, LayoutHelper.createLinear(MATCH, WRAP));
+        welcomeCopy.addView(welcomeTitle, LayoutHelper.createLinear(MATCH, WRAP));
         TextView welcomeHint = skin.bind(text(context, 14, Color.TRANSPARENT, false),
                 (v, p) -> v.setTextColor(p.surfaceSecondary()));
         welcomeHint.setText(getString(R.string.ModMusicVisualEmptyHint));
-        libraryWelcome.addView(welcomeHint, LayoutHelper.createLinear(MATCH, WRAP, 0, 4, 0, 12));
+        welcomeCopy.addView(welcomeHint, LayoutHelper.createLinear(MATCH, WRAP, 0, 3, 0, 0));
+        welcomeRow.addView(welcomeCopy, LayoutHelper.createLinear(0, WRAP, 1f));
+        libraryWelcome.addView(welcomeRow, LayoutHelper.createLinear(MATCH, WRAP));
+        View welcomeRule = new View(context);
+        welcomeRule.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        skin.bind(welcomeRule, (v, p) -> v.setBackgroundColor(hairlineColor(p.surface(), false)));
+        LinearLayout.LayoutParams welcomeRuleLp = LayoutHelper.createLinear(MATCH, 1, 0, 12, 0, 12);
+        welcomeRuleLp.height = Math.max(1, dp(0.75f));
+        libraryWelcome.addView(welcomeRule, welcomeRuleLp);
         libraryWelcome.setVisibility(View.GONE);
         importCard.addView(libraryWelcome, LayoutHelper.createLinear(MATCH, WRAP));
 
@@ -357,6 +392,12 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         }
         scroll.addView(tabs);
         head.addView(scroll, LayoutHelper.createLinear(MATCH, WRAP, 0, 12, 0, 0));
+        View sectionRule = new View(context);
+        sectionRule.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        skin.bind(sectionRule, (v, p) -> v.setBackgroundColor(hairlineColor(p.page(), true)));
+        LinearLayout.LayoutParams sectionRuleLp = LayoutHelper.createLinear(MATCH, 1, 0, 10, 0, 2);
+        sectionRuleLp.height = Math.max(1, dp(0.75f));
+        head.addView(sectionRule, sectionRuleLp);
         heading = pageText(context, 17, true, false);
         heading.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         heading.setEllipsize(TextUtils.TruncateAt.END);
@@ -376,11 +417,16 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         });
         sort.setFocusable(true);
         row.addView(sort, LayoutHelper.createLinear(48, 48));
-        head.addView(row, LayoutHelper.createLinear(MATCH, WRAP, 0, 6, 0, 0));
-        playlistHint = pageText(context, 14, false, true);
+        head.addView(row, LayoutHelper.createLinear(MATCH, WRAP, 0, 2, 0, 0));
+        playlistHint = skin.bind(text(context, 14, Color.TRANSPARENT, false), (v, p) -> {
+            int fill = ColorUtils.setAlphaComponent(p.surface(), isDarkColor(p.surface()) ? 0xD0 : 0xE2);
+            v.setTextColor(CustomUiDrawHelper.readableText(p.surfaceSecondary(), p.surface()));
+            v.setBackground(controlShapePx(12, fill, hairlineColor(p.surface(), false), Math.max(1, dp(0.65f))));
+        });
+        playlistHint.setPadding(dp(12), dp(8), dp(12), dp(8));
         playlistHint.setText(getString(R.string.ModMusicPlaylistEmpty));
         playlistHint.setVisibility(View.GONE);
-        head.addView(playlistHint, LayoutHelper.createLinear(MATCH, WRAP, 0, 6, 0, 8));
+        head.addView(playlistHint, LayoutHelper.createLinear(MATCH, WRAP, 0, 4, 0, 8));
         emptyAdd = action(context, R.string.ModMusicPlaylistAddTracks, R.drawable.msg_add, v -> {
             if (!v.isShown() || !tracks.isEmpty() || !query.trim().isEmpty()) return;
             MusicPlaylist current = MusicPlaylist.find(library.playlists, playlistId);
@@ -433,25 +479,78 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     static void styleSearch(EditText field, LumaScreenPalette p) {
         field.setTextColor(p.surfaceText());
         field.setHintTextColor(p.surfaceSecondary());
-        field.setBackground(Theme.createRoundRectDrawable(dp(13), p.surface()));
+        boolean dark = isDarkColor(p.surface());
+        int fill = ColorUtils.setAlphaComponent(p.surface(), dark ? 0xEB : 0xF5);
+        int idleEdge = hairlineColor(p.surface(), false);
+        int focusEdge = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), p.surface(), 3.0);
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_focused}, controlShapePx(15, fill, focusEdge, dp(2)));
+        bg.addState(new int[0], controlShapePx(15, fill, idleEdge, Math.max(1, dp(0.75f))));
+        field.setBackground(bg);
+        Drawable[] icons = field.getCompoundDrawables();
+        if (icons[0] != null) icons[0].mutate().setTint(p.surfaceSecondary());
+        if (icons[2] != null) icons[2].mutate().setTint(p.surfaceSecondary());
     }
 
-    private static android.graphics.drawable.Drawable roundedAction(int radius, int fill, LumaScreenPalette p) {
+    private static boolean isDarkColor(int color) {
+        return ColorUtils.calculateLuminance(color | 0xff000000) <= 0.18;
+    }
+
+    private static int hairlineColor(int backing, boolean stronger) {
+        boolean dark = isDarkColor(backing);
+        return ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK,
+                stronger ? (dark ? 32 : 22) : (dark ? 22 : 16));
+    }
+
+    private static Drawable musicGlassCard(int topBase, int bottomBase, int radiusDp,
+                                           int topAlpha, int bottomAlpha, float strokeDp, LumaScreenPalette p) {
+        boolean dark = isDarkColor(bottomBase);
+        int topColor = dark ? ColorUtils.blendARGB(topBase | 0xff000000, Color.WHITE, 0.05f) : (topBase | 0xff000000);
+        GradientDrawable card = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ColorUtils.setAlphaComponent(topColor, topAlpha),
+                        ColorUtils.setAlphaComponent(bottomBase, bottomAlpha)});
+        card.setCornerRadius(dp(radiusDp));
+        int stroke = ColorUtils.blendARGB(
+                ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 30 : 20),
+                p.surfaceAccent(), dark ? 0.16f : 0.10f);
+        card.setStroke(Math.max(1, dp(strokeDp)), stroke);
+        return card;
+    }
+
+    private static Drawable activeTrackCard(LumaScreenPalette p) {
+        boolean dark = isDarkColor(p.surface());
+        int fill = ColorUtils.blendARGB(p.surface(), p.rawAccent(), dark ? 0.15f : 0.10f);
+        int focusEdge = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0);
+        int idleEdge = ColorUtils.setAlphaComponent(focusEdge, dark ? 116 : 92);
+        StateListDrawable body = new StateListDrawable();
+        body.addState(new int[]{android.R.attr.state_focused}, controlShapePx(12, fill, focusEdge, dp(2)));
+        body.addState(new int[0], controlShapePx(12, fill, idleEdge, Math.max(1, dp(0.85f))));
+        return new RippleDrawable(ColorStateList.valueOf(p.selector()), body, controlShape(12, Color.WHITE, 0, 0));
+    }
+
+    private static Drawable roundedAction(int radius, int fill, LumaScreenPalette p) {
         // Selected and keyboard-focused are separate states. A faint theme ripple alone can make
         // remote/keyboard focus disappear, especially on the solid now-playing card.
         int backing = fill == Color.TRANSPARENT ? p.surface() : fill;
         int edge = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), backing, 3.0);
+        int idleStroke = fill == Color.TRANSPARENT ? 0 : Math.max(1, dp(0.65f));
+        int idleEdge = fill == Color.TRANSPARENT ? 0
+                : fill == p.accentFill() ? 0x30FFFFFF : hairlineColor(backing, false);
         StateListDrawable body = new StateListDrawable();
         body.addState(new int[]{android.R.attr.state_focused}, controlShape(radius, fill, edge, 2));
-        body.addState(new int[0], controlShape(radius, fill, 0, 0));
+        body.addState(new int[0], controlShapePx(radius, fill, idleEdge, idleStroke));
         return new RippleDrawable(ColorStateList.valueOf(p.selector()), body, controlShape(radius, Color.WHITE, 0, 0));
     }
 
     private static GradientDrawable controlShape(int radius, int fill, int edge, int stroke) {
+        return controlShapePx(radius, fill, edge, stroke > 0 ? dp(stroke) : 0);
+    }
+
+    private static GradientDrawable controlShapePx(int radius, int fill, int edge, int strokePx) {
         GradientDrawable result = new GradientDrawable();
         result.setColor(fill);
         result.setCornerRadius(dp(radius));
-        if (stroke > 0) result.setStroke(dp(stroke), edge);
+        if (strokePx > 0) result.setStroke(strokePx, edge);
         return result;
     }
 
@@ -720,6 +819,14 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     private final class TrackRow extends MusicMetaRow {
         final TextView title, detail;
         final ImageView disc, like, more;
+        private final Paint activeBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF activeBarRect = new RectF();
+        private boolean isCurrentTrack;
+        private int activeBarColor;
+        private Shelf lastDiscSource;
+        private boolean lastDiscActive;
+        private int lastDiscAccent;
+        private int lastDiscSurface;
         Track item;
         String secondary = "";
         int playbackIcon;
@@ -730,10 +837,22 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             super(context, LocaleController.isRTL);
             setFocusable(true);
             setGravity(Gravity.CENTER_VERTICAL);
-            skin.bind(this, (v, p) -> insetMusicCard(v, roundedAction(12, p.surface(), p), 1));
+            skin.bind(this, (v, p) -> {
+                if (v.isCurrentTrack) {
+                    int fill = ColorUtils.blendARGB(p.surface(), p.rawAccent(), isDarkColor(p.surface()) ? 0.15f : 0.10f);
+                    v.activeBarColor = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0);
+                    insetMusicCard(v, activeTrackCard(p), 1);
+                } else {
+                    v.activeBarColor = p.surfaceAccent();
+                    insetMusicCard(v, roundedAction(12, p.surface(), p), 1);
+                }
+                if (v.item != null) v.updateDisc(p);
+            });
             // The background's insets leave wallpaper visible without placing text over the image.
             setLogicalPadding(dp(16), dp(7), dp(8), dp(7));
             disc = new ImageView(context);
+            disc.setScaleType(ImageView.ScaleType.CENTER);
+            disc.setClipToOutline(true);
             disc.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             addPart(disc, LayoutHelper.createLinear(46, 46));
             LinearLayout labels = column(context);
@@ -807,9 +926,57 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             super.onMeasure(widthSpec, heightSpec);
         }
 
+        private void updateDisc(LumaScreenPalette p) {
+            if (item == null) return;
+            int accentFill = p.accentFill();
+            int surface = p.surface();
+            if (lastDiscSource != item.source || lastDiscActive != isCurrentTrack
+                    || lastDiscAccent != accentFill || lastDiscSurface != surface) {
+                lastDiscSource = item.source;
+                lastDiscActive = isCurrentTrack;
+                lastDiscAccent = accentFill;
+                lastDiscSurface = surface;
+                int startColor = isCurrentTrack ? ColorUtils.blendARGB(accentFill, Color.WHITE, 0.16f)
+                        : item.source == Shelf.BOTS ? 0xff3b78b5 : 0xff30906e;
+                int endColor = isCurrentTrack ? ColorUtils.blendARGB(accentFill, Color.BLACK, 0.14f)
+                        : item.source == Shelf.BOTS ? 0xff214975 : 0xff1d5c46;
+                GradientDrawable shadow = new GradientDrawable();
+                shadow.setCornerRadius(dp(12));
+                shadow.setColor(isDarkColor(surface) ? 0x52000000 : 0x2A000000);
+                GradientDrawable tile = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        new int[]{startColor, endColor});
+                tile.setCornerRadius(dp(11));
+                tile.setStroke(Math.max(1, dp(0.65f)), isCurrentTrack ? 0x52FFFFFF : 0x36FFFFFF);
+                LayerDrawable artwork = new LayerDrawable(new Drawable[]{shadow, tile});
+                int lift = Math.max(1, dp(1.5f));
+                artwork.setLayerInset(0, 0, lift, 0, 0);
+                artwork.setLayerInset(1, 0, 0, 0, lift);
+                disc.setBackground(artwork);
+            }
+            disc.setColorFilter(isCurrentTrack ? p.onAccent() : Color.WHITE);
+        }
+
+        @Override protected void dispatchDraw(Canvas canvas) {
+            super.dispatchDraw(canvas);
+            if (isCurrentTrack && getWidth() > dp(24) && getHeight() > dp(28)) {
+                float barW = Math.max(2f, dp(3));
+                float insetY = dp(12);
+                float edgeX = LocaleController.isRTL ? getWidth() - dp(9) - barW : dp(9);
+                activeBarRect.set(edgeX, insetY, edgeX + barW, getHeight() - insetY);
+                activeBarPaint.setColor(activeBarColor);
+                float radius = barW * 0.5f;
+                canvas.drawRoundRect(activeBarRect, radius, radius, activeBarPaint);
+            }
+        }
+
         void updatePlayback() {
             if (item == null) return;
             boolean active = player.current() != null && player.current().key.equals(item.key);
+            if (isCurrentTrack != active) {
+                isCurrentTrack = active;
+                skin.update(this);
+                invalidate();
+            }
             if (title.isActivated() != active) {
                 title.setActivated(active);
                 skin.update(title);
@@ -845,9 +1012,6 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             liked = nextLiked;
             title.setText(item.title.isEmpty() ? getString(R.string.ModMusicTitle) : item.title);
             secondary = (item.artist.isEmpty() ? label(item.source) : item.artist) + "  ·  " + clock(item.duration);
-            disc.setColorFilter(Color.WHITE);
-            disc.setBackground(Theme.createRoundRectDrawable(dp(10),
-                    item.source == Shelf.BOTS ? 0xff2b6091 : 0xff267458));
             like.setImageResource(liked ? R.drawable.photo_star_fill : R.drawable.photo_star);
             like.setActivated(liked);
             skin.update(like);
@@ -858,9 +1022,8 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             more.setVisibility(VISIBLE);
             more.setImageResource(R.drawable.ic_ab_other);
             more.setContentDescription(LocaleController.formatString(R.string.ModMusicQueueTrackActions, name));
-            disc.setScaleType(ImageView.ScaleType.CENTER);
-            disc.setClipToOutline(true);
             updatePlayback();
+            updateDisc(skin.colors());
         }
     }
 
@@ -894,15 +1057,17 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
 
     private LinearLayout playerBar(Context context) {
         LinearLayout panel = new WinterMusicPanel(context);
+        panel.setElevation(dp(4));
         LinearLayout details = column(context);
         panel.addView(details, LayoutHelper.createLinear(MATCH, WRAP));
         skin.bind(panel, (v, p) -> {
-            GradientDrawable card = new GradientDrawable();
-            card.setColor(p.surface());
-            card.setCornerRadius(dp(18));
-            boolean darkBg = ColorUtils.calculateLuminance(p.surface() | 0xff000000) <= 0.18;
-            card.setStroke(Math.max(1, dp(0.65f)),
-                    ColorUtils.blendARGB(ColorUtils.setAlphaComponent(darkBg ? Color.WHITE : Color.BLACK, darkBg ? 26 : 18), p.surfaceAccent(), .22f));
+            boolean darkBg = isDarkColor(p.surface());
+            int topColor = darkBg ? ColorUtils.blendARGB(p.surface(), Color.WHITE, 0.055f) : p.surface();
+            GradientDrawable card = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{topColor, p.surface()});
+            card.setCornerRadius(dp(20));
+            card.setStroke(Math.max(1, dp(0.8f)),
+                    ColorUtils.blendARGB(ColorUtils.setAlphaComponent(darkBg ? Color.WHITE : Color.BLACK, darkBg ? 28 : 18), p.surfaceAccent(), .26f));
             v.setBackground(card);
         });
         panel.setPadding(dp(10), dp(8), dp(10), dp(6));
@@ -968,6 +1133,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         ModActionKeys.bind(now);
         details.addView(info, LayoutHelper.createLinear(MATCH, WRAP));
         seek = new SeekBar(context);
+        seek.setSplitTrack(false);
         seek.setContentDescription(getString(R.string.ModMusicVisualSeek));
         seek.setAccessibilityDelegate(new View.AccessibilityDelegate() {
             @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
@@ -1006,11 +1172,24 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             }
         });
         details.addView(seek, LayoutHelper.createLinear(MATCH, 48));
-        LinearLayout bar = new LinearLayout(context);
+        final Paint transportRule = new Paint();
+        LinearLayout bar = new LinearLayout(context) {
+            @Override protected void dispatchDraw(Canvas canvas) {
+                if (panel.getOrientation() == LinearLayout.VERTICAL
+                        && details.getOrientation() == LinearLayout.VERTICAL
+                        && getWidth() > dp(24)) {
+                    transportRule.setColor(hairlineColor(skin.colors().surface(), false));
+                    float h = Math.max(1f, AndroidUtilities.dpf2(0.65f));
+                    canvas.drawRect(dp(8), 0f, getWidth() - dp(8), h, transportRule);
+                }
+                super.dispatchDraw(canvas);
+            }
+        };
         bar.setGravity(Gravity.CENTER);
         shuffle = playerControl(context, R.drawable.player_new_shuffle, R.string.ShuffleList, player::toggleShuffle);
         previous = playerControl(context, R.drawable.ic_action_previous, R.string.ModMusicPrev, () -> player.skip(-1));
         play = playerControl(context, R.drawable.ic_action_play, R.string.ModMusicPlay, player::toggle);
+        play.setElevation(dp(3));
         skin.bind(play, (v, p) -> styleRoundButton(v, p, 24));
         forward = playerControl(context, R.drawable.ic_action_next, R.string.Next, () -> player.skip(1));
         repeat = playerControl(context, R.drawable.player_new_repeatall, R.string.AccDescrRepeatOff, player::cycleRepeat);
@@ -1762,7 +1941,7 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             int surface = getThemedColor(Theme.key_dialogBackground);
             int rawAccent = skin.colors().rawAccent();
             int fill = softAccent(surface, rawAccent);
-            empty.setBackground(Theme.createRoundRectDrawable(dp(16), fill));
+            empty.setBackground(controlShapePx(16, fill, ColorUtils.setAlphaComponent(rawAccent, 48), Math.max(1, dp(0.65f))));
             emptyMessage.setTextColor(CustomUiDrawHelper.readableText(getThemedColor(Theme.key_dialogTextGray), fill));
             emptyClear.setTextColor(CustomUiDrawHelper.readableText(rawAccent, fill));
             for (int i = 0; i < rows.getChildCount(); i++) {
@@ -2036,7 +2215,8 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
                         CustomUiDrawHelper.readableText(getThemedColor(Theme.key_dialogTextGray), fill));
                 StateListDrawable body = new StateListDrawable();
                 body.addState(new int[]{android.R.attr.state_focused}, controlShape(12, fill, accent, 2));
-                body.addState(new int[0], controlShape(12, current ? fill : Color.TRANSPARENT, accent, 0));
+                body.addState(new int[0], controlShapePx(12, current ? fill : Color.TRANSPARENT,
+                        ColorUtils.setAlphaComponent(accent, 76), current ? Math.max(1, dp(0.75f)) : 0));
                 label.setBackground(new RippleDrawable(
                         ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 36)),
                         body, controlShape(12, Color.WHITE, 0, 0)));
@@ -2124,21 +2304,19 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
         if (visibleQueue != null) visibleQueue.updateCurrent(track);
         controls.setVisibility(track == null ? View.GONE : View.VISIBLE);
         if (track != null) {
-            final boolean preview = false;
-            if (queueShortcut.isEnabled() == preview) {
-                if (preview && !queueShortcut.isInTouchMode() && queueShortcut.isFocused()) play.requestFocus();
-                queueShortcut.setEnabled(!preview);
+            if (!queueShortcut.isEnabled()) {
+                queueShortcut.setEnabled(true);
                 ((View) queueShortcut.getParent()).requestLayout();
             }
-            options.setVisibility(preview ? View.GONE : View.VISIBLE);
+            options.setVisibility(View.VISIBLE);
             options.setActivated(player.sleepRemaining() != 0 || player.speed() != 1f);
             skin.update(options);
-            now.setClickable(!preview);
-            now.setFocusable(!preview);
-            previous.setVisibility(preview ? View.GONE : View.VISIBLE);
-            forward.setVisibility(preview ? View.GONE : View.VISIBLE);
-            shuffle.setVisibility(preview ? View.GONE : View.VISIBLE);
-            repeat.setVisibility(preview ? View.GONE : View.VISIBLE);
+            now.setClickable(true);
+            now.setFocusable(true);
+            previous.setVisibility(View.VISIBLE);
+            forward.setVisibility(View.VISIBLE);
+            shuffle.setVisibility(View.VISIBLE);
+            repeat.setVisibility(View.VISIBLE);
             shuffle.setSelected(player.shuffled());
             shuffle.setActivated(player.shuffled());
             skin.update(shuffle);
@@ -2151,9 +2329,8 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
             repeat.setContentDescription(getString(mode == Player.REPEAT_MODE_ONE ? R.string.AccDescrRepeatOne
                     : mode == Player.REPEAT_MODE_ALL ? R.string.AccDescrRepeatList : R.string.AccDescrRepeatOff));
             String title = track.title.isEmpty() ? getString(R.string.ModMusicTitle) : track.title;
-            String source = preview ? getString(R.string.ModMusicPreview) : label(track.source);
-            String subtitle = track.artist.isEmpty() ? source
-                    : preview ? source + " · " + track.artist : track.artist;
+            String source = label(track.source);
+            String subtitle = track.artist.isEmpty() ? source : track.artist;
             now.bind(title, subtitle, LocaleController.formatString(R.string.ModMusicVisualNowPlaying, title, subtitle));
             play.setContentDescription(getString(player.playing() ? R.string.ModMusicPause : R.string.ModMusicPlay));
             play.setImageResource(player.playing() ? R.drawable.ic_action_pause : R.drawable.ic_action_play);
@@ -2351,7 +2528,23 @@ public final class MusicFolderActivity extends BaseFragment implements Notificat
     }
 
     private static void styleRoundButton(ImageView button, LumaScreenPalette p, int radius) {
-        button.setBackground(roundedAction(radius, p.accentFill(), p));
+        int fill = p.accentFill();
+        int edge = CustomUiDrawHelper.ensureContrast(p.surfaceAccent(), fill, 3.0);
+        GradientDrawable idle = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ColorUtils.blendARGB(fill, Color.WHITE, 0.14f),
+                        ColorUtils.blendARGB(fill, Color.BLACK, 0.10f)});
+        idle.setCornerRadius(dp(radius));
+        idle.setStroke(Math.max(1, dp(0.75f)), 0x44FFFFFF);
+        GradientDrawable focused = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{ColorUtils.blendARGB(fill, Color.WHITE, 0.14f),
+                        ColorUtils.blendARGB(fill, Color.BLACK, 0.10f)});
+        focused.setCornerRadius(dp(radius));
+        focused.setStroke(dp(2), edge);
+        StateListDrawable body = new StateListDrawable();
+        body.addState(new int[]{android.R.attr.state_focused}, focused);
+        body.addState(new int[0], idle);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(p.selector()),
+                body, controlShape(radius, Color.WHITE, 0, 0)));
         button.setColorFilter(p.onAccent());
     }
 

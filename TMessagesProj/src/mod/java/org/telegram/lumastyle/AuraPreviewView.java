@@ -28,10 +28,20 @@ public final class AuraPreviewView extends View {
         int selected = AuraPalette.surface(base, accent, dark, true);
         int rim = ColorUtils.setAlphaComponent(dark ? 0xFFFFFFFF : ink, dark ? 28 : 22);
         float w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
         float scale = Math.min(w / 100f, h / 82f);
+        float offsetX = (w - 100f * scale) * 0.5f;
+        float offsetY = (h - 82f * scale) * 0.5f;
         canvas.drawColor(base);
+        // Full-bleed bottom bar spans the full view width even when aspect ratio != 100:82.
+        float barTop = offsetY + 68f * scale;
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(tint);
+        canvas.drawRect(0, barTop, w, h, paint);
+        paint.setColor(rim);
+        canvas.drawRect(0, barTop, w, barTop + Math.max(1f, .7f * scale), paint);
         canvas.save();
-        canvas.translate((w - 100f * scale) * 0.5f, (h - 82f * scale) * 0.5f);
+        canvas.translate(offsetX, offsetY);
         canvas.scale(scale, scale);
         pill(canvas, 7, 6, 93, 19, 7, selected);
         stroke(canvas, 7, 6, 93, 19, 7, .7f, rim);
@@ -53,9 +63,6 @@ public final class AuraPreviewView extends View {
         int plus = CustomUiDrawHelper.contrastText(accent);
         pill(canvas, 77, 54, 85, 56, 1, plus);
         pill(canvas, 80, 51, 82, 59, 1, plus);
-        pill(canvas, 0, 68, 100, 82, 0, tint);
-        paint.setColor(rim);
-        canvas.drawRect(0, 68, 100, 68.7f, paint);
         pill(canvas, 10, 70, 32, 80, 5, selected);
         int inactiveDot = ColorUtils.setAlphaComponent(ink, 96);
         for (int i = 0; i < 3; i++) {

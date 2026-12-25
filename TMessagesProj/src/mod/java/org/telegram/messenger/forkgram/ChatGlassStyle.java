@@ -9,7 +9,7 @@ import org.telegram.messenger.NotificationCenter;
 
 public class ChatGlassStyle {
 
-    private static final float[] BUBBLE_ALPHAS = {1.0f, 0.88f, 0.77f, 0.66f, 0.55f, 0.45f};
+    private static final float[] BUBBLE_ALPHAS = {1.0f, 0.89f, 0.79f, 0.69f, 0.59f, 0.50f};
 
     private static final Object LOCK = new Object();
     private static volatile boolean initialized;
@@ -91,6 +91,7 @@ public class ChatGlassStyle {
         ensureInit();
         int clamped = MainScreenBackground.clampStep(step);
         synchronized (LOCK) {
+            if (initialized && cachedBlurStep == clamped) return;
             cachedBlurStep = clamped;
         }
         SharedPreferences p = MessagesController.getGlobalMainSettings();
@@ -102,6 +103,7 @@ public class ChatGlassStyle {
         ensureInit();
         int clamped = clampStyle(style);
         synchronized (LOCK) {
+            if (initialized && cachedStyle == clamped) return;
             cachedStyle = clamped;
         }
         SharedPreferences p = MessagesController.getGlobalMainSettings();
@@ -113,6 +115,7 @@ public class ChatGlassStyle {
         ensureInit();
         int clamped = MainScreenBackground.clampStep(step);
         synchronized (LOCK) {
+            if (initialized && cachedBubbleStep == clamped) return;
             cachedBubbleStep = clamped;
         }
         SharedPreferences p = MessagesController.getGlobalMainSettings();

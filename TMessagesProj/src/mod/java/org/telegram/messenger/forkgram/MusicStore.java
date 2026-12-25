@@ -360,9 +360,10 @@ public final class MusicStore {
         String[] args = {track.key};
         if (DatabaseUtils.queryNumEntries(db, "tracks", "id=?", args) == 0) return;
         File audio = file(track.key);
-        File parent = folder.getParentFile();
+        File absFolder = folder.getAbsoluteFile();
+        File parent = absFolder.getParentFile();
         if (parent == null) throw new IOException();
-        File ownerFolder = new File(parent.getCanonicalFile(), folder.getName());
+        File ownerFolder = new File(parent.getCanonicalFile(), absFolder.getName());
         if (!audio.isFile() || !audio.getCanonicalFile().equals(new File(ownerFolder, track.key))) throw new IOException();
         // Pin this inode so even an unlink + same-name reimport cannot reuse it mid-edit.
         try (FileInputStream held = new FileInputStream(audio)) {

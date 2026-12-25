@@ -4,13 +4,17 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.text.Layout;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.core.graphics.ColorUtils;
 import androidx.core.widget.NestedScrollView;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -40,39 +44,56 @@ public class ChatStyleBottomSheet extends BottomSheet {
         DialogCapturePolicy.inherit(this, context);
         fixNavigationBar();
 
+        boolean dark = Theme.isCurrentThemeDark();
+        int dialogBg = Theme.getColor(Theme.key_dialogBackground);
+        int cardSurface = dark
+                ? ColorUtils.blendARGB(dialogBg, Color.WHITE, 0.048f)
+                : ColorUtils.blendARGB(dialogBg, Theme.getColor(Theme.key_windowBackgroundGray), 0.68f);
         int textPrimary = Theme.getColor(Theme.key_dialogTextBlack);
-        int surface = Theme.getColor(Theme.key_dialogBackground);
-        int textSecondary = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray3), surface);
-        int accent = CustomUiDrawHelper.readableText(CustomUiConfig.getEffectiveAccent(
-                Theme.getColor(Theme.key_featuredStickers_addButton)), surface);
-        boolean lightMode = !Theme.isCurrentThemeDark();
+        int textSecondary = CustomUiDrawHelper.readableText(Theme.getColor(Theme.key_dialogTextGray3), cardSurface);
+        int rawAccent = CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_featuredStickers_addButton));
+        int badgeFill = ColorUtils.blendARGB(cardSurface, rawAccent, dark ? 0.16f : 0.11f);
+        int accent = CustomUiDrawHelper.readableText(rawAccent, cardSurface);
+        int badgeInk = CustomUiDrawHelper.readableText(rawAccent, badgeFill);
+        int badgeBorder = ColorUtils.setAlphaComponent(rawAccent, dark ? 60 : 40);
+        boolean lightMode = !dark;
+        boolean sheetDrawsHandle = CustomUiConfig.isCustomMode() && CustomUiConfig.isSheetDragHandle();
 
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(LocaleController.isRTL ? LinearLayout.LAYOUT_DIRECTION_RTL : LinearLayout.LAYOUT_DIRECTION_LTR);
-        root.setPadding(dp(18), dp(12), dp(18), dp(18));
+        root.setPadding(dp(16), dp(sheetDrawsHandle ? 6 : 2), dp(16), dp(18));
+
+        if (!sheetDrawsHandle) {
+            View grabber = new View(context);
+            grabber.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            GradientDrawable pill = new GradientDrawable();
+            pill.setCornerRadius(dp(2));
+            pill.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 72 : 42));
+            grabber.setBackground(pill);
+            root.addView(grabber, LayoutHelper.createLinear(36, 4, Gravity.CENTER_HORIZONTAL, 0, 4, 0, 8));
+        }
 
         TextView title = new TextView(context);
         title.setText(LocaleController.getString(R.string.ChatStyleMenuItem));
         title.setTextColor(textPrimary);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19.5f);
         title.setTypeface(AndroidUtilities.bold());
         title.setGravity(LayoutHelper.getAbsoluteGravityStart());
         ModSheetAccessibility.bindTitle(title, this);
-        root.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14));
+        root.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 2, 0, 2, 12));
 
-        // Blur Slider
+        // Sliders card
+        LinearLayout slidersCard = card(context, cardSurface, dark);
+        slidersCard.setPadding(dp(14), dp(12), dp(14), dp(10));
+
         TextView blurLabel = new TextView(context);
         blurLabel.setText(LocaleController.getString(R.string.MainBgBlur));
         blurLabel.setTextColor(textPrimary);
         blurLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
 
-        blurValueText = new TextView(context);
-        blurValueText.setText((ChatGlassStyle.getBlurStep() * 20) + "%");
-        blurValueText.setTextColor(accent);
-        blurValueText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        blurValueText.setTypeface(AndroidUtilities.bold());
-        addCaption(root, blurLabel, blurValueText);
+        blurValueText = createPercentBadge(context, ChatGlassStyle.getBlurStep() * 20, badgeFill, badgeInk, badgeBorder);
+        addCaption(slidersCard, blurLabel, blurValueText);
 
         blurSlider = new GlassBlurHelper.GlassSteppedSlider(
                 context, MainScreenBackground.MAX_STEP, ChatGlassStyle.getBlurStep(), step -> {
@@ -84,22 +105,20 @@ public class ChatStyleBottomSheet extends BottomSheet {
             }
         });
         blurSlider.setContentDescription(blurLabel.getText());
-        blurSlider.setAccentColor(accent);
-        blurSlider.setLightMode(lightMode);
-        root.addView(blurSlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 6));
+        blurSlider.setSurfaceColors(accent, cardSurface, textSecondary, lightMode);
+        slidersCard.addView(blurSlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 6));
 
-        // Bubble Transparency Slider
+        View divider = new View(context);
+        divider.setBackgroundColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 20 : 16));
+        slidersCard.addView(divider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 0, 2, 0, 12));
+
         TextView bubbleLabel = new TextView(context);
         bubbleLabel.setText(LocaleController.getString(R.string.ChatStyleBubbleTransparency));
         bubbleLabel.setTextColor(textPrimary);
         bubbleLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
 
-        bubbleValueText = new TextView(context);
-        bubbleValueText.setText((ChatGlassStyle.getBubbleTransparencyStep() * 20) + "%");
-        bubbleValueText.setTextColor(accent);
-        bubbleValueText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        bubbleValueText.setTypeface(AndroidUtilities.bold());
-        addCaption(root, bubbleLabel, bubbleValueText);
+        bubbleValueText = createPercentBadge(context, ChatGlassStyle.getBubbleTransparencyStep() * 20, badgeFill, badgeInk, badgeBorder);
+        addCaption(slidersCard, bubbleLabel, bubbleValueText);
 
         bubbleSlider = new GlassBlurHelper.GlassSteppedSlider(
                 context, MainScreenBackground.MAX_STEP, ChatGlassStyle.getBubbleTransparencyStep(), step -> {
@@ -111,26 +130,33 @@ public class ChatStyleBottomSheet extends BottomSheet {
             }
         });
         bubbleSlider.setContentDescription(bubbleLabel.getText());
-        bubbleSlider.setAccentColor(accent);
-        bubbleSlider.setLightMode(lightMode);
-        root.addView(bubbleSlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 0, 0, 8));
+        bubbleSlider.setSurfaceColors(accent, cardSurface, textSecondary, lightMode);
+        slidersCard.addView(bubbleSlider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
 
-        // Texture Strip (rendered over neutral theme gradient)
+        root.addView(slidersCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
+
+        // Texture card
+        LinearLayout textureCard = card(context, cardSurface, dark);
+        textureCard.setPadding(dp(10), dp(12), dp(10), dp(10));
+
         TextView texLabel = new TextView(context);
         texLabel.setText(LocaleController.getString(R.string.MainBgStyleHeader));
         texLabel.setTextColor(textSecondary);
         texLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        texLabel.setTypeface(AndroidUtilities.bold());
         texLabel.setGravity(LayoutHelper.getAbsoluteGravityStart());
+        texLabel.setPadding(dp(4), 0, dp(4), 0);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) texLabel.setAccessibilityHeading(true);
-        root.addView(texLabel, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8));
+        textureCard.addView(texLabel, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8));
 
-        picker = new GlassStylePicker(context, ChatGlassStyle.getStyle(), accent, surface, style -> {
+        picker = new GlassStylePicker(context, ChatGlassStyle.getStyle(), accent, cardSurface, style -> {
             if (!canChangeStyle()) return;
             ChatGlassStyle.setStyle(style);
             if (this.onChanged != null) this.onChanged.run();
         });
         picker.renderSamples(null);
-        root.addView(picker, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        textureCard.addView(picker, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        root.addView(textureCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         NestedScrollView scroll = new NestedScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
@@ -138,6 +164,35 @@ public class ChatStyleBottomSheet extends BottomSheet {
         // Scroll back to the controls first; only a pull past the top can dismiss the sheet.
         setCanDismissWithSwipe(false);
         setCustomView(scroll);
+    }
+
+    private static LinearLayout card(Context context, int fill, boolean dark) {
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(18));
+        bg.setColor(fill);
+        bg.setStroke(Math.max(1, dp(0.75f)),
+                ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK, dark ? 34 : 20));
+        box.setBackground(bg);
+        box.setClipToOutline(true);
+        return box;
+    }
+
+    private static TextView createPercentBadge(Context context, int pct, int fill, int ink, int border) {
+        TextView view = new TextView(context);
+        view.setText(pct + "%");
+        view.setTextColor(ink);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        view.setTypeface(AndroidUtilities.bold());
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(8), dp(2), dp(8), dp(2));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(8));
+        bg.setColor(fill);
+        bg.setStroke(Math.max(1, dp(0.6f)), border);
+        view.setBackground(bg);
+        return view;
     }
 
     private boolean canChangeStyle() {
@@ -170,7 +225,7 @@ public class ChatStyleBottomSheet extends BottomSheet {
     private static void addCaption(LinearLayout root, TextView label, TextView value) {
         label.setGravity(LayoutHelper.getAbsoluteGravityStart() | Gravity.CENTER_VERTICAL);
         // Keep the track still when the percentage changes from one digit to three.
-        int maxValue = (int) Math.ceil(Layout.getDesiredWidth("100%", value.getPaint())) + dp(8);
+        int maxValue = (int) Math.ceil(Layout.getDesiredWidth("100%", value.getPaint())) + dp(18);
         value.setMinWidth(maxValue);
         LinearLayout row = new LinearLayout(root.getContext()) {
             @Override
@@ -182,9 +237,8 @@ public class ChatStyleBottomSheet extends BottomSheet {
                 LayoutParams params = (LayoutParams) label.getLayoutParams();
                 params.width = stack ? LayoutHelper.MATCH_PARENT : 0;
                 params.weight = stack ? 0f : 1f;
-                value.getLayoutParams().width = stack ? LayoutHelper.MATCH_PARENT : LayoutHelper.WRAP_CONTENT;
-                value.setGravity((stack ? LayoutHelper.getAbsoluteGravityStart() : LayoutHelper.getAbsoluteGravityEnd())
-                        | Gravity.CENTER_VERTICAL);
+                value.getLayoutParams().width = LayoutHelper.WRAP_CONTENT;
+                value.setGravity(Gravity.CENTER);
                 super.onMeasure(widthSpec, heightSpec);
             }
 
@@ -201,6 +255,6 @@ public class ChatStyleBottomSheet extends BottomSheet {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(label, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f));
         row.addView(value, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
-        root.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 6));
+        root.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 4));
     }
 }

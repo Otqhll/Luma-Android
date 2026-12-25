@@ -16,6 +16,11 @@ public final class AuraPalette implements ComponentCallbacks {
     private static final int LILAC = 0xff6750a4;
     private static final int LIGHT_LILAC = 0xffd0bcff;
     private static final AuraPalette INSTANCE = new AuraPalette();
+    private static final ThreadLocal<float[]> HSL = new ThreadLocal<float[]>() {
+        @Override protected float[] initialValue() {
+            return new float[3];
+        }
+    };
 
     private volatile int light = LILAC;
     private volatile int dark = LIGHT_LILAC;
@@ -24,8 +29,15 @@ public final class AuraPalette implements ComponentCallbacks {
     private AuraPalette() {}
 
     public static int surface(int base, int accent, boolean dark, boolean selected) {
-        float tint = selected ? (dark ? .22f : .16f) : (dark ? .10f : .065f);
-        int matchedAlphaAccent = (accent & 0x00ffffff) | (base & 0xff000000);
+        float[] hsl = HSL.get();
+        ColorUtils.colorToHSL(accent | 0xff000000, hsl);
+        hsl[1] = Math.min(hsl[1], dark ? 0.58f : 0.62f);
+        hsl[2] = dark
+                ? Math.max(0.56f, Math.min(0.78f, hsl[2]))
+                : Math.max(0.38f, Math.min(0.62f, hsl[2]));
+        int harmonized = ColorUtils.HSLToColor(hsl);
+        float tint = selected ? (dark ? .21f : .155f) : (dark ? .105f : .068f);
+        int matchedAlphaAccent = (harmonized & 0x00ffffff) | (base & 0xff000000);
         return ColorUtils.blendARGB(base, matchedAlphaAccent, tint);
     }
 

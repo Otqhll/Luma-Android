@@ -76,16 +76,15 @@ public final class DockGestureLayout extends FrameLayout {
         setVisibility(factor > 0.005f ? VISIBLE : INVISIBLE);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            float targetBlur = (visualFactor > 0.02f && visualFactor < 0.985f)
+            float rawBlur = (visualFactor > 0.02f && visualFactor < 0.985f)
                     ? AndroidUtilities.dpf2(7.5f) * (1f - visualFactor) * (1f - visualFactor)
                     : 0f;
-            if (Math.abs(targetBlur - lastTabsBlurRadius) > 0.25f || (targetBlur == 0 && lastTabsBlurRadius != 0)) {
+            float targetBlur = rawBlur > 0.5f ? rawBlur : 0f;
+            if (Math.abs(targetBlur - lastTabsBlurRadius) > 0.25f || (targetBlur == 0f && lastTabsBlurRadius != 0f)) {
                 lastTabsBlurRadius = targetBlur;
-                if (targetBlur > 0.5f) {
-                    setRenderEffect(RenderEffect.createBlurEffect(targetBlur, targetBlur, Shader.TileMode.CLAMP));
-                } else {
-                    setRenderEffect(null);
-                }
+                setRenderEffect(targetBlur > 0f
+                        ? RenderEffect.createBlurEffect(targetBlur, targetBlur, Shader.TileMode.CLAMP)
+                        : null);
             }
         }
     }
@@ -120,8 +119,9 @@ public final class DockGestureLayout extends FrameLayout {
                 if (!tracking) break;
                 float dx = Math.abs(event.getRawX() - downX);
                 float dy = event.getRawY() - downY;
-                if (dx > threshold && dx > Math.abs(dy)) tracking = false;
-                if (dy > threshold && dy > dx * 1.65f) {
+                if (dx > threshold && dx > Math.abs(dy)) {
+                    tracking = false;
+                } else if (dy > threshold && dy > dx * 1.65f) {
                     if (settleSpring != null) settleSpring.cancel();
                     if (velocityTracker == null) velocityTracker = VelocityTracker.obtain();
                     else velocityTracker.clear();
@@ -169,9 +169,11 @@ public final class DockGestureLayout extends FrameLayout {
                 CustomUiDrawHelper.performHaptic(this, false);
                 if (onDismiss != null) onDismiss.run();
             }
-            if (!isAttachedToWindow() || !LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
-                offset = 0;
-                if (onMove != null) onMove.run();
+            if (!isAttachedToWindow() || !LiveWallpaperRenderer.areMotionAnimationsEnabled()
+                    || (Math.abs(offset) < 0.5f && (Float.isNaN(vy) || Math.abs(vy) < 40f))) {
+                boolean changed = offset != 0f;
+                offset = 0f;
+                if (changed && onMove != null) onMove.run();
                 return true;
             }
             if (settleSpring != null) settleSpring.cancel();
@@ -212,6 +214,10 @@ public final class DockGestureLayout extends FrameLayout {
         }
         offset = 0;
         tracking = dragging = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lastTabsBlurRadius != 0f) {
+            lastTabsBlurRadius = 0f;
+            setRenderEffect(null);
+        }
         super.onDetachedFromWindow();
     }
 }

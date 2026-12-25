@@ -31,11 +31,15 @@ public final class WallpaperAccentExtractor {
             double s = hsl[1];
             double l = hsl[2];
 
-            // Skip near-black, near-white and muddy neutrals.
-            if (l < 0.14 || l > 0.88 || s < 0.22) continue;
+            // Skip near-black, near-white, and low-chroma muddy neutrals.
+            double chroma = (1.0 - Math.abs(2.0 * l - 1.0)) * s;
+            if (l < 0.13 || l > 0.89 || s < 0.22 || chroma < 0.12) continue;
 
-            double lightnessWeight = Math.max(0.15, 1.0 - Math.abs(l - 0.52) * 1.45);
-            double weight = s * lightnessWeight;
+            double lightnessWeight = Math.max(0.15, 1.0 - Math.abs(l - 0.52) * 1.40);
+            // Weight perceptually chromatic pixels quadratically so vibrant accents beat washed-out backgrounds.
+            double vibrance = s * s * (0.45 + 1.15 * chroma);
+            double muddyPenalty = isMutedBeigeBand(h, s, chroma) ? 0.55 : 1.0;
+            double weight = vibrance * lightnessWeight * muddyPenalty;
             double pos = h / step;
             int b0 = (int) Math.floor(pos);
             double frac = pos - b0;
@@ -66,7 +70,8 @@ public final class WallpaperAccentExtractor {
                 best = i;
             }
         }
-        if (best < 0 || bestScore < 0.5) return safeFallback;
+        double minScore = Math.max(0.35, Math.min(2.0, argb.length * 0.001));
+        if (best < 0 || bestScore < minScore) return safeFallback;
 
         int prev = (best - 1 + HUE_BUCKETS) % HUE_BUCKETS;
         int next = (best + 1) % HUE_BUCKETS;
@@ -74,11 +79,18 @@ public final class WallpaperAccentExtractor {
         int avgG = clampByte((int) Math.round((sumG[prev] + sumG[best] + sumG[next]) / bestScore));
         int avgB = clampByte((int) Math.round((sumB[prev] + sumB[best] + sumB[next]) / bestScore));
 
-        // Keep OLED dark-mode contrast comfortable without clipping neon hues.
+        // Keep OLED dark-mode contrast crisp across perceptually dim blues and bright yellows.
         rgbToHsl(avgR, avgG, avgB, hsl);
-        double tunedS = clamp(hsl[1], 0.52, 0.88);
-        double tunedL = clamp(hsl[2], 0.54, 0.68);
-        return hslToRgb(hsl[0], tunedS, tunedL);
+        double h = hsl[0];
+        double minL = (h >= 210.0 && h <= 290.0) ? 0.59 : 0.54;
+        double maxL = (h >= 48.0 && h <= 130.0) ? 0.62 : 0.68;
+        double tunedS = clamp(hsl[1], 0.54, 0.88);
+        double tunedL = clamp(hsl[2], minL, maxL);
+        return hslToRgb(h, tunedS, tunedL);
+    }
+
+    private static boolean isMutedBeigeBand(double h, double s, double chroma) {
+        return h >= 18.0 && h <= 58.0 && s < 0.45 && chroma < 0.32;
     }
 
     private static int clampByte(int value) {

@@ -19,7 +19,9 @@ public final class DockPalette {
 
     /** The reference surface over the neutral page, before any user-selected wallpaper. */
     public static int surface(int page, int glass, boolean dark) {
-        return ColorUtils.blendARGB(glass, page, dark ? .44f : .32f);
+        int opaquePage = ColorUtils.setAlphaComponent(page, 255);
+        int compositedGlass = ColorUtils.compositeColors(glass, opaquePage);
+        return ColorUtils.blendARGB(compositedGlass, opaquePage, dark ? .44f : .32f);
     }
 
     boolean update(Theme.ResourcesProvider provider) {
@@ -46,17 +48,24 @@ public final class DockPalette {
 
         int base = surface(page, glass, dark);
         fill = CustomUiDrawHelper.ensureContrast(CustomUiDrawHelper.badgeFill(tint), base, 3.0);
+        // Match DockSelectionPainter's true composite peak (ACCENT_GLOW stacks fill + radial halo).
         float overlay = switch (style) {
-            case CustomUiConfig.TAB_IND_ACCENT_GLOW -> dark ? .30f : .22f;
+            case CustomUiConfig.TAB_IND_ACCENT_GLOW -> dark ? .39f : .28f;
             case CustomUiConfig.TAB_IND_SOFT_PILL, CustomUiConfig.TAB_IND_OUTLINED_RING -> dark ? .16f : .11f;
             default -> 0f;
         };
         int tinted = ColorUtils.blendARGB(base, fill, overlay);
         icon = CustomUiDrawHelper.ensureContrast(tint, tinted, 3.0);
         text = CustomUiDrawHelper.readableText(tint, tinted);
-        mutedIcon = CustomUiDrawHelper.ensureContrast(secondary, base, 3.0);
-        mutedText = CustomUiDrawHelper.readableText(secondary, base);
-        restoreInk = CustomUiDrawHelper.ensureContrast(primary, base, 3.0);
+        // Default theme fallbacks leave unselected tabs pure black/white; soften overly stark inks
+        // so inactive items recede behind the active accent while preserving curated muted themes.
+        int secSolid = ColorUtils.compositeColors(secondary, base);
+        boolean starkSecondary = ColorUtils.calculateContrast(secSolid, base) > 7.5;
+        int mutedBaseIcon = starkSecondary ? ColorUtils.blendARGB(base, secSolid, dark ? .56f : .60f) : secSolid;
+        int mutedBaseText = starkSecondary ? ColorUtils.blendARGB(base, secSolid, dark ? .64f : .66f) : secSolid;
+        mutedIcon = CustomUiDrawHelper.ensureContrast(mutedBaseIcon, base, 3.0);
+        mutedText = CustomUiDrawHelper.readableText(mutedBaseText, base);
+        restoreInk = CustomUiDrawHelper.ensureContrast(primary, base, 4.5);
         badgeInk = CustomUiDrawHelper.contrastText(fill);
         return true;
     }

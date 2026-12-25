@@ -269,9 +269,11 @@ public final class LumaCacheAnalyzer {
 
     /** API 23-safe symlink check without java.nio.file (unavailable in coreLibraryDesugaring). */
     private static boolean isSymbolicLink(File file) throws IOException {
-        if (file == null) return false;
-        File parent = file.getParentFile();
-        File canon = parent == null ? file : new File(parent.getCanonicalFile(), file.getName());
+        File abs = file.getAbsoluteFile();
+        String name = abs.getName();
+        if (".".equals(name) || "..".equals(name)) return false;
+        File parent = abs.getParentFile();
+        File canon = parent == null ? abs : new File(parent.getCanonicalFile(), name);
         return !canon.getCanonicalFile().equals(canon.getAbsoluteFile());
     }
 

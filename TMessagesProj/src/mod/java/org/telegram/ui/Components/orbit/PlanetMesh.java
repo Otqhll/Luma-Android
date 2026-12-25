@@ -59,25 +59,70 @@ final class PlanetMesh {
                 // In the equatorial plane, test the distance to the ray towards the sun.
                 float along = .88f * x - .24f * z;
                 float distance2 = x * x + z * z - along * along;
-                float light = along > 0 ? .19f + .81f * clamp((distance2 - .76f) * 2.4f) : 1f;
-                colors[i] = rgb(light, light * .97f, light * .9f);
+                float penumbra = clamp((distance2 - .74f) * 2.1f);
+                penumbra = penumbra * penumbra * (3f - 2f * penumbra);
+                float shadow = along > 0 ? .10f + .90f * penumbra : 1f;
+                // Subtle sunlit phase gradient (warmer ivory near the sunward side).
+                float phase = clamp((-along + 2.3f) * 0.22f);
+                float light = shadow * (0.90f + 0.14f * phase);
+                colors[i] = rgb(light, light * (.95f + .02f * phase), light * (.87f + .04f * (1f - phase)));
             } else {
                 float nx = c * normals[j] + s * normals[j + 2];
                 float ny = normals[j + 1];
                 float nz = c * normals[j + 2] - s * normals[j];
                 float nzView = nz * up + ny * tilt;
+                float view = clamp(nzView);
                 float sunlight = -.88f * nx + .41f * ny + .24f * nz;
-                float light = (float) Math.sqrt(clamp((sunlight + .035f) * 1.15f));
-                if (saturn && y < 0 && sunlight > 0) {
-                    // The disk casts a narrow shadow on the winter hemisphere.
-                    float rx = x + y * (.88f / .41f);
-                    float rz = z - y * (.24f / .41f);
-                    float r2 = rx * rx + rz * rz;
-                    light *= 1f - .62f * clamp((r2 - 1.56f) * 4f) * clamp((5.38f - r2) * 3f);
+                float rawLit = clamp((sunlight + (saturn ? .05f : .03f)) * (saturn ? 1.12f : 1.18f));
+                float softLit = (float) Math.sqrt(rawLit);
+                // Crisper terminator contrast on rocky Mars; softer creamy roll-off on banded Saturn.
+                float light = saturn
+                        ? rawLit * 0.34f + softLit * 0.66f
+                        : rawLit * 0.50f + softLit * 0.50f;
+                float ringShine = 0f;
+                if (saturn && y < 0) {
+                    // The disk casts a crisp banded shadow on the winter hemisphere.
+                    if (sunlight > 0) {
+                        float rx = x + y * (.88f / .41f);
+                        float rz = z - y * (.24f / .41f);
+                        float r2 = rx * rx + rz * rz;
+                        float inner = clamp((r2 - 1.54f) * 3.8f);
+                        float outer = clamp((5.42f - r2) * 2.8f);
+                        inner = inner * inner * (3f - 2f * inner);
+                        outer = outer * outer * (3f - 2f * outer);
+                        light *= 1f - .68f * inner * outer;
+                    }
+                    // Subtle warm bounce illumination reflected from the bright rings onto the lower globe.
+                    ringShine = clamp(-y * 1.45f) * (1f - light * 0.65f) * 0.085f;
                 }
-                float rim = 1f - clamp(nzView);
-                rim = rim * rim * rim * (.16f + .45f * light);
-                colors[i] = rgb(.075f + light + rim, .088f + light * .95f + rim, .14f + light * .87f + rim);
+                // Subtle center-to-limb darkening enhances spherical volume.
+                float limbDark = saturn
+                        ? 0.87f + 0.13f * (float) Math.sqrt(view)
+                        : 0.90f + 0.10f * (float) Math.sqrt(view);
+                float diffuse = light * limbDark;
+
+                // Grazing atmospheric twilight band straddling the terminator.
+                float twilightDist = Math.abs(sunlight - 0.07f);
+                float twilight = clamp(1f - twilightDist * (saturn ? 3.8f : 4.4f));
+                twilight = twilight * twilight * (saturn ? 0.09f : 0.16f);
+
+                // Sun-biased Fresnel atmospheric rim scattering.
+                float fresnel = 1f - view;
+                float fresnel3 = fresnel * fresnel * fresnel;
+                float sunRim = fresnel3 * (0.08f + 0.54f * light);
+                float nightRim = fresnel3 * (1f - light) * (saturn ? 0.10f : 0.07f);
+
+                if (saturn) {
+                    float r = .048f + diffuse * 1.02f + ringShine * 1.05f + twilight * 0.85f + sunRim * 0.94f + nightRim * 0.42f;
+                    float g = .062f + diffuse * 0.96f + ringShine * 0.95f + twilight * 0.68f + sunRim * 0.92f + nightRim * 0.58f;
+                    float b = .118f + diffuse * 0.84f + ringShine * 0.78f + twilight * 0.44f + sunRim * 1.00f + nightRim * 0.95f;
+                    colors[i] = rgb(r, g, b);
+                } else {
+                    float r = .042f + diffuse * 1.04f + twilight * 1.05f + sunRim * 1.05f + nightRim * 0.48f;
+                    float g = .036f + diffuse * 0.92f + twilight * 0.52f + sunRim * 0.76f + nightRim * 0.36f;
+                    float b = .068f + diffuse * 0.80f + twilight * 0.24f + sunRim * 0.54f + nightRim * 0.68f;
+                    colors[i] = rgb(r, g, b);
+                }
             }
         }
         frontCount = backCount = 0;

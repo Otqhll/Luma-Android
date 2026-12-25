@@ -75,8 +75,12 @@ public final class ConversationIsland implements BlurredBackgroundColorProvider 
         field.refreshHintMetrics();
     }
 
+    private boolean isDark() {
+        return theme != null ? theme.isDark() : Theme.isCurrentThemeDark();
+    }
+
     private int accent() {
-        return CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_chat_messagePanelSend, theme));
+        return CustomUiConfig.getEffectiveAccent(Theme.getColor(Theme.key_chat_messagePanelSend, theme)) | 0xff000000;
     }
 
     @Override public int getBackgroundColor() {
@@ -84,16 +88,20 @@ public final class ConversationIsland implements BlurredBackgroundColorProvider 
         int style = style();
         if (style == CustomUiConfig.COMPOSER_STANDARD) return nativeColor;
         int solid = nativeColor | 0xff000000;
-        boolean dark = theme != null ? theme.isDark() : Theme.isCurrentThemeDark();
-        // One quiet tonal surface. Keep Telegram's light/dark palette and per-chat accent.
+        boolean dark = isDark();
+        // Keep Telegram's light/dark palette and per-chat accent with subtle tonal card depth.
         if (style == CustomUiConfig.COMPOSER_SOFT_CARD) {
-            solid = ColorUtils.blendARGB(solid, accent() | 0xff000000, dark ? .075f : .04f);
+            solid = ColorUtils.blendARGB(solid, accent(), dark ? .085f : .048f);
+        } else if (style == CustomUiConfig.COMPOSER_OUTLINED_GLASS) {
+            solid = ColorUtils.blendARGB(solid, accent(), dark ? .045f : .022f);
+        } else if (style == CustomUiConfig.COMPOSER_CRYSTAL_PILL && dark) {
+            solid = ColorUtils.blendARGB(solid, Color.WHITE, .03f);
         }
         if (Color.alpha(nativeColor) == 255) return solid; // blur disabled / opaque theme
         int requested = Math.round(CustomUiConfig.getComposerOpacityPct() * 255f / 100f);
         int alpha = ConversationContrast.readableAlpha(solid,
                 Theme.getColor(Theme.key_chat_messagePanelText, theme), requested, 4.5);
-        // The small hint should also meet normal-text contrast when the selected theme allows it.
+        // Raise to 3.0 first so hints that cannot reach 4.5 on this theme still keep 3.0 contrast.
         int hint = Theme.getColor(Theme.key_chat_messagePanelHint, theme);
         alpha = ConversationContrast.readableAlpha(solid, hint, alpha, 3.0);
         alpha = ConversationContrast.readableAlpha(solid, hint, alpha, 4.5);
@@ -101,31 +109,62 @@ public final class ConversationIsland implements BlurredBackgroundColorProvider 
     }
 
     @Override public int getOutlineColor() {
-        return style() == CustomUiConfig.COMPOSER_OUTLINED_GLASS
-                ? ColorUtils.setAlphaComponent(accent(), 92) : stock.getOutlineColor();
+        int style = style();
+        if (style == CustomUiConfig.COMPOSER_STANDARD) return stock.getOutlineColor();
+        boolean dark = isDark();
+        if (style == CustomUiConfig.COMPOSER_OUTLINED_GLASS) {
+            return ColorUtils.setAlphaComponent(accent(), dark ? 116 : 92);
+        }
+        int original = stock.getOutlineColor();
+        if (original != 0) return original;
+        if (style == CustomUiConfig.COMPOSER_CRYSTAL_PILL) {
+            return dark ? 0x26ffffff : 0x1a000000;
+        }
+        return dark ? 0x1effffff : 0x14000000;
     }
 
     @Override public float getOutlineWidth() {
-        return style() == CustomUiConfig.COMPOSER_OUTLINED_GLASS
-                ? AndroidUtilities.dpf2(1f) : stock.getOutlineWidth();
+        int style = style();
+        if (style == CustomUiConfig.COMPOSER_STANDARD) return stock.getOutlineWidth();
+        if (style == CustomUiConfig.COMPOSER_OUTLINED_GLASS) {
+            return AndroidUtilities.dpf2(isDark() ? 0.9f : 1.0f);
+        }
+        return stock.getOutlineColor() != 0 ? stock.getOutlineWidth() : AndroidUtilities.dpf2(0.55f);
     }
 
     @Override public int getStrokeColorTop() {
         int style = style();
         if (style == CustomUiConfig.COMPOSER_STANDARD) return stock.getStrokeColorTop();
+        boolean dark = isDark();
         if (style == CustomUiConfig.COMPOSER_CRYSTAL_PILL) {
-            int original = stock.getStrokeColorTop();
-            return ColorUtils.setAlphaComponent(original, Math.min(42, Color.alpha(original)));
+            return dark ? 0x44ffffff : 0xc8ffffff;
         }
-        return 0;
+        if (style == CustomUiConfig.COMPOSER_OUTLINED_GLASS) {
+            int bevel = ColorUtils.blendARGB(Color.WHITE, accent(), dark ? 0.22f : 0.14f);
+            return ColorUtils.setAlphaComponent(bevel, dark ? 68 : 172);
+        }
+        return dark ? 0x2effffff : 0x99ffffff;
     }
 
     @Override public int getStrokeColorBottom() {
-        return style() == CustomUiConfig.COMPOSER_STANDARD ? stock.getStrokeColorBottom() : 0;
+        int style = style();
+        if (style == CustomUiConfig.COMPOSER_STANDARD) return stock.getStrokeColorBottom();
+        boolean dark = isDark();
+        if (style == CustomUiConfig.COMPOSER_CRYSTAL_PILL) {
+            return dark ? 0x1affffff : 0x1c000000;
+        }
+        if (style == CustomUiConfig.COMPOSER_OUTLINED_GLASS) {
+            return ColorUtils.setAlphaComponent(accent(), dark ? 44 : 28);
+        }
+        return dark ? 0x24000000 : 0x12000000;
     }
 
     @Override public int getOutlineShadowColor() { return stock.getOutlineShadowColor(); }
-    @Override public int getShadowColor() { return stock.getShadowColor(); }
+    @Override public int getShadowColor() {
+        int original = stock.getShadowColor();
+        if (original != 0 || style() == CustomUiConfig.COMPOSER_STANDARD) return original;
+        return isDark() ? 0x24000000 : 0;
+    }
     @Override public float getShadowRadiusOverride() { return stock.getShadowRadiusOverride(); }
     @Override public float getShadowDyOverride() { return stock.getShadowDyOverride(); }
 }

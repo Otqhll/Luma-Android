@@ -1,6 +1,5 @@
 package org.telegram.ui;
 
-import android.content.ContentResolver;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
@@ -12,14 +11,11 @@ import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 import androidx.media3.common.Timeline;
-import androidx.media3.datasource.ByteArrayDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.forkgram.MusicCatalog;
-import org.telegram.messenger.forkgram.MusicCatalog.Shelf;
 import org.telegram.messenger.forkgram.MusicCatalog.Track;
 import org.telegram.messenger.forkgram.MusicPlaylist;
 import org.telegram.messenger.forkgram.MusicStore;
@@ -235,8 +231,9 @@ final class MusicPlayback implements Player.Listener {
 
     void skipSeconds(int seconds) {
         if (!fullTrack() || !seekable()) return;
+        int limit = duration();
         long to = position() + seconds * 1000L;
-        seek((int) Math.max(0, Math.min(to, duration() > 0 ? duration() : Integer.MAX_VALUE)));
+        seek((int) Math.max(0, Math.min(to, limit > 0 ? limit : Integer.MAX_VALUE)));
     }
 
     List<Track> queue() {

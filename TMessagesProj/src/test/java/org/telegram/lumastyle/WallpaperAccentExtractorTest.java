@@ -112,4 +112,40 @@ public class WallpaperAccentExtractorTest {
         assertTrue(hsl[1] >= 0.0 && hsl[1] <= 1.0);
         assertTrue(hsl[2] >= 0.0 && hsl[2] <= 1.0);
     }
+
+    @Test
+    public void vibrantSecondaryAccentBeatsLargerWashedOutBeigeBackground() {
+        int[] pixels = new int[100];
+        // 80 washed-out dusty beige pixels + 20 vibrant cyan accent pixels
+        for (int i = 0; i < 80; i++) pixels[i] = 0xFFBFA68A;
+        for (int i = 80; i < 100; i++) pixels[i] = 0xFF06B6D4;
+
+        int picked = WallpaperAccentExtractor.extractAccent(pixels, 0xFF60A5FA);
+        double[] hsl = new double[3];
+        WallpaperAccentExtractor.rgbToHsl((picked >>> 16) & 0xFF, (picked >>> 8) & 0xFF, picked & 0xFF, hsl);
+        assertTrue("Expected cyan hue, got " + hsl[0], hsl[0] >= 170.0 && hsl[0] <= 210.0);
+        assertTrue("Expected strong saturation, got " + hsl[1], hsl[1] >= 0.53 && hsl[1] <= 0.89);
+    }
+
+    @Test
+    public void muddyBrownAndPaleBeigeWallpapersUseFallback() {
+        int fallback = 0xFF38BDF8;
+        int[] muddy = new int[120];
+        for (int i = 0; i < 60; i++) muddy[i] = 0xFF403628;
+        for (int i = 60; i < 120; i++) muddy[i] = 0xFFDDD3C6;
+
+        assertEquals(fallback, WallpaperAccentExtractor.extractAccent(muddy, fallback));
+    }
+
+    @Test
+    public void deepBlueAccentGetsOledLightnessLift() {
+        int[] pixels = new int[64];
+        for (int i = 0; i < pixels.length; i++) pixels[i] = 0xFF1D4ED8;
+
+        int picked = WallpaperAccentExtractor.extractAccent(pixels, 0xFF60A5FA);
+        double[] hsl = new double[3];
+        WallpaperAccentExtractor.rgbToHsl((picked >>> 16) & 0xFF, (picked >>> 8) & 0xFF, picked & 0xFF, hsl);
+        assertTrue("Expected blue hue, got " + hsl[0], hsl[0] >= 210.0 && hsl[0] <= 240.0);
+        assertTrue("Expected lifted blue lightness >= 0.585, got " + hsl[2], hsl[2] >= 0.585 && hsl[2] <= 0.685);
+    }
 }

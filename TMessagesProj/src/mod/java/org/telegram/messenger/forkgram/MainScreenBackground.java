@@ -193,10 +193,12 @@ public class MainScreenBackground {
     private static final BackdropCache home = new BackdropCache();
     private static final BackdropCache chat = new BackdropCache();
     private static final BackdropCache settings = new BackdropCache();
-    private static final Paint drawPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+    private static final Paint drawPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private static final class DrawScratch {
         final Rect src = new Rect();
+        final Rect dstRect = new Rect();
         final RectF dst = new RectF();
+        final Matrix matrix = new Matrix();
     }
     private static final ThreadLocal<DrawScratch> DRAW_SCRATCH = new ThreadLocal<DrawScratch>() {
         @Override
@@ -899,17 +901,24 @@ public class MainScreenBackground {
         int safeH = Math.max(8, h);
         Bitmap bmp = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
         boolean dark = Theme.isCurrentThemeDark();
         p.setShader(new LinearGradient(0, 0, safeW, safeH,
-                dark ? new int[]{0xFF1F2B3E, 0xFF2E4360, 0xFF1A2332}
-                        : new int[]{0xFFD6E4F5, 0xFFB8D0EE, 0xFFE3ECF8},
-                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                dark ? new int[]{0xFF141D2E, 0xFF233856, 0xFF2E496E, 0xFF141B29}
+                        : new int[]{0xFFDBE8F8, 0xFFB8D2F0, 0xFFCFE0F4, 0xFFE8F0FA},
+                new float[]{0f, 0.36f, 0.68f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, safeW, safeH, p);
-        p.setShader(new RadialGradient(safeW * 0.7f, safeH * 0.3f, Math.max(safeW, safeH) * 0.65f,
-                dark ? new int[]{0x4464A8FF, 0x00000000} : new int[]{0x55FFFFFF, 0x00FFFFFF},
+        p.setShader(new RadialGradient(safeW * 0.72f, safeH * 0.28f, Math.max(safeW, safeH) * 0.62f,
+                dark ? new int[]{0x6670B8FF, 0x264D86D8, 0x00000000}
+                        : new int[]{0x77FFFFFF, 0x2C9FC4F2, 0x00FFFFFF},
+                new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, safeW, safeH, p);
+        // Opposing warm rim gives refraction previews visible chromatic contrast across ridges and bevels.
+        p.setShader(new RadialGradient(safeW * 0.22f, safeH * 0.80f, Math.max(safeW, safeH) * 0.52f,
+                dark ? new int[]{0x389B7CFF, 0x00000000} : new int[]{0x38FFD9B0, 0x00FFFFFF},
                 new float[]{0f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, safeW, safeH, p);
+        GlassMaterial.drawDitherGrain(c, safeW, safeH);
         return bmp;
     }
 
@@ -976,10 +985,10 @@ public class MainScreenBackground {
         float dx = (outW - srcW * baseScale) * 0.5f;
         float dy = (outH - srcH * baseScale) * 0.5f;
 
-        Matrix matrix = new Matrix();
-        matrix.setScale(baseScale, baseScale);
-        matrix.postTranslate(dx, dy);
-        canvas.drawBitmap(sourceBitmap, matrix, drawPaint);
+        DrawScratch scratch = DRAW_SCRATCH.get();
+        scratch.matrix.setScale(baseScale, baseScale);
+        scratch.matrix.postTranslate(dx, dy);
+        canvas.drawBitmap(sourceBitmap, scratch.matrix, drawPaint);
 
         // Blur the photo before refraction. The highlights are drawn at display resolution.
         int clampedBlur = clampStep(blurStep);
@@ -991,9 +1000,9 @@ public class MainScreenBackground {
                 Bitmap small = Bitmap.createScaledBitmap(out, sw, sh, true);
                 int smallRadius = Math.max(3, Math.round(Math.max(sw, sh) * BLUR_FRACTIONS[clampedBlur]));
                 Utilities.stackBlurBitmap(small, smallRadius);
-                Rect sRect = new Rect(0, 0, sw, sh);
-                Rect dRect = new Rect(0, 0, outW, outH);
-                canvas.drawBitmap(small, sRect, dRect, drawPaint);
+                scratch.src.set(0, 0, sw, sh);
+                scratch.dstRect.set(0, 0, outW, outH);
+                canvas.drawBitmap(small, scratch.src, scratch.dstRect, drawPaint);
                 if (!small.isRecycled() && small != out) {
                     small.recycle();
                 }
@@ -1001,6 +1010,8 @@ public class MainScreenBackground {
                 int radius = Math.max(2, Math.round(maxDim * BLUR_FRACTIONS[clampedBlur]));
                 Utilities.stackBlurBitmap(out, radius);
             }
+            // Bake faint ordered grain into blurred backdrops once so cached frames show zero banding.
+            GlassMaterial.drawDitherGrain(canvas, outW, outH);
         }
 
         if (style != STYLE_NORMAL) GlassMaterial.refract(out, style);

@@ -5,6 +5,13 @@ enum GlassPattern {
     NARROW(6), WIDE(16), GRID(16), LIQUID(128);
 
     static final int SAMPLE_SIZE = 128;
+    private static final double TAU = 2.0 * Math.PI;
+    private static final int[] BAYER_4X4 = {
+             0,  8,  2, 10,
+            12,  4, 14,  6,
+             3, 11,  1,  9,
+            15,  7, 13,  5
+    };
     private final int samplePeriod;
 
     GlassPattern(int samplePeriod) {
@@ -15,36 +22,107 @@ enum GlassPattern {
         return Math.max(1f, Math.min(width, height) * (samplePeriod / (float) SAMPLE_SIZE));
     }
 
-    // One seamless tile. Its alpha carries the highlights and shadows over a photo or live frame.
+    int tileSize() {
+        // Double texel density on the full-span liquid sheet so caustic crests stay crisp at 1080p+.
+        return this == LIQUID ? SAMPLE_SIZE * 2 : SAMPLE_SIZE;
+    }
+
+    // One seamless tile with unbiased ordered dithering to avoid 8-bit OLED banding.
     int[] tile(int size) {
         if (size <= 0) return new int[0];
         int[] pixels = new int[size * size];
-        double[] wave = new double[size];
-        for (int i = 0; i < size; i++) wave[i] = Math.sin(2 * Math.PI * i / size);
         for (int y = 0; y < size; y++) {
             double v = (y + .5) / size;
+            int row = y * size;
             for (int x = 0; x < size; x++) {
                 double u = (x + .5) / size;
-                double shade;
-                if (this == LIQUID) {
-                    int bend = (int) (size * .2 * wave[x]);
-                    double crest = wave[positiveMod(3 * y + bend, size)];
-                    double ripple = wave[positiveMod(2 * x - y + size / 4, size)];
-                    shade = 17 * crest + 7 * ripple;
-                } else if (this == GRID) {
-                    shade = bevel(u) + bevel(v) + 8 * (1 - u - v);
-                } else {
-                    shade = 34 * Math.pow(1 - u, 12) + 18 * (.5 - u) - 18 * u * u;
-                }
-                int alpha = Math.max(0, Math.min(255, (int) Math.round(Math.abs(shade))));
-                pixels[y * size + x] = (alpha << 24) | (shade >= 0 ? 0x00ffffff : 0);
+                double dither = (BAYER_4X4[((y & 3) << 2) | (x & 3)] + .5) / 16.0 - .5;
+                int quantized = (int) Math.round(shadeAt(u, v) + dither);
+                int alpha = Math.max(0, Math.min(255, Math.abs(quantized)));
+                pixels[row + x] = (alpha << 24) | (quantized >= 0 ? 0x00ffffff : 0);
             }
         }
         return pixels;
     }
 
+    private double shadeAt(double u, double v) {
+        if (this == LIQUID) {
+            return liquidShade(u, v);
+        }
+        if (this == GRID) {
+            return gridShade(u, v);
+        }
+        return fluteShade(u, this == NARROW);
+    }
+
+    private static double liquidShade(double u, double v) {
+        double warpX = Math.sin(TAU * u);
+        double warpY = Math.sin(TAU * v);
+        double sA = Math.sin(TAU * (2.0 * v + .18 * warpX));
+        double sB = Math.sin(TAU * (2.0 * u - v + .14 * warpY));
+        double crestA = Math.max(0.0, sA);
+        double crestA2 = crestA * crestA;
+        double crestB = Math.max(0.0, sB);
+        double caustic = 28.0 * crestA2 * crestA2
+                + 16.0 * crestB * crestB * crestB
+                + 10.0 * Math.sin(TAU * (u + v + .12 * Math.cos(TAU * (u - v))));
+        double trough = 15.0 * Math.min(0.0, sA) + 7.0 * Math.min(0.0, sB);
+        return caustic + trough;
+    }
+
+    private static double gridShade(double u, double v) {
+        double bx = bevel(u);
+        double by = bevel(v);
+        // Combine X/Y bevels without harsh additive spikes at pane corners.
+        double rim = bx + by - .42 * (bx > 0 && by > 0 ? Math.min(bx, by) : bx < 0 && by < 0 ? Math.max(bx, by) : 0.0);
+        double corner = 12.0 * smoothFalloff(u, .18) * smoothFalloff(v, .18);
+        double diag = 1.0 - (u + v) * .5;
+        double sheen = 10.0 * (diag - .5) + 9.0 * Math.max(0.0, 1.0 - Math.abs(u + v - .58) * 3.0);
+        // Subtle outer groove separates adjacent molded glass panes cleanly.
+        double seam = -10.0 * Math.max(edgeProximity(u, .035), edgeProximity(v, .035));
+        return Math.max(-44.0, Math.min(58.0, rim + corner + sheen + seam));
+    }
+
+    private static double fluteShade(double u, boolean narrow) {
+        if (narrow) {
+            double lead = smoothstep(0.0, .055, u);
+            double peak = Math.max(0.0, 1.0 - Math.abs(u - .11) / .15);
+            double peak2 = peak * peak;
+            double specular = 46.0 * peak2 * peak;
+            double dome = 15.0 * Math.cos(TAU * (u - .20)) - 3.0;
+            double groove = -18.0 * smoothstep(.80, 1.0, u);
+            return lead * (specular + dome) + groove;
+        }
+        double lead = smoothstep(0.0, .065, u);
+        double peak = Math.max(0.0, 1.0 - Math.abs(u - .11) / .11);
+        double peak2 = peak * peak;
+        double specular = 48.0 * peak2 * peak;
+        double graze = 16.0 * Math.max(0.0, 1.0 - Math.abs(u - .065) / .045);
+        double dome = 16.0 * Math.cos(TAU * (u - .25)) - 3.0;
+        // Faint internal Fresnel reflection near the trailing edge of wide glass slats.
+        double fresnel = Math.max(0.0, 1.0 - Math.abs(u - .82) / .09);
+        double backRim = 11.0 * fresnel * fresnel;
+        double groove = -22.0 * smoothstep(.88, 1.0, u);
+        return lead * (specular + graze + dome) + backRim + groove;
+    }
+
     private static double bevel(double t) {
-        return 36 * Math.max(0, 1 - t * 16) - 28 * Math.max(0, 16 * t - 15);
+        return 34.0 * smoothFalloff(t, .13) - 24.0 * smoothFalloff(1.0 - t, .13);
+    }
+
+    private static double smoothFalloff(double dist, double width) {
+        if (dist >= width) return 0.0;
+        double x = 1.0 - Math.max(0.0, dist) / width;
+        return x * x * (3.0 - 2.0 * x);
+    }
+
+    private static double edgeProximity(double t, double width) {
+        return Math.max(smoothFalloff(t, width), smoothFalloff(1.0 - t, width));
+    }
+
+    private static double smoothstep(double edge0, double edge1, double x) {
+        double t = Math.max(0.0, Math.min(1.0, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3.0 - 2.0 * t);
     }
 
     int[] offsets(int count, float period, boolean horizontal) {
@@ -61,7 +139,7 @@ enum GlassPattern {
             double phase = (i + pixelCenter) / period;
             double offset;
             if (this == LIQUID) {
-                double angle = 2 * Math.PI * phase / (horizontal ? .42 : .28);
+                double angle = TAU * phase / (horizontal ? .42 : .28);
                 offset = horizontal ? .03125 * Math.cos(angle) : .036 * Math.sin(angle);
             } else {
                 offset = (phase - Math.floor(phase) - .5) * (this == GRID ? .48 : .82);
@@ -72,15 +150,13 @@ enum GlassPattern {
     }
 
     int sampleShade(int x, int y, int dx, int dy) {
-        if (this == LIQUID) return (dx + dy) >> 1;
-        float u = positiveMod(x, samplePeriod) / (float) samplePeriod;
-        if (this == GRID) {
-            float v = positiveMod(y, samplePeriod) / (float) samplePeriod;
-            if (u < .08f || v < .08f) return 20;
-            if (u > .92f || v > .92f) return -16;
-            return Math.round((.5f - (u + v) * .5f) * 14f);
+        double u = (positiveMod(x, samplePeriod) + .5) / samplePeriod;
+        double v = (positiveMod(y, samplePeriod) + .5) / samplePeriod;
+        double base = shadeAt(u, v);
+        if (this == LIQUID) {
+            return (int) Math.round(base * 1.18 + (dx + dy) * .45);
         }
-        return Math.round(u < .14f ? (1f - u / .14f) * 44f : (.48f - u) * 34f);
+        return (int) Math.round(base * (this == GRID ? 1.05 : 1.0));
     }
 
     private static int positiveMod(int value, int modulus) {

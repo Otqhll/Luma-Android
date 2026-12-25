@@ -27,9 +27,13 @@ final class LensedDisk {
         indices = new short[sectors * rows * 12];
         int k = 0, v = 0;
         for (int image = 0; image < 2; image++) {
+            float imageTone = image == 0 ? 0.94f : 1f;
             for (int i = 0; i <= sectors; i++) {
                 float phi = i / (float) sectors;
                 float side = (float) Math.sin(2 * Math.PI * phi) * (image == 0 ? -1 : 1);
+                float receding = .5f + .5f * side;
+                // Smooth relativistic Doppler beaming curve (approaching side hotter & brighter).
+                float beam = receding * (0.72f + 0.28f * receding);
                 for (int j = 0; j <= rows; j++, v++) {
                     int p = 2 * v;
                     low[p] = in.readShort() / 1024f;
@@ -38,10 +42,16 @@ final class LensedDisk {
                     delta[p + 1] = in.readShort() / 1024f - low[p + 1];
                     uv[p] = (phi + (image == 0 ? .5f : 0f)) * width;
                     uv[p + 1] = j * (float) height / rows;
-                    float receding = .5f + .5f * side;
-                    int r = (int) (255 - 50 * receding);
-                    int g = (int) (252 - 115 * receding);
-                    int b = (int) (235 - 139 * receding);
+                    float radial = j / (float) rows;
+                    float innerHeat = (1f - radial) * (1f - radial);
+                    float outerCool = radial * radial;
+                    float gain = imageTone + (1f - imageTone) * innerHeat;
+                    float rf = (255f - 54f * beam + 18f * innerHeat - 22f * outerCool) * gain;
+                    float gf = (253f - 134f * beam + 44f * innerHeat - 34f * outerCool) * gain;
+                    float bf = (242f - 166f * beam + 62f * innerHeat - 38f * outerCool) * gain;
+                    int r = Math.max(0, Math.min(255, Math.round(rf)));
+                    int g = Math.max(0, Math.min(255, Math.round(gf)));
+                    int b = Math.max(0, Math.min(255, Math.round(bf)));
                     colors[v] = 0xff000000 | r << 16 | g << 8 | b;
                     if (i == sectors || j == rows) continue;
                     indices[k++] = (short) v;

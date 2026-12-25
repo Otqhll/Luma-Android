@@ -12,6 +12,11 @@ public final class InterfaceModeSelector extends OptionSelector {
         super(context, onSelect, R.string.CustomStudioModeBasicShort, R.string.CustomStudioModeCustomShort);
     }
 
+    @Override
+    protected boolean usePrismActiveRim(int selection) {
+        return selection == CustomUiConfig.MODE_CUSTOM;
+    }
+
     public void refresh(int accent, int surface) {
         refresh(CustomUiConfig.getInterfaceMode(), accent, surface);
     }

@@ -64,6 +64,7 @@ public final class AuraStyle {
         j.addProperty("bubbleInAlpha", 100);
         j.addProperty("bubbleOutAlpha", 100);
         j.addProperty("bubbleRim", false);
+        j.addProperty("bubbleRimStr", 2);
         j.addProperty("bubGlow", false);
         j.addProperty("compStyle", COMPOSER_SOFT_CARD);
         j.addProperty("compRadius", 26);

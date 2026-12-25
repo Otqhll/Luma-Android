@@ -34,10 +34,9 @@ public class CustomUiDrawHelper {
     private static final Path tempPath = new Path();
     private static final RectF tempRect = new RectF();
     private static final Matrix shaderMatrix = new Matrix();
-    private static final float[] tempHsl = new float[3];
     private static final LinearGradient sheen = new LinearGradient(
-            0, 0, 0, .48f, new int[]{Color.WHITE, 0x38FFFFFF, 0x00FFFFFF},
-            new float[]{0f, .42f, 1f}, Shader.TileMode.CLAMP);
+            0, 0, 0, .36f, new int[]{Color.WHITE, 0x6EFFFFFF, 0x00FFFFFF},
+            new float[]{0f, .44f, 1f}, Shader.TileMode.CLAMP);
     private static LinearGradient prism, buttonGradient;
     private static int prismAccent, buttonAccent;
     private static boolean prismDark;
@@ -86,7 +85,7 @@ public class CustomUiDrawHelper {
 
     private static void drawGlassFinish(Canvas canvas, RectF bounds, float radius, int accent, boolean dark, float alpha) {
         if (CustomUiConfig.isEffectiveGlassSheen()) {
-            gradient(fillPaint, sheen, bounds, Math.round((dark ? 24 : 22) * alpha));
+            gradient(fillPaint, sheen, bounds, Math.round((dark ? 24 : 30) * alpha));
             canvas.drawRoundRect(bounds, radius, radius, fillPaint);
         }
         glassEdge(bounds, accent, dark, alpha);
@@ -202,11 +201,12 @@ public class CustomUiDrawHelper {
     }
 
     public static int shiftHue(int color, float hueDeltaDeg) {
-        ColorUtils.colorToHSL(color, tempHsl);
-        tempHsl[0] = (tempHsl[0] + hueDeltaDeg + 360f) % 360f;
-        tempHsl[1] = Math.max(0.45f, Math.min(0.95f, tempHsl[1] + 0.08f));
-        tempHsl[2] = Math.max(0.48f, Math.min(0.80f, tempHsl[2] + 0.06f));
-        return ColorUtils.setAlphaComponent(ColorUtils.HSLToColor(tempHsl), Color.alpha(color));
+        float[] hsl = new float[3];
+        ColorUtils.colorToHSL(color, hsl);
+        hsl[0] = (hsl[0] + hueDeltaDeg + 360f) % 360f;
+        hsl[1] = Math.max(0.45f, Math.min(0.95f, hsl[1] + 0.08f));
+        hsl[2] = Math.max(0.48f, Math.min(0.80f, hsl[2] + 0.06f));
+        return ColorUtils.setAlphaComponent(ColorUtils.HSLToColor(hsl), Color.alpha(color));
     }
 
     private static int buttonSurface(int style, int accent, boolean dark) {
@@ -264,7 +264,7 @@ public class CustomUiDrawHelper {
         canvas.drawPath(tempPath, fillPaint);
 
         if (CustomUiConfig.isEffectiveGlassSheen() && alpha > 0) {
-            gradient(fillPaint, sheen, bounds, Math.round((isDark ? 30 : 34) * (alpha / 255f)));
+            gradient(fillPaint, sheen, bounds, Math.round((isDark ? 32 : 44) * (alpha / 255f)));
             canvas.drawPath(tempPath, fillPaint);
         }
         if (pressed) {
@@ -343,7 +343,7 @@ public class CustomUiDrawHelper {
         }
         boolean outlined = iconBtnStyle == CustomUiConfig.ICON_BTN_OUTLINED_PILL;
         int alpha = outlined ? (isDark ? 80 : 120) : (isDark ? 105 : 155);
-        solid(fillPaint, ColorUtils.setAlphaComponent(surface, Math.min(255, alpha + (pressed ? 42 : 0))));
+        solid(fillPaint, ColorUtils.setAlphaComponent(surface, alpha + (pressed ? 42 : 0)));
         canvas.drawRoundRect(tempRect, rad, rad, fillPaint);
         if (outlined) {
             solid(strokePaint, ColorUtils.setAlphaComponent(effAccent, isDark ? 148 : 128));

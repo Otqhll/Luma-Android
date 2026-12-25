@@ -5,11 +5,17 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import android.app.Activity;
 import android.app.WallpaperManager;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Shader;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 import org.telegram.messenger.forkgram.MainScreenBackground;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -38,6 +44,54 @@ final class DialogsBackdrop {
     private boolean playing, top, systemVisible;
     private int source;
 
+    private static final float[] EDGE_STOPS = {0f, 0.28f, 0.62f, 1f};
+    private static final Paint edgeVignettePaint = new Paint(Paint.DITHER_FLAG);
+    private static final Matrix edgeVignetteMatrix = new Matrix();
+    private static LinearGradient topEdgeShader;
+    private static LinearGradient bottomEdgeShader;
+    private static int cachedEdgeRgb = -1;
+
+    static void drawEdgeVignette(Canvas canvas, int width, int height, int surfaceColor,
+                                 boolean darkTheme, int transparencyStep) {
+        if (canvas == null || width <= 0 || height <= 0) return;
+        final float t = MainScreenBackground.clampStep(transparencyStep) / (float) MainScreenBackground.MAX_STEP;
+        final int topAlpha = Math.round((darkTheme ? 18f : 16f) + (darkTheme ? 38f : 40f) * t);
+        final int bottomAlpha = Math.round((darkTheme ? 22f : 20f) + (darkTheme ? 44f : 46f) * t);
+        if (topAlpha <= 0 && bottomAlpha <= 0) return;
+
+        final int rgb = darkTheme ? 0x000000 : (surfaceColor & 0x00FFFFFF);
+        if (topEdgeShader == null || bottomEdgeShader == null || cachedEdgeRgb != rgb) {
+            cachedEdgeRgb = rgb;
+            topEdgeShader = new LinearGradient(0f, 0f, 0f, 1f,
+                    new int[]{(0xFF << 24) | rgb, (0x85 << 24) | rgb, (0x29 << 24) | rgb, rgb},
+                    EDGE_STOPS, Shader.TileMode.CLAMP);
+            bottomEdgeShader = new LinearGradient(0f, 0f, 0f, 1f,
+                    new int[]{rgb, (0x29 << 24) | rgb, (0x85 << 24) | rgb, (0xFF << 24) | rgb},
+                    EDGE_STOPS, Shader.TileMode.CLAMP);
+        }
+
+        final float topBand = Math.min(height * 0.20f, Math.max(dp(80), AndroidUtilities.statusBarHeight + dp(64)));
+        final float bottomBand = Math.min(height * 0.22f, Math.max(dp(92), AndroidUtilities.navigationBarHeight + dp(80)));
+        if (topAlpha > 0 && topBand > 1f) {
+            edgeVignetteMatrix.setScale(1f, topBand);
+            topEdgeShader.setLocalMatrix(edgeVignetteMatrix);
+            edgeVignettePaint.setShader(topEdgeShader);
+            edgeVignettePaint.setColor(Color.WHITE);
+            edgeVignettePaint.setAlpha(topAlpha);
+            canvas.drawRect(0f, 0f, width, topBand, edgeVignettePaint);
+        }
+        if (bottomAlpha > 0 && bottomBand > 1f) {
+            final float startY = height - bottomBand;
+            edgeVignetteMatrix.setScale(1f, bottomBand);
+            edgeVignetteMatrix.postTranslate(0f, startY);
+            bottomEdgeShader.setLocalMatrix(edgeVignetteMatrix);
+            edgeVignettePaint.setShader(bottomEdgeShader);
+            edgeVignettePaint.setColor(Color.WHITE);
+            edgeVignettePaint.setAlpha(bottomAlpha);
+            canvas.drawRect(0f, startY, width, height, edgeVignettePaint);
+        }
+    }
+
     DialogsBackdrop(BaseFragment fragment, ViewGroup host, ChildDrawer children) {
         this.fragment = fragment;
         this.host = host;
@@ -45,10 +99,10 @@ final class DialogsBackdrop {
         backdropReady = host::invalidate;
         videoView = new LiveVideoBackdropView(host.getContext());
         sceneView = new LiveProceduralBackdropView(host.getContext(), renderer);
-        for (View child : new View[]{videoView, sceneView}) {
-            child.setVisibility(View.GONE);
-            host.addView(child, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        }
+        videoView.setVisibility(View.GONE);
+        host.addView(videoView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        sceneView.setVisibility(View.GONE);
+        host.addView(sceneView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
     }
 
     boolean owns(View child) {
@@ -175,9 +229,11 @@ final class DialogsBackdrop {
     }
 
     void draw(Canvas canvas, int source, boolean glassCapture) {
-        if (host.getWidth() <= 0 || host.getHeight() <= 0) return;
+        final int width = host.getWidth(), height = host.getHeight();
+        if (width <= 0 || height <= 0) return;
         final boolean system = MainScreenBackground.isSystemLiveWallpaper(source);
         int style = MainScreenBackground.getStyle();
+        boolean drewWallpaper = true;
         float px = 0f, py = 0f;
         if (MainScreenBackground.isProceduralLive(source)) {
             if (sceneView.getVisibility() == View.VISIBLE) {
@@ -186,14 +242,16 @@ final class DialogsBackdrop {
                 children.draw(canvas, sceneView, host.getDrawingTime());
             } else {
                 style = MainScreenBackground.STYLE_NORMAL;
+                drewWallpaper = false;
                 canvas.drawColor(fragment.getThemedColor(Theme.key_windowBackgroundWhite));
             }
         } else if (system && !playing) {
             style = MainScreenBackground.STYLE_NORMAL;
+            drewWallpaper = false;
             canvas.drawColor(fragment.getThemedColor(Theme.key_windowBackgroundWhite));
         } else if (system && glassCapture) {
             // The system wallpaper belongs to a different window.
-            MainScreenBackground.drawBackground(canvas, host.getWidth(), host.getHeight(), source, backdropReady);
+            MainScreenBackground.drawBackground(canvas, width, height, source, backdropReady);
         } else {
             final boolean moving = !glassCapture && renderer.stepPhysics();
             final boolean video = MainScreenBackground.isLiveVideo(source) && videoView.getVisibility() == View.VISIBLE;
@@ -203,7 +261,7 @@ final class DialogsBackdrop {
             } else if (!video || !videoView.isShowingVideo() || glassCapture) {
                 px = renderer.cameraX();
                 py = renderer.cameraY();
-                MainScreenBackground.drawBackgroundWithParallax(canvas, host.getWidth(), host.getHeight(),
+                MainScreenBackground.drawBackgroundWithParallax(canvas, width, height,
                         source, px, py, backdropReady);
             }
             if (video && !glassCapture && videoView.canDrawVideo()) {
@@ -211,7 +269,7 @@ final class DialogsBackdrop {
                         renderer.getVelocityX(), renderer.getVelocityY());
                 children.draw(canvas, videoView, host.getDrawingTime());
             }
-            renderer.drawInteractiveSwipeOverlay(canvas, host.getWidth(), host.getHeight());
+            renderer.drawInteractiveSwipeOverlay(canvas, width, height);
             if (playing && !glassCapture && host.isShown()) {
                 if (moving) host.postInvalidateOnAnimation();
                 else if (!system && renderer.isDrifting()) host.postInvalidateDelayed(16);
@@ -219,9 +277,14 @@ final class DialogsBackdrop {
         }
         Theme.ResourcesProvider resourceProvider = fragment.getResourceProvider();
         final boolean darkTheme = resourceProvider != null ? resourceProvider.isDark() : Theme.isCurrentThemeDark();
-        MainScreenBackground.drawWallpaperFinish(canvas, host.getContext(), host.getWidth(), host.getHeight(),
-                fragment.getThemedColor(Theme.key_windowBackgroundWhite), darkTheme, MainScreenBackground.getTransparencyStep(),
+        final int surfaceColor = fragment.getThemedColor(Theme.key_windowBackgroundWhite);
+        final int transparencyStep = MainScreenBackground.getTransparencyStep();
+        MainScreenBackground.drawWallpaperFinish(canvas, host.getContext(), width, height,
+                surfaceColor, darkTheme, transparencyStep,
                 MainScreenBackground.getBlurStep(), source, style, px, py);
+        if (drewWallpaper) {
+            drawEdgeVignette(canvas, width, height, surfaceColor, darkTheme, transparencyStep);
+        }
     }
 
     private float liveTouchDownX;
@@ -273,8 +336,13 @@ final class DialogsBackdrop {
                 }
                 float dx = ev.getX() - liveTouchLastX;
                 float dy = ev.getY() - liveTouchLastY;
-                if (Math.hypot(ev.getX() - liveTouchDownX, ev.getY() - liveTouchDownY) > dp(12)) {
-                    liveTouchMovedFar = true;
+                if (!liveTouchMovedFar) {
+                    float ddx = ev.getX() - liveTouchDownX;
+                    float ddy = ev.getY() - liveTouchDownY;
+                    float slop = dp(12);
+                    if (ddx * ddx + ddy * ddy > slop * slop) {
+                        liveTouchMovedFar = true;
+                    }
                 }
                 if (Math.abs(dx) > dp(1.5f) || Math.abs(dy) > dp(1.5f)) {
                     liveTouchLastX = ev.getX();
@@ -326,7 +394,9 @@ final class DialogsBackdrop {
                 systemWallpaperStepsSent = true;
                 wm.setWallpaperOffsetSteps(0.25f, 0.25f);
             }
-            float gain = Math.max(0.35f, Math.min(1.5f, CustomUiConfig.getWallpaperSwipeScale()));
+            float rawGain = CustomUiConfig.getWallpaperSwipeScale();
+            if (Float.isNaN(rawGain) || Float.isInfinite(rawGain)) rawGain = 1f;
+            float gain = Math.max(0.35f, Math.min(1.5f, rawGain));
             float xOff = Math.max(0f, Math.min(1f, 0.5f + renderer.getParallaxX() * 0.45f * gain));
             float yOff = Math.max(0f, Math.min(1f, 0.5f + renderer.getParallaxY() * 0.35f * gain));
             wm.setWallpaperOffsets(host.getWindowToken(), xOff, yOff);

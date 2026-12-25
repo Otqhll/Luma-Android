@@ -6,11 +6,21 @@ package org.telegram.ui;
  */
 final class LumaHomeContrast {
     private static final double TARGET = 4.5;
-    private static final int CACHE_SIZE = 8;
+    private static final int CACHE_SIZE = 16;
+    private static final double[] LINEAR = new double[256];
+
+    static {
+        for (int i = 0; i < LINEAR.length; i++) {
+            final double v = i / 255.0;
+            LINEAR[i] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        }
+    }
+
     private final int[] keys = new int[CACHE_SIZE];
     private final int[] values = new int[CACHE_SIZE];
     private boolean valid;
     private int surface, scrim, lane, size, next, worstBackground;
+    private double worstLuminance;
     private boolean dark;
 
     static int laneAlpha(float fraction) {
@@ -25,13 +35,14 @@ final class LumaHomeContrast {
             this.lane = lane;
             this.dark = dark;
             worstBackground = mix(mix(dark ? 0xFFFFFFFF : 0xFF000000, surface, scrim), surface, lane);
+            worstLuminance = luminance(worstBackground);
             valid = true;
             size = next = 0;
         }
         for (int i = 0; i < size; i++) {
             if (keys[i] == color) return values[i];
         }
-        int ink = tune(color, worstBackground, dark);
+        int ink = tune(color, worstBackground, worstLuminance, dark);
         keys[next] = color;
         values[next] = ink;
         next = (next + 1) % CACHE_SIZE;
@@ -39,12 +50,11 @@ final class LumaHomeContrast {
         return ink;
     }
 
-    private static int tune(int rawInk, int back, boolean dark) {
+    private static int tune(int rawInk, int back, double lBack, boolean dark) {
         // Preserve the actual appearance of a translucent theme role before tuning it.
         final int nativeInk = mix(back, rawInk, rawInk >>> 24);
         int extreme = dark ? 0xFFFFFFFF : 0xFF000000;
         boolean lightOnDark = dark;
-        final double lBack = luminance(back);
         if (!usable(extreme, lBack, lightOnDark)) {
             extreme = dark ? 0xFF000000 : 0xFFFFFFFF;
             lightOnDark = !lightOnDark;
@@ -75,11 +85,6 @@ final class LumaHomeContrast {
     }
 
     static double luminance(int color) {
-        return .2126 * linear((color >> 16) & 255) + .7152 * linear((color >> 8) & 255) + .0722 * linear(color & 255);
-    }
-
-    private static double linear(int channel) {
-        final double v = channel / 255.0;
-        return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return .2126 * LINEAR[(color >> 16) & 255] + .7152 * LINEAR[(color >> 8) & 255] + .0722 * LINEAR[color & 255];
     }
 }

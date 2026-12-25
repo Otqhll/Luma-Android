@@ -2,6 +2,9 @@ package org.telegram.ui.Components;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Matrix;
 import android.graphics.RenderEffect;
@@ -16,6 +19,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.forkgram.CustomUiConfig;
 
 import java.io.File;
@@ -42,6 +46,11 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
     private boolean videoFrameReady;
     private boolean playbackFailed;
     private float appliedPlaybackSpeed;
+    private float hostAlpha = 1f;
+    private float frameAlpha;
+    private boolean frameFading;
+    private boolean frameFadeCanceled;
+    private ValueAnimator frameFadeAnim;
 
     /** Keep a still visible until a frame is available and whenever motion is disabled. */
     public boolean isShowingVideo() {
@@ -71,9 +80,82 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
     private float velocityY = 0f;
     private final Matrix cropMatrix = new Matrix();
 
+    private void applyEffectiveAlpha() {
+        float effective;
+        if (videoFrameReady || frameFading) {
+            effective = hostAlpha * frameAlpha;
+        } else if (playerPrepared && playbackActive && !playbackFailed && LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
+            // Keep sub-bit visibility so quirky decoders still deliver onSurfaceTextureUpdated with zero black flash.
+            effective = hostAlpha * 0.001f;
+        } else {
+            effective = 0f;
+        }
+        super.setAlpha(effective);
+    }
+
+    @Override
+    public void setAlpha(float alpha) {
+        float safe = (Float.isNaN(alpha) || Float.isInfinite(alpha)) ? 0f : alpha;
+        hostAlpha = Math.max(0f, Math.min(1f, safe));
+        applyEffectiveAlpha();
+    }
+
+    private void cancelFrameFade() {
+        frameFadeCanceled = true;
+        frameFading = false;
+        if (frameFadeAnim != null) {
+            frameFadeAnim.cancel();
+        }
+    }
+
+    private void startFrameFadeIn() {
+        if (videoFrameReady || frameFading || !playerPrepared || !playbackActive
+                || playbackFailed || !LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
+            return;
+        }
+        if (!SharedConfig.animationsEnabled()) {
+            frameAlpha = 1f;
+            applyEffectiveAlpha();
+            updateVideoFrameReady(true);
+            return;
+        }
+        frameFadeCanceled = false;
+        frameFading = true;
+        if (frameFadeAnim == null) {
+            frameFadeAnim = new ValueAnimator();
+            frameFadeAnim.setDuration(240);
+            frameFadeAnim.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+            frameFadeAnim.addUpdateListener(a -> {
+                frameAlpha = (float) a.getAnimatedValue();
+                applyEffectiveAlpha();
+                requestParentVideoRedraw();
+            });
+            frameFadeAnim.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (frameFadeCanceled || !frameFading || !playerPrepared || !playbackActive || playbackFailed) {
+                        frameFading = false;
+                        return;
+                    }
+                    frameFading = false;
+                    frameAlpha = 1f;
+                    applyEffectiveAlpha();
+                    updateVideoFrameReady(true);
+                }
+            });
+        } else {
+            frameFadeAnim.cancel();
+            frameFadeCanceled = false;
+            frameFading = true;
+        }
+        frameFadeAnim.setFloatValues(frameAlpha, 1f);
+        frameFadeAnim.start();
+    }
+
     public LiveVideoBackdropView(@NonNull Context context) {
         super(context);
         setOpaque(false);
+        super.setAlpha(0f);
         setSurfaceTextureListener(this);
     }
 
@@ -114,7 +196,7 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
             appliedBlurStep = safeStep;
             float r = safeStep > 0 ? dp(safeStep * 6.8f) : 0f;
             if (r > 0f) {
-                setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.MIRROR));
+                setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP));
             } else {
                 setRenderEffect(null);
             }
@@ -210,10 +292,11 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
                 videoHeight = mp.getVideoHeight();
                 updateVideoTransform();
                 setPlaybackActive(playbackActive);
+                applyEffectiveAlpha();
             });
             mediaPlayer.setOnInfoListener((mp, what, extra) -> {
                 if (mp != mediaPlayer || what != MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) return false;
-                updateVideoFrameReady(true);
+                startFrameFadeIn();
                 return true;
             });
             mediaPlayer.setOnErrorListener((mp, what, extra) -> {
@@ -233,11 +316,14 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
     }
 
     public void releasePlayer() {
+        cancelFrameFade();
+        frameAlpha = 0f;
         updateVideoFrameReady(false);
         boolean wasPrepared = playerPrepared;
         playerPrepared = false;
         videoWidth = 0;
         videoHeight = 0;
+        applyEffectiveAlpha();
         if (mediaPlayer != null) {
             MediaPlayer mp = mediaPlayer;
             mediaPlayer = null;
@@ -333,9 +419,38 @@ public class LiveVideoBackdropView extends TextureView implements TextureView.Su
     }
 
     @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (playerPrepared && playbackActive) {
+            setPlaybackActive(true);
+            applyEffectiveAlpha();
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        cancelFrameFade();
+        if (!videoFrameReady) {
+            frameAlpha = 0f;
+            applyEffectiveAlpha();
+        }
+        if (mediaPlayer != null && playerPrepared) {
+            try {
+                if (mediaPlayer.isPlaying()) {
+                    mediaPlayer.pause();
+                }
+            } catch (IllegalStateException e) {
+                FileLog.e(e);
+            }
+        }
+        super.onDetachedFromWindow();
+    }
+
+    @Override
     public void onSurfaceTextureUpdated(@NonNull SurfaceTexture st) {
-        if (playerPrepared && playbackActive && LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
-            updateVideoFrameReady(true);
+        if (!videoFrameReady && !frameFading && playerPrepared && playbackActive
+                && LiveWallpaperRenderer.areMotionAnimationsEnabled()) {
+            startFrameFadeIn();
         }
     }
 }

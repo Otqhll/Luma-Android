@@ -5,10 +5,13 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -16,7 +19,6 @@ import android.os.SystemClock;
 import android.view.View;
 import android.widget.FrameLayout;
 
-import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -72,6 +74,9 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
     private final RectF sectionRimRect = new RectF();
     private final Path sectionRimPath = new Path();
     private final float[] sectionRimRadii = new float[8];
+    private final Matrix sectionRimMatrix = new Matrix();
+    private LinearGradient sectionRimShader;
+    private boolean sectionRimDark;
     private final SharedPreferences.OnSharedPreferenceChangeListener transparencyListener = (prefs, key) -> {
         if (ModPreferenceKeys.PREF_SETTINGS_CARD_TRANSPARENCY.equals(key)) refreshSectionTransparency();
     };
@@ -235,6 +240,10 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
         nativeWallpaper = scopeEnabled && source == MainScreenBackground.SOURCE_NONE
                 && !Theme.DEFAULT_BACKGROUND_SLUG.equals(Theme.getSelectedBackgroundSlug())
                 ? Theme.getCachedWallpaperNonBlocking() : null;
+        if (nativeWallpaper == null && (source != MainScreenBackground.SOURCE_NONE
+                || Theme.DEFAULT_BACKGROUND_SLUG.equals(Theme.getSelectedBackgroundSlug()))) {
+            clearNativeSnapshot();
+        }
         final boolean attached = isAttachedToWindow();
         final boolean keepProceduralFrame = allowLive && attached && MainScreenBackground.isProceduralLive(source);
         playing = allowLive && foreground && attached && (MainScreenBackground.isProceduralLive(source)
@@ -295,10 +304,21 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
                         list.drawBackgroundRect(canvas, rect, top, bottom, safeAlpha * safeOpacity);
                         if (rect.width() > 0 && rect.height() > 0 && safeAlpha > 0.02f) {
                             final boolean dark = provider != null ? provider.isDark() : Theme.isCurrentThemeDark();
-                            final float sw = AndroidUtilities.dpf2(0.60f);
+                            final float sw = AndroidUtilities.dpf2(0.65f);
+                            if (sectionRimShader == null || sectionRimDark != dark) {
+                                sectionRimDark = dark;
+                                sectionRimShader = new LinearGradient(0f, 0f, 0f, 1f,
+                                        dark ? new int[]{0x34FFFFFF, 0x16FFFFFF, 0x0CFFFFFF}
+                                                : new int[]{0x0C000000, 0x12000000, 0x1C000000},
+                                        new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+                            }
+                            sectionRimMatrix.setScale(1f, Math.max(1f, rect.height()));
+                            sectionRimMatrix.postTranslate(0f, rect.top);
+                            sectionRimShader.setLocalMatrix(sectionRimMatrix);
                             sectionRimPaint.setStrokeWidth(sw);
-                            sectionRimPaint.setColor(ColorUtils.setAlphaComponent(dark ? Color.WHITE : Color.BLACK,
-                                    Math.round((dark ? 30 : 18) * safeAlpha)));
+                            sectionRimPaint.setShader(sectionRimShader);
+                            sectionRimPaint.setColor(Color.WHITE);
+                            sectionRimPaint.setAlpha(Math.round(255f * safeAlpha));
                             sectionRimRect.set(rect);
                             sectionRimRect.inset(sw * 0.5f, sw * 0.5f);
                             if (top <= 0 && bottom <= 0) {
@@ -369,6 +389,9 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
                 return;
             }
             canvas.drawColor((surface & 0x00ffffff) | 0xb8000000);
+            final Theme.ResourcesProvider provider = fragment.getResourceProvider();
+            DialogsBackdrop.drawEdgeVignette(canvas, width, height, tintSurface,
+                    provider != null ? provider.isDark() : Theme.isCurrentThemeDark(), 2);
         } else if (playing || (allowLive && backdrop != null
                 && MainScreenBackground.isProceduralLive(source) && backdrop.configuredSource() == source)) {
             backdrop.draw(canvas, source, false);
@@ -381,10 +404,12 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
             canvas.drawColor(surface);
             MainScreenBackground.drawSettingsBackground(canvas, width, height, source, scroll, backdropReady);
             final Theme.ResourcesProvider provider = fragment.getResourceProvider();
+            final boolean dark = provider != null ? provider.isDark() : Theme.isCurrentThemeDark();
+            final int transparencyStep = MainScreenBackground.getTransparencyStep();
             MainScreenBackground.drawWallpaperFinish(canvas, getContext(), width, height, tintSurface,
-                    provider != null ? provider.isDark() : Theme.isCurrentThemeDark(),
-                    MainScreenBackground.getTransparencyStep(), MainScreenBackground.getBlurStep(),
+                    dark, transparencyStep, MainScreenBackground.getBlurStep(),
                     source, MainScreenBackground.getStyle(), 0f, scroll);
+            DialogsBackdrop.drawEdgeVignette(canvas, width, height, tintSurface, dark, transparencyStep);
         }
     }
 
@@ -410,6 +435,15 @@ public final class SettingsBackdrop extends FrameLayout implements NotificationC
         imageRect.set(left, top, left + scaledW, top + scaledH);
         canvas.drawBitmap(bitmap, null, imageRect, imagePaint);
         return true;
+    }
+
+    /** Drop the shared static reference safely (without recycling mid-frame display lists). */
+    private static void clearNativeSnapshot() {
+        if (nativeSnapshot != null) {
+            nativeSnapshot = null;
+            snapshotSource.clear();
+            snapshotWidth = snapshotHeight = 0;
+        }
     }
 
     /** At most one low-resolution snapshot, shared across settings screens on the UI thread. */

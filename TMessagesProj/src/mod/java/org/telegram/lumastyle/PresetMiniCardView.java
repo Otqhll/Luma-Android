@@ -36,7 +36,6 @@ public final class PresetMiniCardView extends View {
                 ? ColorUtils.blendARGB(surface, accent, .11f) : surface;
         int rowAccent = CustomUiDrawHelper.ensureContrast(rawAccent, fill, 3);
         int dockAccent = CustomUiDrawHelper.ensureContrast(rawAccent, surface, 3);
-        int hairline = ColorUtils.setAlphaComponent(dark ? 0xFFFFFFFF : ink, dark ? 32 : 24);
         float scale = layout.cornerScalePct() / 100f;
         float corner = layout.chatRowRadiusDp() * .28f * scale;
         float avatar = switch (layout.chatAvatarShape()) {
@@ -46,9 +45,29 @@ public final class PresetMiniCardView extends View {
             default -> 6;
         };
         float fit = Math.min(w / 100f, h / 82f);
+        float offsetX = (w - 100f * fit) * 0.5f;
+        float offsetY = (h - 82f * fit) * 0.5f;
+        float side = switch (layout.dockStyle()) {
+            case DOCK_STYLE_EDGE_TO_EDGE -> 0;
+            case DOCK_STYLE_MINIMAL_COMPACT -> 21;
+            default -> 9;
+        };
+        float step = (100 - side * 2) / 4;
+        float radius = layout.dockCornerRadiusDp() * .24f * scale;
+        float indRadius = Math.max(0f, Math.min(5f, radius - 2f));
+        int hairline = ColorUtils.setAlphaComponent(dark ? 0xFFFFFFFF : ink, dark ? 32 : 24);
         canvas.drawColor(page);
+        if (layout.dockStyle() == DOCK_STYLE_EDGE_TO_EDGE) {
+            float barTop = offsetY + 64f * fit;
+            float barBot = offsetY + 78f * fit;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(surface);
+            canvas.drawRect(0, barTop, w, Math.max(barBot, h), paint);
+            paint.setColor(hairline);
+            canvas.drawRect(0, barTop, w, barTop + Math.max(1f, .7f * fit), paint);
+        }
         canvas.save();
-        canvas.translate((w - 100f * fit) * 0.5f, (h - 82f * fit) * 0.5f);
+        canvas.translate(offsetX, offsetY);
         canvas.scale(fit, fit);
         if (LocaleController.isRTL) canvas.scale(-1, 1, 50, 41);
         block(canvas, 9, 8, 39, 12, 2, ColorUtils.setAlphaComponent(ink, 200));
@@ -68,18 +87,12 @@ public final class PresetMiniCardView extends View {
             block(canvas, 27, y + 11, i == 0 ? 74 : 66, y + 13.5f, 1.25f, ColorUtils.setAlphaComponent(ink, 110));
             if (i == 0) block(canvas, 82, y + 7, 88, y + 13, 3, rowAccent);
         }
-        float side = switch (layout.dockStyle()) {
-            case DOCK_STYLE_EDGE_TO_EDGE -> 0;
-            case DOCK_STYLE_MINIMAL_COMPACT -> 21;
-            default -> 9;
-        };
-        float step = (100 - side * 2) / 4;
-        float radius = layout.dockCornerRadiusDp() * .24f * scale;
-        float indRadius = Math.max(0f, Math.min(5f, radius - 2f));
-        block(canvas, side, 64, 100 - side, 78, radius, surface);
-        boolean contourDock = layout.dockStyle() == DOCK_STYLE_CONTOUR_GLASS;
-        strokeBlock(canvas, side, 64, 100 - side, 78, radius, contourDock ? .9f : .7f,
-                contourDock ? ColorUtils.setAlphaComponent(dockAccent, dark ? 110 : 88) : hairline);
+        if (layout.dockStyle() != DOCK_STYLE_EDGE_TO_EDGE) {
+            block(canvas, side, 64, 100 - side, 78, radius, surface);
+            boolean contourDock = layout.dockStyle() == DOCK_STYLE_CONTOUR_GLASS;
+            strokeBlock(canvas, side, 64, 100 - side, 78, radius, contourDock ? .9f : .7f,
+                    contourDock ? ColorUtils.setAlphaComponent(dockAccent, dark ? 110 : 88) : hairline);
+        }
         float x = side + step / 2;
         switch (layout.dockIndicatorStyle()) {
             case TAB_IND_GLOW_DOT -> block(canvas, x - 1, 74, x + 1, 76, 1, dockAccent);

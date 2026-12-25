@@ -172,11 +172,24 @@ public final class OrbitalScene {
     }
 
     private static final class Frame {
+        private static final int HERO_STARS = 44;
+        private static final int[] STAR_COLORS = {
+                0xffdceaff, // blue-white
+                0xffffffff, // pure white
+                0xfffef3dc, // warm cream
+                0xffffe0b5, // soft gold
+                0xffb8d8ff, // ice blue
+        };
+
         final Bitmap stars;
+        final Paint backdrop = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint sky = new Paint(Paint.FILTER_BITMAP_FLAG);
+        final Paint starPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint surface = new Paint(Paint.FILTER_BITMAP_FLAG);
         final Paint rings = new Paint(Paint.FILTER_BITMAP_FLAG);
         final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint secondaryGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint photonRing = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF skyRect = new RectF();
         final Matrix rotation = new Matrix();
         final boolean saturn;
@@ -184,10 +197,37 @@ public final class OrbitalScene {
         final LensedDisk lens;
         final int textureWidth;
 
+        // Deterministic foreground parallax star layer with staggered twinkle phases.
+        final float[] starX = new float[HERO_STARS];
+        final float[] starY = new float[HERO_STARS];
+        final float[] starSize = new float[HERO_STARS];
+        final float[] starSpeed = new float[HERO_STARS];
+        final float[] starPhase = new float[HERO_STARS];
+        final int[] starColor = new int[HERO_STARS];
+
         Frame(int source) throws IOException {
             stars = texture("stars");
-            sky.setAlpha(174);
+            sky.setAlpha(196);
+            starPaint.setStrokeCap(Paint.Cap.ROUND);
             saturn = source == SOURCE_LIVE_SUPER_SATURN;
+
+            int seed = source == SOURCE_LIVE_BLACK_HOLE ? 0x19C4A3
+                    : saturn ? 0x42B781 : 0x7E3D59;
+            for (int i = 0; i < HERO_STARS; i++) {
+                seed = seed * 1103515245 + 12345;
+                starX[i] = ((seed >>> 16) & 0x7FFF) / 32767f;
+                seed = seed * 1103515245 + 12345;
+                starY[i] = ((seed >>> 16) & 0x7FFF) / 32767f;
+                seed = seed * 1103515245 + 12345;
+                float u = ((seed >>> 16) & 0x7FFF) / 32767f;
+                starSize[i] = i < 4 ? 1.55f + u * 0.65f
+                        : i < 14 ? 0.95f + u * 0.55f
+                        : 0.45f + u * 0.45f;
+                starSpeed[i] = 0.7f + u * 1.45f;
+                starPhase[i] = i * 2.39996f;
+                starColor[i] = STAR_COLORS[i % STAR_COLORS.length];
+            }
+
             if (source == SOURCE_LIVE_BLACK_HOLE) {
                 planet = ring = null;
                 Bitmap disk = texture("plasma");
@@ -196,20 +236,48 @@ public final class OrbitalScene {
                 try (DataInputStream data = mesh("deflection")) {
                     lens = new LensedDisk(data, textureWidth, disk.getHeight());
                 }
-                halo.setShader(new RadialGradient(0, 0, 8,
-                        new int[]{0xff010104, 0xff020105, 0xffc27038, 0x883b1009, 0x664a1c12, 0x0042160f},
-                        new float[]{0f, .322f, .325f, .331f, .46f, 1f}, Shader.TileMode.CLAMP));
+                backdrop.setShader(new RadialGradient(0f, 0f, 1f,
+                        new int[]{0xff1c1011, 0xff110b13, 0xff06060b},
+                        new float[]{0f, 0.56f, 1f}, Shader.TileMode.CLAMP));
+                halo.setShader(new RadialGradient(0, 0, 10.5f,
+                        new int[]{
+                                0xff000002,
+                                0xff010104,
+                                0xffffe6aa,
+                                0xffe27f34,
+                                0xa070240f,
+                                0x58471811,
+                                0x242b0e0a,
+                                0x00180706
+                        },
+                        new float[]{0f, .242f, .248f, .254f, .278f, .390f, .629f, 1f},
+                        Shader.TileMode.CLAMP));
+                // Subtle Doppler-aligned approaching-side coronal bloom (foreground wing at x < 0).
+                secondaryGlow.setShader(new RadialGradient(0f, 0f, 6.2f,
+                        new int[]{0x56ffe2a8, 0x2ae88b3a, 0x0d6b2612, 0x00000000},
+                        new float[]{0f, 0.34f, 0.68f, 1f}, Shader.TileMode.CLAMP));
+                photonRing.setStyle(Paint.Style.STROKE);
             } else {
                 if (!saturn && source != SOURCE_LIVE_SUPER_MARS) throw new IOException("Unknown orbital scene");
                 lens = null;
                 textureWidth = 0;
                 planet = readPlanet(saturn ? "saturn" : "mars", surface, false);
                 ring = saturn ? readPlanet("rings", rings, true) : null;
-                halo.setShader(new RadialGradient(0, 0, 1.48f,
-                        saturn ? new int[]{0x00364680, 0x66334670, 0x00334670}
-                                : new int[]{0x00804423, 0xccffae72, 0x55cb552e, 0x00b64b2a},
-                        saturn ? new float[]{0f, .65f, 1f} : new float[]{0f, .672f, .698f, 1f},
+                backdrop.setShader(new RadialGradient(0f, 0f, 1f,
+                        saturn ? new int[]{0xff15264c, 0xff0b152c, 0xff050914}
+                                : new int[]{0xff28131d, 0xff150b16, 0xff08050b},
+                        new float[]{0f, 0.58f, 1f}, Shader.TileMode.CLAMP));
+                halo.setShader(new RadialGradient(0, 0, 1.72f,
+                        saturn ? new int[]{0x00243766, 0x5e7c9cd8, 0x705671aa, 0x2e2e4472, 0x001c2b4f}
+                                : new int[]{0x007c3c1e, 0xd8ffbb7e, 0x6cd45d31, 0x2e8e2e1d, 0x00521a12},
+                        saturn ? new float[]{0f, .572f, .605f, .74f, 1f}
+                                : new float[]{0f, .580f, .608f, .75f, 1f},
                         Shader.TileMode.CLAMP));
+                // Sunward limb scattering bloom aligned with light vector (-0.88, -0.41).
+                secondaryGlow.setShader(new RadialGradient(0f, 0f, 1.48f,
+                        saturn ? new int[]{0x42fff0cf, 0x289bbcf0, 0x0e4664a0, 0x00000000}
+                                : new int[]{0x58ffd2a0, 0x2ee0703a, 0x107a2c1c, 0x00000000},
+                        new float[]{0f, 0.56f, 0.78f, 1f}, Shader.TileMode.CLAMP));
             }
         }
 
@@ -226,12 +294,21 @@ public final class OrbitalScene {
             if ((Float.isNaN(px) || Float.isInfinite(px))) px = 0f;
             if ((Float.isNaN(py) || Float.isInfinite(py))) py = 0f;
             float side = Math.min(w, h);
-            float span = Math.max(w, h) * 1.14f;
-            float dx = (w - span) * .5f - span * px * .025f;
-            float dy = (h - span) * .5f - span * py * .025f;
+            float maxDim = Math.max(w, h);
+            float span = maxDim * 1.16f;
+            float dx = (w - span) * .5f - span * px * .022f;
+            float dy = (h - span) * .5f - span * py * .022f;
+
+            // Deep space nebula backdrop gradient instead of a flat solid color.
+            canvas.save();
+            canvas.translate(w * (.5f - px * .04f), h * (.46f - py * .03f));
+            canvas.scale(maxDim * .88f, maxDim * .88f);
+            canvas.drawCircle(0f, 0f, 1f, backdrop);
+            canvas.restore();
+
             skyRect.set(dx, dy, dx + span, dy + span);
-            canvas.drawColor(saturn ? 0xff0c1731 : 0xff130c18);
             canvas.drawBitmap(stars, null, skyRect, sky);
+            drawHeroStars(canvas, w, h, side, time, px, py);
 
             float drift = (float) Math.sin(time * .21f);
             float elevation = (float) Math.sin(time * .16f);
@@ -241,10 +318,21 @@ public final class OrbitalScene {
             canvas.rotate((saturn ? -24f : lens == null ? 14f : -12f) + px * 6f + drift * 2f);
             if (lens != null) {
                 float unit = side * .071f;
+                float pulse = 0.93f + 0.07f * (float) Math.sin(time * 0.85f);
                 canvas.save();
                 canvas.scale(unit, unit);
-                canvas.drawCircle(0, 0, 8, halo);
+                halo.setAlpha(Math.round(255f * pulse));
+                canvas.drawCircle(0, 0, 10.5f, halo);
+                canvas.translate(-3.1f, 0f);
+                secondaryGlow.setAlpha(Math.round(255f * (0.86f + 0.14f * pulse)));
+                canvas.drawCircle(0, 0, 6.2f, secondaryGlow);
                 canvas.restore();
+
+                // Crisp Einstein photon ring behind foreground stream.
+                photonRing.setStrokeWidth(Math.max(1f, unit * 0.065f));
+                photonRing.setColor(((Math.round(135f * pulse)) << 24) | 0xffe8b4);
+                canvas.drawCircle(0f, 0f, unit * 2.60f, photonRing);
+
                 lens.project(.39f + elevation * .16f + .38f * py, unit);
                 rotation.setTranslate(((time * .043f + px * .12f) % 1f) * textureWidth, 0);
                 surface.getShader().setLocalMatrix(rotation);
@@ -255,7 +343,14 @@ public final class OrbitalScene {
                 float tilt = (saturn ? .34f : .12f) + .05f * elevation + .12f * py;
                 canvas.save();
                 canvas.scale(radius, radius);
-                canvas.drawCircle(0, 0, 1.48f, halo);
+                // Sunward atmospheric scattering crescent bloom behind the globe.
+                canvas.save();
+                canvas.translate(-0.24f, -0.11f);
+                canvas.drawCircle(0f, 0f, 1.48f, secondaryGlow);
+                canvas.restore();
+                // Scale Saturn's tight Rayleigh rim oblate to match its 0.902 polar ratio.
+                if (saturn) canvas.scale(1f, 0.92f);
+                canvas.drawCircle(0, 0, 1.72f, halo);
                 canvas.restore();
                 if (saturn) {
                     ring.project(0, tilt, radius, true);
@@ -266,6 +361,40 @@ public final class OrbitalScene {
                 if (saturn) drawMesh(canvas, ring, rings, ring.front, ring.frontCount);
             }
             canvas.restore();
+        }
+
+        private void drawHeroStars(Canvas canvas, int w, int h, float side, float time, float px, float py) {
+            float unit = Math.max(1f, side / 360f);
+            float shiftX = -px * 0.048f;
+            float shiftY = -py * 0.048f;
+            for (int i = 0; i < HERO_STARS; i++) {
+                float nx = (starX[i] + shiftX * (0.6f + 0.4f * (starSize[i] / 2.2f))) % 1f;
+                if (nx < 0f) nx += 1f;
+                float ny = (starY[i] + shiftY * (0.6f + 0.4f * (starSize[i] / 2.2f))) % 1f;
+                if (ny < 0f) ny += 1f;
+                float sx = nx * w;
+                float sy = ny * h;
+                float twinkle = 0.66f + 0.34f * (float) Math.sin(time * starSpeed[i] + starPhase[i]);
+                float r = starSize[i] * unit;
+                int rgb = starColor[i] & 0x00ffffff;
+                if (i < 14) {
+                    int haloAlpha = Math.max(0, Math.min(255, Math.round((i < 4 ? 54 : 32) * twinkle)));
+                    starPaint.setColor((haloAlpha << 24) | rgb);
+                    canvas.drawCircle(sx, sy, r * (i < 4 ? 3.2f : 2.3f), starPaint);
+                }
+                int coreAlpha = Math.max(0, Math.min(255, Math.round((i < 4 ? 232 : 178) * twinkle)));
+                starPaint.setColor((coreAlpha << 24) | rgb);
+                canvas.drawCircle(sx, sy, r, starPaint);
+                if (i < 4 && twinkle > 0.72f) {
+                    float glint = Math.min(1f, (twinkle - 0.72f) / 0.28f);
+                    float arm = r * (2.2f + 1.8f * glint);
+                    int glintAlpha = Math.max(0, Math.min(255, Math.round(138f * glint)));
+                    starPaint.setStrokeWidth(Math.max(0.75f, r * 0.42f));
+                    starPaint.setColor((glintAlpha << 24) | rgb);
+                    canvas.drawLine(sx - arm, sy, sx + arm, sy, starPaint);
+                    canvas.drawLine(sx, sy - arm, sx, sy + arm, starPaint);
+                }
+            }
         }
 
         private static void drawMesh(Canvas canvas, PlanetMesh body, Paint paint, short[] triangles, int count) {

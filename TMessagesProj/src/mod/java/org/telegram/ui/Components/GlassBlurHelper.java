@@ -6,6 +6,7 @@ import static org.telegram.messenger.AndroidUtilities.dpf2;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.Build;
@@ -50,15 +51,21 @@ public class GlassBlurHelper {
         private Utilities.Callback<Boolean> touchStateListener;
         private int accentColor;
         private int controlSurface, controlNeutral;
+        private int trackBaseAlpha;
+        private int activeDotColor, idleDotColor;
+        private boolean lightSurface;
 
         private ValueAnimator slideAnim;
         private ValueAnimator pressAnim;
 
         private final Paint trackBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint activeFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbOuterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbInnerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint focusPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
@@ -86,6 +93,8 @@ public class GlassBlurHelper {
             this.listener = listener;
             setFocusable(true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) setDefaultFocusHighlightEnabled(false);
+            trackStrokePaint.setStyle(Paint.Style.STROKE);
+            thumbRimPaint.setStyle(Paint.Style.STROKE);
             focusPaint.setStyle(Paint.Style.STROKE);
             focusPaint.setStrokeWidth(dpf2(2));
             setAccessibilityDelegate(new FloatSeekBarAccessibilityDelegate(true) {
@@ -147,7 +156,13 @@ public class GlassBlurHelper {
         public void setSurfaceColors(int accent, int surface, int neutral, boolean light) {
             controlSurface = surface;
             controlNeutral = neutral;
-            trackBgPaint.setColor(ColorUtils.setAlphaComponent(neutral, light ? 58 : 78));
+            lightSurface = light;
+            trackBaseAlpha = light ? 62 : 82;
+            trackBgPaint.setColor(ColorUtils.setAlphaComponent(neutral, trackBaseAlpha));
+            trackStrokePaint.setColor(ColorUtils.setAlphaComponent(light ? Color.BLACK : Color.WHITE, light ? 20 : 28));
+            idleDotColor = ColorUtils.setAlphaComponent(neutral, 158);
+            thumbShadowPaint.setColor(light ? 0x26000000 : 0x48000000);
+            thumbRimPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, light ? 116 : 92));
             thumbInnerPaint.setColor(surface);
             setAccentColor(accent);
         }
@@ -157,6 +172,8 @@ public class GlassBlurHelper {
             int fill = CustomUiDrawHelper.ensureContrast(color, controlSurface, 3);
             thumbOuterPaint.setColor(fill);
             activeFillPaint.setColor(fill);
+            thumbHaloPaint.setColor(fill);
+            activeDotColor = ColorUtils.setAlphaComponent(CustomUiDrawHelper.contrastText(fill), 158);
             focusPaint.setColor(CustomUiDrawHelper.readableText(fill, controlSurface));
             invalidate();
         }
@@ -168,51 +185,55 @@ public class GlassBlurHelper {
                 return;
             }
             currentStep = clamped;
-            if (slideAnim != null) {
-                slideAnim.cancel();
-            }
             if (animated && SharedConfig.animationsEnabled()) {
-                slideAnim = ValueAnimator.ofFloat(animatedStep, currentStep);
-                slideAnim.setDuration(200);
-                slideAnim.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-                slideAnim.addUpdateListener(a -> {
-                    animatedStep = (float) a.getAnimatedValue();
-                    invalidate();
-                });
+                if (slideAnim == null) {
+                    slideAnim = new ValueAnimator();
+                    slideAnim.setDuration(200);
+                    slideAnim.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+                    slideAnim.addUpdateListener(a -> {
+                        animatedStep = (float) a.getAnimatedValue();
+                        invalidate();
+                    });
+                } else {
+                    slideAnim.cancel();
+                }
+                slideAnim.setFloatValues(animatedStep, currentStep);
                 slideAnim.start();
             } else {
+                if (slideAnim != null) slideAnim.cancel();
                 animatedStep = currentStep;
                 invalidate();
             }
         }
 
         private void animatePress(boolean pressed) {
-            if (pressAnim != null) {
-                pressAnim.cancel();
-            }
             if (!SharedConfig.animationsEnabled()) {
-                pressFactor = pressed ? 1 : 0;
+                if (pressAnim != null) pressAnim.cancel();
+                pressFactor = pressed ? 1f : 0f;
                 invalidate();
                 return;
             }
-            pressAnim = ValueAnimator.ofFloat(pressFactor, pressed ? 1f : 0f);
+            if (pressAnim == null) {
+                pressAnim = new ValueAnimator();
+                pressAnim.setInterpolator(CubicBezierInterpolator.EASE_OUT);
+                pressAnim.addUpdateListener(a -> {
+                    pressFactor = (float) a.getAnimatedValue();
+                    invalidate();
+                });
+            } else {
+                pressAnim.cancel();
+            }
             pressAnim.setDuration(pressed ? 110 : 200);
-            pressAnim.setInterpolator(CubicBezierInterpolator.EASE_OUT);
-            pressAnim.addUpdateListener(a -> {
-                pressFactor = (float) a.getAnimatedValue();
-                invalidate();
-            });
+            pressAnim.setFloatValues(pressFactor, pressed ? 1f : 0f);
             pressAnim.start();
         }
 
-        private float getDotX(float step) {
-            float pad = dp(17);
-            float usable = Math.max(1f, getWidth() - pad * 2f);
-            return pad + usable * (LocaleController.isRTL ? maxStep - step : step) / maxStep;
+        private float trackPad(float width) {
+            return Math.min(width * 0.5f, dpf2(17f));
         }
 
         private void updateFromTouch(float x) {
-            float pad = dp(17);
+            float pad = trackPad(getWidth());
             float usable = Math.max(1f, getWidth() - pad * 2f);
             float ratio = Math.max(0f, Math.min(1f, (x - pad) / usable));
             if (changeStep(Math.round((LocaleController.isRTL ? 1f - ratio : ratio) * maxStep))) {
@@ -335,37 +356,72 @@ public class GlassBlurHelper {
             if (w <= 0 || h <= 0) {
                 return;
             }
-            if (isEnabled() && isFocused() && hasWindowFocus() && !isInTouchMode()) {
+            boolean enabled = isEnabled();
+            float alphaScale = enabled ? 1f : 0.45f;
+            if (enabled && isFocused() && hasWindowFocus() && !isInTouchMode()) {
                 float inset = dpf2(2);
                 canvas.drawRoundRect(inset, inset, w - inset, h - inset, dpf2(12), dpf2(12), focusPaint);
             }
-            float thumbX = getDotX(animatedStep);
+            float pad = trackPad(w);
+            float usable = Math.max(0f, w - pad * 2f);
+            boolean rtl = LocaleController.isRTL;
+            float invMax = 1f / maxStep;
+            float start = pad + (rtl ? usable : 0f);
+            float end = pad + (rtl ? 0f : usable);
+            float thumbX = pad + usable * (rtl ? maxStep - animatedStep : animatedStep) * invMax;
             float cy = h * 0.5f;
-            float radius = dpf2(3.5f);
-            float start = getDotX(0);
-            float end = getDotX(maxStep);
-            rect.set(Math.min(start, end) - radius, cy - radius, Math.max(start, end) + radius, cy + radius);
-            canvas.drawRoundRect(rect, radius, radius, trackBgPaint);
-            fillRect.set(Math.min(start, thumbX) - radius, cy - radius, Math.max(start, thumbX) + radius, cy + radius);
-            canvas.drawRoundRect(fillRect, radius, radius, activeFillPaint);
+            float radius = Math.min(dpf2(3.6f), Math.min(h * 0.35f, Math.max(1f, pad)));
+            float left = Math.min(start, end) - radius;
+            float right = Math.max(start, end) + radius;
 
-            if (Math.abs(end - start) / maxStep >= dp(14)) {
-                int idle = controlNeutral;
-                int active = CustomUiDrawHelper.contrastText(activeFillPaint.getColor());
+            trackBgPaint.setAlpha(Math.round(trackBaseAlpha * alphaScale));
+            rect.set(left, cy - radius, right, cy + radius);
+            canvas.drawRoundRect(rect, radius, radius, trackBgPaint);
+
+            float trackStroke = Math.max(1f, dpf2(0.6f));
+            float strokeHalf = trackStroke * 0.5f;
+            trackStrokePaint.setStrokeWidth(trackStroke);
+            trackStrokePaint.setAlpha(Math.round((lightSurface ? 20 : 28) * alphaScale));
+            canvas.drawRoundRect(left + strokeHalf, cy - radius + strokeHalf,
+                    right - strokeHalf, cy + radius - strokeHalf,
+                    Math.max(0f, radius - strokeHalf), Math.max(0f, radius - strokeHalf), trackStrokePaint);
+
+            if (animatedStep > 0.001f) {
+                activeFillPaint.setAlpha(Math.round(255 * alphaScale));
+                fillRect.set(Math.min(start, thumbX) - radius, cy - radius, Math.max(start, thumbX) + radius, cy + radius);
+                canvas.drawRoundRect(fillRect, radius, radius, activeFillPaint);
+            }
+
+            if (usable * invMax >= dp(14)) {
+                float dotRadius = dpf2(1.65f);
                 for (int i = 0; i <= maxStep; i++) {
-                    if (Math.abs(i - animatedStep) > 0.35f) {
-                        dotPaint.setColor(ColorUtils.setAlphaComponent(i < animatedStep ? active : idle, 158));
-                        canvas.drawCircle(getDotX(i), cy, dpf2(1.6f), dotPaint);
-                    }
+                    float dist = Math.abs(i - animatedStep);
+                    if (dist <= 0.30f) continue;
+                    float fade = Math.min(1f, (dist - 0.30f) / 0.42f);
+                    dotPaint.setColor(i < animatedStep ? activeDotColor : idleDotColor);
+                    dotPaint.setAlpha(Math.round(158 * fade * alphaScale));
+                    float dotX = pad + usable * (rtl ? maxStep - i : i) * invMax;
+                    canvas.drawCircle(dotX, cy, dotRadius, dotPaint);
                 }
             }
 
-            float outerRadius = dpf2(10.5f + pressFactor);
-            thumbHaloPaint.setColor(ColorUtils.setAlphaComponent(activeFillPaint.getColor(),
-                    Math.round(24 + 32 * pressFactor)));
-            canvas.drawCircle(thumbX, cy, dpf2(14 + 2.5f * pressFactor), thumbHaloPaint);
+            float outerRadius = dpf2(10.5f + 1.2f * pressFactor);
+            thumbShadowPaint.setAlpha(Math.round((lightSurface ? 38 : 72) * alphaScale));
+            canvas.drawCircle(thumbX, cy + dpf2(1.1f), outerRadius + dpf2(0.6f), thumbShadowPaint);
+
+            thumbHaloPaint.setAlpha(Math.round((18 + 42 * pressFactor) * alphaScale));
+            canvas.drawCircle(thumbX, cy, dpf2(13f + 4.5f * pressFactor), thumbHaloPaint);
+
+            thumbOuterPaint.setAlpha(Math.round(255 * alphaScale));
             canvas.drawCircle(thumbX, cy, outerRadius, thumbOuterPaint);
-            canvas.drawCircle(thumbX, cy, outerRadius - dpf2(3), thumbInnerPaint);
+
+            float rimStroke = Math.max(1f, dpf2(0.85f));
+            thumbRimPaint.setStrokeWidth(rimStroke);
+            thumbRimPaint.setAlpha(Math.round((lightSurface ? 116 : 92) * alphaScale));
+            canvas.drawCircle(thumbX, cy, Math.max(0f, outerRadius - rimStroke * 0.5f), thumbRimPaint);
+
+            thumbInnerPaint.setAlpha(Math.round(255 * alphaScale));
+            canvas.drawCircle(thumbX, cy, Math.max(0f, outerRadius - dpf2(3.2f)), thumbInnerPaint);
         }
     }
 }

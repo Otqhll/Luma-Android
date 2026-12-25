@@ -1460,10 +1460,13 @@ public class FolderCarouselView extends View {
 
         // Two-pass ambient + contact shadow scales with focus and settles when pressed.
         float lift = (0.45f + 0.55f * focus) * (showingPress ? 0.5f : 1f);
-        shadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK, Math.round((dark ? 16 : 8) * alphaFactor * lift)));
-        badgeRect.set(left - dp(1), top + dpf2(2.6f * lift), right + dp(1), bottom + dpf2(4.2f * lift));
-        canvas.drawRoundRect(badgeRect, radius + dp(1), radius + dp(1), shadowPaint);
-        shadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK, Math.round((dark ? 26 : 13) * alphaFactor * lift)));
+        int ambientAlpha = Math.round((dark ? 18 : 14) * alphaFactor * lift);
+        if (ambientAlpha >= 5) {
+            shadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK, ambientAlpha));
+            badgeRect.set(left - dp(1), top + dpf2(2.2f * lift), right + dp(1), bottom + dpf2(3.6f * lift));
+            canvas.drawRoundRect(badgeRect, radius + dp(1), radius + dp(1), shadowPaint);
+        }
+        shadowPaint.setColor(ColorUtils.setAlphaComponent(Color.BLACK, Math.round((dark ? 26 : 15) * alphaFactor * lift)));
         badgeRect.set(left + dp(1), top + dpf2(1.2f * lift), right - dp(1), bottom + dpf2(1.8f * lift));
         canvas.drawRoundRect(badgeRect, radius, radius, shadowPaint);
 

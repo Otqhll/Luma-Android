@@ -85,7 +85,11 @@ public class LiveWallpaperRenderer {
     private final RectF ringRect = new RectF();
 
     public LiveWallpaperRenderer() {
+        wake.setStyle(Paint.Style.STROKE);
+        wake.setStrokeCap(Paint.Cap.ROUND);
         ripplePaint.setStyle(Paint.Style.STROKE);
+        ripplePaint.setStrokeCap(Paint.Cap.ROUND);
+        sparkPaint.setStrokeCap(Paint.Cap.ROUND);
     }
 
     public static boolean areMotionAnimationsEnabled() {
@@ -476,8 +480,6 @@ public class LiveWallpaperRenderer {
         target.parallaxX = cameraX();
         target.parallaxY = cameraY();
         target.swipeEnergy = swipeEnergy;
-        target.streakX = (springX.velocity() * .5f + impulseX * .35f) * .018f;
-        target.streakY = (springY.velocity() * .5f + impulseY * .35f) * .015f;
         target.meteorProgress = meteorProgress;
         target.meteorStartX = meteorStartX;
         target.meteorStartY = meteorStartY;
@@ -536,12 +538,18 @@ public class LiveWallpaperRenderer {
             orbAccent = accent;
             boolean aura = style == CustomUiConfig.WP_TOUCH_MAGNETIC_AURA;
             boolean prism = style == CustomUiConfig.WP_TOUCH_PRISM_RING;
-            int centerAlpha = aura ? 74 : prism ? 44 : style == CustomUiConfig.WP_TOUCH_STARDUST_BURST ? 54 : 46;
+            int peakAlpha = aura ? 78 : prism ? 48 : style == CustomUiConfig.WP_TOUCH_STARDUST_BURST ? 58 : 50;
+            int midAlpha = aura ? 40 : prism ? 30 : 26;
+            int outerAlpha = aura ? 14 : prism ? 12 : 9;
             orbPaint.setShader(new RadialGradient(0, 0, 1,
-                    new int[]{ColorUtils.setAlphaComponent(prism ? 0xFF38BDF8 : accent, centerAlpha),
-                            ColorUtils.setAlphaComponent(prism ? 0xFFF472B6 : Color.WHITE, aura || prism ? 28 : 18),
-                            Color.TRANSPARENT},
-                    new float[]{0f, aura ? 0.42f : prism ? 0.52f : 0.48f, 1f}, Shader.TileMode.CLAMP));
+                    new int[]{
+                            ColorUtils.setAlphaComponent(prism ? 0xFF38BDF8 : accent, peakAlpha),
+                            ColorUtils.setAlphaComponent(prism ? 0xFFF472B6 : Color.WHITE, midAlpha),
+                            ColorUtils.setAlphaComponent(prism ? 0xFFFDE047 : accent, outerAlpha),
+                            Color.TRANSPARENT
+                    },
+                    new float[]{0f, aura ? 0.24f : 0.26f, aura ? 0.56f : 0.58f, 1f},
+                    Shader.TileMode.CLAMP));
         }
         orbPaint.setAlpha(Math.max(0, Math.min(255, Math.round(255 * opacity))));
         canvas.save();
@@ -569,8 +577,6 @@ public class LiveWallpaperRenderer {
 
         if (drifting && trailLife > 0 && swipeEnergy > .01f) {
             // A tapered, curved light trail follows the last samples of the gesture.
-            wake.setStyle(Paint.Style.STROKE);
-            wake.setStrokeCap(Paint.Cap.ROUND);
             for (int i = trailX.length - 2; i > 0; --i) {
                 float v = 1f - i / (float) trailX.length;
                 float x = w * trailX[i], y = h * trailY[i];
@@ -580,13 +586,21 @@ public class LiveWallpaperRenderer {
                 wakeCurve.rewind();
                 wakeCurve.moveTo(x0, y0);
                 wakeCurve.quadTo(x, y, x1, y1);
-                float energy = v * swipeEnergy * trailLife;
-                wake.setStrokeWidth(density * (2 + 11 * v));
-                wake.setColor(ColorUtils.setAlphaComponent(accent, Math.round(62 * energy)));
+                float energy = v * v * swipeEnergy * trailLife;
+                wake.setStrokeWidth(density * (1.8f + 12.5f * v));
+                wake.setColor(ColorUtils.setAlphaComponent(accent, Math.max(0, Math.min(255, Math.round(68 * energy)))));
                 canvas.drawPath(wakeCurve, wake);
-                wake.setStrokeWidth(density * (1 + 2 * v));
-                wake.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.round(176 * energy)));
+                wake.setStrokeWidth(density * (0.9f + 2.3f * v));
+                wake.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.max(0, Math.min(255, Math.round(184 * energy)))));
                 canvas.drawPath(wakeCurve, wake);
+            }
+            if (trailLife > 0.15f) {
+                float headEnergy = Math.min(1f, swipeEnergy * trailLife * 1.1f);
+                float hx = w * trailX[0], hy = h * trailY[0];
+                sparkPaint.setColor(ColorUtils.setAlphaComponent(accent, Math.max(0, Math.min(255, Math.round(88 * headEnergy)))));
+                canvas.drawCircle(hx, hy, 5.4f * density, sparkPaint);
+                sparkPaint.setColor(ColorUtils.setAlphaComponent(Color.WHITE, Math.max(0, Math.min(255, Math.round(215 * headEnergy)))));
+                canvas.drawCircle(hx, hy, 2.2f * density, sparkPaint);
             }
         }
 
@@ -602,15 +616,20 @@ public class LiveWallpaperRenderer {
                 float ringR = minDim * (0.12f + 0.08f * energy);
                 ringRect.set(tx - ringR, ty - ringR, tx + ringR, ty + ringR);
                 float rot = timeSec * 120f + swirlPhaseX * 90f;
+                // Soft outer plasma halo behind the crisp orbiting arcs
+                ripplePaint.setStrokeWidth(5.4f * density);
+                ripplePaint.setColor(ColorUtils.setAlphaComponent(accent, Math.max(0, Math.min(255, Math.round(48 * energy)))));
+                canvas.drawArc(ringRect, rot, 112f, false, ripplePaint);
+                canvas.drawArc(ringRect, rot + 180f, 112f, false, ripplePaint);
                 ripplePaint.setStrokeWidth(2.0f * density);
-                ripplePaint.setColor(ColorUtils.setAlphaComponent(accent, Math.round(145 * energy)));
+                ripplePaint.setColor(ColorUtils.setAlphaComponent(accent, Math.max(0, Math.min(255, Math.round(158 * energy)))));
                 canvas.drawArc(ringRect, rot, 110f, false, ripplePaint);
                 canvas.drawArc(ringRect, rot + 180f, 110f, false, ripplePaint);
 
                 float innerR = ringR * 0.66f;
                 ringRect.set(tx - innerR, ty - innerR, tx + innerR, ty + innerR);
-                ripplePaint.setStrokeWidth(1.25f * density);
-                ripplePaint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round(110 * energy)));
+                ripplePaint.setStrokeWidth(1.3f * density);
+                ripplePaint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.max(0, Math.min(255, Math.round(126 * energy)))));
                 canvas.drawArc(ringRect, -rot * 1.4f, 95f, false, ripplePaint);
                 canvas.drawArc(ringRect, -rot * 1.4f + 180f, 95f, false, ripplePaint);
             }
@@ -622,6 +641,9 @@ public class LiveWallpaperRenderer {
                 float curR = minDim * (0.24f * ease);
                 int alpha = Math.max(0, Math.min(150, Math.round(95 * (1f - p) * (1f - p))));
                 if (alpha > 2 && curR > 2f) {
+                    ripplePaint.setStrokeWidth(4.5f * density);
+                    ripplePaint.setColor(ColorUtils.setAlphaComponent(accent, Math.round(alpha * 0.30f)));
+                    canvas.drawCircle(rippleX[i] * w, rippleY[i] * h, curR, ripplePaint);
                     ripplePaint.setStrokeWidth(1.8f * density);
                     ripplePaint.setColor(ColorUtils.setAlphaComponent(accent, alpha));
                     canvas.drawCircle(rippleX[i] * w, rippleY[i] * h, curR, ripplePaint);
@@ -657,6 +679,9 @@ public class LiveWallpaperRenderer {
                     ripplePaint.setStrokeWidth(1.3f * density);
                     ripplePaint.setColor(ColorUtils.setAlphaComponent(0xFFFDE047, Math.round(alpha * 0.78f)));
                     canvas.drawCircle(rx, ry, curR * 0.86f, ripplePaint);
+                    ripplePaint.setStrokeWidth(0.95f * density);
+                    ripplePaint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round(alpha * 0.62f)));
+                    canvas.drawCircle(rx, ry, curR * 0.93f, ripplePaint);
                 }
             }
             return;
@@ -685,13 +710,17 @@ public class LiveWallpaperRenderer {
                 float fade = (1f - p) * (1f - p) * rippleStrength[i];
                 int alpha = Math.max(0, Math.min(180, Math.round(115 * fade)));
                 if (alpha > 2 && curR > 2f) {
+                    ripplePaint.setStrokeWidth((5.8f - 2.6f * p) * density);
+                    ripplePaint.setColor(ColorUtils.setAlphaComponent(accent, Math.round(alpha * 0.28f)));
+                    canvas.drawCircle(rx, ry, curR, ripplePaint);
+
                     ripplePaint.setStrokeWidth((2.4f - 1.5f * p) * density);
                     ripplePaint.setColor(ColorUtils.setAlphaComponent(accent, alpha));
                     canvas.drawCircle(rx, ry, curR, ripplePaint);
 
                     if (curR > 10f) {
                         ripplePaint.setStrokeWidth(1.1f * density);
-                        ripplePaint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round(alpha * 0.55f)));
+                        ripplePaint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.round(alpha * 0.62f)));
                         canvas.drawCircle(rx, ry, curR * 0.78f, ripplePaint);
                     }
                 }
@@ -707,16 +736,27 @@ public class LiveWallpaperRenderer {
             }
             float sx = sparkX[i] * w;
             float sy = sparkY[i] * h;
-            int a = Math.max(0, Math.min(235, Math.round((crossGlints ? 215 : 185) * life * life)));
+            float fade = life * life;
+            int a = Math.max(0, Math.min(235, Math.round((crossGlints ? 215 : 185) * fade)));
             float sr = (1.6f + 1.4f * life) * sparkSize[i] * density;
-            int col = ColorUtils.setAlphaComponent(i % 2 == 0 ? 0xFFFFFFFF : accent, a);
-            sparkPaint.setColor(col);
+            int tint = i % 2 == 0 ? 0xFFFFFFFF : accent;
+            sparkPaint.setColor(ColorUtils.setAlphaComponent(tint, Math.round(a * 0.30f)));
+            canvas.drawCircle(sx, sy, sr * 2.25f, sparkPaint);
+            sparkPaint.setColor(ColorUtils.setAlphaComponent(tint, a));
             canvas.drawCircle(sx, sy, sr, sparkPaint);
+            sparkPaint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, Math.max(0, Math.min(255, Math.round(a * 0.92f)))));
+            canvas.drawCircle(sx, sy, Math.max(0.75f, sr * 0.56f), sparkPaint);
             if (crossGlints && sr > 1.8f) {
-                float arm = sr * 2.9f;
-                sparkPaint.setStrokeWidth(Math.max(1f, sr * 0.45f));
+                float arm = sr * 3.1f;
+                sparkPaint.setColor(ColorUtils.setAlphaComponent(tint, Math.round(a * 0.76f)));
+                sparkPaint.setStrokeWidth(Math.max(1f, sr * 0.52f));
                 canvas.drawLine(sx - arm, sy, sx + arm, sy, sparkPaint);
                 canvas.drawLine(sx, sy - arm, sx, sy + arm, sparkPaint);
+                float coreArm = arm * 0.58f;
+                sparkPaint.setColor(ColorUtils.setAlphaComponent(0xFFFFFFFF, a));
+                sparkPaint.setStrokeWidth(Math.max(0.8f, sr * 0.28f));
+                canvas.drawLine(sx - coreArm, sy, sx + coreArm, sy, sparkPaint);
+                canvas.drawLine(sx, sy - coreArm, sx, sy + coreArm, sparkPaint);
             }
         }
     }

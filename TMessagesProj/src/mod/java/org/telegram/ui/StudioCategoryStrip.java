@@ -68,7 +68,7 @@ final class StudioCategoryStrip extends LinearLayout {
         canvas.drawRect(0, h - Math.max(1f, dp(.7f)), getWidth(), h, ink);
         float l = left();
         float r = right();
-        float inset = Math.min(dp(11), (r - l) * 0.25f);
+        float inset = Math.min(dp(11), Math.max(0f, (r - l) * 0.25f));
         ink.setColor(color);
         canvas.drawRoundRect(l + inset, h - dp(4), r - inset, h - dp(1), dp(1.5f), dp(1.5f), ink);
     }

@@ -6,9 +6,15 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
+import android.graphics.Region;
+import android.graphics.Shader;
+import android.os.Build;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -30,19 +36,54 @@ import java.util.function.IntPredicate;
 
 /** Tap or drag up to restore the dock. A horizontal drag advances one visible page. */
 public final class DockRestoreHandleView extends View {
+    private static final int COLOR_WHITE = 0xFFFFFFFF;
+    private static final int COLOR_BLACK = 0xFF000000;
+    private static final long BREATH_PERIOD_MS = 4200L;
+    private static final float[] PILL_STOPS = {0f, .52f, 1f};
+    private static final float[] LIP_STOPS = {0f, .42f, 1f};
+    private static final float[] RIM_STOPS = {0f, .28f, .68f, 1f};
+    private static final float[] HALO_STOPS = {0f, .52f, 1f};
+
     private final IntPredicate movePage;
     private final Theme.ResourcesProvider resourcesProvider;
     private final DockPalette palette = new DockPalette();
-    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pressPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint innerLipPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint chevEmbossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint chevPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
     private final RectF pillRect = new RectF();
+    private final RectF rimRect = new RectF();
+    private final RectF lipRect = new RectF();
+    private final RectF shadowWideRect = new RectF();
+    private final RectF shadowMidRect = new RectF();
+    private final RectF shadowNearRect = new RectF();
+    private final Path pillPath = new Path();
     private final Path chevPath = new Path();
+
+    private final int[] pillColors = new int[3];
+    private final int[] lipColors = new int[3];
+    private final int[] rimColors = new int[4];
+    private final int[] haloColors = new int[3];
+
+    private float cachedLeft = -1f, cachedTop = -1f, cachedPw = -1f, cachedPh = -1f;
+    private float cachedR, cachedRimR, cachedLipR, cachedShadowWideR, cachedShadowMidR, cachedShadowNearR;
+    private int cachedBgCol, cachedDividerCol, cachedShadowWide, cachedShadowMid, cachedShadowNear;
+    private int cachedCutoutCol, cachedHaloAccent;
+    private boolean cachedDark, cachedCustom, hasShaderCache, hasHaloCache;
+
     private float downX;
     private float downY;
     private boolean triggered;
+    private boolean pressed;
+    private boolean handleVisible;
+    private float pressVisual;
+    private long lastFrameTimeMs;
     private int unreadCount;
 
     public DockRestoreHandleView(Context context, Theme.ResourcesProvider resourcesProvider,
@@ -57,16 +98,25 @@ public final class DockRestoreHandleView extends View {
             if (restore != null) restore.run();
         });
         strokePaint.setStyle(Paint.Style.STROKE);
-        strokePaint.setStrokeWidth(AndroidUtilities.dpf2(0.95f));
+        strokePaint.setStrokeWidth(AndroidUtilities.dpf2(0.75f));
+        innerLipPaint.setStyle(Paint.Style.STROKE);
+        innerLipPaint.setStrokeWidth(AndroidUtilities.dpf2(0.70f));
+        chevEmbossPaint.setStyle(Paint.Style.STROKE);
+        chevEmbossPaint.setStrokeCap(Paint.Cap.ROUND);
+        chevEmbossPaint.setStrokeJoin(Paint.Join.ROUND);
+        chevEmbossPaint.setStrokeWidth(AndroidUtilities.dpf2(1.6f));
         chevPaint.setStyle(Paint.Style.STROKE);
         chevPaint.setStrokeCap(Paint.Cap.ROUND);
         chevPaint.setStrokeJoin(Paint.Join.ROUND);
-        chevPaint.setStrokeWidth(AndroidUtilities.dpf2(1.5f));
+        chevPaint.setStrokeWidth(AndroidUtilities.dpf2(1.6f));
     }
 
     public void updatePosition(boolean showHandle, float visibility) {
         float factor = showHandle && !Float.isNaN(visibility) && !Float.isInfinite(visibility)
                 ? MathUtils.clamp((.68f - visibility) / .68f, 0f, 1f) : 0f;
+        boolean nowVisible = factor > .01f;
+        boolean visibilityChanged = nowVisible != handleVisible;
+        handleVisible = nowVisible;
         setAlpha(factor);
         setScaleX(lerp(.68f, 1f, factor));
         setScaleY(lerp(.68f, 1f, factor));
@@ -74,7 +124,17 @@ public final class DockRestoreHandleView extends View {
         boolean interactive = factor >= .5f;
         setImportantForAccessibility(interactive ? IMPORTANT_FOR_ACCESSIBILITY_YES : IMPORTANT_FOR_ACCESSIBILITY_NO);
         setFocusable(interactive);
-        setVisibility(factor > .01f ? VISIBLE : GONE);
+        if (!nowVisible) {
+            animate().cancel();
+            pressed = false;
+            pressVisual = 0f;
+            lastFrameTimeMs = 0L;
+        }
+        setVisibility(nowVisible ? VISIBLE : GONE);
+        if (visibilityChanged && nowVisible) {
+            lastFrameTimeMs = 0L;
+            invalidate();
+        }
     }
 
     public void setUnreadCount(int count) {
@@ -83,6 +143,12 @@ public final class DockRestoreHandleView extends View {
             unreadCount = clamped;
             invalidate();
         }
+    }
+
+    private boolean shouldBreathe() {
+        return unreadCount > 0 && handleVisible && isAttachedToWindow() && getWindowVisibility() == VISIBLE
+                && getVisibility() == VISIBLE && getAlpha() > 0.05f && hasWindowFocus()
+                && LiveWallpaperRenderer.areMotionAnimationsEnabled();
     }
 
     @Override
@@ -95,11 +161,15 @@ public final class DockRestoreHandleView extends View {
             downX = event.getRawX();
             downY = event.getRawY();
             triggered = false;
+            pressed = true;
             animatePress(true);
+            invalidate();
             return true;
         } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
             triggered = true;
+            pressed = false;
             animatePress(false);
+            invalidate();
             return true;
         } else if (action == MotionEvent.ACTION_MOVE) {
             if (triggered) {
@@ -113,16 +183,20 @@ public final class DockRestoreHandleView extends View {
                 performClick();
             } else if (Math.abs(dx) > dp(28) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
                 triggered = true;
+                pressed = false;
                 if (movePage != null && movePage.test(dx < 0 ? 1 : -1)) {
                     CustomUiDrawHelper.performHaptic(this, false);
                 }
                 animatePress(false);
-            } else if (dy > 0) {
-                setTranslationY(-Math.min(dp(10), dy * 0.65f));
+                invalidate();
+            } else {
+                setTranslationY(dy > 0 ? -Math.min(dp(10), dy * 0.65f) : 0f);
             }
             return true;
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            pressed = false;
             animatePress(false);
+            invalidate();
             if (!triggered && action == MotionEvent.ACTION_UP
                     && Math.abs(event.getRawX() - downX) < dp(16) && Math.abs(event.getRawY() - downY) < dp(16)) {
                 performClick();
@@ -138,6 +212,7 @@ public final class DockRestoreHandleView extends View {
             setScaleX(1f);
             setScaleY(1f);
             setTranslationY(0f);
+            pressVisual = down ? 1f : 0f;
             return;
         }
         float scale = down ? 1.06f : 1f;
@@ -146,9 +221,43 @@ public final class DockRestoreHandleView extends View {
     }
 
     @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        lastFrameTimeMs = 0L;
+        if (shouldBreathe()) invalidate();
+    }
+
+    @Override
     protected void onDetachedFromWindow() {
         animate().cancel();
+        pressed = false;
+        pressVisual = 0f;
+        lastFrameTimeMs = 0L;
         super.onDetachedFromWindow();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        lastFrameTimeMs = 0L;
+        if (hasWindowFocus && shouldBreathe()) invalidate();
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        lastFrameTimeMs = 0L;
+        if (visibility == VISIBLE && shouldBreathe()) invalidate();
+    }
+
+    @Override
+    protected void onVisibilityChanged(@NonNull View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE) {
+            lastFrameTimeMs = 0L;
+        } else if (shouldBreathe()) {
+            invalidate();
+        }
     }
 
     @Override
@@ -168,6 +277,96 @@ public final class DockRestoreHandleView extends View {
         }
     }
 
+    private void updateShaders(float left, float top, float pw, float ph, int bgCol, int dividerCol,
+                               boolean dark, boolean custom) {
+        if (hasShaderCache && cachedLeft == left && cachedTop == top && cachedPw == pw && cachedPh == ph
+                && cachedBgCol == bgCol && cachedDividerCol == dividerCol
+                && cachedDark == dark && cachedCustom == custom) {
+            return;
+        }
+        hasShaderCache = true;
+        cachedLeft = left;
+        cachedTop = top;
+        cachedPw = pw;
+        cachedPh = ph;
+        cachedBgCol = bgCol;
+        cachedDividerCol = dividerCol;
+        cachedDark = dark;
+        cachedCustom = custom;
+
+        pillRect.set(left, top, left + pw, top + ph);
+        cachedR = ph * 0.5f;
+        pillPath.rewind();
+        pillPath.addRoundRect(pillRect, cachedR, cachedR, Path.Direction.CW);
+
+        float wDx = AndroidUtilities.dpf2(2.6f);
+        shadowWideRect.set(left - wDx, top - AndroidUtilities.dpf2(0.3f), left + pw + wDx, top + ph + AndroidUtilities.dpf2(4.2f));
+        cachedShadowWideR = cachedR + wDx * 0.85f;
+        float mDx = AndroidUtilities.dpf2(1.4f);
+        shadowMidRect.set(left - mDx, top, left + pw + mDx, top + ph + AndroidUtilities.dpf2(2.7f));
+        cachedShadowMidR = cachedR + mDx * 0.9f;
+        float nDx = AndroidUtilities.dpf2(0.45f);
+        shadowNearRect.set(left - nDx, top + AndroidUtilities.dpf2(0.25f), left + pw + nDx, top + ph + AndroidUtilities.dpf2(1.3f));
+        cachedShadowNearR = cachedR + nDx;
+
+        cachedShadowWide = (dark ? 0x18 : 0x09) << 24;
+        cachedShadowMid = (dark ? 0x20 : 0x0D) << 24;
+        cachedShadowNear = (dark ? 0x2A : 0x11) << 24;
+
+        // Dual-tone vertical glass core: brighter overhead crown settling into frosted base.
+        if (dark) {
+            pillColors[0] = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(bgCol, COLOR_WHITE, 0.14f), 212);
+            pillColors[1] = ColorUtils.setAlphaComponent(bgCol, 194);
+            pillColors[2] = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(bgCol, COLOR_BLACK, 0.12f), 188);
+            cachedCutoutCol = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(bgCol, COLOR_WHITE, 0.08f), 255);
+        } else {
+            pillColors[0] = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(bgCol, COLOR_WHITE, 0.52f), 234);
+            pillColors[1] = ColorUtils.setAlphaComponent(bgCol, 216);
+            pillColors[2] = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(bgCol, dividerCol, 0.10f), 208);
+            cachedCutoutCol = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(bgCol, COLOR_WHITE, 0.45f), 255);
+        }
+        pillPaint.setShader(new LinearGradient(0f, top, 0f, top + ph, pillColors, PILL_STOPS, Shader.TileMode.CLAMP));
+
+        float rimInset = AndroidUtilities.dpf2(0.375f);
+        rimRect.set(left + rimInset, top + rimInset, left + pw - rimInset, top + ph - rimInset);
+        cachedRimR = Math.max(0f, cachedR - rimInset);
+        if (dark) {
+            rimColors[0] = 0x78FFFFFF;
+            rimColors[1] = 0x28FFFFFF;
+            rimColors[2] = 0x16FFFFFF;
+            rimColors[3] = 0x28FFFFFF;
+        } else {
+            rimColors[0] = 0xE8FFFFFF;
+            rimColors[1] = ColorUtils.setAlphaComponent(dividerCol, 84);
+            rimColors[2] = ColorUtils.setAlphaComponent(dividerCol, 138);
+            rimColors[3] = ColorUtils.setAlphaComponent(dividerCol, 168);
+        }
+        strokePaint.setShader(new LinearGradient(0f, rimRect.top, 0f, rimRect.bottom,
+                rimColors, RIM_STOPS, Shader.TileMode.CLAMP));
+
+        float lipInset = AndroidUtilities.dpf2(1.1f);
+        lipRect.set(left + lipInset, top + lipInset, left + pw - lipInset, top + ph - lipInset);
+        cachedLipR = Math.max(0f, cachedR - lipInset);
+        int lipTop = dark ? 0x46 : 0xB8;
+        lipColors[0] = (lipTop << 24) | 0x00FFFFFF;
+        lipColors[1] = ((dark ? 0x12 : 0x36) << 24) | 0x00FFFFFF;
+        lipColors[2] = 0x00FFFFFF;
+        innerLipPaint.setShader(new LinearGradient(0f, lipRect.top, 0f, lipRect.top + lipRect.height() * 0.50f,
+                lipColors, LIP_STOPS, Shader.TileMode.CLAMP));
+    }
+
+    private void updateHaloShader(int accent) {
+        if (hasHaloCache && cachedHaloAccent == accent) {
+            return;
+        }
+        hasHaloCache = true;
+        cachedHaloAccent = accent;
+        haloColors[0] = ColorUtils.setAlphaComponent(accent, 255);
+        haloColors[1] = ColorUtils.setAlphaComponent(accent, 96);
+        haloColors[2] = ColorUtils.setAlphaComponent(accent, 0);
+        haloPaint.setShader(new RadialGradient(0f, 0f, 1f, haloColors, HALO_STOPS, Shader.TileMode.CLAMP));
+    }
+
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
         float w = getWidth();
@@ -175,55 +374,141 @@ public final class DockRestoreHandleView extends View {
         if (w <= 0 || h <= 0) {
             return;
         }
+
+        boolean animate = LiveWallpaperRenderer.areMotionAnimationsEnabled();
+        boolean breathing = shouldBreathe();
+        long now = SystemClock.uptimeMillis();
+        float targetPress = pressed ? 1f : 0f;
+        boolean pressAnimating = false;
+        if (!animate) {
+            pressVisual = targetPress;
+            lastFrameTimeMs = now;
+        } else if (pressVisual != targetPress) {
+            float dt = lastFrameTimeMs > 0L ? Math.min(0.05f, Math.max(0.001f, (now - lastFrameTimeMs) * 0.001f)) : 0.016f;
+            float speed = targetPress > pressVisual ? 12f : 7f;
+            if (targetPress > pressVisual) {
+                pressVisual = Math.min(targetPress, pressVisual + dt * speed);
+            } else {
+                pressVisual = Math.max(targetPress, pressVisual - dt * speed);
+            }
+            pressAnimating = pressVisual != targetPress;
+            lastFrameTimeMs = now;
+        } else {
+            lastFrameTimeMs = now;
+        }
+
+        float breath = 0f;
+        if (breathing) {
+            float phase = (now % BREATH_PERIOD_MS) / (float) BREATH_PERIOD_MS;
+            breath = 0.5f - 0.5f * (float) Math.cos(phase * Math.PI * 2.0);
+        }
+
         boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
         boolean hasUnread = unreadCount > 0;
-        float pw = dp(hasUnread ? 68 : 58);
-        float ph = dp(19);
+        float pw = dp(hasUnread ? 70 : 60);
+        float ph = dp(20);
         float left = (w - pw) * 0.5f;
-        float top = h - ph - dp(4);
-        pillRect.set(left, top, left + pw, top + ph);
-        float r = ph * 0.5f;
+        float top = h - ph - dp(5);
+        float cy = top + ph * 0.5f;
 
-        int bgCol = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
+        int rawBg = ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider), 255);
         boolean custom = CustomUiConfig.isCustomMode();
+        int bgCol = rawBg;
         if (custom) {
             palette.update(resourcesProvider);
-            bgCol = DockPalette.surface(bgCol, Theme.getColor(Theme.key_glass_targetMainTabs, resourcesProvider), dark);
+            bgCol = DockPalette.surface(rawBg, Theme.getColor(Theme.key_glass_targetMainTabs, resourcesProvider), dark);
         }
-        int accent = custom ? palette.fill : Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
-        int dividerCol = Theme.getColor(Theme.key_divider, resourcesProvider);
-        int iconCol = custom ? palette.restoreInk : Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
+        int accent = ColorUtils.setAlphaComponent(custom ? palette.fill
+                : Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), 255);
+        int dividerCol = ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_divider, resourcesProvider), 255);
+        int iconCol = custom ? palette.restoreInk
+                : Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
 
-        // Soft ambient shadow
-        glowPaint.setColor(dark ? 0x36000000 : 0x18000000);
-        canvas.drawRoundRect(left + dp(1), top + dp(1.5f), left + pw - dp(1), top + ph + dp(2f), r, r, glowPaint);
+        updateShaders(left, top, pw, ph, bgCol, dividerCol, dark, custom);
 
-        // Frosted glass pill matching the dock aesthetic
-        pillPaint.setShader(null);
-        pillPaint.setColor(ColorUtils.setAlphaComponent(bgCol, dark ? 182 : 210));
-        canvas.drawRoundRect(pillRect, r, r, pillPaint);
+        canvas.save();
+        float breathScale = 1f + breath * 0.018f;
+        if (breathScale != 1f) {
+            canvas.scale(breathScale, breathScale, w * 0.5f, cy);
+        }
 
-        strokePaint.setShader(null);
-        strokePaint.setStrokeWidth(AndroidUtilities.dpf2(0.65f));
-        strokePaint.setColor(ColorUtils.setAlphaComponent(dark ? 0xFFFFFFFF : dividerCol, dark ? 48 : 110));
-        canvas.drawRoundRect(pillRect, r, r, strokePaint);
+        // Soft multi-pass ambient contact shadow strictly outside the frosted pill.
+        canvas.save();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            canvas.clipOutPath(pillPath);
+        } else {
+            canvas.clipPath(pillPath, Region.Op.DIFFERENCE);
+        }
+        shadowPaint.setColor(cachedShadowWide);
+        canvas.drawRoundRect(shadowWideRect, cachedShadowWideR, cachedShadowWideR, shadowPaint);
+        shadowPaint.setColor(cachedShadowMid);
+        canvas.drawRoundRect(shadowMidRect, cachedShadowMidR, cachedShadowMidR, shadowPaint);
+        shadowPaint.setColor(cachedShadowNear);
+        canvas.drawRoundRect(shadowNearRect, cachedShadowNearR, cachedShadowNearR, shadowPaint);
+        canvas.restore();
 
-        // Upward chevron (+ subtle glowing accent unread dot if unread > 0)
-        float cy = top + ph * 0.5f;
+        // Dual-tone frosted glass core.
+        pillPaint.setAlpha(255);
+        canvas.drawRoundRect(pillRect, cachedR, cachedR, pillPaint);
+
+        if (pressVisual > 0.005f) {
+            pressPaint.setColor(ColorUtils.setAlphaComponent(dark ? COLOR_WHITE : 0xFF000000,
+                    Math.round((dark ? 28 : 18) * pressVisual)));
+            canvas.drawRoundRect(pillRect, cachedR, cachedR, pressPaint);
+        }
+
+        // Inner top specular lip & outer crisp rim with gentle breathing/press lift.
+        int lipAlpha = Math.min(255, Math.round(205 + 32 * breath + 38 * pressVisual));
+        innerLipPaint.setAlpha(lipAlpha);
+        canvas.drawRoundRect(lipRect, cachedLipR, cachedLipR, innerLipPaint);
+
+        int rimAlpha = Math.min(255, Math.round(218 + 26 * breath + 32 * pressVisual));
+        strokePaint.setAlpha(rimAlpha);
+        canvas.drawRoundRect(rimRect, cachedRimR, cachedRimR, strokePaint);
+
+        // Dual-tone engraved upward chevron hinting pull-to-restore.
+        float chevNudge = -AndroidUtilities.dpf2(0.42f) * breath - AndroidUtilities.dpf2(0.55f) * pressVisual;
         float cx = w * 0.5f - (hasUnread ? dp(5.5f) : 0f);
-        chevPaint.setColor(custom ? iconCol : ColorUtils.setAlphaComponent(iconCol, 210));
+        float chevY = cy + chevNudge;
+        chevEmbossPaint.setColor(dark ? 0x48000000 : 0x7AFFFFFF);
         chevPath.rewind();
-        chevPath.moveTo(cx - dp(4.5f), cy + dp(1.5f));
-        chevPath.lineTo(cx, cy - dp(2.2f));
-        chevPath.lineTo(cx + dp(4.5f), cy + dp(1.5f));
+        chevPath.moveTo(cx - dp(4.5f), chevY + AndroidUtilities.dpf2(1.65f + 0.65f));
+        chevPath.lineTo(cx, chevY - AndroidUtilities.dpf2(2.15f - 0.65f));
+        chevPath.lineTo(cx + dp(4.5f), chevY + AndroidUtilities.dpf2(1.65f + 0.65f));
+        canvas.drawPath(chevPath, chevEmbossPaint);
+
+        chevPaint.setColor(custom ? iconCol : ColorUtils.setAlphaComponent(iconCol, 224));
+        chevPath.rewind();
+        chevPath.moveTo(cx - dp(4.5f), chevY + AndroidUtilities.dpf2(1.65f));
+        chevPath.lineTo(cx, chevY - AndroidUtilities.dpf2(2.15f));
+        chevPath.lineTo(cx + dp(4.5f), chevY + AndroidUtilities.dpf2(1.65f));
         canvas.drawPath(chevPath, chevPaint);
 
+        // Illuminated 3-layer jewel unread dot with soft breathing radial aura.
         if (hasUnread) {
-            float dotX = w * 0.5f + dp(10.5f);
-            badgePaint.setColor(ColorUtils.setAlphaComponent(accent, 72));
-            canvas.drawCircle(dotX, cy, dp(5.2f), badgePaint);
+            float dotX = w * 0.5f + dp(11.5f);
+            updateHaloShader(accent);
+            float haloR = AndroidUtilities.dpf2(6.2f) * (0.94f + 0.16f * breath + 0.10f * pressVisual);
+            haloPaint.setAlpha(Math.min(255, Math.round((dark ? 110 : 88) + 42 * breath + 28 * pressVisual)));
+            canvas.save();
+            canvas.translate(dotX, cy);
+            canvas.scale(haloR, haloR);
+            canvas.drawCircle(0f, 0f, 1f, haloPaint);
+            canvas.restore();
+
+            badgePaint.setColor(cachedCutoutCol);
+            canvas.drawCircle(dotX, cy, AndroidUtilities.dpf2(3.8f), badgePaint);
             badgePaint.setColor(accent);
-            canvas.drawCircle(dotX, cy, dp(2.9f), badgePaint);
+            canvas.drawCircle(dotX, cy, AndroidUtilities.dpf2(2.9f), badgePaint);
+            badgePaint.setColor(0x82FFFFFF);
+            canvas.drawCircle(dotX - AndroidUtilities.dpf2(0.85f), cy - AndroidUtilities.dpf2(0.85f),
+                    AndroidUtilities.dpf2(0.85f), badgePaint);
+        }
+
+        canvas.restore();
+
+        if (breathing || pressAnimating) {
+            postInvalidateOnAnimation();
         }
     }
 }

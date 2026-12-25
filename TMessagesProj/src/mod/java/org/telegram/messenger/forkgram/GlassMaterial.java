@@ -14,13 +14,59 @@ import static org.telegram.messenger.forkgram.MainScreenBackground.*;
 /** The UI and bitmap workers each own their shader matrices. */
 public final class GlassMaterial {
     private static final ThreadLocal<GlassMaterial> LOCAL = new ThreadLocal<>();
-    private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private static final int GRAIN_SIZE = 64;
+    private static final int[] BAYER_4X4 = {
+             0,  8,  2, 10,
+            12,  4, 14,  6,
+             3, 11,  1,  9,
+            15,  7, 13,  5
+    };
+    private static volatile Bitmap sharedGrainBitmap;
+
+    private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+    private final Paint sheenPaint = new Paint(Paint.DITHER_FLAG);
+    private final Paint grainPaint = new Paint();
     private final Matrix scale = new Matrix();
     private final Shader[] tiles = new Shader[STYLE_LIQUID + 1];
+    private BitmapShader grainShader;
     private int lastStyle = -1, lastWidth, lastHeight;
-    private static final int SIZE = GlassPattern.SAMPLE_SIZE;
 
     private GlassMaterial() {}
+
+    private static GlassMaterial local() {
+        GlassMaterial material = LOCAL.get();
+        if (material == null) {
+            material = new GlassMaterial();
+            LOCAL.set(material);
+        }
+        return material;
+    }
+
+    private static Bitmap getGrainBitmap() {
+        Bitmap existing = sharedGrainBitmap;
+        if (existing != null && !existing.isRecycled()) return existing;
+        synchronized (GlassMaterial.class) {
+            existing = sharedGrainBitmap;
+            if (existing != null && !existing.isRecycled()) return existing;
+            int[] pixels = new int[GRAIN_SIZE * GRAIN_SIZE];
+            for (int y = 0; y < GRAIN_SIZE; y++) {
+                int row = y * GRAIN_SIZE;
+                for (int x = 0; x < GRAIN_SIZE; x++) {
+                    // Combine 4x4 ordered dither with a low-amplitude integer hash so smooth dark gradients never band.
+                    int bayer = BAYER_4X4[((y & 3) << 2) | (x & 3)];
+                    int h = (x * 374761393 + y * 668265263) ^ 0x5bf03635;
+                    h = (h ^ (h >>> 13)) * 1274126177;
+                    float micro = ((h >>> 24) / 255f) - .5f;
+                    float level = ((bayer + .5f) / 16f - .5f) * 2.4f + micro * 1.4f;
+                    int alpha = Math.max(0, Math.min(3, Math.round(Math.abs(level))));
+                    pixels[row + x] = (alpha << 24) | (level >= 0f ? 0x00FFFFFF : 0);
+                }
+            }
+            Bitmap created = Bitmap.createBitmap(pixels, GRAIN_SIZE, GRAIN_SIZE, Bitmap.Config.ARGB_8888);
+            sharedGrainBitmap = created;
+            return created;
+        }
+    }
 
     private static GlassPattern pattern(int style) {
         return switch (style) {
@@ -34,41 +80,90 @@ public final class GlassMaterial {
 
     static void draw(Canvas canvas, int w, int h, int style) {
         if (canvas == null || style <= STYLE_NORMAL || style > STYLE_LIQUID || w <= 0 || h <= 0) return;
-        GlassMaterial material = LOCAL.get();
-        if (material == null) {
-            material = new GlassMaterial();
-            LOCAL.set(material);
-        }
+        GlassMaterial material = local();
         material.configure(w, h, style);
         if (material.paint.getShader() != null) {
             canvas.drawRect(0, 0, w, h, material.paint);
         }
+        if (material.sheenPaint.getShader() != null) {
+            canvas.drawRect(0, 0, w, h, material.sheenPaint);
+        }
+        if (style == STYLE_LIGHT) {
+            material.drawGrain(canvas, w, h);
+        }
+    }
+
+    static void drawDitherGrain(Canvas canvas, int w, int h) {
+        if (canvas == null || w <= 0 || h <= 0) return;
+        local().drawGrain(canvas, w, h);
+    }
+
+    private void drawGrain(Canvas canvas, int w, int h) {
+        if (grainShader == null) {
+            grainShader = new BitmapShader(getGrainBitmap(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+            grainPaint.setShader(grainShader);
+        }
+        canvas.drawRect(0, 0, w, h, grainPaint);
     }
 
     private void configure(int w, int h, int style) {
         if (w == lastWidth && h == lastHeight && style == lastStyle) return;
         if (style == STYLE_LIGHT) {
-            paint.setShader(new RadialGradient(w * .72f, h * .28f, Math.max(w, h) * .75f,
-                    new int[]{0x4afff4dc, 0x1a99c8ff, 0x0099c8ff},
-                    new float[]{0f, .5f, 1f}, Shader.TileMode.CLAMP));
+            paint.setShader(createLightRadialShader(w, h, false));
+            sheenPaint.setShader(createLightSheenShader(w, h, false));
         } else {
             GlassPattern pattern = pattern(style);
             if (pattern == null) {
                 paint.setShader(null);
+                sheenPaint.setShader(null);
+                lastStyle = -1;
                 return;
             }
+            int tileSize = pattern.tileSize();
             if (tiles[style] == null) {
-                Bitmap tile = Bitmap.createBitmap(pattern.tile(SIZE), SIZE, SIZE, Bitmap.Config.ARGB_8888);
+                Bitmap tile = Bitmap.createBitmap(pattern.tile(tileSize), tileSize, tileSize, Bitmap.Config.ARGB_8888);
                 tiles[style] = new BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
             }
-            float factor = pattern.period(w, h) / SIZE;
+            float factor = pattern.period(w, h) / tileSize;
             scale.setScale(factor, factor);
             tiles[style].setLocalMatrix(scale);
             paint.setShader(tiles[style]);
+            sheenPaint.setShader(createMaterialSheenShader(w, h, style, false));
         }
         lastWidth = w;
         lastHeight = h;
         lastStyle = style;
+    }
+
+    private static Shader createLightRadialShader(int w, int h, boolean sample) {
+        int[] colors = sample
+                ? new int[]{0x75FFF5E0, 0x42F4EBDD, 0x229ECBFF, 0x0C74ADFF, 0x0074ADFF}
+                : new int[]{0x52FFF5E0, 0x30F0E9DC, 0x189ECBFF, 0x0774ADFF, 0x0074ADFF};
+        return new RadialGradient(w * .72f, h * .24f, Math.max(w, h) * .78f,
+                colors, new float[]{0f, .22f, .48f, .76f, 1f}, Shader.TileMode.CLAMP);
+    }
+
+    private static Shader createLightSheenShader(int w, int h, boolean sample) {
+        int[] colors = sample
+                ? new int[]{0x30FFFFFF, 0x0EFFFFFF, 0x00FFFFFF, 0x18000000}
+                : new int[]{0x1EFFFFFF, 0x08FFFFFF, 0x00FFFFFF, 0x10000000};
+        return new LinearGradient(0, 0, w, h,
+                colors, new float[]{0f, .26f, .55f, 1f}, Shader.TileMode.CLAMP);
+    }
+
+    private static Shader createMaterialSheenShader(int w, int h, int style, boolean sample) {
+        if (style == STYLE_LIQUID) {
+            int[] colors = sample
+                    ? new int[]{0x0AFFFFFF, 0x2CFFFFFF, 0x00FFFFFF, 0x1EFFFFFF, 0x16000000}
+                    : new int[]{0x08FFFFFF, 0x1EFFFFFF, 0x00FFFFFF, 0x14FFFFFF, 0x10000000};
+            return new LinearGradient(0, h * .1f, w, h * .92f,
+                    colors, new float[]{0f, .24f, .50f, .74f, 1f}, Shader.TileMode.CLAMP);
+        }
+        int[] colors = sample
+                ? new int[]{0x26FFFFFF, 0x08FFFFFF, 0x00FFFFFF, 0x18000000}
+                : new int[]{0x16FFFFFF, 0x05FFFFFF, 0x00FFFFFF, 0x0E000000};
+        return new LinearGradient(0, 0, w, h,
+                colors, new float[]{0f, .28f, .58f, 1f}, Shader.TileMode.CLAMP);
     }
 
     // The picker shows a sharp, untinted sample of each material, independent of slider values.
@@ -77,21 +172,24 @@ public final class GlassMaterial {
         int w = bitmap.getWidth(), h = bitmap.getHeight();
         if (style == STYLE_LIGHT) {
             Canvas canvas = new Canvas(bitmap);
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setShader(new RadialGradient(w * 0.72f, h * 0.28f, Math.max(w, h) * 0.75f,
-                    new int[]{0x66FFF4DC, 0x2299C8FF, 0x00000000},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            canvas.drawRect(0, 0, w, h, p);
-
-            p.setShader(new LinearGradient(0, 0, w, h,
-                    new int[]{0x28FFFFFF, 0x00FFFFFF, 0x22000000},
-                    new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
-            canvas.drawRect(0, 0, w, h, p);
+            GlassMaterial material = local();
+            material.paint.setShader(createLightRadialShader(w, h, true));
+            canvas.drawRect(0, 0, w, h, material.paint);
+            material.sheenPaint.setShader(createLightSheenShader(w, h, true));
+            canvas.drawRect(0, 0, w, h, material.sheenPaint);
+            material.drawGrain(canvas, w, h);
+            material.lastStyle = -1;
             return;
         }
 
         if (pattern(style) != null) {
             new Refraction(w, h, style, true).apply(bitmap);
+            Canvas canvas = new Canvas(bitmap);
+            GlassMaterial material = local();
+            material.sheenPaint.setShader(createMaterialSheenShader(w, h, style, true));
+            canvas.drawRect(0, 0, w, h, material.sheenPaint);
+            material.drawGrain(canvas, w, h);
+            material.lastStyle = -1;
         }
     }
 
@@ -152,7 +250,7 @@ public final class GlassMaterial {
                         int sx = Math.max(0, Math.min(w - 1, x + (liquid ? dy[y] + (dx[x] >> 1) : dx[x])));
                         int sy = Math.max(0, Math.min(h - 1, y + (liquid ? dx[x] : dy[y])));
                         int pixel = src[sy * w + sx];
-                        band[i++] = sample ? adjustBrightness(pixel, pattern.sampleShade(x, y, dx[x], dy[y])) : pixel;
+                        band[i++] = sample ? compositeShade(pixel, pattern.sampleShade(x, y, dx[x], dy[y])) : pixel;
                     }
                 }
                 bitmap.setPixels(band, 0, w, 0, top, w, height);
@@ -169,14 +267,26 @@ public final class GlassMaterial {
         return p != null ? p.period(width, height) : 1f;
     }
 
-    private static int adjustBrightness(int color, int delta) {
-        if (delta == 0) {
+    // Alpha-composite pure white/black highlights so colors never clip or hue-shift.
+    private static int compositeShade(int color, int shade) {
+        if (shade == 0) {
             return color;
         }
+        int alpha = Math.min(255, Math.abs(shade));
+        int inv = 255 - alpha;
         int a = (color >>> 24) & 0xFF;
-        int r = Math.max(0, Math.min(255, ((color >>> 16) & 0xFF) + delta));
-        int g = Math.max(0, Math.min(255, ((color >>> 8) & 0xFF) + delta));
-        int b = Math.max(0, Math.min(255, (color & 0xFF) + delta));
+        int r = (color >>> 16) & 0xFF;
+        int g = (color >>> 8) & 0xFF;
+        int b = color & 0xFF;
+        if (shade > 0) {
+            r = (r * inv + 255 * alpha + 127) / 255;
+            g = (g * inv + 255 * alpha + 127) / 255;
+            b = (b * inv + 255 * alpha + 127) / 255;
+        } else {
+            r = (r * inv + 127) / 255;
+            g = (g * inv + 127) / 255;
+            b = (b * inv + 127) / 255;
+        }
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 }
